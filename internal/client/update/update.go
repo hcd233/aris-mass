@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hcd233/aris-mass/internal/client/atomicfile"
 	"github.com/hcd233/aris-mass/internal/client/executable"
 	"github.com/hcd233/aris-mass/internal/client/ui"
 	"github.com/hcd233/aris-mass/internal/common/constant"
@@ -299,39 +300,8 @@ func replaceSelf(targetPath string, binary []byte) (string, error) {
 		}
 		targetPath = resolved
 	}
-	dir := filepath.Dir(targetPath)
-	tmp, err := os.CreateTemp(dir, constant.ArisClientUpdateTempPattern)
-	if err != nil {
-		return "", ierr.Wrap(ierr.ErrInternal, err, "create update temporary file")
-	}
-	tmpPath := tmp.Name()
-	defer func() { _ = os.Remove(tmpPath) }() //nolint:errcheck // best-effort cleanup
-
-	if err := tmp.Chmod(constant.ArisClientUpdateBinaryMode); err != nil {
-		_ = tmp.Close() //nolint:errcheck // already in error path
-		return "", ierr.Wrap(ierr.ErrInternal, err, "secure update temporary file")
-	}
-	if _, err := tmp.Write(binary); err != nil {
-		_ = tmp.Close() //nolint:errcheck // already in error path
-		return "", ierr.Wrap(ierr.ErrInternal, err, "write update temporary file")
-	}
-	// 先落盘再 rename：否则断电后 rename 可能指向尚未回写的空/截断文件，
-	// 用户唯一的 aris 二进制随之损坏且无回滚点（ext4 有 auto_da_alloc 缓解，APFS 不保证）。
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close() //nolint:errcheck // already in error path
-		return "", ierr.Wrap(ierr.ErrInternal, err, "sync update temporary file")
-	}
-	if err := tmp.Close(); err != nil {
-		return "", ierr.Wrap(ierr.ErrInternal, err, "close update temporary file")
-	}
-	if err := os.Rename(tmpPath, targetPath); err != nil {
-		return "", ierr.Wrap(ierr.ErrInternal, err, "replace aris binary")
-	}
-	// best-effort 落盘目录项：rename 的持久化需要父目录 fsync，
-	// 部分文件系统（darwin 的若干卷）不支持目录 fsync，失败不影响安装结果。
-	if handle, openErr := os.Open(dir); openErr == nil { //nolint:gosec // dir 来自目标二进制所在目录
-		_ = handle.Sync()  //nolint:errcheck // best-effort durability
-		_ = handle.Close() //nolint:errcheck // best-effort close
+	if err := atomicfile.Write(targetPath, binary, constant.ArisClientUpdateBinaryMode); err != nil {
+		return "", err
 	}
 	return targetPath, nil
 }

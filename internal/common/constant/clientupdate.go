@@ -38,8 +38,6 @@ const (
 	// ArisClientLoopbackHost 允许 http 更新的本地主机名（mirror/测试）
 	ArisClientLoopbackHost = "localhost"
 
-	// ArisClientUpdateTempPattern 自替换临时文件模板（与目标二进制同目录）
-	ArisClientUpdateTempPattern = ".aris-update-*"
 	// ArisClientUpdateProbePattern 目标目录可写性预检临时文件模板
 	ArisClientUpdateProbePattern = ".aris-update-probe-*"
 	// ArisClientUpdateBinaryMode 安装后的二进制权限

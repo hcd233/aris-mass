@@ -10,6 +10,7 @@ import (
 
 	"github.com/bytedance/sonic"
 
+	"github.com/hcd233/aris-mass/internal/client/atomicfile"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
@@ -138,30 +139,5 @@ func writePrivateFile(path string, data []byte) error {
 	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // directory needs 0700 for execute
 		return ierr.Wrap(ierr.ErrInternal, err, "secure private directory")
 	}
-	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return ierr.Wrap(ierr.ErrInternal, err, "create private temporary file")
-	}
-	tmpPath := tmp.Name()
-	defer func() { _ = os.Remove(tmpPath) }() //nolint:errcheck // best-effort cleanup
-
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close() //nolint:errcheck // already in error path
-		return ierr.Wrap(ierr.ErrInternal, err, "secure private temporary file")
-	}
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close() //nolint:errcheck // already in error path
-		return ierr.Wrap(ierr.ErrInternal, err, "write private temporary file")
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close() //nolint:errcheck // already in error path
-		return ierr.Wrap(ierr.ErrInternal, err, "sync private temporary file")
-	}
-	if err := tmp.Close(); err != nil {
-		return ierr.Wrap(ierr.ErrInternal, err, "close private temporary file")
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return ierr.Wrap(ierr.ErrInternal, err, "replace private file")
-	}
-	return nil
+	return atomicfile.Write(path, data, 0o600)
 }
