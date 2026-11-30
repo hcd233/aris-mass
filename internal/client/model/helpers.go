@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
 
@@ -27,7 +26,7 @@ func ierrWrapRead(_ string, err error) error {
 
 // splitLines 按行拆分（容忍 \r\n）
 func splitLines(s string) []string {
-	s = strings.ReplaceAll(s, constant.ClientModelCRLF, constant.ClientModelLF)
+	s = strings.ReplaceAll(s, clientModelCRLF, clientModelLF)
 	if s == "" {
 		return nil
 	}

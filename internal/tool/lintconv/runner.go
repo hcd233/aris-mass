@@ -4,7 +4,6 @@ import (
 	"go/ast"
 	"strings"
 
-	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 )
 
@@ -63,6 +62,6 @@ func selectorMethodName(expr ast.Expr) (string, bool) {
 
 func isUnder(path, prefix string) bool {
 	path = slashPath(path)
-	prefix = strings.TrimSuffix(slashPath(prefix), constant.ConvCheckSeparatorSlash) + constant.ConvCheckSeparatorSlash
+	prefix = strings.TrimSuffix(slashPath(prefix), convCheckSeparatorSlash) + convCheckSeparatorSlash
 	return strings.HasPrefix(path, prefix)
 }

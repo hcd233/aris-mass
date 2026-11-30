@@ -13,7 +13,7 @@ import (
 // parseVersion 解析 vX.Y.Z / X.Y.Z 版本号；缺省段补 0，含非数字段（如 dev、rc）即不可解析
 func parseVersion(version string) ([3]int, bool) {
 	var parts [3]int
-	trimmed := strings.TrimPrefix(version, constant.ArisClientVersionPrefixV)
+	trimmed := strings.TrimPrefix(version, arisClientVersionPrefixV)
 	if trimmed == "" {
 		return parts, false
 	}
@@ -68,7 +68,7 @@ func envTrue(name string) bool {
 	if value == "" {
 		return false
 	}
-	values := strings.Split(constant.ArisClientEnvValueTrueList, constant.ArisClientEnvValueSeparator)
+	values := strings.Split(arisClientEnvValueTrueList, arisClientEnvValueSeparator)
 	return slices.Contains(values, value)
 }
 

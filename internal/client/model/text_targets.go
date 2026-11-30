@@ -21,10 +21,10 @@ func (c *claudeSettings) MarshalJSON() ([]byte, error)    { return sonicMarshal(
 // ClaudeCodeTarget 写入 ~/.claude/settings.json 的 env 块
 type ClaudeCodeTarget struct{}
 
-func (ClaudeCodeTarget) Key() string   { return constant.ClientModelTargetClaudeCode }
-func (ClaudeCodeTarget) Label() string { return constant.ClientModelLabelClaudeCode }
+func (ClaudeCodeTarget) Key() string   { return clientModelTargetClaudeCode }
+func (ClaudeCodeTarget) Label() string { return clientModelLabelClaudeCode }
 func (ClaudeCodeTarget) ConfigPath(home string) string {
-	return filepathJoin(home, constant.ClientModelClaudeCodePath)
+	return filepathJoin(home, clientModelClaudeCodePath)
 }
 
 // Write merge ANTHROPIC_* env 到 settings.json；context ≥ 1M 的模型 alias 加 [1m] 后缀
@@ -36,25 +36,25 @@ func (ClaudeCodeTarget) Write(path, host, apiKey string, models []TargetModel) e
 	if cfg.Raw == nil {
 		cfg.Raw = map[string]any{}
 	}
-	env, _ := cfg.Raw[constant.ClientModelKeyEnv].(map[string]any)
+	env, _ := cfg.Raw[clientModelKeyEnv].(map[string]any)
 	if env == nil {
 		env = map[string]any{}
 	}
 	// Claude Code 会在 base URL 后追加 /v1/messages，故用不带 /v1 的 ClaudeCodeBaseURLPrefix
-	env[constant.ClaudeEnvBaseURL] = host + constant.ClaudeCodeBaseURLPrefix
-	env[constant.ClaudeEnvAuthToken] = apiKey
+	env[claudeEnvBaseURL] = host + constant.ClaudeCodeBaseURLPrefix
+	env[claudeEnvAuthToken] = apiKey
 	for tier, key := range constant.ClaudeTierEnvKeys {
 		m := findBestModelForTier(models, tier)
 		if m == nil {
 			continue
 		}
 		alias := m.Alias
-		if m.ContextLength >= constant.ClientModelOneMContext {
-			alias += constant.ClientModelClaudeOneMSuffix
+		if m.ContextLength >= clientModelOneMContext {
+			alias += clientModelClaudeOneMSuffix
 		}
 		env[key] = alias
 	}
-	cfg.Raw[constant.ClientModelKeyEnv] = env
+	cfg.Raw[clientModelKeyEnv] = env
 
 	data, err := sonicMarshal(&cfg)
 	if err != nil {
@@ -91,20 +91,20 @@ func findBestModelForTier(models []TargetModel, tier string) *TargetModel {
 // CodexTarget 写入 ~/.codex/config.toml（TOML 文本处理）
 type CodexTarget struct{}
 
-func (CodexTarget) Key() string   { return constant.ClientModelTargetCodex }
-func (CodexTarget) Label() string { return constant.ClientModelLabelCodex }
+func (CodexTarget) Key() string   { return clientModelTargetCodex }
+func (CodexTarget) Label() string { return clientModelLabelCodex }
 func (CodexTarget) ConfigPath(home string) string {
-	return filepathJoin(home, constant.ClientModelCodexPath)
+	return filepathJoin(home, clientModelCodexPath)
 }
 
 // tomlTableHeader 匹配任意 TOML 表头（含数组表与注释）
 var tomlTableHeader = regexp.MustCompile(`^\s*\[{1,2}\s*[A-Za-z0-9_."'-]+(?:\s*\.\s*[A-Za-z0-9_."'-]+)*\s*\]{1,2}\s*(?:#.*)?$`)
 
 // tomlProviderHeader 匹配本工具 provider 表头（裸键或引号键）
-var tomlProviderHeader = regexp.MustCompile(`^\s*\[\s*model_providers\s*\.\s*(?:"?` + regexp.QuoteMeta(constant.ClientModelProviderID) + `"?)\s*\]\s*(?:#.*)?$`)
+var tomlProviderHeader = regexp.MustCompile(`^\s*\[\s*model_providers\s*\.\s*(?:"?` + regexp.QuoteMeta(clientModelProviderID) + `"?)\s*\]\s*(?:#.*)?$`)
 
 // tomlLegacyProviderHeader 匹配品牌升级前的 provider 表头，导出时一并清理。
-var tomlLegacyProviderHeader = regexp.MustCompile(`^\s*\[\s*model_providers\s*\.\s*(?:"?` + regexp.QuoteMeta(constant.ClientModelLegacyProviderID) + `"?)\s*\]\s*(?:#.*)?$`)
+var tomlLegacyProviderHeader = regexp.MustCompile(`^\s*\[\s*model_providers\s*\.\s*(?:"?` + regexp.QuoteMeta(clientModelLegacyProviderID) + `"?)\s*\]\s*(?:#.*)?$`)
 
 // tomlProfilesHeader 匹配 [profiles.*] 表头：Codex profile 合法使用 model / model_provider 同名键
 var tomlProfilesHeader = regexp.MustCompile(`^\s*\[\s*profiles\s*\.`)
@@ -162,7 +162,7 @@ func (CodexTarget) Write(path, host, apiKey string, models []TargetModel) error 
 	}
 
 	model := ""
-	contextWindow := constant.ClientModelDefaultContext
+	contextWindow := clientModelDefaultContext
 	if len(models) > 0 {
 		model = models[0].Alias
 		if models[0].ContextLength > 0 {
@@ -176,12 +176,12 @@ func (CodexTarget) Write(path, host, apiKey string, models []TargetModel) error 
 
 	rootBlock := []string{
 		"model = " + tomlQuote(model),
-		"model_provider = " + tomlQuote(constant.ClientModelProviderID),
+		"model_provider = " + tomlQuote(clientModelProviderID),
 		"model_context_window = " + itoa(contextWindow),
 	}
 	providerBlock := []string{
-		`[model_providers.` + tomlQuote(constant.ClientModelProviderID) + `]`,
-		`name = ` + tomlQuote(constant.ClientModelLabelArisMass),
+		`[model_providers.` + tomlQuote(clientModelProviderID) + `]`,
+		`name = ` + tomlQuote(clientModelLabelArisMass),
 		`base_url = ` + tomlQuote(host+constant.OpenAIProxyPrefix),
 		`wire_api = "responses"`,
 		`experimental_bearer_token = ` + tomlQuote(apiKey),
@@ -302,7 +302,7 @@ func codexMemoryModel(lines []string) string {
 			}
 		}
 	}
-	return constant.ClientModelDefaultMemoryModel
+	return clientModelDefaultMemoryModel
 }
 
 // trimTrailingBlank 移除尾部空行

@@ -36,7 +36,7 @@ func (p Paths) ConfigFile() string {
 
 // legacyConfigFile 返回旧版配置文件路径 ~/.aris/trace/config.json。
 func (p Paths) legacyConfigFile() string {
-	return filepath.Join(p.Root, constant.ArisClientLegacyConfigDirName, constant.ArisClientConfigFileName)
+	return filepath.Join(p.Root, arisClientLegacyConfigDirName, constant.ArisClientConfigFileName)
 }
 
 // Config 客户端配置。

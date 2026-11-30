@@ -731,14 +731,26 @@
     ]
   },
   {
-    "name": "cmd local const is rejected",
+    "name": "cmd exported local const is rejected",
     "files": [
       {
         "path": "cmd/lint/root.go",
-        "content": "package main\n\nconst lintFailedMessage = \"lint checks failed\"\n\nfunc run() string {\n\treturn lintFailedMessage\n}\n"
+        "content": "package main\n\nconst LintFailedMessage = \"lint checks failed\"\n\nfunc run() string {\n\treturn LintFailedMessage\n}\n"
       }
     ],
     "want": [
+      {"rule": "style.local_const", "severity": "error"}
+    ]
+  },
+  {
+    "name": "unexported package const is allowed",
+    "files": [
+      {
+        "path": "internal/client/model/consts.go",
+        "content": "package model\n\nconst (\n\tdefaultProvider = \"aris\"\n\tmaxRetry = 3\n)\n\nfunc provider() (string, int) {\n\treturn defaultProvider, maxRetry\n}\n"
+      }
+    ],
+    "notWant": [
       {"rule": "style.local_const", "severity": "error"}
     ]
   },

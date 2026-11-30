@@ -8,7 +8,6 @@ import (
 
 	clientconfig "github.com/hcd233/aris-mass/internal/client/config"
 	"github.com/hcd233/aris-mass/internal/client/ui"
-	"github.com/hcd233/aris-mass/internal/common/constant"
 )
 
 // StatusOptions aris status 运行参数
@@ -44,7 +43,7 @@ func RunStatus(ctx context.Context, opts StatusOptions) error {
 		return RenderJSON(out, collect())
 	}
 	var report *Report
-	if err := ui.RunWithSpinner(in, out, constant.ClientUIStatusChecking, func() error {
+	if err := ui.RunWithSpinner(in, out, clientUIStatusChecking, func() error {
 		report = collect()
 		return nil
 	}); err != nil {

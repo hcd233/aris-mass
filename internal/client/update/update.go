@@ -54,11 +54,11 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	hc := opts.HTTPClient
 	if hc == nil {
-		hc = newHTTPClient(constant.ArisClientUpdateDownloadTimeout)
+		hc = newHTTPClient(arisClientUpdateDownloadTimeout)
 	}
 
 	// 显式更新命令容忍慢网络：探测预算与下载预算同量级，使用中检查才用 1.5s
-	probeCtx, cancelProbe := context.WithTimeout(ctx, constant.ArisClientUpdateProbeTimeout)
+	probeCtx, cancelProbe := context.WithTimeout(ctx, arisClientUpdateProbeTimeout)
 	defer cancelProbe()
 
 	latest, err := Latest(probeCtx, base, hc)
@@ -66,7 +66,7 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 	if IsUpToDate(latest, opts.Current) {
-		_, err = fmt.Fprintf(out, constant.ArisClientUpdateUpToDateFormat+"\n", opts.Current)
+		_, err = fmt.Fprintf(out, arisClientUpdateUpToDateFormat+"\n", opts.Current)
 		return err
 	}
 
@@ -84,7 +84,7 @@ func Run(ctx context.Context, opts Options) error {
 	}
 
 	var binary []byte
-	title := fmt.Sprintf(constant.ArisClientUpdateDownloadingFormat, latest)
+	title := fmt.Sprintf(arisClientUpdateDownloadingFormat, latest)
 	err = ui.RunWithSpinner(in, out, title, func() error {
 		archive, downloadErr := downloadAsset(ctx, base, hc)
 		if downloadErr != nil {
@@ -104,7 +104,7 @@ func Run(ctx context.Context, opts Options) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, constant.ArisClientUpdateDoneFormat+"\n", opts.Current, latest, installed)
+	_, err = fmt.Fprintf(out, arisClientUpdateDoneFormat+"\n", opts.Current, latest, installed)
 	return err
 }
 
@@ -137,7 +137,7 @@ func Latest(ctx context.Context, base string, hc *http.Client) (string, error) {
 
 	tag := tagFromURL(redirectURL)
 	if _, ok := parseVersion(tag); !ok {
-		return "", ierr.New(ierr.ErrValidation, constant.ArisClientUpdateVersionUnknownMessage)
+		return "", ierr.New(ierr.ErrValidation, arisClientUpdateVersionUnknownMessage)
 	}
 	return tag, nil
 }
@@ -145,14 +145,14 @@ func Latest(ctx context.Context, base string, hc *http.Client) (string, error) {
 // assetName 当前平台对应的 release 资产名；不支持的平台返回错误
 func assetName() (string, error) {
 	switch runtime.GOOS {
-	case constant.ArisClientOSDarwin, constant.ArisClientOSLinux:
+	case arisClientOSDarwin, arisClientOSLinux:
 	default:
-		return "", ierr.Newf(ierr.ErrValidation, constant.ArisClientUpdateUnsupportedPlatformFormat, runtime.GOOS, runtime.GOARCH)
+		return "", ierr.Newf(ierr.ErrValidation, arisClientUpdateUnsupportedPlatformFormat, runtime.GOOS, runtime.GOARCH)
 	}
 	switch runtime.GOARCH {
-	case constant.ArisClientArchAMD64, constant.ArisClientArchARM64:
+	case arisClientArchAMD64, arisClientArchARM64:
 	default:
-		return "", ierr.Newf(ierr.ErrValidation, constant.ArisClientUpdateUnsupportedPlatformFormat, runtime.GOOS, runtime.GOARCH)
+		return "", ierr.Newf(ierr.ErrValidation, arisClientUpdateUnsupportedPlatformFormat, runtime.GOOS, runtime.GOARCH)
 	}
 	return fmt.Sprintf(constant.ArisClientReleaseAssetFormat, runtime.GOOS, runtime.GOARCH), nil
 }
@@ -163,7 +163,7 @@ func tagFromURL(target *url.URL) string {
 		return ""
 	}
 	segments := strings.Split(target.Path, "/")
-	index := slices.Index(segments, constant.ArisClientReleaseDownloadSegment)
+	index := slices.Index(segments, arisClientReleaseDownloadSegment)
 	if index < 0 || index+1 >= len(segments) {
 		return ""
 	}
@@ -196,7 +196,7 @@ func verifyChecksum(ctx context.Context, base string, hc *http.Client, archive [
 	}
 	sum := sha256.Sum256(archive)
 	if !strings.EqualFold(expected, hex.EncodeToString(sum[:])) {
-		return ierr.New(ierr.ErrValidation, constant.ArisClientUpdateChecksumMessage)
+		return ierr.New(ierr.ErrValidation, arisClientUpdateChecksumMessage)
 	}
 	return nil
 }
@@ -206,7 +206,7 @@ func verifyChecksum(ctx context.Context, base string, hc *http.Client, archive [
 // 只取 basename 与当前资产名比对；口径与 install_aris_client.sh.tmpl 一致（脚本直接取首列）。
 func parseChecksum(content, asset string) (string, error) {
 	invalid := func() (string, error) {
-		return "", ierr.New(ierr.ErrValidation, constant.ArisClientUpdateChecksumFormatMessage)
+		return "", ierr.New(ierr.ErrValidation, arisClientUpdateChecksumFormatMessage)
 	}
 	digest := ""
 	for line := range strings.SplitSeq(content, "\n") {
@@ -243,7 +243,7 @@ func getBody(ctx context.Context, hc *http.Client, target string, maxBytes int64
 	}
 	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // best-effort close
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, ierr.Newf(ierr.ErrProxySend, constant.ArisClientUpdateAssetStatusFormat, target, resp.StatusCode)
+		return nil, ierr.Newf(ierr.ErrProxySend, arisClientUpdateAssetStatusFormat, target, resp.StatusCode)
 	}
 	// 多读 1 字节用于区分「恰好等于上限」与「超过上限被截断」：
 	// 截断若被静默接受，最终只会报成校验失败，无法定位是产物损坏还是下载被掐断。
@@ -252,7 +252,7 @@ func getBody(ctx context.Context, hc *http.Client, target string, maxBytes int64
 		return nil, ierr.Wrap(ierr.ErrProxySend, err, "read release asset")
 	}
 	if int64(len(data)) > maxBytes {
-		return nil, ierr.Newf(ierr.ErrProxySend, constant.ArisClientUpdateArchiveTooLargeFormat, maxBytes)
+		return nil, ierr.Newf(ierr.ErrProxySend, arisClientUpdateArchiveTooLargeFormat, maxBytes)
 	}
 	return data, nil
 }
@@ -284,11 +284,11 @@ func extractBinary(archive []byte) ([]byte, error) {
 			return nil, ierr.Wrap(ierr.ErrValidation, err, "extract aris binary")
 		}
 		if int64(len(binary)) > constant.ArisClientUpdateMaxArchiveBytes {
-			return nil, ierr.Newf(ierr.ErrValidation, constant.ArisClientUpdateBinaryTooLargeFormat, constant.ArisClientUpdateMaxArchiveBytes)
+			return nil, ierr.Newf(ierr.ErrValidation, arisClientUpdateBinaryTooLargeFormat, constant.ArisClientUpdateMaxArchiveBytes)
 		}
 		return binary, nil
 	}
-	return nil, ierr.New(ierr.ErrValidation, constant.ArisClientUpdateArchiveMemberMessage)
+	return nil, ierr.New(ierr.ErrValidation, arisClientUpdateArchiveMemberMessage)
 }
 
 // replaceSelf 用 binary 原子替换目标二进制；targetPath 为空时解析当前可执行文件
@@ -308,7 +308,7 @@ func replaceSelf(targetPath string, binary []byte) (string, error) {
 
 // ensureWritableDir 预检目标目录可写：创建并删除一个临时探针文件，失败即提前返回。
 func ensureWritableDir(dir string) error {
-	probe, err := os.CreateTemp(dir, constant.ArisClientUpdateProbePattern)
+	probe, err := os.CreateTemp(dir, arisClientUpdateProbePattern)
 	if err != nil {
 		return ierr.Wrap(ierr.ErrInternal, err, "target directory is not writable")
 	}
@@ -324,7 +324,7 @@ func resolveBaseURL(base string) (string, error) {
 		base = strings.TrimSpace(os.Getenv(constant.ArisClientUpdateBaseURLEnv))
 	}
 	if base == "" {
-		base = constant.ArisClientReleaseBaseURL
+		base = arisClientReleaseBaseURL
 	}
 	resolved := strings.TrimRight(base, "/")
 	if err := validateBaseURL(resolved); err != nil {
@@ -347,7 +347,7 @@ func validateBaseURL(base string) error {
 		return nil
 	}
 	ip := net.ParseIP(parsed.Hostname())
-	if parsed.Hostname() == constant.ArisClientLoopbackHost || (ip != nil && ip.IsLoopback()) {
+	if parsed.Hostname() == arisClientLoopbackHost || (ip != nil && ip.IsLoopback()) {
 		return nil
 	}
 	return ierr.Newf(ierr.ErrValidation, constant.ArisClientUpdateInsecureSourceFormat, base)
@@ -359,8 +359,8 @@ func newHTTPClient(timeout time.Duration) *http.Client {
 	return &http.Client{
 		Timeout: timeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= constant.ArisClientUpdateMaxRedirects {
-				return ierr.New(ierr.ErrValidation, constant.ArisClientUpdateTooManyRedirectsMessage)
+			if len(via) >= arisClientUpdateMaxRedirects {
+				return ierr.New(ierr.ErrValidation, arisClientUpdateTooManyRedirectsMessage)
 			}
 			return validateBaseURL(req.URL.Scheme + "://" + req.URL.Host)
 		},

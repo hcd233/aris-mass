@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 )
 
@@ -38,47 +37,47 @@ func (c *checker) checkArchitectureImports(file SourceFile) {
 }
 
 func (c *checker) checkArchDatabaseModel(file SourceFile, imp *ast.ImportSpec, path string) {
-	if path == constant.ConvCheckImportDatabaseModel && !isDatabaseModelAllowedPath(file.Path) {
-		c.report(file, imp, enum.SeverityError, constant.RuleDatabaseModelDependency, constant.ConvCheckMsgDatabaseModelDirect)
+	if path == convCheckImportDatabaseModel && !isDatabaseModelAllowedPath(file.Path) {
+		c.report(file, imp, enum.SeverityError, ruleDatabaseModelDependency, convCheckMsgDatabaseModelDirect)
 	}
 }
 
 func (c *checker) checkArchDomainImports(file SourceFile, imp *ast.ImportSpec, path string) {
-	if !isUnder(file.Path, constant.ConvCheckPathDomain) {
+	if !isUnder(file.Path, convCheckPathDomain) {
 		return
 	}
-	if strings.HasPrefix(path, constant.ConvCheckImportInfra) {
-		c.report(file, imp, enum.SeverityError, constant.RuleDomainDependency, constant.ConvCheckMsgDomainInfra)
+	if strings.HasPrefix(path, convCheckImportInfra) {
+		c.report(file, imp, enum.SeverityError, ruleDomainDependency, convCheckMsgDomainInfra)
 	}
-	if path == constant.ConvCheckImportDTO {
-		c.report(file, imp, enum.SeverityError, constant.RuleDomainDependency, constant.ConvCheckMsgDomainDTO)
+	if path == convCheckImportDTO {
+		c.report(file, imp, enum.SeverityError, ruleDomainDependency, convCheckMsgDomainDTO)
 	}
-	if path == constant.ConvCheckImportUtil {
-		c.report(file, imp, enum.SeverityError, constant.RuleDomainDependency, constant.ConvCheckMsgDomainUtil)
+	if path == convCheckImportUtil {
+		c.report(file, imp, enum.SeverityError, ruleDomainDependency, convCheckMsgDomainUtil)
 	}
 }
 
 func (c *checker) checkArchApplicationImports(file SourceFile, imp *ast.ImportSpec, path string) {
-	if !isUnder(file.Path, constant.ConvCheckPathApp) {
+	if !isUnder(file.Path, convCheckPathApp) {
 		return
 	}
 	if isInfrastructureCacheImport(path) {
-		c.report(file, imp, enum.SeverityError, constant.RuleApplicationDependency, constant.ConvCheckMsgAppInfraCache)
+		c.report(file, imp, enum.SeverityError, ruleApplicationDependency, convCheckMsgAppInfraCache)
 	}
 	if isDeprecatedApplicationImport(path) {
-		c.report(file, imp, enum.SeverityError, constant.RuleDeprecatedApplicationImport, constant.ConvCheckMsgDeprecatedAppImport)
+		c.report(file, imp, enum.SeverityError, ruleDeprecatedApplicationImport, convCheckMsgDeprecatedAppImport)
 	}
 }
 
 func (c *checker) checkArchHandlerImports(file SourceFile, imp *ast.ImportSpec, path string) {
-	if !isUnder(file.Path, constant.ConvCheckPathHandler) {
+	if !isUnder(file.Path, convCheckPathHandler) {
 		return
 	}
-	if strings.HasPrefix(path, constant.ConvCheckImportPathDomain) {
-		c.report(file, imp, enum.SeverityWarning, constant.RuleHandlerDomainDirect, constant.ConvCheckMsgHandlerDomainDirect)
+	if strings.HasPrefix(path, convCheckImportPathDomain) {
+		c.report(file, imp, enum.SeverityWarning, ruleHandlerDomainDirect, convCheckMsgHandlerDomainDirect)
 	}
-	if strings.HasPrefix(path, constant.ConvCheckImportPathApp) && !isHandlerAllowedAppImport(path) {
-		c.report(file, imp, enum.SeverityWarning, constant.RuleHandlerAppDirect, constant.ConvCheckMsgHandlerAppDirect)
+	if strings.HasPrefix(path, convCheckImportPathApp) && !isHandlerAllowedAppImport(path) {
+		c.report(file, imp, enum.SeverityWarning, ruleHandlerAppDirect, convCheckMsgHandlerAppDirect)
 	}
 }
 
@@ -92,25 +91,25 @@ func (c *checker) checkArchitectureCalls(file SourceFile) {
 		if !ok {
 			return
 		}
-		if isUnder(file.Path, constant.ConvCheckPathHandler) && isHandlerDBCall(receiver, method) {
-			c.report(file, call, enum.SeverityError, constant.RuleHandlerDB, constant.ConvCheckMsgHandlerDB)
+		if isUnder(file.Path, convCheckPathHandler) && isHandlerDBCall(receiver, method) {
+			c.report(file, call, enum.SeverityError, ruleHandlerDB, convCheckMsgHandlerDB)
 		}
-		if isInterfaceLayerPath(file.Path) && receiver == constant.ConvCheckRecvContext && (method == constant.ConvCheckMethodBackground || method == constant.ConvCheckMethodTODO) {
-			c.report(file, call, enum.SeverityError, constant.RuleRootContext, constant.ConvCheckMsgRootContext)
+		if isInterfaceLayerPath(file.Path) && receiver == convCheckRecvContext && (method == convCheckMethodBackground || method == convCheckMethodTODO) {
+			c.report(file, call, enum.SeverityError, ruleRootContext, convCheckMsgRootContext)
 		}
-		if receiver == constant.ConvCheckRecvDB && method == constant.ConvCheckMethodGetDBInstance && hasRootContextArg(call) {
-			c.report(file, call, enum.SeverityError, constant.RuleDBRootContext, constant.ConvCheckMsgDBRootContext)
+		if receiver == convCheckRecvDB && method == convCheckMethodGetDBInstance && hasRootContextArg(call) {
+			c.report(file, call, enum.SeverityError, ruleDBRootContext, convCheckMsgDBRootContext)
 		}
 	})
 }
 
 func (c *checker) checkPassthroughWrappers(file SourceFile) {
-	if !isUnder(file.Path, constant.ConvCheckPathInternal) || isUnder(file.Path, constant.ConvCheckPathHandler) {
+	if !isUnder(file.Path, convCheckPathInternal) || isUnder(file.Path, convCheckPathHandler) {
 		return
 	}
 	for _, decl := range file.File.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Recv == nil || fn.Body == nil || fn.Name.Name == constant.ConvCheckFuncInit || len(fn.Body.List) != 1 {
+		if !ok || fn.Recv == nil || fn.Body == nil || fn.Name.Name == convCheckFuncInit || len(fn.Body.List) != 1 {
 			continue
 		}
 		ret, ok := fn.Body.List[0].(*ast.ReturnStmt)
@@ -124,7 +123,7 @@ func (c *checker) checkPassthroughWrappers(file SourceFile) {
 		receiverName := receiverIdentName(fn)
 		callReceiver, callMethod, ok := selectorName(call.Fun)
 		if ok && receiverName != "" && callReceiver == receiverName && callMethod != "" {
-			c.report(file, fn, enum.SeverityWarning, constant.RulePassthrough, constant.ConvCheckMsgPassthrough)
+			c.report(file, fn, enum.SeverityWarning, rulePassthrough, convCheckMsgPassthrough)
 		}
 	}
 }
@@ -145,7 +144,7 @@ func (c *checker) checkPassthroughFuncs() {
 		}
 	}
 	for _, file := range c.files {
-		if !isUnder(file.Path, constant.ConvCheckPathInternal) || isUnder(file.Path, constant.ConvCheckPathHandler) {
+		if !isUnder(file.Path, convCheckPathInternal) || isUnder(file.Path, convCheckPathHandler) {
 			continue
 		}
 		scope := newTypeScope(file)
@@ -159,7 +158,7 @@ func (c *checker) checkPassthroughFuncs() {
 				continue
 			}
 			if want, found := signatures[callee]; found && want == scope.signature(fn.Type) {
-				c.report(file, fn, enum.SeverityWarning, constant.RulePassthrough, constant.ConvCheckMsgPassthrough)
+				c.report(file, fn, enum.SeverityWarning, rulePassthrough, convCheckMsgPassthrough)
 			}
 		}
 	}
@@ -184,12 +183,12 @@ func newTypeScope(file SourceFile) typeScope {
 		}
 		imports[name] = importPath
 	}
-	pkg := constant.ConvCheckModulePath + constant.ConvCheckSeparatorSlash + path.Dir(slashPath(file.Path))
+	pkg := convCheckModulePath + convCheckSeparatorSlash + path.Dir(slashPath(file.Path))
 	return typeScope{pkg: pkg, imports: imports}
 }
 
 func (s typeScope) qualify(name string) string {
-	return s.pkg + constant.ConvCheckSeparatorDot + name
+	return s.pkg + convCheckSeparatorDot + name
 }
 
 // forwardedCallee 识别 `return pkg.F(a, b)` 且实参与形参逐一相同的函数体，返回被调函数全名。
@@ -214,7 +213,7 @@ func (s typeScope) forwardedCallee(fn *ast.FuncDecl) (string, bool) {
 		return "", false
 	}
 	importPath, imported := s.imports[x.Name]
-	return importPath + constant.ConvCheckSeparatorDot + fun.Sel.Name, imported
+	return importPath + convCheckSeparatorDot + fun.Sel.Name, imported
 }
 
 func forwardsParams(params *ast.FieldList, call *ast.CallExpr) bool {
@@ -232,7 +231,7 @@ func forwardsParams(params *ast.FieldList, call *ast.CallExpr) bool {
 	}
 	for i, arg := range call.Args {
 		ident, ok := arg.(*ast.Ident)
-		if !ok || ident.Name != names[i] || ident.Name == constant.ConvCheckBlankIdent {
+		if !ok || ident.Name != names[i] || ident.Name == convCheckBlankIdent {
 			return false
 		}
 	}
@@ -242,9 +241,9 @@ func forwardsParams(params *ast.FieldList, call *ast.CallExpr) bool {
 // signature 返回函数类型的归一化签名；形参名不参与比较。
 func (s typeScope) signature(fn *ast.FuncType) string {
 	parts := s.fieldTypes(fn.Params)
-	parts = append(parts, constant.ConvCheckSignatureArrow)
+	parts = append(parts, convCheckSignatureArrow)
 	parts = append(parts, s.fieldTypes(fn.Results)...)
-	return strings.Join(parts, constant.ConvCheckSeparatorComma)
+	return strings.Join(parts, convCheckSeparatorComma)
 }
 
 func (s typeScope) fieldTypes(fields *ast.FieldList) []string {
@@ -270,7 +269,7 @@ func (s typeScope) typeName(expr ast.Expr) string {
 			return false
 		case *ast.SelectorExpr:
 			if x, ok := n.X.(*ast.Ident); ok {
-				b.WriteString(cmp.Or(s.imports[x.Name], x.Name) + constant.ConvCheckSeparatorDot + n.Sel.Name)
+				b.WriteString(cmp.Or(s.imports[x.Name], x.Name) + convCheckSeparatorDot + n.Sel.Name)
 				return false
 			}
 		case *ast.Ident:
@@ -294,7 +293,7 @@ func (s typeScope) typeName(expr ast.Expr) string {
 //
 // DTO 是传输层数据结构，应只依赖 stdlib + internal/common + 其他 DTO。
 func (c *checker) checkDTODependency(file SourceFile) {
-	if !isUnder(file.Path, constant.ConvCheckPathDTO) {
+	if !isUnder(file.Path, convCheckPathDTO) {
 		return
 	}
 	for _, imp := range file.File.Imports {
@@ -302,27 +301,27 @@ func (c *checker) checkDTODependency(file SourceFile) {
 		if err != nil {
 			continue
 		}
-		if strings.HasPrefix(path, constant.ConvCheckImportInfra) ||
-			strings.HasPrefix(path, constant.ConvCheckImportPathApp) ||
-			strings.HasPrefix(path, constant.ConvCheckImportPathDomain) ||
-			strings.HasPrefix(path, constant.ConvCheckImportHandler) {
-			c.report(file, imp, enum.SeverityWarning, constant.RuleDTODependency, constant.ConvCheckMsgDTODependency)
+		if strings.HasPrefix(path, convCheckImportInfra) ||
+			strings.HasPrefix(path, convCheckImportPathApp) ||
+			strings.HasPrefix(path, convCheckImportPathDomain) ||
+			strings.HasPrefix(path, convCheckImportHandler) {
+			c.report(file, imp, enum.SeverityWarning, ruleDTODependency, convCheckMsgDTODependency)
 		}
 	}
 }
 
 func isHandlerAllowedAppImport(path string) bool {
-	return strings.Contains(path, constant.ConvCheckImportPathPort)
+	return strings.Contains(path, convCheckImportPathPort)
 }
 
 func isDatabaseModelAllowedPath(path string) bool {
-	if isUnder(path, constant.ConvCheckPathInfrastructure) || strings.HasSuffix(path, constant.ConvCheckSuffixTestGo) {
+	if isUnder(path, convCheckPathInfrastructure) || strings.HasSuffix(path, convCheckSuffixTestGo) {
 		return true
 	}
 	legacyPaths := []string{
-		constant.ConvCheckLegacyCronSessionDedup,
-		constant.ConvCheckLegacyMiddlewareAPIKey,
-		constant.ConvCheckLegacyMiddlewareJWT,
+		convCheckLegacyCronSessionDedup,
+		convCheckLegacyMiddlewareAPIKey,
+		convCheckLegacyMiddlewareJWT,
 	}
 	return slices.Contains(legacyPaths, path)
 }
@@ -336,21 +335,21 @@ func hasRootContextArg(call *ast.CallExpr) bool {
 		return false
 	}
 	receiver, method, ok := selectorName(argCall.Fun)
-	return ok && receiver == constant.ConvCheckRecvContext && (method == constant.ConvCheckMethodBackground || method == constant.ConvCheckMethodTODO)
+	return ok && receiver == convCheckRecvContext && (method == convCheckMethodBackground || method == convCheckMethodTODO)
 }
 
 func isInfrastructureCacheImport(path string) bool {
-	return path == constant.ConvCheckImportInfraCache || strings.HasPrefix(path, constant.ConvCheckImportInfraCache+"/")
+	return path == convCheckImportInfraCache || strings.HasPrefix(path, convCheckImportInfraCache+"/")
 }
 
 func isDeprecatedApplicationImport(path string) bool {
 	deprecated := []string{
-		constant.ConvCheckDeprecatedImportService,
-		constant.ConvCheckDeprecatedImportConverter,
-		constant.ConvCheckDeprecatedImportProxy,
-		constant.ConvCheckDeprecatedImportAgent,
-		constant.ConvCheckDeprecatedImportJWT,
-		constant.ConvCheckDeprecatedImportOAuth2,
+		convCheckDeprecatedImportService,
+		convCheckDeprecatedImportConverter,
+		convCheckDeprecatedImportProxy,
+		convCheckDeprecatedImportAgent,
+		convCheckDeprecatedImportJWT,
+		convCheckDeprecatedImportOAuth2,
 	}
 	for _, item := range deprecated {
 		if strings.HasSuffix(item, "/") {
@@ -367,11 +366,11 @@ func isDeprecatedApplicationImport(path string) bool {
 }
 
 func isHandlerDBCall(receiver, method string) bool {
-	if receiver == constant.ConvCheckRecvDAO || receiver == constant.ConvCheckRecvDB {
+	if receiver == convCheckRecvDAO || receiver == convCheckRecvDB {
 		return true
 	}
 	switch method {
-	case constant.ConvCheckMethodWhere, constant.ConvCheckMethodFind, constant.ConvCheckMethodCreate, constant.ConvCheckMethodSave:
+	case convCheckMethodWhere, convCheckMethodFind, convCheckMethodCreate, convCheckMethodSave:
 		return true
 	default:
 		return false
@@ -379,7 +378,7 @@ func isHandlerDBCall(receiver, method string) bool {
 }
 
 func isInterfaceLayerPath(path string) bool {
-	return isUnder(path, constant.ConvCheckPathHandler) || isUnder(path, constant.ConvCheckPathMiddleware) || isUnder(path, constant.ConvCheckPathRouter) || isUnder(path, constant.ConvCheckPathDTO) || isUnder(path, constant.ConvCheckPathApp)
+	return isUnder(path, convCheckPathHandler) || isUnder(path, convCheckPathMiddleware) || isUnder(path, convCheckPathRouter) || isUnder(path, convCheckPathDTO) || isUnder(path, convCheckPathApp)
 }
 
 func receiverIdentName(fn *ast.FuncDecl) string {

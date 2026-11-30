@@ -14,7 +14,7 @@
 | `errors_join` / `errors_is` | 业务错误的创建与包装统一走 `internal/common/ierr`；禁止 `errors.New` / `fmt.Errorf`。`errors.Is` 仅用于判定标准库或第三方 sentinel |
 | `json_omitzero` 等 `encoding/json` 相关 | 全项目统一 `github.com/bytedance/sonic`；禁止 `encoding/json` |
 | `http_servemux_patterns` | HTTP 层是 fiber v3 + huma，不使用标准库 `ServeMux`；路由规范见下文 |
-| 各类局部常量/字面量改写 | 业务包禁止本地 `const` 块，常量放 `internal/common/constant/` 或 `internal/common/enum/` |
+| 各类局部常量/字面量改写 | 业务包禁止导出常量：跨包共享的放 `internal/common/constant/` 或 `internal/common/enum/`，只在本包使用的写成未导出常量就近定义 |
 
 其余指南（`min_max`、`range_over_int`、`slices_*`、`maps_*`、`sync_once_value`、`sync_waitgroup_go`、`testing_t_context`、`testing_b_loop`、`cmp_or`、`atomic_types`、`time_since` 等）无冲突，应直接采纳；`.golangci.yml` 已启用 `modernize` linter 作为兜底拦截（测试目录放宽）。
 
@@ -36,7 +36,7 @@
 - 日志使用 `logger.WithCtx(ctx)` 或 `logger.WithFCtx(c)`；消息前缀为 `[PascalCaseModule]`；既有必须展示的 key/token/secret/password 使用 `util.MaskSecret()`。请求链路事件按白名单采集调用参数，字段与脱敏约定见[后端日志规范](../superpowers/specs/2026-11-21-backend-logging-design.md)。
 - 业务包禁止建 `common.go` 工具堆场；导出公共 helper 放 `internal/util/` 或 `internal/common/`。
 - Redis key、存储路径、ID 格式、Data URL 模板等字符串模板放 `internal/common/constant/string.go`。
-- 业务包禁止定义本地 `const` 块；使用 `internal/common/constant/`、`internal/common/enum/`。
+- 业务包禁止定义导出 `const`（`lint conv` 的 `style.local_const` 强制）；跨包共享常量放 `internal/common/constant/`、`internal/common/enum/`，只在本包使用的常量写成未导出常量放本包 `consts.go`。字面量仍须命名为常量，`magic_*` 规则不变。
 - HTTP 状态码使用 `fiber.StatusXxx`，禁止裸数字。
 - DTO 时间字段用 `time.Time`；禁止 Service 层提前格式化为字符串。
 - DTO 包禁止导入 `internal/infrastructure/database/model`；需要数据库字段时将具体字段作为参数传入。

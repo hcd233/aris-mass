@@ -44,7 +44,7 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 	store := clientconfig.NewStore(paths)
 	cfg, loadErr := store.Load(ctx) //nolint:errcheck // 读不到按未初始化处理
 	if loadErr != nil || cfg.Host == "" || cfg.APIKey == "" {
-		return ierr.New(ierr.ErrValidation, constant.ClientModelExportNeedInitMessage)
+		return ierr.New(ierr.ErrValidation, clientModelExportNeedInitMessage)
 	}
 	host := cfg.Host
 
@@ -55,7 +55,7 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 	defer cleanup()
 
 	var models []api.ClientModel
-	fetchErr2 := ui.RunWithSpinner(ttyIn, ttyOut, constant.ClientModelExportFetchingMessage, func() error {
+	fetchErr2 := ui.RunWithSpinner(ttyIn, ttyOut, clientModelExportFetchingMessage, func() error {
 		var fetchErr error
 		models, fetchErr = api.New(host, cfg.APIKey, opts.HTTPClient).ListModels(ctx)
 		return fetchErr
@@ -64,22 +64,22 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 		return fetchErr2
 	}
 	if len(models) == 0 {
-		return ierr.New(ierr.ErrValidation, constant.ClientModelExportEmptyModelsMessage)
+		return ierr.New(ierr.ErrValidation, clientModelExportEmptyModelsMessage)
 	}
 	// 回显拉取结果（spinner 结束会清屏，保留上下文到终端输出）
-	printLine(out, ui.CheckRowOK(fmt.Sprintf(constant.ClientModelExportFetchDoneFormat, len(models)), ""))
+	printLine(out, ui.CheckRowOK(fmt.Sprintf(clientModelExportFetchDoneFormat, len(models)), ""))
 
 	options := lo.Map(models, func(m api.ClientModel, _ int) huh.Option[string] {
-		label := fmt.Sprintf(constant.ClientModelExportOptionFormat, m.Alias, m.UpstreamModel, m.ContextLength, m.MaxOutputTokens)
+		label := fmt.Sprintf(clientModelExportOptionFormat, m.Alias, m.UpstreamModel, m.ContextLength, m.MaxOutputTokens)
 		return huh.NewOption(label, m.Alias)
 	})
 	var selectedAliases []string
 	field := huh.NewMultiSelect[string]().
-		Title(constant.ClientModelExportSelectModelsTitle).
+		Title(clientModelExportSelectModelsTitle).
 		Options(options...).
 		Validate(func(v []string) error {
 			if len(v) == 0 {
-				return ierr.New(ierr.ErrValidation, constant.ClientModelExportModelsRequiredMessage)
+				return ierr.New(ierr.ErrValidation, clientModelExportModelsRequiredMessage)
 			}
 			return nil
 		}).
@@ -101,9 +101,9 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 		}, selectedIdx[m.Alias]
 	})
 	// 回显选中模型（huh 表单结束会清屏，保留交互上下文到终端输出）
-	printLine(out, ui.SectionTitle(constant.ClientModelExportSelectedTitle))
+	printLine(out, ui.SectionTitle(clientModelExportSelectedTitle))
 	for _, m := range selected {
-		printLine(out, fmt.Sprintf(constant.ClientModelExportSelectedFormat, m.Alias))
+		printLine(out, fmt.Sprintf(clientModelExportSelectedFormat, m.Alias))
 	}
 
 	targets := Targets()
@@ -112,7 +112,7 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 	})
 	var targetKey string
 	selectField := huh.NewSelect[string]().
-		Title(constant.ClientModelExportSelectTargetTitle).
+		Title(clientModelExportSelectTargetTitle).
 		Options(targetOptions...).
 		Value(&targetKey)
 	if formErr := newForm(ttyIn, ttyOut, selectField).Run(); formErr != nil {
@@ -127,8 +127,8 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 	}
 	path := target.ConfigPath(home)
 	// 回显目标选择（huh 表单结束会清屏，保留交互上下文到终端输出）
-	printLine(out, ui.CheckRowOK(fmt.Sprintf(constant.ClientModelExportTargetResultFormat, target.Label()), ""))
-	writeErr := ui.RunWithSpinner(ttyIn, ttyOut, fmt.Sprintf(constant.ClientModelExportWritingFormat, target.Label()), func() error {
+	printLine(out, ui.CheckRowOK(fmt.Sprintf(clientModelExportTargetResultFormat, target.Label()), ""))
+	writeErr := ui.RunWithSpinner(ttyIn, ttyOut, fmt.Sprintf(clientModelExportWritingFormat, target.Label()), func() error {
 		return target.Write(path, host, cfg.APIKey, selected)
 	})
 	if writeErr != nil {
@@ -136,9 +136,9 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 	}
 
 	printLine(out, ui.SummaryPanel(
-		fmt.Sprintf(constant.ClientModelExportDoneFormat, target.Label(), len(selected)),
-		constant.ClientModelExportConfigPathPrefix+path,
-		constant.ClientModelExportBackupHint,
+		fmt.Sprintf(clientModelExportDoneFormat, target.Label(), len(selected)),
+		clientModelExportConfigPathPrefix+path,
+		clientModelExportBackupHint,
 	))
 	return nil
 }

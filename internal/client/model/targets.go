@@ -98,37 +98,37 @@ func defaultCapabilities() []string { return []string{enum.InputModalityText} }
 // migrateLegacyProvider 把品牌升级前的 provider 配置迁移到新键：
 // 新键不存在时整体搬移；两侧都存在时把旧键里用户自加的模型并入新键，然后删除旧键。
 func migrateLegacyProvider(providers map[string]any) {
-	legacy, ok := providers[constant.ClientModelLegacyProviderID].(map[string]any)
+	legacy, ok := providers[clientModelLegacyProviderID].(map[string]any)
 	if !ok {
 		return
 	}
-	current, exists := providers[constant.ClientModelProviderID].(map[string]any)
+	current, exists := providers[clientModelProviderID].(map[string]any)
 	if !exists {
-		providers[constant.ClientModelProviderID] = legacy
+		providers[clientModelProviderID] = legacy
 	} else {
 		mergeProviderModels(current, legacy)
 	}
-	delete(providers, constant.ClientModelLegacyProviderID)
+	delete(providers, clientModelLegacyProviderID)
 }
 
 // mergeProviderModels 把旧 provider 的 models 并入新 provider：
 // OpenCode 是 map，Pi 是 []any，两种形态都按「新键优先、旧键只补缺」处理。
 func mergeProviderModels(current, legacy map[string]any) {
-	switch currentModels := current[constant.ClientModelKeyModels].(type) {
+	switch currentModels := current[clientModelKeyModels].(type) {
 	case map[string]any:
 		mergeModelMap(currentModels, legacy)
 	case []any:
-		current[constant.ClientModelKeyModels] = mergeModelSlice(currentModels, legacy)
+		current[clientModelKeyModels] = mergeModelSlice(currentModels, legacy)
 	default:
-		if legacyModels, ok := legacy[constant.ClientModelKeyModels]; ok {
-			current[constant.ClientModelKeyModels] = legacyModels
+		if legacyModels, ok := legacy[clientModelKeyModels]; ok {
+			current[clientModelKeyModels] = legacyModels
 		}
 	}
 }
 
 // mergeModelMap 把旧 provider 的 map 形态模型按 id 补进新 provider。
 func mergeModelMap(currentModels, legacy map[string]any) {
-	legacyModels, _ := legacy[constant.ClientModelKeyModels].(map[string]any)
+	legacyModels, _ := legacy[clientModelKeyModels].(map[string]any)
 	for id, model := range legacyModels {
 		if _, exists := currentModels[id]; !exists {
 			currentModels[id] = model
@@ -138,7 +138,7 @@ func mergeModelMap(currentModels, legacy map[string]any) {
 
 // mergeModelSlice 把旧 provider 的 []any 形态模型按 id 补进新 provider。
 func mergeModelSlice(currentModels []any, legacy map[string]any) []any {
-	legacyModels, _ := legacy[constant.ClientModelKeyModels].([]any)
+	legacyModels, _ := legacy[clientModelKeyModels].([]any)
 	seen := make(map[string]struct{}, len(currentModels))
 	for _, model := range currentModels {
 		if id, ok := modelID(model); ok {
@@ -163,17 +163,17 @@ func modelID(model any) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	id, ok := obj[constant.ClientModelKeyID].(string)
+	id, ok := obj[clientModelKeyID].(string)
 	return id, ok
 }
 
 // OpenCodeTarget 写入 ~/.config/opencode/opencode.json
 type OpenCodeTarget struct{}
 
-func (OpenCodeTarget) Key() string   { return constant.ClientModelTargetOpenCode }
-func (OpenCodeTarget) Label() string { return constant.ClientModelLabelOpenCode }
+func (OpenCodeTarget) Key() string   { return clientModelTargetOpenCode }
+func (OpenCodeTarget) Label() string { return clientModelLabelOpenCode }
 func (OpenCodeTarget) ConfigPath(home string) string {
-	return filepath.Join(home, constant.ClientModelOpenCodePath)
+	return filepath.Join(home, clientModelOpenCodePath)
 }
 
 // Write merge 本工具 provider 的 models 到既有配置；provider 段只覆盖本工具管理的键
@@ -185,37 +185,37 @@ func (OpenCodeTarget) Write(path, host, apiKey string, models []TargetModel) err
 	if cfg.Raw == nil {
 		cfg.Raw = map[string]any{}
 	}
-	providers, _ := cfg.Raw[constant.ClientModelKeyProvider].(map[string]any)
+	providers, _ := cfg.Raw[clientModelKeyProvider].(map[string]any)
 	if providers == nil {
 		providers = map[string]any{}
-		cfg.Raw[constant.ClientModelKeyProvider] = providers
+		cfg.Raw[clientModelKeyProvider] = providers
 	}
 	migrateLegacyProvider(providers)
-	provider, _ := providers[constant.ClientModelProviderID].(map[string]any)
+	provider, _ := providers[clientModelProviderID].(map[string]any)
 	if provider == nil {
 		provider = map[string]any{
-			constant.ClientModelKeyName: constant.ClientModelProviderID,
-			constant.ClientModelKeyNPM:  constant.ClientModelOpenCodeNPM,
+			clientModelKeyName: clientModelProviderID,
+			clientModelKeyNPM:  clientModelOpenCodeNPM,
 		}
-		providers[constant.ClientModelProviderID] = provider
+		providers[clientModelProviderID] = provider
 	}
 	// name/baseURL/apiKey 由本工具管理，每次导出覆盖：保留旧值会让存量配置永远停在错误地址。
 	// models 保持 merge 语义，保留用户手工添加的模型。
-	provider[constant.ClientModelKeyName] = constant.ClientModelProviderID
-	options, _ := provider[constant.ClientModelKeyOptions].(map[string]any)
+	provider[clientModelKeyName] = clientModelProviderID
+	options, _ := provider[clientModelKeyOptions].(map[string]any)
 	if options == nil {
 		options = map[string]any{}
 	}
-	headers, _ := options[constant.ClientModelKeyHeaders].(map[string]any)
+	headers, _ := options[clientModelKeyHeaders].(map[string]any)
 	if headers == nil {
 		headers = map[string]any{}
 	}
-	headers[constant.HTTPHeaderAuthorization] = constant.ClientModelAuthBearer + apiKey
-	options[constant.ClientModelKeyHeaders] = headers
-	options[constant.ClientModelKeyBaseURL] = host + constant.OpenAIProxyPrefix
-	provider[constant.ClientModelKeyOptions] = options
+	headers[constant.HTTPHeaderAuthorization] = clientModelAuthBearer + apiKey
+	options[clientModelKeyHeaders] = headers
+	options[clientModelKeyBaseURL] = host + constant.OpenAIProxyPrefix
+	provider[clientModelKeyOptions] = options
 
-	entries, _ := provider[constant.ClientModelKeyModels].(map[string]any)
+	entries, _ := provider[clientModelKeyModels].(map[string]any)
 	if entries == nil {
 		entries = map[string]any{}
 	}
@@ -226,11 +226,11 @@ func (OpenCodeTarget) Write(path, host, apiKey string, models []TargetModel) err
 		}
 		contextLen := m.ContextLength
 		if contextLen <= 0 {
-			contextLen = constant.ClientModelDefaultContext
+			contextLen = clientModelDefaultContext
 		}
 		outputLen := m.MaxOutputTokens
 		if outputLen <= 0 {
-			outputLen = constant.ClientModelOpenCodeDefaultOutput
+			outputLen = clientModelOpenCodeDefaultOutput
 		}
 		entry := opencodeModel{
 			Name:        upperFirst(m.Alias),
@@ -247,8 +247,8 @@ func (OpenCodeTarget) Write(path, host, apiKey string, models []TargetModel) err
 		})
 		entries[m.Alias] = entry
 	}
-	provider[constant.ClientModelKeyModels] = entries
-	providers[constant.ClientModelProviderID] = provider
+	provider[clientModelKeyModels] = entries
+	providers[clientModelProviderID] = provider
 
 	data, err := sonicMarshal(&cfg)
 	if err != nil {
@@ -294,10 +294,10 @@ func (c *piConfig) MarshalJSON() ([]byte, error) { return sonicMarshal(c.Raw) }
 // PiTarget 写入 ~/.pi/agent/models.json
 type PiTarget struct{}
 
-func (PiTarget) Key() string   { return constant.ClientModelTargetPi }
-func (PiTarget) Label() string { return constant.ClientModelLabelPi }
+func (PiTarget) Key() string   { return clientModelTargetPi }
+func (PiTarget) Label() string { return clientModelLabelPi }
 func (PiTarget) ConfigPath(home string) string {
-	return filepath.Join(home, constant.ClientModelPiPath)
+	return filepath.Join(home, clientModelPiPath)
 }
 
 // Write merge 模型到 providers.<providerID>.models 列表（Pi models.json 顶层为 providers 包裹）
@@ -309,25 +309,25 @@ func (PiTarget) Write(path, host, apiKey string, models []TargetModel) error {
 	if cfg.Raw == nil {
 		cfg.Raw = map[string]any{}
 	}
-	providers, _ := cfg.Raw[constant.ClientModelKeyProviders].(map[string]any)
+	providers, _ := cfg.Raw[clientModelKeyProviders].(map[string]any)
 	if providers == nil {
 		providers = map[string]any{}
-		cfg.Raw[constant.ClientModelKeyProviders] = providers
+		cfg.Raw[clientModelKeyProviders] = providers
 	}
 	migrateLegacyProvider(providers)
-	provider, _ := providers[constant.ClientModelProviderID].(map[string]any)
+	provider, _ := providers[clientModelProviderID].(map[string]any)
 	if provider == nil {
-		provider = map[string]any{constant.ClientModelKeyName: constant.ClientModelProviderID}
-		providers[constant.ClientModelProviderID] = provider
+		provider = map[string]any{clientModelKeyName: clientModelProviderID}
+		providers[clientModelProviderID] = provider
 	}
 	// name/baseUrl/apiKey 由本工具管理，每次导出覆盖：保留旧值会让存量配置永远停在错误地址。
 	// models 保持 merge 语义：服务端列表内的同名条目整体刷新（否则调价后仍是旧价），
 	// 用户自己添加的模型（不在服务端列表内）原样保留。
-	provider[constant.ClientModelKeyName] = constant.ClientModelProviderID
-	provider[constant.ClientModelKeyBaseUrl] = host + constant.OpenAIProxyPrefix
-	provider[constant.ClientModelKeyAPIKey] = apiKey
-	provider[constant.ClientModelKeyAPI] = constant.ClientModelAPIOpenAI
-	rawModels, _ := provider[constant.ClientModelKeyModels].([]any)
+	provider[clientModelKeyName] = clientModelProviderID
+	provider[clientModelKeyBaseUrl] = host + constant.OpenAIProxyPrefix
+	provider[clientModelKeyAPIKey] = apiKey
+	provider[clientModelKeyAPI] = clientModelAPIOpenAI
+	rawModels, _ := provider[clientModelKeyModels].([]any)
 	// 服务端列表内的同名条目原地刷新（否则调价后重导出仍是旧价），其余条目（用户自加）不动。
 	index := make(map[string]int, len(rawModels))
 	for i, rm := range rawModels {
@@ -335,7 +335,7 @@ func (PiTarget) Write(path, host, apiKey string, models []TargetModel) error {
 		if !ok {
 			continue
 		}
-		if id, ok := obj[constant.ClientModelKeyID].(string); ok {
+		if id, ok := obj[clientModelKeyID].(string); ok {
 			index[id] = i
 		}
 	}
@@ -347,7 +347,7 @@ func (PiTarget) Write(path, host, apiKey string, models []TargetModel) error {
 		}
 		rawModels = append(rawModels, entry)
 	}
-	provider[constant.ClientModelKeyModels] = rawModels
+	provider[clientModelKeyModels] = rawModels
 
 	data, err := sonicMarshal(&cfg)
 	if err != nil {
@@ -371,11 +371,11 @@ func newPiModel(m TargetModel) piModel {
 	}
 	contextLen := m.ContextLength
 	if contextLen <= 0 {
-		contextLen = constant.ClientModelDefaultContext
+		contextLen = clientModelDefaultContext
 	}
 	maxTokens := m.MaxOutputTokens
 	if maxTokens <= 0 {
-		maxTokens = constant.ClientModelPiDefaultMaxTokens
+		maxTokens = clientModelPiDefaultMaxTokens
 	}
 	cost := m.Cost
 	if cost == nil {
@@ -412,7 +412,7 @@ func toPiThinkingLevelMap(efforts []string) map[string]*string {
 		}
 		if e == enum.ReasoningEffortNone {
 			if value != nil {
-				levels[constant.ClientModelThinkingLevelOff] = value
+				levels[clientModelThinkingLevelOff] = value
 			}
 			continue
 		}
@@ -452,5 +452,5 @@ func withinHome(path, home string) bool {
 	if err != nil {
 		return false
 	}
-	return rel != constant.ClientModelParentRel && !strings.HasPrefix(rel, constant.ClientModelParentRelSep)
+	return rel != clientModelParentRel && !strings.HasPrefix(rel, clientModelParentRelSep)
 }

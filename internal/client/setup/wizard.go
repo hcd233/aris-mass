@@ -70,13 +70,13 @@ func RunInit(ctx context.Context, opts InitOptions) error {
 		return err
 	}
 
-	printStep(out, 1, constant.ArisClientInitTitleConnect)
+	printStep(out, 1, arisClientInitTitleConnect)
 	if err := checkHealthWithRetry(ctx, api.New(host, "", opts.HTTPClient), ttyIn, ttyOut, out, host); err != nil {
 		return err
 	}
 
-	printStep(out, 2, constant.ArisClientInitTitleAPIKey)
-	apiKey := os.Getenv(constant.ArisClientAPIKeyEnv)
+	printStep(out, 2, arisClientInitTitleAPIKey)
+	apiKey := os.Getenv(arisClientAPIKeyEnv)
 	if apiKey == "" {
 		if apiKey, err = promptAPIKey(ttyIn, ttyOut, existing.APIKey); err != nil {
 			return err
@@ -87,17 +87,17 @@ func RunInit(ctx context.Context, opts InitOptions) error {
 		return err
 	}
 
-	printStep(out, 3, constant.ArisClientInitTitleSave)
-	if err := ui.RunWithSpinner(ttyIn, ttyOut, constant.ArisClientInitSavingConfig, func() error {
+	printStep(out, 3, arisClientInitTitleSave)
+	if err := ui.RunWithSpinner(ttyIn, ttyOut, arisClientInitSavingConfig, func() error {
 		return store.Save(ctx, clientconfig.Config{Host: host, APIKey: apiKey})
 	}); err != nil {
 		return err
 	}
 
 	printLine(out, "", ui.SummaryPanel(
-		constant.ArisClientInitDone,
-		fmt.Sprintf(constant.ArisClientInitConfigFormat, paths.ConfigFile()),
-		constant.ArisClientNextHintModelExport,
+		arisClientInitDone,
+		fmt.Sprintf(arisClientInitConfigFormat, paths.ConfigFile()),
+		arisClientNextHintModelExport,
 	))
 	return nil
 }
@@ -105,8 +105,8 @@ func RunInit(ctx context.Context, opts InitOptions) error {
 func promptHost(in io.Reader, out io.Writer) (string, error) {
 	var host string
 	field := huh.NewInput().
-		Title(constant.ArisClientInitHostPrompt).
-		Placeholder(constant.ArisClientInitHostPlaceholder).
+		Title(arisClientInitHostPrompt).
+		Placeholder(arisClientInitHostPlaceholder).
 		Value(&host)
 	if err := newForm(in, out, field).Run(); err != nil {
 		return "", err
@@ -117,17 +117,17 @@ func promptHost(in io.Reader, out io.Writer) (string, error) {
 func promptAPIKey(in io.Reader, out io.Writer, existing string) (string, error) {
 	key := ""
 	input := huh.NewInput().
-		Title(constant.ArisClientInitAPIKeyTitle).
+		Title(arisClientInitAPIKeyTitle).
 		EchoMode(huh.EchoModePassword).
 		Value(&key).
 		Validate(func(s string) error {
 			if s == "" && existing == "" {
-				return ierr.New(ierr.ErrValidation, constant.ArisClientInitMissingAPIKeyMessage)
+				return ierr.New(ierr.ErrValidation, arisClientInitMissingAPIKeyMessage)
 			}
 			return nil
 		})
 	if existing != "" {
-		input.Description(constant.ArisClientInitKeepAPIKeyHint)
+		input.Description(arisClientInitKeepAPIKeyHint)
 	}
 	if err := newForm(in, out, input).Run(); err != nil {
 		return "", err
@@ -137,9 +137,9 @@ func promptAPIKey(in io.Reader, out io.Writer, existing string) (string, error) 
 
 func checkHealthWithRetry(ctx context.Context, client *api.Client, ttyIn io.Reader, ttyOut, out io.Writer, host string) error {
 	// 有上限：client/host 在循环外定型，无上限时输错地址会永远重试同一个值
-	for attempt := range constant.ArisClientInitMaxRetries {
+	for attempt := range arisClientInitMaxRetries {
 		var latency time.Duration
-		err := ui.RunWithSpinner(ttyIn, ttyOut, fmt.Sprintf(constant.ArisClientInitConnectingFormat, host), func() error {
+		err := ui.RunWithSpinner(ttyIn, ttyOut, fmt.Sprintf(arisClientInitConnectingFormat, host), func() error {
 			var checkErr error
 			latency, checkErr = client.CheckHealth(ctx)
 			return checkErr
@@ -149,11 +149,11 @@ func checkHealthWithRetry(ctx context.Context, client *api.Client, ttyIn io.Read
 			return nil
 		}
 		printLine(out, ui.CheckRowFail(host, err.Error()))
-		if attempt == constant.ArisClientInitMaxRetries-1 {
-			printLine(out, constant.ArisClientInitHostRetryHint)
+		if attempt == arisClientInitMaxRetries-1 {
+			printLine(out, arisClientInitHostRetryHint)
 			return err
 		}
-		retry, confirmErr := confirm(ttyIn, ttyOut, constant.ArisClientInitRetryPrompt)
+		retry, confirmErr := confirm(ttyIn, ttyOut, arisClientInitRetryPrompt)
 		if confirmErr != nil {
 			return confirmErr
 		}
@@ -166,20 +166,20 @@ func checkHealthWithRetry(ctx context.Context, client *api.Client, ttyIn io.Read
 
 func checkAPIKeyWithRetry(ctx context.Context, client *api.Client, ttyIn io.Reader, ttyOut, out io.Writer) error {
 	// 与健康检查同理：key 在循环外定型，必须有重试上限并提示改用 env/重新 init
-	for attempt := range constant.ArisClientInitMaxRetries {
-		err := ui.RunWithSpinner(ttyIn, ttyOut, constant.ArisClientInitValidatingKey, func() error {
+	for attempt := range arisClientInitMaxRetries {
+		err := ui.RunWithSpinner(ttyIn, ttyOut, arisClientInitValidatingKey, func() error {
 			return client.CheckAPIKey(ctx)
 		})
 		if err == nil {
-			printLine(out, ui.CheckRowOK(constant.ArisClientInitAPIKeyTitle, ""))
+			printLine(out, ui.CheckRowOK(arisClientInitAPIKeyTitle, ""))
 			return nil
 		}
-		printLine(out, ui.CheckRowFail(constant.ArisClientInitAPIKeyFailed, err.Error()))
-		if attempt == constant.ArisClientInitMaxRetries-1 {
-			printLine(out, constant.ArisClientInitAPIKeyRetryHint)
+		printLine(out, ui.CheckRowFail(arisClientInitAPIKeyFailed, err.Error()))
+		if attempt == arisClientInitMaxRetries-1 {
+			printLine(out, arisClientInitAPIKeyRetryHint)
 			return err
 		}
-		retry, confirmErr := confirm(ttyIn, ttyOut, constant.ArisClientInitAPIKeyRetryPrompt)
+		retry, confirmErr := confirm(ttyIn, ttyOut, arisClientInitAPIKeyRetryPrompt)
 		if confirmErr != nil {
 			return confirmErr
 		}
@@ -206,12 +206,12 @@ func terminalIO(in io.Reader) (io.Reader, io.Writer, func(), error) {
 func NormalizeHost(raw string) (string, error) {
 	host := strings.TrimSpace(raw)
 	if host == "" {
-		return "", ierr.New(ierr.ErrValidation, constant.ArisClientInitHostRequiredMessage)
+		return "", ierr.New(ierr.ErrValidation, arisClientInitHostRequiredMessage)
 	}
-	httpPrefix := constant.ArisClientSchemeHTTP + "://"
+	httpPrefix := arisClientSchemeHTTP + "://"
 	httpsPrefix := constant.ArisClientSchemeHTTPS + "://"
 	if !strings.HasPrefix(host, httpPrefix) && !strings.HasPrefix(host, httpsPrefix) {
-		return "", ierr.New(ierr.ErrValidation, constant.ArisClientInitHostSchemeMessage)
+		return "", ierr.New(ierr.ErrValidation, arisClientInitHostSchemeMessage)
 	}
 	return strings.TrimRight(host, "/"), nil
 }
@@ -225,7 +225,7 @@ func ResolveAPIKey(input, existing string) string {
 }
 
 func printStep(out io.Writer, step int, title string) {
-	printLine(out, "", ui.StepHeader(step, constant.ArisClientInitSteps, title))
+	printLine(out, "", ui.StepHeader(step, arisClientInitSteps, title))
 }
 
 func printLine(out io.Writer, lines ...string) {
@@ -246,8 +246,8 @@ func confirm(in io.Reader, out io.Writer, title string) (bool, error) {
 	value := true
 	field := huh.NewConfirm().
 		Title(title).
-		Affirmative(constant.ArisClientInitContinueLabel).
-		Negative(constant.ArisClientInitCancelLabel).
+		Affirmative(arisClientInitContinueLabel).
+		Negative(arisClientInitCancelLabel).
 		Value(&value)
 	if err := newForm(in, out, field).Run(); err != nil {
 		return false, err
