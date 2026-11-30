@@ -45,7 +45,7 @@ func (u *openAIUseCase) forwardChatViaAnthropic(ctx context.Context, req *dto.Op
 	}
 	body := proxyutil.MarshalAnthropicMessageBodyForModel(anthropicReq, upstream.Model)
 	if stream {
-		return u.forwardChatViaAnthropicStream(ctx, req, m, upstream, exposedModel, ep.Name(), body)
+		return u.forwardChatViaAnthropicStream(ctx, req, m, upstream, ep.Name(), body)
 	}
 	return u.forwardChatViaAnthropicUnary(ctx, req, m, upstream, exposedModel, ep.Name(), body)
 }
@@ -55,7 +55,14 @@ func (u *openAIUseCase) forwardChatNativeStream(ctx context.Context, req *dto.Op
 	stream, err := u.openAIProxy.OpenChatCompletionStream(ctx, upstream, body)
 	if err != nil {
 		totalMs := time.Since(startTime).Milliseconds()
-		auditFailure(ctx, m, u.taskSubmitter, u.tokenMetrics, req.Body.Model, ep.Name(), enum.ProtocolOpenAIChatCompletion, totalMs, err)
+		recordModelCall(ctx, u.taskSubmitter, u.tokenMetrics, callOutcome{
+			model:               m,
+			endpoint:            ep.Name(),
+			upstreamProtocol:    enum.ProtocolOpenAIChatCompletion,
+			apiProtocol:         enum.ProtocolOpenAIChatCompletion,
+			firstTokenLatencyMs: totalMs,
+			err:                 err,
+		})
 		return nil, ProxyErrorFromUpstream(err, enum.ProtocolKindOpenAI, openAIInternalErrorBody)
 	}
 	return &port.StreamResult{
@@ -79,7 +86,14 @@ func (u *openAIUseCase) forwardChatNativeUnary(ctx context.Context, req *dto.Ope
 	completion, err := u.openAIProxy.ForwardChatCompletion(ctx, upstream, body)
 	totalMs := time.Since(startTime).Milliseconds()
 	if err != nil {
-		auditFailure(ctx, m, u.taskSubmitter, u.tokenMetrics, req.Body.Model, ep.Name(), enum.ProtocolOpenAIChatCompletion, totalMs, err)
+		recordModelCall(ctx, u.taskSubmitter, u.tokenMetrics, callOutcome{
+			model:               m,
+			endpoint:            ep.Name(),
+			upstreamProtocol:    enum.ProtocolOpenAIChatCompletion,
+			apiProtocol:         enum.ProtocolOpenAIChatCompletion,
+			firstTokenLatencyMs: totalMs,
+			err:                 err,
+		})
 		return nil, ProxyErrorFromUpstream(err, enum.ProtocolKindOpenAI, openAIInternalErrorBody)
 	}
 	completion.Model = req.Body.Model
@@ -106,12 +120,19 @@ func (u *openAIUseCase) forwardChatNativeUnary(ctx context.Context, req *dto.Ope
 	}, nil
 }
 
-func (u *openAIUseCase) forwardChatViaAnthropicStream(ctx context.Context, req *dto.OpenAIChatCompletionRequest, m *aggregate.Model, upstream vo.UpstreamEndpoint, exposedModel, endpoint string, body []byte) (port.Result, error) {
+func (u *openAIUseCase) forwardChatViaAnthropicStream(ctx context.Context, req *dto.OpenAIChatCompletionRequest, m *aggregate.Model, upstream vo.UpstreamEndpoint, endpoint string, body []byte) (port.Result, error) {
 	startTime := time.Now()
 	stream, err := u.anthropicProxy.OpenCreateMessageStream(ctx, upstream, body)
 	if err != nil {
 		totalMs := time.Since(startTime).Milliseconds()
-		auditFailureWithProviders(ctx, m, u.taskSubmitter, u.tokenMetrics, exposedModel, endpoint, enum.ProtocolAnthropicMessage, enum.ProtocolOpenAIChatCompletion, totalMs, err)
+		recordModelCall(ctx, u.taskSubmitter, u.tokenMetrics, callOutcome{
+			model:               m,
+			endpoint:            endpoint,
+			upstreamProtocol:    enum.ProtocolAnthropicMessage,
+			apiProtocol:         enum.ProtocolOpenAIChatCompletion,
+			firstTokenLatencyMs: totalMs,
+			err:                 err,
+		})
 		return nil, ProxyErrorFromUpstream(err, enum.ProtocolKindOpenAI, openAIInternalErrorBody)
 	}
 	return &port.StreamResult{
@@ -139,7 +160,14 @@ func (u *openAIUseCase) forwardChatViaAnthropicUnary(ctx context.Context, req *d
 	anthropicMsg, err := u.anthropicProxy.ForwardCreateMessage(ctx, upstream, body)
 	totalMs := time.Since(startTime).Milliseconds()
 	if err != nil {
-		auditFailureWithProviders(ctx, m, u.taskSubmitter, u.tokenMetrics, exposedModel, endpoint, enum.ProtocolAnthropicMessage, enum.ProtocolOpenAIChatCompletion, totalMs, err)
+		recordModelCall(ctx, u.taskSubmitter, u.tokenMetrics, callOutcome{
+			model:               m,
+			endpoint:            endpoint,
+			upstreamProtocol:    enum.ProtocolAnthropicMessage,
+			apiProtocol:         enum.ProtocolOpenAIChatCompletion,
+			firstTokenLatencyMs: totalMs,
+			err:                 err,
+		})
 		return nil, ProxyErrorFromUpstream(err, enum.ProtocolKindOpenAI, openAIInternalErrorBody)
 	}
 	completion, convErr := conv.ToOpenAIResponse(anthropicMsg)

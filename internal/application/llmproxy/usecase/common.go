@@ -19,28 +19,8 @@ import (
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/aggregate"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/service"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/vo"
-	"github.com/hcd233/aris-mass/internal/infrastructure/metrics"
 	"github.com/hcd233/aris-mass/internal/logger"
 )
-
-// auditFailure 记录非流式失败调用的审计（上下游协议一致的简化入口）。
-func auditFailure(ctx context.Context, m *aggregate.Model, submitter TaskSubmitter, tokenMetrics *metrics.TokenUsageCounter, _, endpoint string, apiProtocol enum.ProtocolType, totalMs int64, err error) {
-	auditFailureWithProviders(ctx, m, submitter, tokenMetrics, "", endpoint, apiProtocol, apiProtocol, totalMs, err)
-}
-
-// auditFailureWithProviders 记录非流式失败调用的审计（上下游协议可不同）。
-//
-// 处于 runWithFallback 的尝试期内时只暂存不提交：是否终局由 runWithFallback 判定。
-func auditFailureWithProviders(ctx context.Context, m *aggregate.Model, submitter TaskSubmitter, tokenMetrics *metrics.TokenUsageCounter, _, endpoint string, upstreamProtocol, apiProtocol enum.ProtocolType, totalMs int64, err error) {
-	recordModelCall(ctx, submitter, tokenMetrics, callOutcome{
-		model:               m,
-		endpoint:            endpoint,
-		upstreamProtocol:    upstreamProtocol,
-		apiProtocol:         apiProtocol,
-		firstTokenLatencyMs: totalMs,
-		err:                 err,
-	})
-}
 
 // failureAuditDeferral 单次 fallback 尝试的失败审计暂存槽。
 //
