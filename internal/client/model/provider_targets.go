@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/samber/lo"
 
@@ -423,12 +425,13 @@ func toPiThinkingLevelMap(efforts []string) map[string]*string {
 
 // ─── 共享工具 ───
 
-// upperFirst 首字母大写（ASCII 足够；别名通常以字母开头）
+// upperFirst 首字符大写、其余原样；空串与多字节首字符都安全
 func upperFirst(s string) string {
-	if s == "" {
+	first, size := utf8.DecodeRuneInString(s)
+	if size == 0 {
 		return s
 	}
-	return strings.ToUpper(s[:1]) + s[1:]
+	return string(unicode.ToUpper(first)) + s[size:]
 }
 
 // secureDefaultDir 默认安装路径位于 ~/.pi 或 ~/.config 下时收紧目录权限到 0700

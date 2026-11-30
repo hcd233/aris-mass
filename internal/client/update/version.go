@@ -31,24 +31,26 @@ func parseVersion(version string) ([3]int, bool) {
 	return parts, true
 }
 
-// IsNewer 判断 latest 是否比 current 更新；任一版本不可解析时返回 false（避免误判降级与预发布）
-func IsNewer(latest, current string) bool {
+// compareVersions 比较 latest 与 current（同 cmp.Compare 语义）；任一版本不可解析时 ok=false
+func compareVersions(latest, current string) (result int, ok bool) {
 	latestParts, latestOK := parseVersion(latest)
 	currentParts, currentOK := parseVersion(current)
 	if !latestOK || !currentOK {
-		return false
+		return 0, false
 	}
-	return slices.Compare(latestParts[:], currentParts[:]) > 0
+	return slices.Compare(latestParts[:], currentParts[:]), true
+}
+
+// IsNewer 判断 latest 是否比 current 更新；任一版本不可解析时返回 false（避免误判降级与预发布）
+func IsNewer(latest, current string) bool {
+	result, ok := compareVersions(latest, current)
+	return ok && result > 0
 }
 
 // IsUpToDate 判断 current 是否已不低于 latest；任一版本不可解析时返回 false
 func IsUpToDate(latest, current string) bool {
-	latestParts, latestOK := parseVersion(latest)
-	currentParts, currentOK := parseVersion(current)
-	if !latestOK || !currentOK {
-		return false
-	}
-	return slices.Compare(currentParts[:], latestParts[:]) >= 0
+	result, ok := compareVersions(latest, current)
+	return ok && result <= 0
 }
 
 // ShouldCheck 判断当前构建与终端环境是否参与使用中更新检查

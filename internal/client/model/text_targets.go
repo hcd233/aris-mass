@@ -1,9 +1,11 @@
 package model
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -46,11 +48,15 @@ func (ClaudeCodeTarget) Write(path, host, apiKey string, models []TargetModel) e
 	// Claude Code 会在 base URL 后追加 /v1/messages，故用不带 /v1 的 ClaudeCodeBaseURLPrefix
 	env[claudeEnvBaseURL] = host + constant.ClaudeCodeBaseURLPrefix
 	env[claudeEnvAuthToken] = apiKey
+	// tier 按 context 由大到小依次分配：opus 最大，sonnet 次之，haiku 最小；模型不足时缺的 tier 不写
+	byContext := slices.Clone(models)
+	slices.SortStableFunc(byContext, func(a, b TargetModel) int { return cmp.Compare(b.ContextLength, a.ContextLength) })
 	for tier, key := range constant.ClaudeTierEnvKeys {
-		m := findBestModelForTier(models, tier)
-		if m == nil {
+		index := slices.Index(constant.ClaudeTierOrder, tier)
+		if index < 0 || index >= len(byContext) {
 			continue
 		}
+		m := byContext[index]
 		alias := m.Alias
 		if m.ContextLength >= clientModelOneMContext {
 			alias += clientModelClaudeOneMSuffix
@@ -64,29 +70,6 @@ func (ClaudeCodeTarget) Write(path, host, apiKey string, models []TargetModel) e
 		return err
 	}
 	return backupAndWrite(path, data)
-}
-
-// findBestModelForTier 按 tier 语义挑选模型：opus 取 context 最大，sonnet 次之，haiku 最小。
-// 简化策略：按 contextLength 排序后取第 N 个（N 为 tier 序号），不足时返回 nil。
-func findBestModelForTier(models []TargetModel, tier string) *TargetModel {
-	sorted := make([]TargetModel, len(models))
-	copy(sorted, models)
-	for i := 1; i < len(sorted); i++ {
-		for j := i; j > 0 && sorted[j].ContextLength > sorted[j-1].ContextLength; j-- {
-			sorted[j], sorted[j-1] = sorted[j-1], sorted[j]
-		}
-	}
-	index := -1
-	for i, t := range constant.ClaudeTierOrder {
-		if t == tier {
-			index = i
-			break
-		}
-	}
-	if index < 0 || index >= len(sorted) {
-		return nil
-	}
-	return &sorted[index]
 }
 
 // ─── Codex ───
@@ -295,14 +278,12 @@ var tomlRootModelValue = regexp.MustCompile(`^\s*model\s*=`)
 // codexMemoryModel 从原配置提取首个 root model 值作为 memories 模型缺省
 func codexMemoryModel(lines []string) string {
 	for _, line := range lines {
-		if tomlRootModelValue.MatchString(line) {
-			parts := strings.SplitN(line, "=", 2)
-			if len(parts) == 2 {
-				v := strings.Trim(strings.TrimSpace(parts[1]), `"`)
-				if v != "" {
-					return v
-				}
-			}
+		if !tomlRootModelValue.MatchString(line) {
+			continue
+		}
+		_, value, _ := strings.Cut(line, "=")
+		if v := strings.Trim(strings.TrimSpace(value), `"`); v != "" {
+			return v
 		}
 	}
 	return clientModelDefaultMemoryModel

@@ -10,8 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/samber/lo"
 	"gopkg.in/yaml.v3"
@@ -265,18 +263,9 @@ func dshModelDisplayName(alias string) string {
 			words[i] = brand
 			continue
 		}
-		words[i] = capitalizeFirstLetter(word)
+		words[i] = upperFirst(word)
 	}
 	return strings.Join(words, clientModelDSHNameWordSep)
-}
-
-// capitalizeFirstLetter 首字符大写、其余原样；空词与多字节首字符都安全
-func capitalizeFirstLetter(word string) string {
-	first, size := utf8.DecodeRuneInString(word)
-	if size == 0 {
-		return word
-	}
-	return string(unicode.ToUpper(first)) + word[size:]
 }
 
 // dshInputModalities 与 Pi 同一套 schema：只保留 text/image，其余模态丢弃
@@ -350,11 +339,7 @@ func upsertYAMLRef(content, ref, secret string) string {
 	for insertAt > refsAt+1 && lines[insertAt-1] == "" {
 		insertAt--
 	}
-	merged := make([]string, 0, len(lines)+1)
-	merged = append(merged, lines[:insertAt]...)
-	merged = append(merged, entry)
-	merged = append(merged, lines[insertAt:]...)
-	return strings.Join(merged, "\n") + "\n"
+	return strings.Join(slices.Insert(lines, insertAt, entry), "\n") + "\n"
 }
 
 // yamlScalar 凭证值按需加引号，避免 key 里的特殊字符改变 YAML 语义
