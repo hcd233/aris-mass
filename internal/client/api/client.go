@@ -35,19 +35,12 @@ func New(baseURL, apiKey string, hc *http.Client) *Client {
 
 // CheckHealth 请求 GET {base}/health，返回 RTT；非 2xx 视为失败
 func (c *Client) CheckHealth(ctx context.Context) (time.Duration, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+constant.RoutePathHealth, http.NoBody)
-	if err != nil {
-		return 0, ierr.Wrap(ierr.ErrBadRequest, err, "create health check request")
-	}
 	start := time.Now()
-	resp, err := c.http.Do(req)
+	resp, err := c.get(ctx, constant.RoutePathHealth, actionHealthCheck, false)
 	if err != nil {
-		return 0, ierr.Wrap(ierr.ErrProxySend, err, "send health check request")
+		return 0, err
 	}
-	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // best-effort close
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return 0, ierr.Newf(ierr.ErrBadRequest, "health check rejected with status %d", resp.StatusCode)
-	}
+	_ = resp.Body.Close() //nolint:errcheck // best-effort close
 	return time.Since(start), nil
 }
 
@@ -77,24 +70,16 @@ type ClientModelCost struct {
 
 // ListModels 拉取服务端启用模型列表（GET /api/cli/v1/model/list，API Key 鉴权）
 func (c *Client) ListModels(ctx context.Context) ([]ClientModel, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+constant.ClientModelsListPath, http.NoBody)
+	resp, err := c.get(ctx, constant.ClientModelsListPath, actionListModels, true)
 	if err != nil {
-		return nil, ierr.Wrap(ierr.ErrBadRequest, err, "create list models request")
-	}
-	req.Header.Set(constant.HTTPHeaderAuthorization, constant.HTTPAuthBearerPrefix+c.apiKey)
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, ierr.Wrap(ierr.ErrProxySend, err, "send list models request")
+		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // best-effort close
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, ierr.Newf(ierr.ErrBadRequest, "list models rejected with status %d", resp.StatusCode)
-	}
-	var rsp clientModelsList
 	data, err := io.ReadAll(io.LimitReader(resp.Body, clientModelsListMaxBodyBytes))
 	if err != nil {
 		return nil, ierr.Wrap(ierr.ErrProxySend, err, "read list models response")
 	}
+	var rsp clientModelsList
 	if err := sonic.Unmarshal(data, &rsp); err != nil {
 		return nil, ierr.Wrap(ierr.ErrBadRequest, err, "decode list models response")
 	}
@@ -103,18 +88,31 @@ func (c *Client) ListModels(ctx context.Context) ([]ClientModel, error) {
 
 // CheckAPIKey 请求 GET {base}/api/cli/v1/aris/client/check 校验 API Key；2xx 视为有效
 func (c *Client) CheckAPIKey(ctx context.Context) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+constant.ArisClientCheckPath, http.NoBody)
+	resp, err := c.get(ctx, constant.ArisClientCheckPath, actionCheckAPIKey, true)
 	if err != nil {
-		return ierr.Wrap(ierr.ErrBadRequest, err, "create API key check request")
+		return err
 	}
-	req.Header.Set(constant.HTTPHeaderAuthorization, constant.HTTPAuthBearerPrefix+c.apiKey)
+	_ = resp.Body.Close() //nolint:errcheck // best-effort close
+	return nil
+}
+
+// get 发起 GET {base}{path}；withKey 时携带 Bearer API Key。
+// 非 2xx 关闭响应体并返回「<action> rejected」错误，成功时由调用方关闭响应体。
+func (c *Client) get(ctx context.Context, path, action string, withKey bool) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, http.NoBody)
+	if err != nil {
+		return nil, ierr.Wrapf(ierr.ErrBadRequest, err, "create %s request", action)
+	}
+	if withKey {
+		req.Header.Set(constant.HTTPHeaderAuthorization, constant.HTTPAuthBearerPrefix+c.apiKey)
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return ierr.Wrap(ierr.ErrProxySend, err, "send API key check request")
+		return nil, ierr.Wrapf(ierr.ErrProxySend, err, "send %s request", action)
 	}
-	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // best-effort close
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return ierr.Newf(ierr.ErrBadRequest, "API key check rejected with status %d", resp.StatusCode)
+		_ = resp.Body.Close() //nolint:errcheck // best-effort close
+		return nil, ierr.Newf(ierr.ErrBadRequest, "%s rejected with status %d", action, resp.StatusCode)
 	}
-	return nil
+	return resp, nil
 }

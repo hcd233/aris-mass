@@ -9,7 +9,6 @@ import (
 
 	"github.com/charmbracelet/huh"
 	"github.com/samber/lo"
-	"golang.org/x/term"
 
 	"github.com/hcd233/aris-mass/internal/client/api"
 	clientconfig "github.com/hcd233/aris-mass/internal/client/config"
@@ -48,7 +47,7 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 	}
 	host := cfg.Host
 
-	ttyIn, ttyOut, cleanup, ttyErr := terminalIO(in)
+	ttyIn, ttyOut, cleanup, ttyErr := ui.TerminalIO(in, constant.ClientModelExportNonInteractiveMessage)
 	if ttyErr != nil {
 		return ttyErr
 	}
@@ -67,7 +66,7 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 		return ierr.New(ierr.ErrValidation, clientModelExportEmptyModelsMessage)
 	}
 	// 回显拉取结果（spinner 结束会清屏，保留上下文到终端输出）
-	printLine(out, ui.CheckRowOK(fmt.Sprintf(clientModelExportFetchDoneFormat, len(models)), ""))
+	ui.PrintLines(out, ui.CheckRowOK(fmt.Sprintf(clientModelExportFetchDoneFormat, len(models)), ""))
 
 	options := lo.Map(models, func(m api.ClientModel, _ int) huh.Option[string] {
 		label := fmt.Sprintf(clientModelExportOptionFormat, m.Alias, m.UpstreamModel, m.ContextLength, m.MaxOutputTokens)
@@ -84,7 +83,7 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 			return nil
 		}).
 		Value(&selectedAliases)
-	if formErr := newForm(ttyIn, ttyOut, field).Run(); formErr != nil {
+	if formErr := ui.NewForm(ttyIn, ttyOut, field).Run(); formErr != nil {
 		return formErr
 	}
 	selectedIdx := lo.SliceToMap(selectedAliases, func(alias string) (string, bool) { return alias, true })
@@ -101,9 +100,9 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 		}, selectedIdx[m.Alias]
 	})
 	// 回显选中模型（huh 表单结束会清屏，保留交互上下文到终端输出）
-	printLine(out, ui.SectionTitle(clientModelExportSelectedTitle))
+	ui.PrintLines(out, ui.SectionTitle(clientModelExportSelectedTitle))
 	for _, m := range selected {
-		printLine(out, fmt.Sprintf(clientModelExportSelectedFormat, m.Alias))
+		ui.PrintLines(out, fmt.Sprintf(clientModelExportSelectedFormat, m.Alias))
 	}
 
 	targets := Targets()
@@ -115,7 +114,7 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 		Title(clientModelExportSelectTargetTitle).
 		Options(targetOptions...).
 		Value(&targetKey)
-	if formErr := newForm(ttyIn, ttyOut, selectField).Run(); formErr != nil {
+	if formErr := ui.NewForm(ttyIn, ttyOut, selectField).Run(); formErr != nil {
 		return formErr
 	}
 
@@ -127,7 +126,7 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 	}
 	path := target.ConfigPath(home)
 	// 回显目标选择（huh 表单结束会清屏，保留交互上下文到终端输出）
-	printLine(out, ui.CheckRowOK(fmt.Sprintf(clientModelExportTargetResultFormat, target.Label()), ""))
+	ui.PrintLines(out, ui.CheckRowOK(fmt.Sprintf(clientModelExportTargetResultFormat, target.Label()), ""))
 	writeErr := ui.RunWithSpinner(ttyIn, ttyOut, fmt.Sprintf(clientModelExportWritingFormat, target.Label()), func() error {
 		return target.Write(path, host, cfg.APIKey, selected)
 	})
@@ -135,7 +134,7 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 		return writeErr
 	}
 
-	printLine(out, ui.SummaryPanel(
+	ui.PrintLines(out, ui.SummaryPanel(
 		fmt.Sprintf(clientModelExportDoneFormat, target.Label(), len(selected)),
 		clientModelExportConfigPathPrefix+path,
 		clientModelExportBackupHint,
@@ -155,30 +154,4 @@ func toTargetCost(c *api.ClientModelCost) *TargetCost {
 		CacheRead:  c.CacheRead,
 		CacheWrite: c.CacheWrite,
 	}
-}
-
-func printLine(out io.Writer, lines ...string) {
-	for _, line := range lines {
-		_, _ = fmt.Fprintln(out, line) //nolint:errcheck // best-effort stdout
-	}
-}
-
-func newForm(in io.Reader, out io.Writer, field huh.Field) *huh.Form {
-	return huh.NewForm(huh.NewGroup(field)).
-		WithInput(in).
-		WithOutput(out).
-		WithTheme(ui.HuhTheme()).
-		WithShowHelp(false)
-}
-
-// terminalIO 解析交互终端：stdin 是 TTY 直接用；否则打开 /dev/tty（curl|sh 场景）
-func terminalIO(in io.Reader) (io.Reader, io.Writer, func(), error) {
-	if file, ok := in.(*os.File); ok && term.IsTerminal(int(file.Fd())) {
-		return in, os.Stdout, func() {}, nil
-	}
-	tty, err := os.OpenFile(constant.ArisClientDevTTYPath, os.O_RDWR, 0)
-	if err != nil {
-		return nil, nil, nil, ierr.New(ierr.ErrValidation, constant.ClientModelExportNonInteractiveMessage)
-	}
-	return tty, tty, func() { _ = tty.Close() }, nil //nolint:errcheck // best-effort close
 }

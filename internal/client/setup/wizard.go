@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/charmbracelet/huh"
-	"golang.org/x/term"
 
 	"github.com/hcd233/aris-mass/internal/client/api"
 	clientconfig "github.com/hcd233/aris-mass/internal/client/config"
@@ -48,7 +47,7 @@ func RunInit(ctx context.Context, opts InitOptions) error {
 		out = os.Stdout
 	}
 
-	ttyIn, ttyOut, cleanup, err := terminalIO(in)
+	ttyIn, ttyOut, cleanup, err := ui.TerminalIO(in, constant.ArisClientInitNonInteractiveMessage)
 	if err != nil {
 		return err
 	}
@@ -94,7 +93,7 @@ func RunInit(ctx context.Context, opts InitOptions) error {
 		return err
 	}
 
-	printLine(out, "", ui.SummaryPanel(
+	ui.PrintLines(out, "", ui.SummaryPanel(
 		arisClientInitDone,
 		fmt.Sprintf(arisClientInitConfigFormat, paths.ConfigFile()),
 		arisClientNextHintModelExport,
@@ -108,7 +107,7 @@ func promptHost(in io.Reader, out io.Writer) (string, error) {
 		Title(arisClientInitHostPrompt).
 		Placeholder(arisClientInitHostPlaceholder).
 		Value(&host)
-	if err := newForm(in, out, field).Run(); err != nil {
+	if err := ui.NewForm(in, out, field).Run(); err != nil {
 		return "", err
 	}
 	return host, nil
@@ -129,7 +128,7 @@ func promptAPIKey(in io.Reader, out io.Writer, existing string) (string, error) 
 	if existing != "" {
 		input.Description(arisClientInitKeepAPIKeyHint)
 	}
-	if err := newForm(in, out, input).Run(); err != nil {
+	if err := ui.NewForm(in, out, input).Run(); err != nil {
 		return "", err
 	}
 	return key, nil
@@ -145,12 +144,12 @@ func checkHealthWithRetry(ctx context.Context, client *api.Client, ttyIn io.Read
 			return checkErr
 		})
 		if err == nil {
-			printLine(out, ui.CheckRowOK(host, fmt.Sprintf(constant.ArisClientReachableFormat, latency.Round(time.Millisecond))))
+			ui.PrintLines(out, ui.CheckRowOK(host, fmt.Sprintf(constant.ArisClientReachableFormat, latency.Round(time.Millisecond))))
 			return nil
 		}
-		printLine(out, ui.CheckRowFail(host, err.Error()))
+		ui.PrintLines(out, ui.CheckRowFail(host, err.Error()))
 		if attempt == arisClientInitMaxRetries-1 {
-			printLine(out, arisClientInitHostRetryHint)
+			ui.PrintLines(out, arisClientInitHostRetryHint)
 			return err
 		}
 		retry, confirmErr := confirm(ttyIn, ttyOut, arisClientInitRetryPrompt)
@@ -171,12 +170,12 @@ func checkAPIKeyWithRetry(ctx context.Context, client *api.Client, ttyIn io.Read
 			return client.CheckAPIKey(ctx)
 		})
 		if err == nil {
-			printLine(out, ui.CheckRowOK(arisClientInitAPIKeyTitle, ""))
+			ui.PrintLines(out, ui.CheckRowOK(arisClientInitAPIKeyTitle, ""))
 			return nil
 		}
-		printLine(out, ui.CheckRowFail(arisClientInitAPIKeyFailed, err.Error()))
+		ui.PrintLines(out, ui.CheckRowFail(arisClientInitAPIKeyFailed, err.Error()))
 		if attempt == arisClientInitMaxRetries-1 {
-			printLine(out, arisClientInitAPIKeyRetryHint)
+			ui.PrintLines(out, arisClientInitAPIKeyRetryHint)
 			return err
 		}
 		retry, confirmErr := confirm(ttyIn, ttyOut, arisClientInitAPIKeyRetryPrompt)
@@ -188,18 +187,6 @@ func checkAPIKeyWithRetry(ctx context.Context, client *api.Client, ttyIn io.Read
 		}
 	}
 	return nil
-}
-
-// terminalIO 解析交互终端：stdin 是 TTY 直接用；否则打开 /dev/tty（curl|sh 场景）
-func terminalIO(in io.Reader) (io.Reader, io.Writer, func(), error) {
-	if file, ok := in.(*os.File); ok && term.IsTerminal(int(file.Fd())) {
-		return in, os.Stdout, func() {}, nil
-	}
-	tty, err := os.OpenFile(constant.ArisClientDevTTYPath, os.O_RDWR, 0)
-	if err != nil {
-		return nil, nil, nil, ierr.New(ierr.ErrValidation, constant.ArisClientInitNonInteractiveMessage)
-	}
-	return tty, tty, func() { _ = tty.Close() }, nil //nolint:errcheck // best-effort close
 }
 
 // NormalizeHost 归一化服务器地址：去空白与尾部斜杠，要求 http(s):// 前缀
@@ -225,21 +212,7 @@ func ResolveAPIKey(input, existing string) string {
 }
 
 func printStep(out io.Writer, step int, title string) {
-	printLine(out, "", ui.StepHeader(step, arisClientInitSteps, title))
-}
-
-func printLine(out io.Writer, lines ...string) {
-	for _, line := range lines {
-		_, _ = fmt.Fprintln(out, line) //nolint:errcheck // best-effort stdout
-	}
-}
-
-func newForm(in io.Reader, out io.Writer, field huh.Field) *huh.Form {
-	return huh.NewForm(huh.NewGroup(field)).
-		WithInput(in).
-		WithOutput(out).
-		WithTheme(ui.HuhTheme()).
-		WithShowHelp(false)
+	ui.PrintLines(out, "", ui.StepHeader(step, arisClientInitSteps, title))
 }
 
 func confirm(in io.Reader, out io.Writer, title string) (bool, error) {
@@ -249,7 +222,7 @@ func confirm(in io.Reader, out io.Writer, title string) (bool, error) {
 		Affirmative(arisClientInitContinueLabel).
 		Negative(arisClientInitCancelLabel).
 		Value(&value)
-	if err := newForm(in, out, field).Run(); err != nil {
+	if err := ui.NewForm(in, out, field).Run(); err != nil {
 		return false, err
 	}
 	return value, nil
