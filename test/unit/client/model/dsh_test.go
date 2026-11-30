@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hcd233/aris-mass/internal/client/api"
+
 	"gopkg.in/yaml.v3"
 
 	"github.com/hcd233/aris-mass/internal/client/model"
@@ -328,7 +330,7 @@ func TestDSHWrite_FallsBackToDefaultLimits(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(patchPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	models := []model.TargetModel{{Alias: "bare", Capabilities: []string{"text"}}}
+	models := []api.ClientModel{{Alias: "bare", Capabilities: []string{"text"}}}
 	if err := (model.DSHTarget{}).Write(patchPath, "https://aris.example.com", "sk-test", models); err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +351,7 @@ func TestDSHWrite_TitleCasesModelDisplayName(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(patchPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	models := []model.TargetModel{
+	models := []api.ClientModel{
 		{Alias: "deepseek-v4.1-flash", Capabilities: []string{"text"}},
 		{Alias: "mimo-v2.6-pro", Capabilities: []string{"text"}},
 		{Alias: "gpt-4o", Capabilities: []string{"text"}},
@@ -392,7 +394,7 @@ func TestDSHWrite_RefreshesNameCopiedFromAlias(t *testing.T) {
             name: My Custom Name
 `
 	patchPath := writeTempFile(t, filepath.Join(home, ".dsh", "profiles", "desktop"), "cordis.patch.yml", patch)
-	models := []model.TargetModel{
+	models := []api.ClientModel{
 		{Alias: "mimo-v2.6-pro", Capabilities: []string{"text"}},
 		{Alias: "custom-model", Capabilities: []string{"text"}},
 	}

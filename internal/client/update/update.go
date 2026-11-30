@@ -85,7 +85,7 @@ func Run(ctx context.Context, opts Options) error {
 
 	var binary []byte
 	title := fmt.Sprintf(arisClientUpdateDownloadingFormat, latest)
-	err = ui.RunWithSpinner(in, out, title, func() error {
+	err = ui.RunWithSpinner(ctx, in, out, title, func(ctx context.Context) error {
 		archive, downloadErr := downloadAsset(ctx, base, hc)
 		if downloadErr != nil {
 			return downloadErr
@@ -100,11 +100,10 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 
-	installed, err := replaceSelf(targetPath, binary)
-	if err != nil {
+	if err := atomicfile.Write(targetPath, binary, constant.ArisClientUpdateBinaryMode); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, arisClientUpdateDoneFormat+"\n", opts.Current, latest, installed)
+	_, err = fmt.Fprintf(out, arisClientUpdateDoneFormat+"\n", opts.Current, latest, targetPath)
 	return err
 }
 
@@ -289,21 +288,6 @@ func extractBinary(archive []byte) ([]byte, error) {
 		return binary, nil
 	}
 	return nil, ierr.New(ierr.ErrValidation, arisClientUpdateArchiveMemberMessage)
-}
-
-// replaceSelf 用 binary 原子替换目标二进制；targetPath 为空时解析当前可执行文件
-func replaceSelf(targetPath string, binary []byte) (string, error) {
-	if targetPath == "" {
-		resolved, err := executable.Path()
-		if err != nil {
-			return "", err
-		}
-		targetPath = resolved
-	}
-	if err := atomicfile.Write(targetPath, binary, constant.ArisClientUpdateBinaryMode); err != nil {
-		return "", err
-	}
-	return targetPath, nil
 }
 
 // ensureWritableDir 预检目标目录可写：创建并删除一个临时探针文件，失败即提前返回。

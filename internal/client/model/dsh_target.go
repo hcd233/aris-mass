@@ -10,12 +10,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/samber/lo"
 	"gopkg.in/yaml.v3"
 
+	"github.com/hcd233/aris-mass/internal/client/api"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
@@ -48,7 +47,7 @@ func (DSHTarget) ConfigPath(home string) string {
 }
 
 // Write 把模型写进 llm-pi-ai 条目，并把 API Key 写进凭证文件的 refs 引用
-func (DSHTarget) Write(path, host, apiKey string, models []TargetModel) error {
+func (DSHTarget) Write(path, host, apiKey string, models []api.ClientModel) error {
 	if _, statErr := os.Stat(filepath.Dir(path)); statErr != nil {
 		return ierr.New(ierr.ErrValidation, clientModelExportDSHProfileMissing)
 	}
@@ -168,18 +167,11 @@ func spliceDSHEntry(content, block string) string {
 }
 
 // mergeDSHProvider 只覆盖本工具管理的字段，provider 上其余手改字段原样保留
-func mergeDSHProvider(entry *dshEntry, host string, models []TargetModel) {
+func mergeDSHProvider(entry *dshEntry, host string, models []api.ClientModel) {
 	if entry.Config == nil {
 		entry.Config = map[string]any{}
 	}
-	providers, _ := entry.Config[clientModelKeyProviders].(map[string]any)
-	if providers == nil {
-		providers = map[string]any{}
-	}
-	provider, _ := providers[clientModelDSHProviderID].(map[string]any)
-	if provider == nil {
-		provider = map[string]any{}
-	}
+	provider := childMap(childMap(entry.Config, clientModelKeyProviders), clientModelDSHProviderID)
 	if _, ok := provider[clientModelKeyDisplayName].(string); !ok {
 		provider[clientModelKeyDisplayName] = clientModelDSHProviderDisplayName
 	}
@@ -187,13 +179,11 @@ func mergeDSHProvider(entry *dshEntry, host string, models []TargetModel) {
 	provider[clientModelKeyAPIKeyEnv] = clientModelDSHCredentialRef
 	provider[clientModelKeyBaseURL] = host + constant.OpenAIProxyPrefix
 	provider[clientModelKeyModels] = mergeDSHModels(provider[clientModelKeyModels], models)
-	providers[clientModelDSHProviderID] = provider
-	entry.Config[clientModelKeyProviders] = providers
 }
 
 // mergeDSHModels 以服务端列表为准重排模型：同名条目保留手写字段（reasoningEfforts 等），
 // 只刷新服务端下发的规格；name 缺失或仍是上次写下的 alias 时按展示名刷新；未选中的条目被移除。
-func mergeDSHModels(existing any, models []TargetModel) []any {
+func mergeDSHModels(existing any, models []api.ClientModel) []any {
 	previous := map[string]map[string]any{}
 	rawModels, _ := existing.([]any)
 	for _, raw := range rawModels {
@@ -215,18 +205,9 @@ func mergeDSHModels(existing any, models []TargetModel) []any {
 		if specName, _ := spec[clientModelKeyName].(string); specName == "" || specName == m.Alias {
 			spec[clientModelKeyName] = dshModelDisplayName(m.Alias)
 		}
-		// 长度缺失时回落默认值：0 写进 DSH 会让 provider 拒绝加载整份配置
-		contextLen := m.ContextLength
-		if contextLen <= 0 {
-			contextLen = clientModelDefaultContext
-		}
-		maxTokens := m.MaxOutputTokens
-		if maxTokens <= 0 {
-			maxTokens = clientModelPiDefaultMaxTokens
-		}
-		spec[clientModelKeyContextWindow] = contextLen
-		spec[clientModelKeyMaxTokens] = maxTokens
-		spec[clientModelKeyInput] = dshInputModalities(m.Capabilities)
+		spec[clientModelKeyContextWindow] = positiveOr(m.ContextLength, clientModelDefaultContext)
+		spec[clientModelKeyMaxTokens] = positiveOr(m.MaxOutputTokens, clientModelPiDefaultMaxTokens)
+		spec[clientModelKeyInput] = piInputModalities(m.Capabilities)
 		// 服务端配置了档位才覆盖；未配置时保留手写的 reasoningEfforts
 		if len(m.ReasoningEfforts) > 0 {
 			spec[clientModelKeyReasoningEfforts] = dshReasoningEfforts(m.ReasoningEfforts)
@@ -265,29 +246,9 @@ func dshModelDisplayName(alias string) string {
 			words[i] = brand
 			continue
 		}
-		words[i] = capitalizeFirstLetter(word)
+		words[i] = upperFirst(word)
 	}
 	return strings.Join(words, clientModelDSHNameWordSep)
-}
-
-// capitalizeFirstLetter 首字符大写、其余原样；空词与多字节首字符都安全
-func capitalizeFirstLetter(word string) string {
-	first, size := utf8.DecodeRuneInString(word)
-	if size == 0 {
-		return word
-	}
-	return string(unicode.ToUpper(first)) + word[size:]
-}
-
-// dshInputModalities 与 Pi 同一套 schema：只保留 text/image，其余模态丢弃
-func dshInputModalities(capabilities []string) []string {
-	modalities := lo.Filter(capabilities, func(capability string, _ int) bool {
-		return slices.Contains(constant.ClientModelPiInputModalities, capability)
-	})
-	if len(modalities) == 0 {
-		return []string{enum.InputModalityText}
-	}
-	return modalities
 }
 
 // marshalDSHEntry 按 2 空格缩进序列化单条目（与 DSH profile 既有风格一致）
@@ -350,11 +311,7 @@ func upsertYAMLRef(content, ref, secret string) string {
 	for insertAt > refsAt+1 && lines[insertAt-1] == "" {
 		insertAt--
 	}
-	merged := make([]string, 0, len(lines)+1)
-	merged = append(merged, lines[:insertAt]...)
-	merged = append(merged, entry)
-	merged = append(merged, lines[insertAt:]...)
-	return strings.Join(merged, "\n") + "\n"
+	return strings.Join(slices.Insert(lines, insertAt, entry), "\n") + "\n"
 }
 
 // yamlScalar 凭证值按需加引号，避免 key 里的特殊字符改变 YAML 语义

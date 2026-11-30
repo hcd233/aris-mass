@@ -7,7 +7,7 @@ import (
 
 func sonicUnmarshal(data []byte, dst any) error {
 	if err := sonic.Unmarshal(data, dst); err != nil {
-		return ierr.Wrap(ierr.ErrDTOMarshal, err, "decode config file")
+		return ierr.Wrap(ierr.ErrDTOUnmarshal, err, "decode config file")
 	}
 	return nil
 }

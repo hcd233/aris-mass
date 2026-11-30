@@ -9,7 +9,6 @@ import (
 	"github.com/bytedance/sonic"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
-	"go.uber.org/zap"
 )
 
 //go:embed locales/*.json
@@ -87,5 +86,3 @@ func FromCtx(ctx context.Context) enum.Locale {
 	}
 	return enum.LocaleEN
 }
-
-var L = zap.L()

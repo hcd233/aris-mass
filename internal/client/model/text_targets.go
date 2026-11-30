@@ -1,22 +1,20 @@
 package model
 
 import (
+	"cmp"
 	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/hcd233/aris-mass/internal/client/api"
 	"github.com/hcd233/aris-mass/internal/common/constant"
+	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
 
 // ─── Claude Code ───
-
-// claudeSettings Claude Code settings.json（env 之外的键经 Raw 保留）
-type claudeSettings struct {
-	Raw map[string]any `json:"-"`
-}
-
-func (c *claudeSettings) UnmarshalJSON(data []byte) error { return sonicUnmarshal(data, &c.Raw) }
-func (c *claudeSettings) MarshalJSON() ([]byte, error)    { return sonicMarshal(c.Raw) }
 
 // ClaudeCodeTarget 写入 ~/.claude/settings.json 的 env 块
 type ClaudeCodeTarget struct{}
@@ -24,66 +22,40 @@ type ClaudeCodeTarget struct{}
 func (ClaudeCodeTarget) Key() string   { return clientModelTargetClaudeCode }
 func (ClaudeCodeTarget) Label() string { return clientModelLabelClaudeCode }
 func (ClaudeCodeTarget) ConfigPath(home string) string {
-	return filepathJoin(home, clientModelClaudeCodePath)
+	return filepath.Join(home, clientModelClaudeCodePath)
 }
 
 // Write merge ANTHROPIC_* env 到 settings.json；context ≥ 1M 的模型 alias 加 [1m] 后缀
-func (ClaudeCodeTarget) Write(path, host, apiKey string, models []TargetModel) error {
-	var cfg claudeSettings
-	if err := readJSONFile(path, &cfg); err != nil {
+func (ClaudeCodeTarget) Write(path, host, apiKey string, models []api.ClientModel) error {
+	cfg, err := readJSONObject(path)
+	if err != nil {
 		return err
 	}
-	if cfg.Raw == nil {
-		cfg.Raw = map[string]any{}
-	}
-	env, _ := cfg.Raw[clientModelKeyEnv].(map[string]any)
-	if env == nil {
-		env = map[string]any{}
-	}
+	env := childMap(cfg, clientModelKeyEnv)
 	// Claude Code 会在 base URL 后追加 /v1/messages，故用不带 /v1 的 ClaudeCodeBaseURLPrefix
 	env[claudeEnvBaseURL] = host + constant.ClaudeCodeBaseURLPrefix
 	env[claudeEnvAuthToken] = apiKey
+	// tier 按 context 由大到小依次分配：opus 最大，sonnet 次之，haiku 最小；模型不足时缺的 tier 不写
+	byContext := slices.Clone(models)
+	slices.SortStableFunc(byContext, func(a, b api.ClientModel) int { return cmp.Compare(b.ContextLength, a.ContextLength) })
 	for tier, key := range constant.ClaudeTierEnvKeys {
-		m := findBestModelForTier(models, tier)
-		if m == nil {
+		index := slices.Index(constant.ClaudeTierOrder, tier)
+		if index < 0 || index >= len(byContext) {
 			continue
 		}
+		m := byContext[index]
 		alias := m.Alias
 		if m.ContextLength >= clientModelOneMContext {
 			alias += clientModelClaudeOneMSuffix
 		}
 		env[key] = alias
 	}
-	cfg.Raw[clientModelKeyEnv] = env
 
-	data, err := sonicMarshal(&cfg)
+	data, err := sonicMarshal(cfg)
 	if err != nil {
 		return err
 	}
 	return backupAndWrite(path, data)
-}
-
-// findBestModelForTier 按 tier 语义挑选模型：opus 取 context 最大，sonnet 次之，haiku 最小。
-// 简化策略：按 contextLength 排序后取第 N 个（N 为 tier 序号），不足时返回 nil。
-func findBestModelForTier(models []TargetModel, tier string) *TargetModel {
-	sorted := make([]TargetModel, len(models))
-	copy(sorted, models)
-	for i := 1; i < len(sorted); i++ {
-		for j := i; j > 0 && sorted[j].ContextLength > sorted[j-1].ContextLength; j-- {
-			sorted[j], sorted[j-1] = sorted[j-1], sorted[j]
-		}
-	}
-	index := -1
-	for i, t := range constant.ClaudeTierOrder {
-		if t == tier {
-			index = i
-			break
-		}
-	}
-	if index < 0 || index >= len(sorted) {
-		return nil
-	}
-	return &sorted[index]
 }
 
 // ─── Codex ───
@@ -94,7 +66,7 @@ type CodexTarget struct{}
 func (CodexTarget) Key() string   { return clientModelTargetCodex }
 func (CodexTarget) Label() string { return clientModelLabelCodex }
 func (CodexTarget) ConfigPath(home string) string {
-	return filepathJoin(home, clientModelCodexPath)
+	return filepath.Join(home, clientModelCodexPath)
 }
 
 // tomlTableHeader 匹配任意 TOML 表头（含数组表与注释）
@@ -155,19 +127,17 @@ func tomlQuote(s string) string {
 }
 
 // Write 清理旧 provider/root 配置后写入新的 root 与 provider TOML 块
-func (CodexTarget) Write(path, host, apiKey string, models []TargetModel) error {
+func (CodexTarget) Write(path, host, apiKey string, models []api.ClientModel) error {
 	original, err := os.ReadFile(path) //nolint:gosec // path is a fixed config path from caller
 	if err != nil && !os.IsNotExist(err) {
-		return ierrWrapRead(path, err)
+		return ierr.Wrap(ierr.ErrInternal, err, "read config file")
 	}
 
 	model := ""
 	contextWindow := clientModelDefaultContext
 	if len(models) > 0 {
 		model = models[0].Alias
-		if models[0].ContextLength > 0 {
-			contextWindow = models[0].ContextLength
-		}
+		contextWindow = positiveOr(models[0].ContextLength, clientModelDefaultContext)
 	}
 
 	lines := splitLines(string(original))
@@ -177,7 +147,7 @@ func (CodexTarget) Write(path, host, apiKey string, models []TargetModel) error 
 	rootBlock := []string{
 		"model = " + tomlQuote(model),
 		"model_provider = " + tomlQuote(clientModelProviderID),
-		"model_context_window = " + itoa(contextWindow),
+		"model_context_window = " + strconv.Itoa(contextWindow),
 	}
 	providerBlock := []string{
 		`[model_providers.` + tomlQuote(clientModelProviderID) + `]`,
@@ -286,20 +256,18 @@ func cleanCodexConfig(lines []string) codexCleanResult {
 	return result
 }
 
-// codexMemoryModel 从原配置提取首个 root model 值作为 memories 模型缺省
 // tomlRootModelValue 匹配 root 层 model = 行（仅精确键 model）
 var tomlRootModelValue = regexp.MustCompile(`^\s*model\s*=`)
 
+// codexMemoryModel 从原配置提取首个 root model 值作为 memories 模型缺省
 func codexMemoryModel(lines []string) string {
 	for _, line := range lines {
-		if tomlRootModelValue.MatchString(line) {
-			parts := strings.SplitN(line, "=", 2)
-			if len(parts) == 2 {
-				v := strings.Trim(strings.TrimSpace(parts[1]), `"`)
-				if v != "" {
-					return v
-				}
-			}
+		if !tomlRootModelValue.MatchString(line) {
+			continue
+		}
+		_, value, _ := strings.Cut(line, "=")
+		if v := strings.Trim(strings.TrimSpace(value), `"`); v != "" {
+			return v
 		}
 	}
 	return clientModelDefaultMemoryModel
@@ -311,4 +279,13 @@ func trimTrailingBlank(lines []string) []string {
 		lines = lines[:len(lines)-1]
 	}
 	return lines
+}
+
+// splitLines 按行拆分（容忍 \r\n）
+func splitLines(s string) []string {
+	s = strings.ReplaceAll(s, clientModelCRLF, clientModelLF)
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, "\n")
 }

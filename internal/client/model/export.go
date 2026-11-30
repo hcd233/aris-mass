@@ -1,4 +1,3 @@
-// Package model 实现 aris model export 交互式导出。
 package model
 
 import (
@@ -10,7 +9,6 @@ import (
 
 	"github.com/charmbracelet/huh"
 	"github.com/samber/lo"
-	"golang.org/x/term"
 
 	"github.com/hcd233/aris-mass/internal/client/api"
 	clientconfig "github.com/hcd233/aris-mass/internal/client/config"
@@ -42,32 +40,33 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 		return pathErr
 	}
 	store := clientconfig.NewStore(paths)
-	cfg, loadErr := store.Load(ctx) //nolint:errcheck // 读不到按未初始化处理
+	// 读不到或缺字段都按未初始化处理
+	cfg, loadErr := store.Load(ctx)
 	if loadErr != nil || cfg.Host == "" || cfg.APIKey == "" {
 		return ierr.New(ierr.ErrValidation, clientModelExportNeedInitMessage)
 	}
 	host := cfg.Host
 
-	ttyIn, ttyOut, cleanup, ttyErr := terminalIO(in)
+	ttyIn, ttyOut, cleanup, ttyErr := ui.TerminalIO(in, constant.ClientModelExportNonInteractiveMessage)
 	if ttyErr != nil {
 		return ttyErr
 	}
 	defer cleanup()
 
 	var models []api.ClientModel
-	fetchErr2 := ui.RunWithSpinner(ttyIn, ttyOut, clientModelExportFetchingMessage, func() error {
+	spinErr := ui.RunWithSpinner(ctx, ttyIn, ttyOut, clientModelExportFetchingMessage, func(ctx context.Context) error {
 		var fetchErr error
 		models, fetchErr = api.New(host, cfg.APIKey, opts.HTTPClient).ListModels(ctx)
 		return fetchErr
 	})
-	if fetchErr2 != nil {
-		return fetchErr2
+	if spinErr != nil {
+		return spinErr
 	}
 	if len(models) == 0 {
 		return ierr.New(ierr.ErrValidation, clientModelExportEmptyModelsMessage)
 	}
 	// 回显拉取结果（spinner 结束会清屏，保留上下文到终端输出）
-	printLine(out, ui.CheckRowOK(fmt.Sprintf(clientModelExportFetchDoneFormat, len(models)), ""))
+	ui.PrintLines(out, ui.CheckRowOK(fmt.Sprintf(clientModelExportFetchDoneFormat, len(models)), ""))
 
 	options := lo.Map(models, func(m api.ClientModel, _ int) huh.Option[string] {
 		label := fmt.Sprintf(clientModelExportOptionFormat, m.Alias, m.UpstreamModel, m.ContextLength, m.MaxOutputTokens)
@@ -84,26 +83,16 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 			return nil
 		}).
 		Value(&selectedAliases)
-	if formErr := newForm(ttyIn, ttyOut, field).Run(); formErr != nil {
+	if formErr := ui.NewForm(ttyIn, ttyOut, field).Run(); formErr != nil {
 		return formErr
 	}
 	selectedIdx := lo.SliceToMap(selectedAliases, func(alias string) (string, bool) { return alias, true })
 
-	selected := lo.FilterMap(models, func(m api.ClientModel, _ int) (TargetModel, bool) {
-		return TargetModel{
-			Alias:            m.Alias,
-			UpstreamModel:    m.UpstreamModel,
-			ContextLength:    m.ContextLength,
-			MaxOutputTokens:  m.MaxOutputTokens,
-			Capabilities:     m.Capabilities,
-			ReasoningEfforts: m.ReasoningEfforts,
-			Cost:             toTargetCost(m.Cost),
-		}, selectedIdx[m.Alias]
-	})
+	selected := lo.Filter(models, func(m api.ClientModel, _ int) bool { return selectedIdx[m.Alias] })
 	// 回显选中模型（huh 表单结束会清屏，保留交互上下文到终端输出）
-	printLine(out, ui.SectionTitle(clientModelExportSelectedTitle))
+	ui.PrintLines(out, ui.SectionTitle(clientModelExportSelectedTitle))
 	for _, m := range selected {
-		printLine(out, fmt.Sprintf(clientModelExportSelectedFormat, m.Alias))
+		ui.PrintLines(out, fmt.Sprintf(clientModelExportSelectedFormat, m.Alias))
 	}
 
 	targets := Targets()
@@ -115,7 +104,7 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 		Title(clientModelExportSelectTargetTitle).
 		Options(targetOptions...).
 		Value(&targetKey)
-	if formErr := newForm(ttyIn, ttyOut, selectField).Run(); formErr != nil {
+	if formErr := ui.NewForm(ttyIn, ttyOut, selectField).Run(); formErr != nil {
 		return formErr
 	}
 
@@ -127,58 +116,18 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 	}
 	path := target.ConfigPath(home)
 	// 回显目标选择（huh 表单结束会清屏，保留交互上下文到终端输出）
-	printLine(out, ui.CheckRowOK(fmt.Sprintf(clientModelExportTargetResultFormat, target.Label()), ""))
-	writeErr := ui.RunWithSpinner(ttyIn, ttyOut, fmt.Sprintf(clientModelExportWritingFormat, target.Label()), func() error {
+	ui.PrintLines(out, ui.CheckRowOK(fmt.Sprintf(clientModelExportTargetResultFormat, target.Label()), ""))
+	writeErr := ui.RunWithSpinner(ctx, ttyIn, ttyOut, fmt.Sprintf(clientModelExportWritingFormat, target.Label()), func(context.Context) error {
 		return target.Write(path, host, cfg.APIKey, selected)
 	})
 	if writeErr != nil {
 		return writeErr
 	}
 
-	printLine(out, ui.SummaryPanel(
+	ui.PrintLines(out, ui.SummaryPanel(
 		fmt.Sprintf(clientModelExportDoneFormat, target.Label(), len(selected)),
 		clientModelExportConfigPathPrefix+path,
 		clientModelExportBackupHint,
 	))
 	return nil
-}
-
-// toTargetCost 服务端基础档单价 → 写入目标单价；未计价（nil）保持 nil，
-// 由各目标决定是省略成本字段（OpenCode）还是回落零值（Pi 要求 cost 元数据）。
-func toTargetCost(c *api.ClientModelCost) *TargetCost {
-	if c == nil {
-		return nil
-	}
-	return &TargetCost{
-		Input:      c.Input,
-		Output:     c.Output,
-		CacheRead:  c.CacheRead,
-		CacheWrite: c.CacheWrite,
-	}
-}
-
-func printLine(out io.Writer, lines ...string) {
-	for _, line := range lines {
-		_, _ = fmt.Fprintln(out, line) //nolint:errcheck // best-effort stdout
-	}
-}
-
-func newForm(in io.Reader, out io.Writer, field huh.Field) *huh.Form {
-	return huh.NewForm(huh.NewGroup(field)).
-		WithInput(in).
-		WithOutput(out).
-		WithTheme(ui.HuhTheme()).
-		WithShowHelp(false)
-}
-
-// terminalIO 解析交互终端：stdin 是 TTY 直接用；否则打开 /dev/tty（curl|sh 场景）
-func terminalIO(in io.Reader) (io.Reader, io.Writer, func(), error) {
-	if file, ok := in.(*os.File); ok && term.IsTerminal(int(file.Fd())) {
-		return in, os.Stdout, func() {}, nil
-	}
-	tty, err := os.OpenFile(constant.ArisClientDevTTYPath, os.O_RDWR, 0)
-	if err != nil {
-		return nil, nil, nil, ierr.New(ierr.ErrValidation, constant.ClientModelExportNonInteractiveMessage)
-	}
-	return tty, tty, func() { _ = tty.Close() }, nil //nolint:errcheck // best-effort close
 }

@@ -5,28 +5,10 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/hcd233/aris-mass/internal/client/api"
 	"github.com/hcd233/aris-mass/internal/client/atomicfile"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
-
-// TargetModel 写入目标的统一模型描述
-type TargetModel struct {
-	Alias            string
-	UpstreamModel    string
-	ContextLength    int
-	MaxOutputTokens  int
-	Capabilities     []string
-	ReasoningEfforts []string    // 支持的推理强度档位（枚举序）；空表示服务端未配置
-	Cost             *TargetCost // 基础档单价（USD/1M tokens）；nil 表示服务端未计价
-}
-
-// TargetCost 模型基础档单价（USD/1M tokens）
-type TargetCost struct {
-	Input      float64
-	Output     float64
-	CacheRead  float64
-	CacheWrite float64
-}
 
 // Target 单个 agent harness 配置写入器
 type Target interface {
@@ -37,7 +19,7 @@ type Target interface {
 	// ConfigPath 默认配置路径（home 注入便于测试）
 	ConfigPath(home string) string
 	// Write 将模型配置写入 path；已存在时先备份 .bak 再原子替换
-	Write(path string, host, apiKey string, models []TargetModel) error
+	Write(path string, host, apiKey string, models []api.ClientModel) error
 }
 
 // Targets 返回全部支持的写入器，顺序即交互展示顺序
@@ -65,20 +47,43 @@ func backupAndWrite(path string, data []byte) error {
 	return atomicfile.Write(path, data, 0o600)
 }
 
-// readJSONFile 读取 JSON 文件到 dst；文件不存在时不报错（dst 保持零值）
-func readJSONFile(path string, dst any) error {
+// readJSONObject 读取 JSON 对象配置；文件不存在、为空或为 null 时返回空对象。
+// 未知字段原样留在 map 里，写回时不丢用户配置。
+func readJSONObject(path string) (map[string]any, error) {
+	obj := map[string]any{}
 	data, err := os.ReadFile(path) //nolint:gosec // path 由调用方传入固定配置路径
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil
+			return obj, nil
 		}
-		return ierr.Wrap(ierr.ErrInternal, err, "read config file")
+		return nil, ierr.Wrap(ierr.ErrInternal, err, "read config file")
 	}
 	if len(data) == 0 {
-		return nil
+		return obj, nil
 	}
-	if err := sonicUnmarshal(data, dst); err != nil {
-		return err
+	if err := sonicUnmarshal(data, &obj); err != nil {
+		return nil, err
 	}
-	return nil
+	if obj == nil {
+		obj = map[string]any{}
+	}
+	return obj, nil
+}
+
+// childMap 返回 parent[key] 下的对象；缺失或类型不符时新建并挂回 parent
+func childMap(parent map[string]any, key string) map[string]any {
+	child, ok := parent[key].(map[string]any)
+	if !ok {
+		child = map[string]any{}
+		parent[key] = child
+	}
+	return child
+}
+
+// positiveOr 服务端未下发（<=0）的长度回落到目标默认值：0 写进目标配置会被拒绝加载
+func positiveOr(value, fallback int) int {
+	if value <= 0 {
+		return fallback
+	}
+	return value
 }
