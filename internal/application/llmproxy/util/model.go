@@ -5,6 +5,7 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/hcd233/aris-mass/internal/common/enum"
+	commonutil "github.com/hcd233/aris-mass/internal/common/util"
 	"github.com/hcd233/aris-mass/internal/dto"
 	"github.com/hcd233/aris-mass/internal/logger"
 	"go.uber.org/zap"
@@ -12,7 +13,7 @@ import (
 
 // MarshalOpenAIChatCompletionBodyForModel 使用上游模型名序列化 ChatCompletion 请求体，且不修改原请求。
 //
-// 使用 MarshalUpstreamBody 保证字节稳定（map key 字典序），守护上游 prompt cache 命中。
+// 使用 commonutil.MarshalSortedJSON 保证字节稳定（map key 字典序），守护上游 prompt cache 命中。
 func MarshalOpenAIChatCompletionBodyForModel(req *dto.OpenAIChatCompletionReq, modelName string) []byte {
 	body := *req
 	body.Model = modelName
@@ -31,7 +32,7 @@ func MarshalOpenAIChatCompletionBodyForModel(req *dto.OpenAIChatCompletionReq, m
 		}
 	}
 
-	return lo.Must1(MarshalUpstreamBody(&body))
+	return lo.Must1(commonutil.MarshalSortedJSON(&body))
 }
 
 // normalizeMessagesForUpstream 将请求消息中的角色标准化为上游兼容格式。
@@ -66,7 +67,7 @@ func MarshalOpenAIResponseBodyForModel(req *dto.OpenAICreateResponseReq, modelNa
 		})
 		body.Input = &input
 	}
-	return lo.Must1(MarshalUpstreamBody(&body))
+	return lo.Must1(commonutil.MarshalSortedJSON(&body))
 }
 
 func normalizeResponseInputItemForUpstream(item *dto.ResponseInputItem) *dto.ResponseInputItem {
@@ -89,27 +90,27 @@ func normalizeResponseInputItemForUpstream(item *dto.ResponseInputItem) *dto.Res
 func MarshalOpenAIDecisionBodyForModel(req *dto.OpenAICreateDecisionReq, modelName string) []byte {
 	body := *req
 	body.Model = modelName
-	return lo.Must1(MarshalUpstreamBody(&body))
+	return lo.Must1(commonutil.MarshalSortedJSON(&body))
 }
 
 // MarshalAnthropicMessageBodyForModel 使用上游模型名序列化 Anthropic Message 请求体，且不修改原请求。
 func MarshalAnthropicMessageBodyForModel(req *dto.AnthropicCreateMessageReq, modelName string) []byte {
 	body := *req
 	body.Model = modelName
-	return lo.Must1(MarshalUpstreamBody(&body))
+	return lo.Must1(commonutil.MarshalSortedJSON(&body))
 }
 
 // MarshalAnthropicCountTokensBodyForModel 使用上游模型名序列化 Anthropic CountTokens 请求体，且不修改原请求。
 func MarshalAnthropicCountTokensBodyForModel(req *dto.AnthropicCountTokensReq, modelName string) []byte {
 	body := *req
 	body.Model = modelName
-	return lo.Must1(MarshalUpstreamBody(&body))
+	return lo.Must1(commonutil.MarshalSortedJSON(&body))
 }
 
 // ReplaceModelInBody 替换 raw JSON body 中的 model 字段。
 // 仅用于未持有 typed DTO 的上游响应体；请求体请优先使用上面的 typed marshal helper。
 //
-// 使用 MarshalUpstreamBody 保证 map[string]any 输出 key 顺序稳定，避免下游再次序列化时漂移。
+// 使用 commonutil.MarshalSortedJSON 保证 map[string]any 输出 key 顺序稳定，避免下游再次序列化时漂移。
 func ReplaceModelInBody(body []byte, modelName string) []byte {
 	var bodyMap map[string]any
 	if err := sonic.Unmarshal(body, &bodyMap); err != nil {
@@ -117,12 +118,12 @@ func ReplaceModelInBody(body []byte, modelName string) []byte {
 		return body
 	}
 	bodyMap["model"] = modelName
-	return lo.Must1(MarshalUpstreamBody(bodyMap))
+	return lo.Must1(commonutil.MarshalSortedJSON(bodyMap))
 }
 
 // ReplaceModelInSSEData 替换 Anthropic SSE data 中的 model 字段（包括嵌套的 message.model）
 //
-// 使用 MarshalUpstreamBody 保证 map key 顺序稳定。
+// 使用 commonutil.MarshalSortedJSON 保证 map key 顺序稳定。
 func ReplaceModelInSSEData(data []byte, modelName string) []byte {
 	var dataMap map[string]any
 	if err := sonic.Unmarshal(data, &dataMap); err != nil {
@@ -139,7 +140,7 @@ func ReplaceModelInSSEData(data []byte, modelName string) []byte {
 	if _, hasModel := dataMap["model"]; hasModel {
 		dataMap["model"] = modelName
 	}
-	return lo.Must1(MarshalUpstreamBody(dataMap))
+	return lo.Must1(commonutil.MarshalSortedJSON(dataMap))
 }
 
 // MarshalRawOpenAIChatCompletionBodyForModel 使用上游模型名序列化原始 ChatCompletion 请求体，保留未知字段。
@@ -153,5 +154,5 @@ func MarshalRawOpenAIChatCompletionBodyForModel(raw []byte, modelName string) []
 		return raw
 	}
 	bodyMap["model"] = modelName
-	return lo.Must1(MarshalUpstreamBody(bodyMap))
+	return lo.Must1(commonutil.MarshalSortedJSON(bodyMap))
 }

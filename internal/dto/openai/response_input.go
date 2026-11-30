@@ -7,6 +7,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
+	commonutil "github.com/hcd233/aris-mass/internal/common/util"
 	"github.com/hcd233/aris-mass/internal/dto/schema"
 )
 
@@ -98,9 +99,9 @@ func (c *ResponseInputMessageContent) UnmarshalJSON(data []byte) error {
 // MarshalJSON Parts 优先，否则字符串
 func (c ResponseInputMessageContent) MarshalJSON() ([]byte, error) {
 	if len(c.Parts) > 0 {
-		return sonic.Marshal(c.Parts)
+		return commonutil.MarshalSortedJSON(c.Parts)
 	}
-	return sonic.Marshal(c.Text)
+	return commonutil.MarshalSortedJSON(c.Text)
 }
 
 // Schema 声明为 string 或 ResponseInputContent 数组
@@ -323,13 +324,13 @@ func (a *ResponseFileSearchResultAttribute) UnmarshalJSON(data []byte) error {
 // MarshalJSON 按优先级输出
 func (a ResponseFileSearchResultAttribute) MarshalJSON() ([]byte, error) {
 	if a.StringValue != nil {
-		return sonic.Marshal(*a.StringValue)
+		return commonutil.MarshalSortedJSON(*a.StringValue)
 	}
 	if a.NumberValue != nil {
-		return sonic.Marshal(*a.NumberValue)
+		return commonutil.MarshalSortedJSON(*a.NumberValue)
 	}
 	if a.BoolValue != nil {
-		return sonic.Marshal(*a.BoolValue)
+		return commonutil.MarshalSortedJSON(*a.BoolValue)
 	}
 	return []byte(constant.NullJSONLiteral), nil
 }
@@ -367,9 +368,9 @@ func (c *ResponseFunctionCallOutputContent) UnmarshalJSON(data []byte) error {
 // MarshalJSON Parts 优先
 func (c ResponseFunctionCallOutputContent) MarshalJSON() ([]byte, error) {
 	if len(c.Parts) > 0 {
-		return sonic.Marshal(c.Parts)
+		return commonutil.MarshalSortedJSON(c.Parts)
 	}
-	return sonic.Marshal(c.Text)
+	return commonutil.MarshalSortedJSON(c.Text)
 }
 
 // Schema 接受字符串或 ResponseInputContent 数组
@@ -589,13 +590,13 @@ func (o *ResponseInputItemOutput) UnmarshalJSON(data []byte) error {
 func (o ResponseInputItemOutput) MarshalJSON() ([]byte, error) {
 	switch {
 	case o.Screenshot != nil:
-		return sonic.Marshal(o.Screenshot)
+		return commonutil.MarshalSortedJSON(o.Screenshot)
 	case o.FunctionOutput != nil:
-		return sonic.Marshal(o.FunctionOutput)
+		return commonutil.MarshalSortedJSON(o.FunctionOutput)
 	case o.ShellOutputs != nil:
-		return sonic.Marshal(o.ShellOutputs)
+		return commonutil.MarshalSortedJSON(o.ShellOutputs)
 	default:
-		return sonic.Marshal(o.Text)
+		return commonutil.MarshalSortedJSON(o.Text)
 	}
 }
 
@@ -631,9 +632,9 @@ func (r *ResponseInput) UnmarshalJSON(data []byte) error {
 // MarshalJSON Items 优先，否则输出字符串
 func (r ResponseInput) MarshalJSON() ([]byte, error) {
 	if r.Items != nil {
-		return sonic.Marshal(r.Items)
+		return commonutil.MarshalSortedJSON(r.Items)
 	}
-	return sonic.Marshal(r.Text)
+	return commonutil.MarshalSortedJSON(r.Text)
 }
 
 // Schema string 或 ResponseInputItem 数组

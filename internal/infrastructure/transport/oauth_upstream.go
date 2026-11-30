@@ -12,6 +12,7 @@ import (
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
+	commonutil "github.com/hcd233/aris-mass/internal/common/util"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/vo"
 	"github.com/hcd233/aris-mass/internal/dto"
 )
@@ -78,7 +79,7 @@ func transformAnthropicOAuthBody(body []byte, ep vo.UpstreamEndpoint) ([]byte, e
 	}
 	userID := buildClaudeMetadataUserID(ep.OAuthAccountID, firstUserText(req.Messages))
 	req.Metadata.UserID = &userID
-	return sonic.Marshal(&req)
+	return commonutil.MarshalSortedJSON(&req)
 }
 
 // prependClaudeIdentityBlock 在 system 首位插入 Claude Code 身份块。
@@ -219,5 +220,5 @@ func transformCodexOAuthBody(body []byte) ([]byte, error) {
 	if req.Reasoning != nil && !slices.Contains(req.Include, constant.OAuthCodexReasoningEncryptedInclude) {
 		req.Include = append(req.Include, constant.OAuthCodexReasoningEncryptedInclude)
 	}
-	return sonic.Marshal(&req)
+	return commonutil.MarshalSortedJSON(&req)
 }

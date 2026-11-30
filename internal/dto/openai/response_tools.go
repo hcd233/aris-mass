@@ -7,6 +7,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
+	commonutil "github.com/hcd233/aris-mass/internal/common/util"
 	"github.com/hcd233/aris-mass/internal/dto/schema"
 )
 
@@ -69,15 +70,15 @@ func (v *ResponseFileSearchFilterValue) UnmarshalJSON(data []byte) error {
 func (v ResponseFileSearchFilterValue) MarshalJSON() ([]byte, error) {
 	switch {
 	case v.StringValue != nil:
-		return sonic.Marshal(*v.StringValue)
+		return commonutil.MarshalSortedJSON(*v.StringValue)
 	case v.NumberValue != nil:
-		return sonic.Marshal(*v.NumberValue)
+		return commonutil.MarshalSortedJSON(*v.NumberValue)
 	case v.BoolValue != nil:
-		return sonic.Marshal(*v.BoolValue)
+		return commonutil.MarshalSortedJSON(*v.BoolValue)
 	case v.Strings != nil:
-		return sonic.Marshal(v.Strings)
+		return commonutil.MarshalSortedJSON(v.Strings)
 	case v.Numbers != nil:
-		return sonic.Marshal(v.Numbers)
+		return commonutil.MarshalSortedJSON(v.Numbers)
 	}
 	return []byte(constant.NullJSONLiteral), nil
 }
@@ -143,9 +144,9 @@ func (a *ResponseMcpAllowedTools) UnmarshalJSON(data []byte) error {
 // MarshalJSON 按分支输出
 func (a ResponseMcpAllowedTools) MarshalJSON() ([]byte, error) {
 	if a.Filter != nil {
-		return sonic.Marshal(a.Filter)
+		return commonutil.MarshalSortedJSON(a.Filter)
 	}
-	return sonic.Marshal(a.Names)
+	return commonutil.MarshalSortedJSON(a.Names)
 }
 
 // Schema 接受数组或对象
@@ -185,9 +186,9 @@ func (r *ResponseMcpRequireApproval) UnmarshalJSON(data []byte) error {
 // MarshalJSON 按分支输出
 func (r ResponseMcpRequireApproval) MarshalJSON() ([]byte, error) {
 	if r.Filter != nil {
-		return sonic.Marshal(r.Filter)
+		return commonutil.MarshalSortedJSON(r.Filter)
 	}
-	return sonic.Marshal(r.Mode)
+	return commonutil.MarshalSortedJSON(r.Mode)
 }
 
 // Schema 接受字符串或对象
@@ -229,9 +230,9 @@ func (c *ResponseCodeInterpreterContainer) UnmarshalJSON(data []byte) error {
 // MarshalJSON 按分支输出
 func (c ResponseCodeInterpreterContainer) MarshalJSON() ([]byte, error) {
 	if c.Auto != nil {
-		return sonic.Marshal(c.Auto)
+		return commonutil.MarshalSortedJSON(c.Auto)
 	}
-	return sonic.Marshal(c.ID)
+	return commonutil.MarshalSortedJSON(c.ID)
 }
 
 // Schema 字符串或对象
@@ -503,35 +504,35 @@ func (t *ResponseTool) UnmarshalJSON(data []byte) error {
 func (t ResponseTool) MarshalJSON() ([]byte, error) {
 	switch {
 	case t.Function != nil:
-		return sonic.Marshal(t.Function)
+		return commonutil.MarshalSortedJSON(t.Function)
 	case t.FileSearch != nil:
-		return sonic.Marshal(t.FileSearch)
+		return commonutil.MarshalSortedJSON(t.FileSearch)
 	case t.Computer != nil:
-		return sonic.Marshal(t.Computer)
+		return commonutil.MarshalSortedJSON(t.Computer)
 	case t.ComputerUsePreview != nil:
-		return sonic.Marshal(t.ComputerUsePreview)
+		return commonutil.MarshalSortedJSON(t.ComputerUsePreview)
 	case t.WebSearch != nil:
-		return sonic.Marshal(t.WebSearch)
+		return commonutil.MarshalSortedJSON(t.WebSearch)
 	case t.Mcp != nil:
-		return sonic.Marshal(t.Mcp)
+		return commonutil.MarshalSortedJSON(t.Mcp)
 	case t.CodeInterpreter != nil:
-		return sonic.Marshal(t.CodeInterpreter)
+		return commonutil.MarshalSortedJSON(t.CodeInterpreter)
 	case t.ImageGeneration != nil:
-		return sonic.Marshal(t.ImageGeneration)
+		return commonutil.MarshalSortedJSON(t.ImageGeneration)
 	case t.LocalShell != nil:
-		return sonic.Marshal(t.LocalShell)
+		return commonutil.MarshalSortedJSON(t.LocalShell)
 	case t.Shell != nil:
-		return sonic.Marshal(t.Shell)
+		return commonutil.MarshalSortedJSON(t.Shell)
 	case t.Custom != nil:
-		return sonic.Marshal(t.Custom)
+		return commonutil.MarshalSortedJSON(t.Custom)
 	case t.Namespace != nil:
-		return sonic.Marshal(t.Namespace)
+		return commonutil.MarshalSortedJSON(t.Namespace)
 	case t.ToolSearch != nil:
-		return sonic.Marshal(t.ToolSearch)
+		return commonutil.MarshalSortedJSON(t.ToolSearch)
 	case t.WebSearchPreview != nil:
-		return sonic.Marshal(t.WebSearchPreview)
+		return commonutil.MarshalSortedJSON(t.WebSearchPreview)
 	case t.ApplyPatch != nil:
-		return sonic.Marshal(t.ApplyPatch)
+		return commonutil.MarshalSortedJSON(t.ApplyPatch)
 	}
 	return []byte(constant.NullJSONLiteral), nil
 }
@@ -584,9 +585,9 @@ func (t *ResponseToolChoiceParam) UnmarshalJSON(data []byte) error {
 // MarshalJSON 按分支输出
 func (t ResponseToolChoiceParam) MarshalJSON() ([]byte, error) {
 	if t.Object != nil {
-		return sonic.Marshal(t.Object)
+		return commonutil.MarshalSortedJSON(t.Object)
 	}
-	return sonic.Marshal(t.Mode)
+	return commonutil.MarshalSortedJSON(t.Mode)
 }
 
 // Schema 字符串或对象

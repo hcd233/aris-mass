@@ -7,6 +7,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
+	commonutil "github.com/hcd233/aris-mass/internal/common/util"
 	"github.com/hcd233/aris-mass/internal/dto/schema"
 )
 
@@ -77,10 +78,10 @@ func (p *ResponsePromptVariable) UnmarshalJSON(data []byte) error {
 // MarshalJSON 按分支输出
 func (p ResponsePromptVariable) MarshalJSON() ([]byte, error) {
 	if p.Content != nil {
-		return sonic.Marshal(p.Content)
+		return commonutil.MarshalSortedJSON(p.Content)
 	}
 	if p.StringValue != nil {
-		return sonic.Marshal(*p.StringValue)
+		return commonutil.MarshalSortedJSON(*p.StringValue)
 	}
 	return []byte(constant.NullJSONLiteral), nil
 }
@@ -130,9 +131,9 @@ func (c *ResponseConversationParam) UnmarshalJSON(data []byte) error {
 // MarshalJSON 按分支输出
 func (c ResponseConversationParam) MarshalJSON() ([]byte, error) {
 	if c.Param != nil {
-		return sonic.Marshal(c.Param)
+		return commonutil.MarshalSortedJSON(c.Param)
 	}
-	return sonic.Marshal(c.ID)
+	return commonutil.MarshalSortedJSON(c.ID)
 }
 
 // Schema 字符串或 { id }

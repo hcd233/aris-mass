@@ -121,3 +121,35 @@ func TestCodexOAuthWithoutReasoningKeepsIncludeAbsent(t *testing.T) {
 		t.Fatalf("include must stay absent without reasoning, got %#v", gotBody["include"])
 	}
 }
+
+// TestCodexOAuthUpstreamBodyStable 回归：OAuth body 改写后重序列化必须字节稳定，
+// 否则 tools.parameters.properties 顺序随机，上游 prompt cache 永远 miss。
+func TestCodexOAuthUpstreamBodyStable(t *testing.T) {
+	t.Parallel()
+
+	var bodies []string
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body) //nolint:errcheck // 测试辅助读取
+		bodies = append(bodies, string(raw))
+		w.Header().Set("Content-Type", constant.HTTPContentTypeEventStream)
+		_, _ = w.Write([]byte("data: {\"type\":\"response.completed\"}\n\n"))
+	}))
+	defer mock.Close()
+
+	proxy := transport.NewOpenAIProxy(inflight.NewTracker(), transport.NewEndpointGuard(nil))
+	ep := vo.NewUpstreamEndpointFromCredential("gpt-5-codex", "codex-token-1", mock.URL, enum.EndpointAuthOAuthOpenAI, "acc-1", "oauth:9")
+	body := []byte(`{"model":"gpt-5-codex","input":"hi","tools":[{"type":"function","name":"shell","parameters":{"type":"object","properties":{"command":{"type":"string"},"workdir":{"type":"string"},"timeout_ms":{"type":"number"},"justification":{"type":"string"},"sandbox":{"type":"boolean"}}}}]}`)
+	for range 20 {
+		stream, err := proxy.OpenCreateResponseStream(t.Context(), ep, body)
+		if err != nil {
+			t.Fatalf("open response stream: %v", err)
+		}
+		_, _ = io.Copy(io.Discard, stream) //nolint:errcheck // 读尽以便服务端记录完成
+		_ = stream.Close()                 //nolint:errcheck // 测试辅助关闭
+	}
+	for i, got := range bodies {
+		if got != bodies[0] {
+			t.Fatalf("upstream body #%d drifted\nfirst: %s\ngot:   %s", i, bodies[0], got)
+		}
+	}
+}
