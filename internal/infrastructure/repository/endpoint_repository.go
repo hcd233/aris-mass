@@ -463,12 +463,13 @@ func (r *endpointReadRepository) loadModelDetails(ctx context.Context, userID ui
 	uniq := lo.UniqBy(models, func(m *dbmodel.Model) string { return m.Alias })
 	out := lo.Map(uniq, func(m *dbmodel.Model, _ int) *llmproxy.ModelDetailProjection {
 		return &llmproxy.ModelDetailProjection{
-			Alias:           m.Alias,
-			UpstreamModel:   m.UpstreamModel,
-			ContextLength:   m.ContextLength,
-			MaxOutputTokens: m.MaxOutputTokens,
-			Capabilities:    m.Capabilities,
-			Pricing:         pricingFromDB(m.ID, m.PricingRules, m.PricingCurrency),
+			Alias:            m.Alias,
+			UpstreamModel:    m.UpstreamModel,
+			ContextLength:    m.ContextLength,
+			MaxOutputTokens:  m.MaxOutputTokens,
+			Capabilities:     m.Capabilities,
+			ReasoningEfforts: m.ReasoningEfforts,
+			Pricing:          pricingFromDB(m.ID, m.PricingRules, m.PricingCurrency),
 		}
 	})
 	if len(out) == 0 {

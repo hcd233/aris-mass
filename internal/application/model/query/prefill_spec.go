@@ -28,7 +28,7 @@ func NewPrefillSpecHandler(provider port.ModelSpecProvider) port.PrefillSpecHand
 }
 
 // Handle 按 upstream_model 精确匹配；未命中/拉取失败一律 found=false（录入不被阻塞）。
-// 规格三件套（上下文/最大输出/输入模态）原样透传；报价的上下文分档映射为区间规则：
+// 规格四件套（上下文/最大输出/输入模态/推理强度）原样透传；报价的上下文分档映射为区间规则：
 // 前档 [ContextMin, 下一档 ContextMin)，多档时末档上界取 spec.ContextLength（模型最大上下文），
 // 区间平铺 [0, ContextLength) 不再追加兜底默认规则（超出末档上界由计价回落末档价）；
 // 时段窗口 models.dev 无数据，不在导入范围（用户手填）。
@@ -52,12 +52,13 @@ func (h *prefillSpecHandler) Handle(ctx context.Context, q port.PrefillSpecQuery
 	}
 	if err == nil && ok {
 		return &port.PrefillSpecResult{
-			Found:           true,
-			ContextLength:   spec.ContextLength,
-			MaxOutputTokens: spec.MaxOutputTokens,
-			InputModalities: spec.InputModalities,
-			Currency:        enum.CurrencyUSD,
-			Rules:           tiersToRules(spec.Quote.Tiers, spec.ContextLength),
+			Found:            true,
+			ContextLength:    spec.ContextLength,
+			MaxOutputTokens:  spec.MaxOutputTokens,
+			InputModalities:  spec.InputModalities,
+			ReasoningEfforts: spec.ReasoningEfforts,
+			Currency:         enum.CurrencyUSD,
+			Rules:            tiersToRules(spec.Quote.Tiers, spec.ContextLength),
 		}, nil
 	}
 	return &port.PrefillSpecResult{}, nil

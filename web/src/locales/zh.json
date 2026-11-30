@@ -301,6 +301,8 @@
   "models.capability_video": "视频输入",
   "models.capability_audio": "音频输入",
   "models.capabilities_require_text": "必须支持文本输入",
+  "models.reasoning_efforts": "推理强度",
+  "models.reasoning_efforts_hint": "模型支持的推理强度档位，导出到 OpenCode / Pi / DSH；不选表示未配置",
   "models.enabled": "已启用",
   "models.disabled": "已禁用",
   "models.create": "创建模型",

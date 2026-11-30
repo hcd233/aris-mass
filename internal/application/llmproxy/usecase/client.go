@@ -34,12 +34,13 @@ func (q *ListClientModels) Handle(ctx context.Context) (*dto.ClientModelsRsp, er
 	return &dto.ClientModelsRsp{
 		Models: lo.Map(projections, func(p *llmproxy.ModelDetailProjection, _ int) *dto.ClientModelItem {
 			return &dto.ClientModelItem{
-				Alias:           p.Alias,
-				UpstreamModel:   p.UpstreamModel,
-				ContextLength:   p.ContextLength,
-				MaxOutputTokens: p.MaxOutputTokens,
-				Capabilities:    lo.Map(p.Capabilities, func(c string, _ int) enum.InputModality { return c }),
-				Cost:            toClientModelCost(p.Pricing),
+				Alias:            p.Alias,
+				UpstreamModel:    p.UpstreamModel,
+				ContextLength:    p.ContextLength,
+				MaxOutputTokens:  p.MaxOutputTokens,
+				Capabilities:     lo.Map(p.Capabilities, func(c string, _ int) enum.InputModality { return c }),
+				ReasoningEfforts: p.ReasoningEfforts,
+				Cost:             toClientModelCost(p.Pricing),
 			}
 		}),
 	}, nil

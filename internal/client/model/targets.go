@@ -17,13 +17,38 @@ import (
 
 // opencodeModel OpenCode 单模型配置
 type opencodeModel struct {
-	Name        string          `json:"name"`
-	Attachment  bool            `json:"attachment,omitempty"`
-	Modalities  *modalitiesSpec `json:"modalities,omitempty"`
-	Cost        *opencodeCost   `json:"cost,omitempty"`
-	Limit       limitSpec       `json:"limit"`
-	Temperature bool            `json:"temperature"`
-	ToolCall    bool            `json:"tool_call"`
+	Name        string                     `json:"name"`
+	Attachment  bool                       `json:"attachment,omitempty"`
+	Reasoning   bool                       `json:"reasoning,omitempty"`
+	Variants    map[string]opencodeVariant `json:"variants,omitempty"`
+	Modalities  *modalitiesSpec            `json:"modalities,omitempty"`
+	Cost        *opencodeCost              `json:"cost,omitempty"`
+	Limit       limitSpec                  `json:"limit"`
+	Temperature bool                       `json:"temperature"`
+	ToolCall    bool                       `json:"tool_call"`
+}
+
+// opencodeVariant OpenCode 模型变体：按档位传 reasoningEffort，或禁用内置变体
+type opencodeVariant struct {
+	ReasoningEffort string `json:"reasoningEffort,omitempty"`
+	Disabled        bool   `json:"disabled,omitempty"`
+}
+
+// toOpenCodeVariants 推理强度档位 → OpenCode 变体：每档一个变体，
+// 内置变体中不受模型支持的显式禁用（否则 OpenCode 会提供模型不认的档位）；未配置返回 nil。
+func toOpenCodeVariants(efforts []string) map[string]opencodeVariant {
+	if len(efforts) == 0 {
+		return nil
+	}
+	variants := lo.SliceToMap(efforts, func(e string) (string, opencodeVariant) {
+		return e, opencodeVariant{ReasoningEffort: e}
+	})
+	for _, builtin := range constant.ClientModelOpenCodeBuiltinVariants {
+		if _, ok := variants[builtin]; !ok {
+			variants[builtin] = opencodeVariant{Disabled: true}
+		}
+	}
+	return variants
 }
 
 // opencodeCost OpenCode 模型单价（USD/1M tokens，schema 字段带下划线）
@@ -210,6 +235,8 @@ func (OpenCodeTarget) Write(path, host, apiKey string, models []TargetModel) err
 		entry := opencodeModel{
 			Name:        upperFirst(m.Alias),
 			Modalities:  &modalitiesSpec{Input: caps, Output: []string{enum.InputModalityText}},
+			Reasoning:   len(m.ReasoningEfforts) > 0,
+			Variants:    toOpenCodeVariants(m.ReasoningEfforts),
 			Cost:        toOpenCodeCost(m.Cost),
 			Limit:       limitSpec{Context: contextLen, Output: outputLen},
 			Temperature: true,
@@ -244,6 +271,8 @@ type piModel struct {
 	ContextWindow int      `json:"contextWindow"`
 	MaxTokens     int      `json:"maxTokens"`
 	Cost          piCost   `json:"cost"`
+	// ThinkingLevelMap 思考级别 → 上游 reasoning_effort（null 隐藏该级别）；未配置档位时省略，沿用 Pi 默认
+	ThinkingLevelMap map[string]*string `json:"thinkingLevelMap,omitempty"`
 }
 
 type piCost struct {
@@ -353,12 +382,13 @@ func newPiModel(m TargetModel) piModel {
 		cost = &TargetCost{}
 	}
 	return piModel{
-		ID:            m.Alias,
-		Name:          m.Alias,
-		Reasoning:     true,
-		Input:         caps,
-		ContextWindow: contextLen,
-		MaxTokens:     maxTokens,
+		ThinkingLevelMap: toPiThinkingLevelMap(m.ReasoningEfforts),
+		ID:               m.Alias,
+		Name:             m.Alias,
+		Reasoning:        true,
+		Input:            caps,
+		ContextWindow:    contextLen,
+		MaxTokens:        maxTokens,
 		Cost: piCost{
 			Input:      cost.Input,
 			Output:     cost.Output,
@@ -366,6 +396,29 @@ func newPiModel(m TargetModel) piModel {
 			CacheWrite: cost.CacheWrite,
 		},
 	}
+}
+
+// toPiThinkingLevelMap 推理强度档位 → Pi thinkingLevelMap：支持的档位同名透传、其余置 null 隐藏；
+// off 仅在模型支持 none 时映射为 none，否则省略（沿用 Pi 默认：不传推理参数）。未配置返回 nil。
+func toPiThinkingLevelMap(efforts []string) map[string]*string {
+	if len(efforts) == 0 {
+		return nil
+	}
+	levels := make(map[string]*string, len(enum.ReasoningEfforts))
+	for _, e := range enum.ReasoningEfforts {
+		value := lo.ToPtr(e)
+		if !slices.Contains(efforts, e) {
+			value = nil
+		}
+		if e == enum.ReasoningEffortNone {
+			if value != nil {
+				levels[constant.ClientModelThinkingLevelOff] = value
+			}
+			continue
+		}
+		levels[e] = value
+	}
+	return levels
 }
 
 // ─── 共享工具 ───

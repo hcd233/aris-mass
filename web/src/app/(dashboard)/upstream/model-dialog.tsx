@@ -45,9 +45,14 @@ import { Spinner } from "@/components/ui/spinner";
 import { StateSwap } from "@/components/motion/state-swap";
 import { useT } from "@/lib/i18n";
 import { api } from "@/lib/api-client";
-import type { ModelCapability } from "@/lib/types";
+import type { ModelCapability, ReasoningEffort } from "@/lib/types";
 import { formatTokenCount } from "@/lib/utils";
-import { DEFAULT_CONTEXT_LENGTH, DEFAULT_MAX_OUTPUT, type ModelForm } from "./shared";
+import {
+  DEFAULT_CONTEXT_LENGTH,
+  DEFAULT_MAX_OUTPUT,
+  REASONING_EFFORTS,
+  type ModelForm,
+} from "./shared";
 
 // 输入模态 chips：text 必选（保存校验的 UI 呈现），其余点击切换
 const CAPABILITY_CHIPS: { value: ModelCapability; labelKey: string; Icon: LucideIcon }[] = [
@@ -158,7 +163,7 @@ export function ModelDialog({
   } | null>(null);
 
   /**
-   * 显式触发规格导入：命中即覆盖上下文 / 最大输出 / 模态三件套。
+   * 显式触发规格导入：命中即覆盖上下文 / 最大输出 / 模态 / 推理强度四件套。
    * 按钮是用户主动点击，不存在「自动覆盖手填值」的顾虑，故不做 dirty 保护；
    * 未命中或上游不可达只给内联提示，表单不动（不弹全局错误）。
    */
@@ -184,6 +189,9 @@ export function ModelDialog({
               capabilities: rsp.capabilities?.length
                 ? ensureText([...rsp.capabilities])
                 : f.capabilities,
+              reasoningEfforts: rsp.reasoningEfforts?.length
+                ? [...rsp.reasoningEfforts]
+                : f.reasoningEfforts,
             },
       );
       setAutofillHint({ kind: "filled", name });
@@ -261,7 +269,7 @@ export function ModelDialog({
               onChange={(e) => setForm((f) => ({ ...f, upstreamModel: e.target.value }))}
             />
           </Field>
-          {/* 规格导入入口 + 结果提示同一行（按钮产出的是下方规格三件套，故紧邻其上方） */}
+          {/* 规格导入入口 + 结果提示同一行（按钮产出的是下方规格四件套，故紧邻其上方） */}
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
@@ -389,6 +397,27 @@ export function ModelDialog({
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
+          </FieldSet>
+          <FieldSet>
+            <FieldLegend variant="label">{t("models.reasoning_efforts")}</FieldLegend>
+            <ToggleGroup
+              multiple
+              variant="outline"
+              size="sm"
+              spacing={1.5}
+              className="flex-wrap"
+              value={form.reasoningEfforts}
+              onValueChange={(next) =>
+                setForm((f) => ({ ...f, reasoningEfforts: next as ReasoningEffort[] }))
+              }
+            >
+              {REASONING_EFFORTS.map((effort) => (
+                <ToggleGroupItem key={effort} value={effort} className="font-mono">
+                  {effort}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            <FieldDescription>{t("models.reasoning_efforts_hint")}</FieldDescription>
           </FieldSet>
         </FieldGroup>
 

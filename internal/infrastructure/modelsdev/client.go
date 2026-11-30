@@ -39,9 +39,17 @@ type modelsDevProvider struct {
 }
 
 type modelsDevModel struct {
-	Cost       modelsDevCost       `json:"cost"`
-	Limit      modelsDevLimit      `json:"limit"`
-	Modalities modelsDevModalities `json:"modalities"`
+	Cost             modelsDevCost              `json:"cost"`
+	Limit            modelsDevLimit             `json:"limit"`
+	Modalities       modelsDevModalities        `json:"modalities"`
+	ReasoningOptions []modelsDevReasoningOption `json:"reasoning_options"`
+}
+
+// modelsDevReasoningOption 推理控制项：type=effort 时 values 为支持的推理强度档位
+// （另有 toggle / budget_tokens 两类，对本项目无消费方）
+type modelsDevReasoningOption struct {
+	Type   string   `json:"type"`
+	Values []string `json:"values"`
 }
 
 // modelsDevLimit 模型规格上限（tokens）
@@ -110,9 +118,10 @@ func (c *Client) Describe(ctx context.Context, modelID string) (port.ModelSpec, 
 		return port.ModelSpec{}, false, nil
 	}
 	spec := port.ModelSpec{
-		ContextLength:   entry.Limit.Context,
-		MaxOutputTokens: entry.Limit.Output,
-		InputModalities: mapModalities(entry.Modalities.Input),
+		ContextLength:    entry.Limit.Context,
+		MaxOutputTokens:  entry.Limit.Output,
+		InputModalities:  mapModalities(entry.Modalities.Input),
+		ReasoningEfforts: mapReasoningEfforts(entry.ReasoningOptions),
 	}
 	if spec.Quote, err = buildQuote(entry.Cost); err != nil {
 		return port.ModelSpec{}, false, err
@@ -129,6 +138,19 @@ func mapModalities(input []string) []enum.InputModality {
 		}
 	}
 	return out
+}
+
+// mapReasoningEfforts 取 type=effort 的档位映射为枚举值：未知值静默丢弃，输出按枚举序
+func mapReasoningEfforts(options []modelsDevReasoningOption) []enum.ReasoningEffort {
+	var values []string
+	for _, o := range options {
+		if o.Type == constant.ModelsDevReasoningTypeEffort {
+			values = append(values, o.Values...)
+		}
+	}
+	return lo.Filter(enum.ReasoningEfforts, func(e enum.ReasoningEffort, _ int) bool {
+		return slices.Contains(values, e)
+	})
 }
 
 // pickProvider 跨 provider 收集模型命中：官方 provider 优先（列表序靠前者胜），否则 provider 名字典序首个

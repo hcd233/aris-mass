@@ -496,6 +496,8 @@ export interface UpstreamModelItem {
   contextLength: number;
   maxOutputTokens: number;
   capabilities: ModelCapability[];
+  /** 支持的推理强度档位（枚举序；空=未配置） */
+  reasoningEfforts?: ReasoningEffort[];
   pricing?: PricingDTO;
   /** 配置缺失项：pricing(未计价)/spec(未填规格) */
   configMissing?: ConfigMissing[];
@@ -525,6 +527,9 @@ export interface ListUpstreamRsp extends CommonRsp {
 // ─── Model ─────────────────────────────────────────────────────────────────────
 
 export type ModelCapability = "text" | "image" | "pdf" | "video" | "audio";
+
+/** 推理强度档位（enum.ReasoningEffort，由弱到强） */
+export type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
 /** 模型配置缺失项（enum.ConfigMissing）：pricing=未计价，spec=未填规格 */
 export type ConfigMissing = "pricing" | "spec";
@@ -568,6 +573,7 @@ export interface ModelSpecPrefillRsp extends CommonRsp {
   contextLength?: number;
   maxOutputTokens?: number;
   capabilities?: ModelCapability[];
+  reasoningEfforts?: ReasoningEffort[];
   pricing?: PricingDTO;
 }
 
@@ -579,6 +585,7 @@ export interface CreateModelReqBody {
   contextLength?: number;
   maxOutputTokens?: number;
   capabilities?: ModelCapability[];
+  reasoningEfforts?: ReasoningEffort[];
   /** 定价（缺省=未计价） */
   pricing?: PricingDTO;
   /** 调度优先级（数字小=优先级高，缺省 0） */
@@ -598,6 +605,8 @@ export interface UpdateModelReqBody {
   contextLength?: number;
   maxOutputTokens?: number;
   capabilities?: ModelCapability[];
+  /** 推理强度档位（缺省=不修改；空数组=清空为未配置） */
+  reasoningEfforts?: ReasoningEffort[];
   /** 定价（缺省=不修改；currency 与 rules 均置空=清空为未计价） */
   pricing?: PricingDTO;
   /** 调度优先级（数字小=优先级高） */
@@ -634,6 +643,8 @@ export interface ModelListItem {
   contextLength: number;
   maxOutputTokens: number;
   capabilities: ModelCapability[];
+  /** 支持的推理强度档位（枚举序；空=未配置） */
+  reasoningEfforts?: ReasoningEffort[];
   pricing?: PricingDTO;
   /** 配置缺失项：pricing(未计价)/spec(未填规格) */
   configMissing?: ConfigMissing[];

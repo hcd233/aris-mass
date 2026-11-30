@@ -22,10 +22,11 @@ type PricingQuote struct {
 
 // ModelSpec 公开模型规格 + 分档报价
 type ModelSpec struct {
-	ContextLength   int64                // 上下文窗口（tokens），无数据为 0
-	MaxOutputTokens int64                // 最大输出（tokens），无数据为 0
-	InputModalities []enum.InputModality // 输入模态（枚举序，未知值已丢弃），无数据为 nil
-	Quote           PricingQuote         // 分档报价
+	ContextLength    int64                  // 上下文窗口（tokens），无数据为 0
+	MaxOutputTokens  int64                  // 最大输出（tokens），无数据为 0
+	InputModalities  []enum.InputModality   // 输入模态（枚举序，未知值已丢弃），无数据为 nil
+	ReasoningEfforts []enum.ReasoningEffort // 推理强度档位（枚举序，未知值已丢弃），无数据为 nil
+	Quote            PricingQuote           // 分档报价
 }
 
 // ModelSpecProvider 公开模型规格来源（由 infrastructure/modelsdev 实现）

@@ -65,18 +65,19 @@ func (h *modelHandler) HandleCreateModel(ctx context.Context, req *dto.CreateMod
 	}
 
 	_, err = h.create.Handle(ctx, port.CreateModelCommand{
-		ScopeUserID:     scope,
-		IsAdmin:         util.CtxValuePermission(ctx) == enum.PermissionAdmin,
-		Alias:           req.Body.Alias,
-		ModelID:         req.Body.ModelID,
-		UpstreamModel:   req.Body.UpstreamModel,
-		EndpointID:      req.Body.EndpointID,
-		ContextLength:   req.Body.ContextLength,
-		MaxOutputTokens: req.Body.MaxOutputTokens,
-		Capabilities:    req.Body.Capabilities,
-		Priority:        req.Body.Priority,
-		Weight:          req.Body.Weight,
-		Pricing:         pricing,
+		ScopeUserID:      scope,
+		IsAdmin:          util.CtxValuePermission(ctx) == enum.PermissionAdmin,
+		Alias:            req.Body.Alias,
+		ModelID:          req.Body.ModelID,
+		UpstreamModel:    req.Body.UpstreamModel,
+		EndpointID:       req.Body.EndpointID,
+		ContextLength:    req.Body.ContextLength,
+		MaxOutputTokens:  req.Body.MaxOutputTokens,
+		Capabilities:     req.Body.Capabilities,
+		ReasoningEfforts: req.Body.ReasoningEfforts,
+		Priority:         req.Body.Priority,
+		Weight:           req.Body.Weight,
+		Pricing:          pricing,
 	})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[ModelHandler] Create model failed", zap.Error(err))
@@ -96,20 +97,21 @@ func (h *modelHandler) HandleUpdateModel(ctx context.Context, req *dto.UpdateMod
 	}
 
 	cmd := port.UpdateModelCommand{
-		ScopeUserID:     scope,
-		IsAdmin:         util.CtxValuePermission(ctx) == enum.PermissionAdmin,
-		ID:              req.ID,
-		Alias:           req.Body.Alias,
-		UpstreamModel:   req.Body.UpstreamModel,
-		EndpointID:      req.Body.EndpointID,
-		Enabled:         req.Body.Enabled,
-		ContextLength:   req.Body.ContextLength,
-		MaxOutputTokens: req.Body.MaxOutputTokens,
-		Capabilities:    req.Body.Capabilities,
-		ModelID:         req.Body.ModelID,
-		SyncHistory:     req.Body.SyncHistory,
-		Priority:        req.Body.Priority,
-		Weight:          req.Body.Weight,
+		ScopeUserID:      scope,
+		IsAdmin:          util.CtxValuePermission(ctx) == enum.PermissionAdmin,
+		ID:               req.ID,
+		Alias:            req.Body.Alias,
+		UpstreamModel:    req.Body.UpstreamModel,
+		EndpointID:       req.Body.EndpointID,
+		Enabled:          req.Body.Enabled,
+		ContextLength:    req.Body.ContextLength,
+		MaxOutputTokens:  req.Body.MaxOutputTokens,
+		Capabilities:     req.Body.Capabilities,
+		ReasoningEfforts: req.Body.ReasoningEfforts,
+		ModelID:          req.Body.ModelID,
+		SyncHistory:      req.Body.SyncHistory,
+		Priority:         req.Body.Priority,
+		Weight:           req.Body.Weight,
 	}
 	if req.Body.Pricing != nil {
 		pricing, perr := port.PricingFromDTO(req.Body.Pricing)
@@ -190,20 +192,21 @@ func (h *modelHandler) HandleListModels(ctx context.Context, req *dto.ListModels
 
 func toModelListItem(v *port.ListModelView) *dto.ModelListItem {
 	item := &dto.ModelListItem{
-		ID:              v.ID,
-		Alias:           v.Alias,
-		ModelID:         v.ModelID,
-		UpstreamModel:   v.UpstreamModel,
-		Enabled:         v.Enabled,
-		Priority:        v.Priority,
-		Weight:          v.Weight,
-		ContextLength:   v.ContextLength,
-		MaxOutputTokens: v.MaxOutputTokens,
-		Capabilities:    v.Capabilities,
-		Pricing:         port.PricingToDTO(v.Pricing),
-		ConfigMissing:   v.ConfigMissing,
-		CreatedAt:       v.CreatedAt,
-		UpdatedAt:       v.UpdatedAt,
+		ID:               v.ID,
+		Alias:            v.Alias,
+		ModelID:          v.ModelID,
+		UpstreamModel:    v.UpstreamModel,
+		Enabled:          v.Enabled,
+		Priority:         v.Priority,
+		Weight:           v.Weight,
+		ContextLength:    v.ContextLength,
+		MaxOutputTokens:  v.MaxOutputTokens,
+		Capabilities:     v.Capabilities,
+		ReasoningEfforts: v.ReasoningEfforts,
+		Pricing:          port.PricingToDTO(v.Pricing),
+		ConfigMissing:    v.ConfigMissing,
+		CreatedAt:        v.CreatedAt,
+		UpdatedAt:        v.UpdatedAt,
 	}
 	if v.User != nil {
 		item.User = &dto.UpstreamUserItem{ID: v.User.ID, Name: v.User.Name, Avatar: v.User.Avatar}
@@ -232,6 +235,7 @@ func (h *modelHandler) HandlePrefillSpec(ctx context.Context, req *dto.ModelSpec
 		rsp.ContextLength = res.ContextLength
 		rsp.MaxOutputTokens = res.MaxOutputTokens
 		rsp.Capabilities = res.InputModalities
+		rsp.ReasoningEfforts = res.ReasoningEfforts
 		rsp.Pricing = &dto.PricingDTO{Currency: res.Currency, Rules: res.Rules}
 	}
 	return apiutil.WrapHTTPResponse(rsp, nil)
