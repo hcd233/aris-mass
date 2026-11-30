@@ -19,11 +19,7 @@ type restoreDemoUserHandler struct {
 
 // NewRestoreDemoUserHandler 构造
 //
-//	@param repo identity.UserRepository
-//	@param invalidateUserCache 用户权限变更后清理 Redis JWT 用户缓存（可为 nil）
-//	@return port.RestoreDemoUserHandler
-//	@author centonhuang
-//	@update 2026-08-16 10:00:00
+//   - invalidateUserCache：用户权限变更后清理 Redis JWT 用户缓存（可为 nil）
 func NewRestoreDemoUserHandler(repo identity.UserRepository, invalidateUserCache func(ctx context.Context, userID uint)) port.RestoreDemoUserHandler {
 	return &restoreDemoUserHandler{repo: repo, invalidateUserCache: invalidateUserCache}
 }
@@ -35,13 +31,6 @@ func NewRestoreDemoUserHandler(repo identity.UserRepository, invalidateUserCache
 //   - 用户不存在 → ErrDataNotExists
 //
 //   - 目标权限非 demo → ErrValidation
-//
-//     @receiver h *restoreDemoUserHandler
-//     @param ctx context.Context
-//     @param cmd port.RestoreDemoUserCommand
-//     @return error
-//     @author centonhuang
-//     @update 2026-08-16 10:00:00
 func (h *restoreDemoUserHandler) Handle(ctx context.Context, cmd port.RestoreDemoUserCommand) error {
 	log := logger.WithCtx(ctx)
 

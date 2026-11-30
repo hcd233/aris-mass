@@ -16,18 +16,12 @@ import (
 )
 
 // cronRepository CronJobRepository 的 GORM 实现
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type cronRepository struct {
 	db  *gorm.DB
 	dao *dao.CronJobDAO
 }
 
 // NewCronRepository 构造 CronJob 仓储
-//
-//	@param db *gorm.DB
-//	@return port.CronJobRepository
 func NewCronRepository(db *gorm.DB) port.CronJobRepository {
 	return &cronRepository{db: db, dao: dao.GetCronJobDAO()}
 }
@@ -36,11 +30,6 @@ func NewCronRepository(db *gorm.DB) port.CronJobRepository {
 //
 // 注意：不会覆盖已有记录的 spec，因为 spec 是用户通过 API 可配置的字段。
 // 代码升级导致的 default spec 变更只影响新插入的记录。
-//
-//	@receiver r *cronRepository
-//	@param ctx context.Context
-//	@param jobs []*port.CronJobView
-//	@return error
 func (r *cronRepository) Sync(ctx context.Context, jobs []*port.CronJobView) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, job := range jobs {
@@ -76,13 +65,6 @@ func (r *cronRepository) Sync(ctx context.Context, jobs []*port.CronJobView) err
 }
 
 // List 分页列出 CronJob
-//
-//	@receiver r *cronRepository
-//	@param ctx context.Context
-//	@param param model.CommonParam
-//	@return []*port.CronJobView
-//	@return *model.PageInfo
-//	@return error
 func (r *cronRepository) List(ctx context.Context, param model.CommonParam) ([]*port.CronJobView, *model.PageInfo, error) {
 	daoParam := dao.CommonParam{
 		PageParam:  dao.PageParam{Page: param.Page, PageSize: param.PageSize},
@@ -108,12 +90,6 @@ func (r *cronRepository) List(ctx context.Context, param model.CommonParam) ([]*
 }
 
 // Update 更新 CronJob（部分更新，非 nil 字段才更新）
-//
-//	@receiver r *cronRepository
-//	@param ctx context.Context
-//	@param name string
-//	@param params port.UpdateCronJobParams
-//	@return error
 func (r *cronRepository) Update(ctx context.Context, name string, params port.UpdateCronJobParams) error {
 	updates := map[string]any{}
 	if params.Enabled != nil {
@@ -139,12 +115,6 @@ func (r *cronRepository) Update(ctx context.Context, name string, params port.Up
 }
 
 // Get 获取单个 CronJob
-//
-//	@receiver r *cronRepository
-//	@param ctx context.Context
-//	@param name string
-//	@return *port.CronJobView
-//	@return error
 func (r *cronRepository) Get(ctx context.Context, name string) (*port.CronJobView, error) {
 	row := dbmodel.CronJob{}
 	err := r.db.WithContext(ctx).Where(constant.CronJobWhereNameEquals, name).First(&row).Error

@@ -266,9 +266,6 @@ func (r *modelRepository) List(ctx context.Context) ([]*aggregate.Model, error) 
 }
 
 // Paginate 分页查询模型列表
-//
-//	@author centonhuang
-//	@update 2026-05-27 10:00:00
 func (r *modelRepository) Paginate(ctx context.Context, param model.CommonParam, scopeUserID *uint) ([]*aggregate.Model, *model.PageInfo, error) {
 	db := scopedDB(r.db.WithContext(ctx), scopeUserID)
 	records, pageInfo, err := r.dao.Paginate(
@@ -295,16 +292,7 @@ func (r *modelRepository) Paginate(ctx context.Context, param model.CommonParam,
 
 // PaginateWithFilter 带筛选的模型分页查询（Web 平铺模型列表专用）
 //
-//	@receiver r *modelRepository
-//	@param ctx context.Context
-//	@param param model.CommonParam
-//	@param filter llmproxy.ModelListFilter
-//	@param scopeUserID *uint nil 表示 admin 全量视角，非 nil 精确匹配 user_id
-//	@return []*aggregate.Model
-//	@return *model.PageInfo
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-28 10:00:00
+//   - scopeUserID：nil 表示 admin 全量视角，非 nil 精确匹配 user_id
 //
 // capabilities 是 text 列 + serializer:json（非 PG 原生 jsonb），且 enum.InputModalities
 // 是封闭枚举，故 LIKE '%"image"%' 在 PG 与 sqlite 上语法与行为一致，无需分库写法。

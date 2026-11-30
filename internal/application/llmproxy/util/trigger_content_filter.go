@@ -56,11 +56,8 @@ func presetStreamResult(events []presetEvent, protocol enum.ProtocolKind) *port.
 // stream=true 返回 SSE 流（role → content → finish_reason=content_filter → [DONE]），
 // 否则返回 JSON（choices[0].finish_reason=content_filter）。
 //
-//	@param model string 响应中暴露的模型名（请求模型）
-//	@param stream bool 请求是否流式
-//	@return port.Result
-//	@author centonhuang
-//	@update 2026-08-15 10:00:00
+//   - model：响应中暴露的模型名（请求模型）
+//   - stream：请求是否流式
 func BuildOpenAIChatContentFilter(model string, stream bool) port.Result {
 	if stream {
 		return buildOpenAIChatContentFilterStream(model)
@@ -135,11 +132,8 @@ func buildOpenAIChatContentFilterStream(model string) *port.StreamResult {
 // output_item.done → completed），否则返回 JSON（output 含 refusal part、
 // incomplete_details.reason=content_filter）。
 //
-//	@param model string 响应中暴露的模型名（请求模型）
-//	@param stream bool 请求是否流式
-//	@return port.Result
-//	@author centonhuang
-//	@update 2026-08-15 10:00:00
+//   - model：响应中暴露的模型名（请求模型）
+//   - stream：请求是否流式
 func BuildOpenAIResponseContentFilter(model string, stream bool) port.Result {
 	if stream {
 		return buildOpenAIResponseContentFilterStream(model)
@@ -248,11 +242,8 @@ func buildOpenAIResponseContentFilterStream(model string) *port.StreamResult {
 // message_delta(stop_reason=refusal) → message_stop），否则返回 JSON
 // （stop_reason=refusal + stop_details）。
 //
-//	@param model string 响应中暴露的模型名（请求模型）
-//	@param stream bool 请求是否流式
-//	@return port.Result
-//	@author centonhuang
-//	@update 2026-08-15 10:00:00
+//   - model：响应中暴露的模型名（请求模型）
+//   - stream：请求是否流式
 func BuildAnthropicContentFilter(model string, stream bool) port.Result {
 	if stream {
 		return buildAnthropicContentFilterStream(model)
@@ -346,9 +337,8 @@ type decisionRefusalBody struct {
 // BuildDecisionRefusalBody 构造触发词 deny 命中的 Decision 响应：HTTP 200，
 // 每个 question 回一条协议原生的 refusal 答案，不调用上游。
 //
-//	@param model string 响应中暴露的模型名（请求模型别名）
-//	@param questions []*dto.DecisionQuestion 请求中的问题列表
-//	@return port.Result
+//   - model：响应中暴露的模型名（请求模型别名）
+//   - questions：请求中的问题列表
 func BuildDecisionRefusalBody(model string, questions []*dto.DecisionQuestion) port.Result {
 	answers := make([]decisionRefusalAnswer, 0, len(questions))
 	for _, q := range questions {

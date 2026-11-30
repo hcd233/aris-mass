@@ -4,9 +4,6 @@
 // userID=0（认证缺失/零值哨兵）时必须返回空列表。旧实现用
 // `BatchGet(db, &dbmodel.ProxyAPIKey{UserID: userID}, ...)` 承载过滤，GORM 会把
 // struct 零值字段整体丢弃，userID=0 时退化为全表返回（跨租户越权）。
-//
-//	@author centonhuang
-//	@update 2026-09-26 00:00:00
 package apikey_repository
 
 import (

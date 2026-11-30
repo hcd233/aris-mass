@@ -3,9 +3,6 @@
 // 自 internal/cron/session_dedup.go 提取（2026-08-29）：前缀去重在 session 插入
 // 事务提交后实时执行（internal/infrastructure/pool/store_pool.go），cron 仅承担
 // terminal 终态清理。
-//
-//	author centonhuang
-//	update 2026-08-29 10:00:00
 package repository
 
 import (
@@ -21,9 +18,6 @@ import (
 )
 
 // MergeResult 表示Session去重后的合并结果
-//
-//	@author centonhuang
-//	@update 2026-03-30 10:00:00
 type MergeResult struct {
 	// RedundantIDs 需要删除的Session ID列表
 	RedundantIDs []uint
@@ -32,9 +26,6 @@ type MergeResult struct {
 }
 
 // sessionEntry 用于表示Session在去重过程中的内部数据结构
-//
-//	@author centonhuang
-//	@update 2026-06-04 10:00:00
 type sessionEntry struct {
 	id         uint
 	messageIDs []uint
@@ -61,10 +52,7 @@ type sessionEntry struct {
 //
 //     MessageIDs 为空的 session 被跳过，不参与去重。
 //
-//     @param sessions []*dbmodel.Session
-//     @return MergeResult 包含需要删除的 Session ID 和 ToolIDs 合并映射
-//     @author centonhuang
-//     @update 2026-10-22 20:00:00
+//     - 返回 MergeResult：包含需要删除的 Session ID 和 ToolIDs 合并映射
 func FindRedundantSessions(sessions []*dbmodel.Session) MergeResult {
 	result := MergeResult{
 		RedundantIDs: make([]uint, 0),
@@ -82,20 +70,12 @@ func FindRedundantSessions(sessions []*dbmodel.Session) MergeResult {
 // sessionGroupKey 会话去重分组键（归属 API Key + 首条消息 ID）
 //
 //	归属进键是租户隔离的硬要求，见 FindRedundantSessions 的分组说明。
-//
-//	@author centonhuang
-//	@update 2026-10-22 20:00:00
 type sessionGroupKey struct {
 	apiKeyID       uint
 	firstMessageID uint
 }
 
 // groupByOwnerAndFirstMessageID 按（归属 API Key, 首个 message ID）分组，组内按 MessageIDs 长度降序、ID 升序排列
-//
-//	@param sessions []*dbmodel.Session
-//	@return map[sessionGroupKey][]sessionEntry key 为（归属 Key, 首个 message ID）
-//	@author centonhuang
-//	@update 2026-10-22 20:00:00
 func groupByOwnerAndFirstMessageID(sessions []*dbmodel.Session) map[sessionGroupKey][]sessionEntry {
 	groups := make(map[sessionGroupKey][]sessionEntry)
 
@@ -125,13 +105,10 @@ func groupByOwnerAndFirstMessageID(sessions []*dbmodel.Session) map[sessionGroup
 
 // resolveGroup 处理单个对话组：前缀成员判为冗余并把 ToolIDs 并入首个匹配的 keeper
 //
-//	keepers 按加入顺序（即长度降序、ID 升序）遍历，故「首个匹配的 keeper」
-//	是最长且 ID 最小的容器，与保留较早 Session 的既有语义一致。
+//		keepers 按加入顺序（即长度降序、ID 升序）遍历，故「首个匹配的 keeper」
+//		是最长且 ID 最小的容器，与保留较早 Session 的既有语义一致。
 //
-//	@param entries []sessionEntry 组内条目，已按长度降序、ID 升序排列
-//	@param result *MergeResult
-//	@author centonhuang
-//	@update 2026-08-29 10:00:00
+//	  - entries：组内条目，已按长度降序、ID 升序排列
 func resolveGroup(entries []sessionEntry, result *MergeResult) {
 	keepers := make([]sessionEntry, 0, len(entries))
 
@@ -152,12 +129,6 @@ func resolveGroup(entries []sessionEntry, result *MergeResult) {
 // isPrefix 判断 short 是否是 long 的前缀
 //
 //	长度比较先做 O(1) 剪枝，避免无谓的逐元素比较。
-//
-//	@param short []uint
-//	@param long []uint
-//	@return bool
-//	@author centonhuang
-//	@update 2026-08-19 10:00:00
 func isPrefix(short, long []uint) bool {
 	if len(short) > len(long) {
 		return false
@@ -175,12 +146,10 @@ func isPrefix(short, long []uint) bool {
 // 按 checksum 全局去重会让不同用户的首条消息落在同一行，一旦哪里漏了过滤，
 // 前缀判定就会跨租户命中——这道判断保证「绝不把本轮快照写进他人的会话行」。
 //
-//	@param sessions []*dbmodel.Session 同组会话（不含本轮新行）
-//	@param apiKeyID uint 本轮快照的归属 API Key ID
-//	@param messageIDs []uint 本轮快照的消息 ID 列表
-//	@return *dbmodel.Session 承接本轮快照的会话；nil 表示保留新行
-//	@author centonhuang
-//	@update 2026-10-22 20:00:00
+//   - sessions：同组会话（不含本轮新行）
+//   - apiKeyID：本轮快照的归属 API Key ID
+//   - messageIDs：本轮快照的消息 ID 列表
+//   - 返回 *dbmodel.Session：承接本轮快照的会话；nil 表示保留新行
 func FindSessionTarget(sessions []*dbmodel.Session, apiKeyID uint, messageIDs []uint) *dbmodel.Session {
 	var target *dbmodel.Session
 	for _, s := range sessions {
@@ -201,13 +170,6 @@ func FindSessionTarget(sessions []*dbmodel.Session, apiKeyID uint, messageIDs []
 }
 
 // mergeToolIDsIntoMapping 将 target 和 source 的 ToolIDs 合并到 mapping 中指定 targetID 的条目
-//
-//	@param mapping map[uint]map[uint]struct{}
-//	@param targetID uint
-//	@param targetToolIDs []uint
-//	@param sourceToolIDs []uint
-//	@author centonhuang
-//	@update 2026-06-04 10:00:00
 func mergeToolIDsIntoMapping(mapping map[uint]map[uint]struct{}, targetID uint, targetToolIDs, sourceToolIDs []uint) {
 	if len(targetToolIDs) == 0 && len(sourceToolIDs) == 0 {
 		return
@@ -228,13 +190,7 @@ func mergeToolIDsIntoMapping(mapping map[uint]map[uint]struct{}, targetID uint, 
 // 原子性是必需的：若 tool_ids 更新失败却仍执行删除，被删 session 的 tool 引用
 // 会永久丢失。任一步骤失败即整体回滚。
 //
-//	@param db *gorm.DB
-//	@param sessionDAO *dao.SessionDAO
-//	@param result MergeResult
-//	@return int 成功合并 ToolIDs 的 Session 数
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-29 10:00:00
+//   - 返回 int：成功合并 ToolIDs 的 Session 数
 func ApplyMergeResult(db *gorm.DB, sessionDAO *dao.SessionDAO, result MergeResult) (int, error) {
 	touchedIDs := []uint{}
 	err := db.Transaction(func(tx *gorm.DB) error {
@@ -254,13 +210,7 @@ func ApplyMergeResult(db *gorm.DB, sessionDAO *dao.SessionDAO, result MergeResul
 // tool_ids 列为 text 类型（GORM serializer:json），Updates(map) 不触发序列化，
 // 必须显式 sonic.MarshalString 后存 JSON 字符串。
 //
-//	@param tx *gorm.DB
-//	@param sessionDAO *dao.SessionDAO
-//	@param result MergeResult
-//	@return []uint 被更新过 tool_ids 的 Session ID（调用方据此失效详情缓存）
-//	@return error
-//	@author centonhuang
-//	@update 2026-10-22 20:00:00
+//   - 返回 []uint：被更新过 tool_ids 的 Session ID（调用方据此失效详情缓存）
 func applyMergeInTx(tx *gorm.DB, sessionDAO *dao.SessionDAO, result MergeResult) ([]uint, error) {
 	touchedIDs := make([]uint, 0, len(result.MergeMapping))
 	for sessionID, toolIDSet := range result.MergeMapping {
@@ -303,13 +253,9 @@ func applyMergeInTx(tx *gorm.DB, sessionDAO *dao.SessionDAO, result MergeResult)
 //
 // ::jsonb 为 PG 专有语法，sqlite 不可用，行为由 e2e 覆盖。
 //
-//	@param db *gorm.DB
-//	@param session *dbmodel.Session 本轮已提交的新行
-//	@return int 软删的冗余会话数
-//	@return []uint 本轮被改写或软删的 Session ID（keeper、合并容器与被删冗余行），调用方据此失效详情缓存
-//	@return error
-//	@author centonhuang
-//	@update 2026-10-22 20:00:00
+//   - session：本轮已提交的新行
+//   - 返回 int：软删的冗余会话数
+//   - 返回 []uint：本轮被改写或软删的 Session ID（keeper、合并容器与被删冗余行），调用方据此失效详情缓存
 func DeduplicateSessionGroup(db *gorm.DB, session *dbmodel.Session) (deduped int, touchedIDs []uint, err error) {
 	if len(session.MessageIDs) == 0 {
 		return 0, nil, nil
@@ -369,12 +315,8 @@ func DeduplicateSessionGroup(db *gorm.DB, session *dbmodel.Session) (deduped int
 // tool_ids 等列为 text 类型（GORM serializer:json），Updates(map) 不触发序列化，
 // 必须显式 sonic.MarshalString 后存 JSON 字符串。
 //
-//	@param tx *gorm.DB
-//	@param keeper *dbmodel.Session 承接快照的既有会话
-//	@param snapshot *dbmodel.Session 本轮已提交的新行
-//	@return error
-//	@author centonhuang
-//	@update 2026-10-22 10:00:00
+//   - keeper：承接快照的既有会话
+//   - snapshot：本轮已提交的新行
 func writeBackSnapshot(tx *gorm.DB, keeper, snapshot *dbmodel.Session) error {
 	fields := map[string]any{
 		constant.FieldToolIDs: unionIDs(keeper.ToolIDs, snapshot.ToolIDs),
@@ -398,11 +340,6 @@ func writeBackSnapshot(tx *gorm.DB, keeper, snapshot *dbmodel.Session) error {
 }
 
 // unionIDs 合并多组 ID、去重并排序，保证写入内容稳定
-//
-//	@param lists ...[]uint
-//	@return []uint
-//	@author centonhuang
-//	@update 2026-10-22 10:00:00
 func unionIDs(lists ...[]uint) []uint {
 	merged := lo.Uniq(slices.Concat(lists...))
 	slices.Sort(merged)
@@ -410,12 +347,6 @@ func unionIDs(lists ...[]uint) []uint {
 }
 
 // excludeSession 过滤掉指定会话
-//
-//	@param sessions []*dbmodel.Session
-//	@param sessionID uint
-//	@return []*dbmodel.Session
-//	@author centonhuang
-//	@update 2026-10-22 10:00:00
 func excludeSession(sessions []*dbmodel.Session, sessionID uint) []*dbmodel.Session {
 	return lo.Filter(sessions, func(s *dbmodel.Session, _ int) bool { return s.ID != sessionID })
 }

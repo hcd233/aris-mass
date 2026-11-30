@@ -3,6 +3,8 @@ package anthropic_image
 import (
 	"testing"
 
+	"github.com/hcd233/aris-mass/internal/application/llmproxy/converter"
+
 	"github.com/samber/lo"
 
 	"github.com/hcd233/aris-mass/internal/common/enum"
@@ -48,7 +50,7 @@ func toolResult(blocks ...*dto.AnthropicContentBlock) *dto.AnthropicContentBlock
 
 func convert(t *testing.T, blocks ...*dto.AnthropicContentBlock) *vo.UnifiedMessage {
 	t.Helper()
-	um, err := dto.FromAnthropicMessage(&dto.AnthropicMessageParam{
+	um, err := converter.FromAnthropicMessage(&dto.AnthropicMessageParam{
 		Role:    enum.RoleUser,
 		Content: &dto.AnthropicMessageContent{Blocks: blocks},
 	})
@@ -141,7 +143,7 @@ func TestImageWithNilSourceSkipped(t *testing.T) {
 
 func TestResponseImageBlock(t *testing.T) {
 	t.Parallel()
-	um, err := dto.FromAnthropicResponse(&dto.AnthropicMessage{
+	um, err := converter.FromAnthropicResponse(&dto.AnthropicMessage{
 		Role:    enum.RoleAssistant,
 		Content: []*dto.AnthropicContentBlock{textBlock("done"), base64Image()},
 	})

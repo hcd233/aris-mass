@@ -13,21 +13,11 @@ import (
 )
 
 // SnapshotStore flusher 写入快照所需的存储能力（由 cache.RuntimeMetricsCache 实现）。
-//
-//	@author centonhuang
-//	@update 2026-06-25 10:00:00
 type SnapshotStore interface {
 	WriteSnapshot(instanceID string, score int64, payload []byte, retentionCutoff int64) error
 }
 
 // BuildSnapshot 从 Gatherer 采集当前所有运行时指标，组装成一份快照。
-//
-//	@param gatherer prometheus.Gatherer
-//	@param now time.Time
-//	@return *Snapshot
-//	@return error
-//	@author centonhuang
-//	@update 2026-06-25 10:00:00
 func BuildSnapshot(gatherer prometheus.Gatherer, now time.Time) (*port.Snapshot, error) {
 	families, err := gatherer.Gather()
 	if err != nil {

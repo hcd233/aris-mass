@@ -19,10 +19,6 @@ import (
 // RecoverMiddleware 恢复中间件
 //
 //	在所有请求入口捕获 panic，返回结构化 JSON 错误响应而非裸 500。
-//
-//	@return fiber.Handler
-//	@author centonhuang
-//	@update 2026-06-04 14:00:00
 func RecoverMiddleware() fiber.Handler {
 	return recover.New(recover.Config{
 		EnableStackTrace: true,

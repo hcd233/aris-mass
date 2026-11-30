@@ -1,4 +1,4 @@
-package apiutil
+package response
 
 import (
 	"context"
@@ -17,7 +17,7 @@ import (
 // 实现 huma.StatusError：handler 返回该 error 时，huma 直接序列化本结构，
 // 输出顶层 {"error": {code, message}}。除 proxy 透传路径外，管理 API 一律
 // 返回 HTTP 200，错误语义完全由 error 体承载，前端只判断 body.error。
-// 与中间件层 apiutil.WriteErrorResponse / WriteErrorHTTPResponse 的输出结构一致。
+// 与中间件层 response.WriteErrorResponse / WriteErrorHTTPResponse 的输出结构一致。
 type bizHTTPError struct {
 	ErrorBody *model.Error `json:"error" doc:"业务错误体"`
 	status    int
@@ -49,12 +49,8 @@ func (e *bizHTTPError) Unwrap() error {
 // 与 ierr.ToBizErrorLocalized 语义一致：从 err 提取业务错误并本地化，
 // 若 err 非 InternalError 则使用 fallback。HTTP 状态码由业务错误码推导。
 //
-//	@param ctx context.Context
-//	@param err error 内部错误
-//	@param fallback *model.Error 非 InternalError 时的兜底业务错误
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-06 10:00:00
+//   - err：内部错误
+//   - fallback：非 InternalError 时的兜底业务错误
 func NewHumaBizError(ctx context.Context, err error, fallback *model.Error) error {
 	bizErr := ierr.ToBizError(err, fallback)
 	return newBizHTTPError(ctx, bizErr)
@@ -64,11 +60,7 @@ func NewHumaBizError(ctx context.Context, err error, fallback *model.Error) erro
 //
 // 用于 handler 内直接抛出的校验错误等场景（err 本身不是 InternalError 时）。
 //
-//	@param ctx context.Context
-//	@param bizErr *model.Error 业务错误模型
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-06 10:00:00
+//   - bizErr：业务错误模型
 func NewHumaBizErrorFromModel(ctx context.Context, bizErr *model.Error) error {
 	if bizErr == nil {
 		bizErr = ierr.ErrInternal.BizError()
@@ -90,12 +82,9 @@ func newBizHTTPError(ctx context.Context, bizErr *model.Error) error {
 // （未识别状态码兜底为内部错误）。
 // errs 中的字段校验细节（huma.ErrorDetail 等）会拼接到 message，避免信息丢失。
 //
-//	@param status int huma 传入的 HTTP 状态码（仅用于推导业务码）
-//	@param message string huma 传入的错误消息
-//	@param errs ...error 字段级错误细节
-//	@return huma.StatusError
-//	@author centonhuang
-//	@update 2026-08-16 15:00:00
+//   - status：huma 传入的 HTTP 状态码（仅用于推导业务码）
+//   - message：huma 传入的错误消息
+//   - errs：字段级错误细节
 func FrameworkError(status int, message string, errs ...error) huma.StatusError {
 	if status <= 0 {
 		status = http.StatusInternalServerError

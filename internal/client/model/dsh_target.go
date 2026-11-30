@@ -34,23 +34,23 @@ var dshPlainScalar = regexp.MustCompile(`^[A-Za-z0-9._~+/=:-]+$`)
 // DSHTarget 写入 ~/.dsh/profiles/<profile>/cordis.patch.yml 与 ~/.dsh/.credentials.yaml
 type DSHTarget struct{}
 
-func (DSHTarget) Key() string   { return constant.ClientModelTargetDSH }
-func (DSHTarget) Label() string { return constant.ClientModelLabelDSH }
+func (DSHTarget) Key() string   { return clientModelTargetDSH }
+func (DSHTarget) Label() string { return clientModelLabelDSH }
 
 // ConfigPath DSH profile 的补丁层路径
 func (DSHTarget) ConfigPath(home string) string {
 	return filepath.Join(
 		home,
-		constant.ClientModelDSHProfilesPath,
+		clientModelDSHProfilesPath,
 		dshProfileName(home),
-		constant.ClientModelDSHPatchFile,
+		clientModelDSHPatchFile,
 	)
 }
 
 // Write 把模型写进 llm-pi-ai 条目，并把 API Key 写进凭证文件的 refs 引用
 func (DSHTarget) Write(path, host, apiKey string, models []TargetModel) error {
 	if _, statErr := os.Stat(filepath.Dir(path)); statErr != nil {
-		return ierr.New(ierr.ErrValidation, constant.ClientModelExportDSHProfileMissing)
+		return ierr.New(ierr.ErrValidation, clientModelExportDSHProfileMissing)
 	}
 	// 先写凭证：patch 里的 apiKeyEnv 只是引用，key 本身由 DSH 从凭证文件解析。
 	if err := patchDSHCredentials(dshCredentialsPath(path), apiKey); err != nil {
@@ -65,10 +65,10 @@ func (DSHTarget) Write(path, host, apiKey string, models []TargetModel) error {
 		return parseErr
 	}
 	if !ok {
-		entry = dshEntry{ID: constant.ClientModelDSHEntryID, Name: constant.ClientModelDSHEntryName}
+		entry = dshEntry{ID: clientModelDSHEntryID, Name: clientModelDSHEntryName}
 	}
 	if entry.Name == "" {
-		entry.Name = constant.ClientModelDSHEntryName
+		entry.Name = clientModelDSHEntryName
 	}
 	mergeDSHProvider(&entry, host, models)
 
@@ -81,18 +81,18 @@ func (DSHTarget) Write(path, host, apiKey string, models []TargetModel) error {
 
 // dshProfileName 选择 profile：优先 desktop，其次唯一的 profile，否则字典序第一个
 func dshProfileName(home string) string {
-	entries, err := os.ReadDir(filepath.Join(home, constant.ClientModelDSHProfilesPath))
+	entries, err := os.ReadDir(filepath.Join(home, clientModelDSHProfilesPath))
 	if err != nil {
-		return constant.ClientModelDSHDefaultProfile
+		return clientModelDSHDefaultProfile
 	}
 	names := lo.FilterMap(entries, func(entry os.DirEntry, _ int) (string, bool) {
 		return entry.Name(), entry.IsDir()
 	})
 	if len(names) == 0 {
-		return constant.ClientModelDSHDefaultProfile
+		return clientModelDSHDefaultProfile
 	}
-	if slices.Contains(names, constant.ClientModelDSHDefaultProfile) {
-		return constant.ClientModelDSHDefaultProfile
+	if slices.Contains(names, clientModelDSHDefaultProfile) {
+		return clientModelDSHDefaultProfile
 	}
 	// ponytail: 多 profile 取字典序第一个；需要指定 profile 时再加 DSH_PROFILE 开关
 	return slices.Min(names)
@@ -101,7 +101,7 @@ func dshProfileName(home string) string {
 // dshCredentialsPath 由补丁层路径反推 DSH home 下的凭证文件
 func dshCredentialsPath(patchPath string) string {
 	dshHome := filepath.Dir(filepath.Dir(filepath.Dir(patchPath)))
-	return filepath.Join(dshHome, constant.ClientModelDSHCredentialsFile)
+	return filepath.Join(dshHome, clientModelDSHCredentialsFile)
 }
 
 // parseDSHEntry 从 patch 文本中取出 llm-pi-ai 条目；content 为空或条目缺失时 ok=false
@@ -126,7 +126,7 @@ func splitDSHEntry(content string) (block, before, after string, found bool) {
 	lines := strings.SplitAfter(content, "\n")
 	start := -1
 	for i, line := range lines {
-		if strings.TrimSpace(line) == constant.ClientModelDSHPatchEntryPrefix+constant.ClientModelDSHEntryID {
+		if strings.TrimSpace(line) == clientModelDSHPatchEntryPrefix+clientModelDSHEntryID {
 			start = i
 			break
 		}
@@ -136,7 +136,7 @@ func splitDSHEntry(content string) (block, before, after string, found bool) {
 	}
 	end := len(lines)
 	for i := start + 1; i < len(lines); i++ {
-		if strings.HasPrefix(lines[i], constant.ClientModelYAMLListItemPrefix) {
+		if strings.HasPrefix(lines[i], clientModelYAMLListItemPrefix) {
 			end = i
 			break
 		}
@@ -172,23 +172,23 @@ func mergeDSHProvider(entry *dshEntry, host string, models []TargetModel) {
 	if entry.Config == nil {
 		entry.Config = map[string]any{}
 	}
-	providers, _ := entry.Config[constant.ClientModelKeyProviders].(map[string]any)
+	providers, _ := entry.Config[clientModelKeyProviders].(map[string]any)
 	if providers == nil {
 		providers = map[string]any{}
 	}
-	provider, _ := providers[constant.ClientModelDSHProviderID].(map[string]any)
+	provider, _ := providers[clientModelDSHProviderID].(map[string]any)
 	if provider == nil {
 		provider = map[string]any{}
 	}
-	if _, ok := provider[constant.ClientModelKeyDisplayName].(string); !ok {
-		provider[constant.ClientModelKeyDisplayName] = constant.ClientModelDSHProviderDisplayName
+	if _, ok := provider[clientModelKeyDisplayName].(string); !ok {
+		provider[clientModelKeyDisplayName] = clientModelDSHProviderDisplayName
 	}
-	provider[constant.ClientModelKeyAPI] = constant.ClientModelAPIOpenAI
-	provider[constant.ClientModelKeyAPIKeyEnv] = constant.ClientModelDSHCredentialRef
-	provider[constant.ClientModelKeyBaseURL] = host + constant.OpenAIProxyPrefix
-	provider[constant.ClientModelKeyModels] = mergeDSHModels(provider[constant.ClientModelKeyModels], models)
-	providers[constant.ClientModelDSHProviderID] = provider
-	entry.Config[constant.ClientModelKeyProviders] = providers
+	provider[clientModelKeyAPI] = clientModelAPIOpenAI
+	provider[clientModelKeyAPIKeyEnv] = clientModelDSHCredentialRef
+	provider[clientModelKeyBaseURL] = host + constant.OpenAIProxyPrefix
+	provider[clientModelKeyModels] = mergeDSHModels(provider[clientModelKeyModels], models)
+	providers[clientModelDSHProviderID] = provider
+	entry.Config[clientModelKeyProviders] = providers
 }
 
 // mergeDSHModels 以服务端列表为准重排模型：同名条目保留手写字段（reasoningEfforts 等），
@@ -201,7 +201,7 @@ func mergeDSHModels(existing any, models []TargetModel) []any {
 		if !ok {
 			continue
 		}
-		if id, ok := spec[constant.ClientModelKeyID].(string); ok {
+		if id, ok := spec[clientModelKeyID].(string); ok {
 			previous[id] = spec
 		}
 	}
@@ -211,25 +211,25 @@ func mergeDSHModels(existing any, models []TargetModel) []any {
 		if spec == nil {
 			spec = map[string]any{}
 		}
-		spec[constant.ClientModelKeyID] = m.Alias
-		if specName, _ := spec[constant.ClientModelKeyName].(string); specName == "" || specName == m.Alias {
-			spec[constant.ClientModelKeyName] = dshModelDisplayName(m.Alias)
+		spec[clientModelKeyID] = m.Alias
+		if specName, _ := spec[clientModelKeyName].(string); specName == "" || specName == m.Alias {
+			spec[clientModelKeyName] = dshModelDisplayName(m.Alias)
 		}
 		// 长度缺失时回落默认值：0 写进 DSH 会让 provider 拒绝加载整份配置
 		contextLen := m.ContextLength
 		if contextLen <= 0 {
-			contextLen = constant.ClientModelDefaultContext
+			contextLen = clientModelDefaultContext
 		}
 		maxTokens := m.MaxOutputTokens
 		if maxTokens <= 0 {
-			maxTokens = constant.ClientModelPiDefaultMaxTokens
+			maxTokens = clientModelPiDefaultMaxTokens
 		}
-		spec[constant.ClientModelKeyContextWindow] = contextLen
-		spec[constant.ClientModelKeyMaxTokens] = maxTokens
-		spec[constant.ClientModelKeyInput] = dshInputModalities(m.Capabilities)
+		spec[clientModelKeyContextWindow] = contextLen
+		spec[clientModelKeyMaxTokens] = maxTokens
+		spec[clientModelKeyInput] = dshInputModalities(m.Capabilities)
 		// 服务端配置了档位才覆盖；未配置时保留手写的 reasoningEfforts
 		if len(m.ReasoningEfforts) > 0 {
-			spec[constant.ClientModelKeyReasoningEfforts] = dshReasoningEfforts(m.ReasoningEfforts)
+			spec[clientModelKeyReasoningEfforts] = dshReasoningEfforts(m.ReasoningEfforts)
 		}
 		merged = append(merged, spec)
 	}
@@ -240,11 +240,11 @@ func mergeDSHModels(existing any, models []TargetModel) []any {
 // off 恒在首位，模型支持 none 时值为 none，否则为 null（不传推理参数）；其余档位同名透传。
 func dshReasoningEfforts(efforts []string) *yaml.Node {
 	node := &yaml.Node{Kind: yaml.MappingNode}
-	off := &yaml.Node{Kind: yaml.ScalarNode, Tag: constant.ClientModelYAMLNullTag, Value: constant.NullJSONLiteral}
+	off := &yaml.Node{Kind: yaml.ScalarNode, Tag: clientModelYAMLNullTag, Value: constant.NullJSONLiteral}
 	if slices.Contains(efforts, enum.ReasoningEffortNone) {
 		off = &yaml.Node{Kind: yaml.ScalarNode, Value: enum.ReasoningEffortNone}
 	}
-	node.Content = append(node.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: constant.ClientModelThinkingLevelOff}, off)
+	node.Content = append(node.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: clientModelThinkingLevelOff}, off)
 	for _, e := range efforts {
 		if e == enum.ReasoningEffortNone {
 			continue
@@ -259,7 +259,7 @@ func dshReasoningEfforts(efforts []string) *yaml.Node {
 // dshModelDisplayName 由 alias 派生对外展示名：按 `-` 分词逐词首字母大写，
 // 品牌惯例写法（deepseek → DeepSeek）查表覆盖。
 func dshModelDisplayName(alias string) string {
-	words := strings.Split(alias, constant.ClientModelDSHNameWordSep)
+	words := strings.Split(alias, clientModelDSHNameWordSep)
 	for i, word := range words {
 		if brand, isBrand := constant.ClientModelDisplayNameBrands[strings.ToLower(word)]; isBrand {
 			words[i] = brand
@@ -267,7 +267,7 @@ func dshModelDisplayName(alias string) string {
 		}
 		words[i] = capitalizeFirstLetter(word)
 	}
-	return strings.Join(words, constant.ClientModelDSHNameWordSep)
+	return strings.Join(words, clientModelDSHNameWordSep)
 }
 
 // capitalizeFirstLetter 首字符大写、其余原样；空词与多字节首字符都安全
@@ -311,27 +311,27 @@ func patchDSHCredentials(path, secret string) error {
 		return ierr.Wrap(ierr.ErrInternal, err, "read dsh credentials")
 	}
 	if errors.Is(err, fs.ErrNotExist) {
-		content = []byte(constant.ClientModelDSHCredentialsHeader)
+		content = []byte(clientModelDSHCredentialsHeader)
 	}
-	updated := upsertYAMLRef(string(content), constant.ClientModelDSHCredentialRef, secret)
+	updated := upsertYAMLRef(string(content), clientModelDSHCredentialRef, secret)
 	return backupAndWrite(path, []byte(updated))
 }
 
 // upsertYAMLRef 在顶层 refs 块内更新或追加一个引用，块外内容不动
 func upsertYAMLRef(content, ref, secret string) string {
-	entry := constant.ClientModelYAMLIndent + ref + constant.ClientModelYAMLKeySep + yamlScalar(secret)
+	entry := clientModelYAMLIndent + ref + clientModelYAMLKeySep + yamlScalar(secret)
 	lines := strings.Split(strings.TrimRight(content, "\n"), "\n")
 	refsAt := -1
 	for i, line := range lines {
-		if strings.HasPrefix(line, constant.ClientModelKeyRefs+":") {
+		if strings.HasPrefix(line, clientModelKeyRefs+":") {
 			refsAt = i
 			break
 		}
 	}
 	if refsAt < 0 {
-		return strings.Join(append(lines, constant.ClientModelKeyRefs+":", entry), "\n") + "\n"
+		return strings.Join(append(lines, clientModelKeyRefs+":", entry), "\n") + "\n"
 	}
-	lines[refsAt] = constant.ClientModelKeyRefs + ":"
+	lines[refsAt] = clientModelKeyRefs + ":"
 
 	end := len(lines)
 	for i := refsAt + 1; i < len(lines); i++ {
@@ -341,7 +341,7 @@ func upsertYAMLRef(content, ref, secret string) string {
 		}
 	}
 	for i := refsAt + 1; i < end; i++ {
-		if strings.HasPrefix(lines[i], constant.ClientModelYAMLIndent+ref+":") {
+		if strings.HasPrefix(lines[i], clientModelYAMLIndent+ref+":") {
 			lines[i] = entry
 			return strings.Join(lines, "\n") + "\n"
 		}

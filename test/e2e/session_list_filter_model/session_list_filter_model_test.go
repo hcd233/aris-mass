@@ -121,9 +121,6 @@ func doListSessionOptions(t *testing.T, client *http.Client, baseURL, jwtToken, 
 }
 
 // TestSessionListFilterModel_NoCrash 验证各种 model filter 表达式不触发 500 且返回正常结构。
-//
-//	@author centonhuang
-//	@update 2026-06-16 15:00:00
 func TestSessionListFilterModel_NoCrash(t *testing.T) {
 	t.Parallel()
 	baseURL, jwtToken := mustEnv(t)
@@ -159,9 +156,6 @@ func TestSessionListFilterModel_NoCrash(t *testing.T) {
 }
 
 // TestSessionListFilterModel_OptionList 验证 /api/web/v1/session/option/list?field=model 返回正常。
-//
-//	@author centonhuang
-//	@update 2026-06-16 15:00:00
 func TestSessionListFilterModel_OptionList(t *testing.T) {
 	t.Parallel()
 	baseURL, jwtToken := mustEnv(t)

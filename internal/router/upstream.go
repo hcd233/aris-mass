@@ -13,16 +13,6 @@ import (
 )
 
 // initUpstreamRouter 初始化 Upstream 分组视图路由（JWT 鉴权）
-//
-//	@param upstreamGroup huma.API
-//	@param upstreamHandler handler.UpstreamHandler
-//	@param db *gorm.DB
-//	@param cache *redis.Client
-//	@param accessSigner jwt.TokenSigner
-//	@param demoAccessor demoport.DemoModuleAccessor
-//	@param auditSubmitter demoport.DemoSubmitter
-//	@author centonhuang
-//	@update 2026-08-27 10:00:00
 func initUpstreamRouter(upstreamGroup huma.API, upstreamHandler handler.UpstreamHandler, cache *redis.Client, demoAccessor demoport.DemoModuleAccessor, auditSubmitter demoport.DemoSubmitter) {
 	upstreamGroup.UseMiddleware(middleware.TokenBucketRateLimiterMiddleware(
 		cache, "upstreamManage", constant.CtxKeyUserID, constant.PeriodManageAPIKey, constant.LimitManageAPIKey,

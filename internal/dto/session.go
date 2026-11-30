@@ -10,9 +10,6 @@ import (
 )
 
 // SessionSummary Session列表项摘要
-//
-//	@author centonhuang
-//	@update 2026-04-25 15:00:00
 type SessionSummary struct {
 	ID           uint              `json:"id" doc:"Session ID"`
 	CreatedAt    time.Time         `json:"createdAt" doc:"创建时间"`
@@ -28,9 +25,6 @@ type SessionSummary struct {
 }
 
 // SessionDetail Session详情
-//
-//	@author centonhuang
-//	@update 2026-04-25 15:00:00
 type SessionDetail struct {
 	ID           uint              `json:"id" doc:"Session ID"`
 	APIKeyName   string            `json:"apiKeyName" doc:"API密钥名称"`
@@ -46,9 +40,6 @@ type SessionDetail struct {
 }
 
 // MessageItem 消息列表项
-//
-//	@author centonhuang
-//	@update 2026-04-25 15:00:00
 type MessageItem struct {
 	ID        uint               `json:"id" doc:"消息ID"`
 	ModelID   string             `json:"modelId" doc:"业务模型ID"`
@@ -57,9 +48,6 @@ type MessageItem struct {
 }
 
 // ToolItem 工具列表项
-//
-//	@author centonhuang
-//	@update 2026-04-25 15:00:00
 type ToolItem struct {
 	ID        uint            `json:"id" doc:"工具ID"`
 	Tool      *vo.UnifiedTool `json:"tool" doc:"工具内容"`
@@ -67,9 +55,6 @@ type ToolItem struct {
 }
 
 // ListSessionsRsp 分页获取Session列表响应
-//
-//	@author centonhuang
-//	@update 2026-03-19 10:00:00
 type ListSessionsRsp struct {
 	CommonRsp
 	Sessions []*SessionSummary `json:"sessions,omitempty" doc:"Session列表"`
@@ -77,9 +62,6 @@ type ListSessionsRsp struct {
 }
 
 // ListSessionsByUserReq 分页获取当前用户Session列表请求（JWT认证）
-//
-//	@author centonhuang
-//	@update 2026-06-09 10:00:00
 type ListSessionsByUserReq struct {
 	model.PageParam
 	Sort      enum.Sort `query:"sort" enum:"asc,desc"`
@@ -91,26 +73,17 @@ type ListSessionsByUserReq struct {
 }
 
 // GetSessionByUserReq 获取当前用户Session详情请求（JWT认证）
-//
-//	@author centonhuang
-//	@update 2026-05-24 10:00:00
 type GetSessionByUserReq struct {
 	SessionID uint `query:"id" required:"true" minimum:"1" doc:"Session ID"`
 }
 
 // GetSessionRsp 获取Session详情响应
-//
-//	@author centonhuang
-//	@update 2026-03-19 10:00:00
 type GetSessionRsp struct {
 	CommonRsp
 	Session *SessionDetail `json:"session,omitempty" doc:"Session详情"`
 }
 
 // SessionMetadata Session 元数据（不含 messages/tools 内容）
-//
-//	@author centonhuang
-//	@update 2026-05-29 14:00:00
 type SessionMetadata struct {
 	ID           uint              `json:"id" doc:"Session ID"`
 	APIKeyName   string            `json:"apiKeyName" doc:"API密钥名称"`
@@ -127,35 +100,23 @@ type SessionMetadata struct {
 }
 
 // GetSessionMetadataReq 获取 Session 元数据请求（JWT 认证）
-//
-//	@author centonhuang
-//	@update 2026-05-29 14:00:00
 type GetSessionMetadataReq struct {
 	SessionID uint `query:"id" required:"true" minimum:"1" doc:"Session ID"`
 }
 
 // GetSessionMetadataRsp 获取 Session 元数据响应
-//
-//	@author centonhuang
-//	@update 2026-05-29 14:00:00
 type GetSessionMetadataRsp struct {
 	CommonRsp
 	Session *SessionMetadata `json:"session,omitempty" doc:"Session 元数据"`
 }
 
 // GetSessionImageReq 获取会话图片请求
-//
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 type GetSessionImageReq struct {
 	SessionID uint   `query:"id" required:"true" minimum:"1" doc:"Session ID"`
 	SHA256    string `query:"sha256" required:"true" pattern:"^[0-9a-f]{64}$" doc:"图片原始字节 SHA256（小写 hex）"`
 }
 
 // SessionImage 会话图片读取方式：已上传给 url（短期有效），未上传给 dataUrl
-//
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 type SessionImage struct {
 	URL       string     `json:"url,omitempty" doc:"预签名链接（10 分钟有效）"`
 	DataURL   string     `json:"dataUrl,omitempty" doc:"data URL（图片尚未上传对象存储时）"`
@@ -167,18 +128,12 @@ type SessionImage struct {
 }
 
 // GetSessionImageRsp 获取会话图片响应
-//
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 type GetSessionImageRsp struct {
 	CommonRsp
 	Image *SessionImage `json:"image,omitempty" doc:"图片读取方式"`
 }
 
 // ListSessionMessagesReq 分页获取 Session 消息请求
-//
-//	@author centonhuang
-//	@update 2026-05-29 14:00:00
 type ListSessionMessagesReq struct {
 	SessionID uint `query:"id" required:"true" minimum:"1" doc:"Session ID"`
 	Page      int  `query:"page" required:"true" minimum:"1" doc:"页码"`
@@ -186,9 +141,6 @@ type ListSessionMessagesReq struct {
 }
 
 // ListSessionMessagesRsp 分页获取 Session 消息响应
-//
-//	@author centonhuang
-//	@update 2026-05-29 14:00:00
 type ListSessionMessagesRsp struct {
 	CommonRsp
 	Messages []*MessageItem  `json:"messages,omitempty" doc:"消息列表"`
@@ -196,9 +148,6 @@ type ListSessionMessagesRsp struct {
 }
 
 // ListSessionToolsReq 分页获取 Session 工具请求
-//
-//	@author centonhuang
-//	@update 2026-11-04 16:00:00
 type ListSessionToolsReq struct {
 	SessionID uint   `query:"id" required:"true" minimum:"1" doc:"Session ID"`
 	Page      int    `query:"page" required:"true" minimum:"1" doc:"页码"`
@@ -207,9 +156,6 @@ type ListSessionToolsReq struct {
 }
 
 // ListSessionToolsRsp 分页获取 Session 工具响应
-//
-//	@author centonhuang
-//	@update 2026-05-29 14:00:00
 type ListSessionToolsRsp struct {
 	CommonRsp
 	Tools    []*ToolItem     `json:"tools,omitempty" doc:"工具列表"`
@@ -217,9 +163,6 @@ type ListSessionToolsRsp struct {
 }
 
 // DeleteSessionReq 删除 Session 请求（支持逗号分隔批量）
-//
-//	@author centonhuang
-//	@update 2026-06-06 10:00:00
 type DeleteSessionReq struct {
 	IDs string `query:"ids" required:"true" minLength:"1" doc:"Session ID 列表，逗号分隔，如 123 或 123,456,789"`
 }

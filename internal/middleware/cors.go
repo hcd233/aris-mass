@@ -9,10 +9,6 @@ import (
 )
 
 // CORSMiddleware 跨域中间件
-//
-//	return gin.HandlerFunc
-//	author centonhuang
-//	update 2024-09-16 04:07:30
 func CORSMiddleware() fiber.Handler {
 	return cors.New(cors.Config{
 		AllowOrigins:     strings.Split(constant.CORSAllowOrigins, ","),

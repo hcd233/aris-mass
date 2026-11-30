@@ -18,13 +18,11 @@ import (
 // 两者皆空返回 ok=false（不参与亲和，纯 curl 单轮无粘滞等同现状）。
 // 会话头同样取摘要：其长度与内容由客户端控制，不能直接拼进 Redis key。
 //
-//	@param ctx context.Context 请求上下文（读取 CtxKeyPassthroughHeaders 会话头）
-//	@param alias string 模型别名
-//	@param firstUserText string 首条 user 消息文本（多模态取 text parts 拼接，无 text 传空）
-//	@return string 亲和键（16 位十六进制摘要）
-//	@return bool false=无亲和键
-//	@author centonhuang
-//	@update 2026-10-09 10:00:00
+//   - ctx：请求上下文（读取 CtxKeyPassthroughHeaders 会话头）
+//   - alias：模型别名
+//   - firstUserText：首条 user 消息文本（多模态取 text parts 拼接，无 text 传空）
+//   - 返回 string：亲和键（16 位十六进制摘要）
+//   - 返回 bool：false=无亲和键
 func AffinityKey(ctx context.Context, alias, firstUserText string) (string, bool) {
 	for name, v := range util.GetPassthroughHeaders(ctx) {
 		if (strings.EqualFold(name, constant.HTTPHeaderOpencodeSession) || strings.EqualFold(name, constant.HTTPHeaderSessionID)) && v != "" {

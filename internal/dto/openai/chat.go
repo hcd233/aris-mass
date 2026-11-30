@@ -16,9 +16,6 @@ import (
 //
 //	用于 OpenAIChatCompletionMessageParam.Content 和 OpenAIChatCompletionPredictionContent.Content
 //	当传入 JSON 是字符串时，存入 Text；当传入 JSON 是数组时，存入 Parts
-//
-//	@author centonhuang
-//	@update 2026-03-18 10:00:00
 type OpenAIMessageContent struct {
 	Text  string                             `json:"-"`
 	Parts []*OpenAIChatCompletionContentPart `json:"-"`
@@ -54,9 +51,6 @@ func (c OpenAIMessageContent) Schema(r huma.Registry) *huma.Schema {
 }
 
 // OpenAIChatCompletionContentPart 内容部分联合结构体（按 Type 区分）
-//
-//	@author centonhuang
-//	@update 2026-03-18 10:00:00
 type OpenAIChatCompletionContentPart struct {
 	Type       string                                 `json:"type"`
 	Text       *string                                `json:"text,omitempty"`
@@ -67,9 +61,6 @@ type OpenAIChatCompletionContentPart struct {
 }
 
 // OpenAIStopSequence 停止序列（字符串或字符串数组的联合类型）
-//
-//	@author centonhuang
-//	@update 2026-03-18 10:00:00
 type OpenAIStopSequence struct {
 	Text  string   `json:"-"`
 	Texts []string `json:"-"`
@@ -104,9 +95,6 @@ func (s OpenAIStopSequence) Schema(_ huma.Registry) *huma.Schema {
 }
 
 // OpenAIChatCompletionToolChoiceParam 工具选择参数（字符串或对象的联合类型）
-//
-//	@author centonhuang
-//	@update 2026-03-18 10:00:00
 type OpenAIChatCompletionToolChoiceParam struct {
 	Mode  string                          `json:"-"` // "none" / "auto" / "required"
 	Named *OpenAIChatCompletionToolChoice `json:"-"` // 具体的工具选择对象
@@ -143,9 +131,6 @@ func (tc OpenAIChatCompletionToolChoiceParam) Schema(r huma.Registry) *huma.Sche
 }
 
 // OpenAIVoiceParam 声音参数（字符串或对象 {id} 的联合类型）
-//
-//	@author centonhuang
-//	@update 2026-03-18 10:00:00
 type OpenAIVoiceParam struct {
 	Name     string `json:"-"` // 内置声音名称如 "alloy"
 	CustomID string `json:"-"` // 自定义声音 ID
@@ -198,9 +183,6 @@ func (v OpenAIVoiceParam) Schema(_ huma.Registry) *huma.Schema {
 // ==================== Chat Completion Request DTOs ====================
 
 // OpenAIChatCompletionReq Chat Completions请求
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletionReq struct {
 	_                    struct{}                               `additionalProperties:"true"`
 	Messages             []*OpenAIChatCompletionMessageParam    `json:"messages" doc:"对话消息列表"`
@@ -240,9 +222,6 @@ type OpenAIChatCompletionReq struct {
 }
 
 // OpenAIChatCompletionMessageParam 聊天完成消息参数接口
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletionMessageParam struct {
 	_                struct{}              `additionalProperties:"true"`
 	Role             enum.Role             `json:"role" doc:"消息角色"`
@@ -267,35 +246,23 @@ type OpenAIChatCompletionMessageParam struct {
 }
 
 // OpenAIChatCompletionAudioReference 音频引用
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletionAudioReference struct {
 	ID string `json:"id" doc:"音频响应的唯一标识符"`
 }
 
 // OpenAIChatCompletionImageURL 图片URL信息
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletionImageURL struct {
 	URL    string           `json:"url" doc:"图片URL或base64编码数据"`
 	Detail enum.ImageDetail `json:"detail,omitempty" doc:"细节级别: auto/low/high"`
 }
 
 // OpenAIChatCompletionInputAudioContent 音频输入内容
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletionInputAudioContent struct {
 	Data   string                `json:"data" doc:"base64编码的音频数据"`
 	Format enum.InputAudioFormat `json:"format" doc:"音频格式: wav/mp3"`
 }
 
 // OpenAIChatCompletionFileContent 文件内容
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletionFileContent struct {
 	FileData *string `json:"file_data,omitempty" doc:"base64编码的文件数据"`
 	FileID   *string `json:"file_id,omitempty" doc:"上传文件的ID"`
@@ -303,36 +270,24 @@ type OpenAIChatCompletionFileContent struct {
 }
 
 // OpenAIChatCompletionAudioParam 音频输出参数
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletionAudioParam struct {
 	Format enum.AudioFormat  `json:"format" doc:"输出音频格式"`
 	Voice  *OpenAIVoiceParam `json:"voice" doc:"声音(字符串或对象{id})"`
 }
 
 // OpenAIChatCompletionPredictionContent 预测输出内容
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletionPredictionContent struct {
 	Type    string                `json:"type" doc:"类型: content"`
 	Content *OpenAIMessageContent `json:"content" doc:"内容(字符串或数组)"`
 }
 
 // OpenAIResponseFormat 响应格式
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIResponseFormat struct {
 	Type       enum.ResponseFormatType `json:"type" doc:"响应格式类型: text/json_object/json_schema"`
 	JSONSchema *OpenAIJSONSchemaFormat `json:"json_schema,omitempty" doc:"JSON Schema格式配置"`
 }
 
 // OpenAIJSONSchemaFormat JSON Schema格式配置
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIJSONSchemaFormat struct {
 	Name        string                     `json:"name" doc:"响应格式名称"`
 	Description *string                    `json:"description,omitempty" doc:"响应格式描述"`
@@ -341,18 +296,12 @@ type OpenAIJSONSchemaFormat struct {
 }
 
 // OpenAIChatCompletionStreamOptions 流式选项
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletionStreamOptions struct {
 	IncludeObfuscation *bool `json:"include_obfuscation,omitempty" doc:"是否包含混淆数据"`
 	IncludeUsage       *bool `json:"include_usage,omitempty" doc:"是否包含使用量统计"`
 }
 
 // OpenAIChatCompletionTool 聊天完成工具
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletionTool struct {
 	Type     enum.ToolType               `json:"type" doc:"工具类型: function/custom"`
 	Function *OpenAIFunctionDefinition   `json:"function,omitempty" doc:"函数定义"`
@@ -360,9 +309,6 @@ type OpenAIChatCompletionTool struct {
 }
 
 // OpenAIFunctionDefinition 函数定义
-//
-//	@author centonhuang
-//	@update 2026-03-18 10:00:00
 type OpenAIFunctionDefinition struct {
 	Name        string                     `json:"name" doc:"函数名称"`
 	Description *string                    `json:"description,omitempty" doc:"函数描述"`
@@ -371,9 +317,6 @@ type OpenAIFunctionDefinition struct {
 }
 
 // OpenAICustomToolDefinition 自定义工具定义
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAICustomToolDefinition struct {
 	Name        string                  `json:"name" doc:"自定义工具名称"`
 	Description *string                 `json:"description,omitempty" doc:"自定义工具描述"`
@@ -381,27 +324,18 @@ type OpenAICustomToolDefinition struct {
 }
 
 // OpenAICustomToolFormat 自定义工具格式
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAICustomToolFormat struct {
 	Type    string                `json:"type" doc:"格式类型: text/grammar"`
 	Grammar *OpenAIGrammarContent `json:"grammar,omitempty" doc:"语法定义(当type=grammar时)"`
 }
 
 // OpenAIGrammarContent 语法内容
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIGrammarContent struct {
 	Definition string             `json:"definition" doc:"语法定义"`
 	Syntax     enum.GrammarSyntax `json:"syntax" doc:"语法类型: lark/regex"`
 }
 
 // OpenAIChatCompletionToolChoice 工具选择（具体结构）
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletionToolChoice struct {
 	Type         string                    `json:"type" doc:"工具类型: function/custom/allowed_tools"`
 	Function     *OpenAIToolChoiceFunction `json:"function,omitempty" doc:"函数工具选择"`
@@ -410,60 +344,39 @@ type OpenAIChatCompletionToolChoice struct {
 }
 
 // OpenAIToolChoiceFunction 函数工具选择
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIToolChoiceFunction struct {
 	Name string `json:"name" doc:"函数名称"`
 }
 
 // OpenAIToolChoiceCustom 自定义工具选择
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIToolChoiceCustom struct {
 	Name string `json:"name" doc:"自定义工具名称"`
 }
 
 // OpenAIAllowedToolsConfig 允许的工具配置
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIAllowedToolsConfig struct {
 	Mode  string                     `json:"mode" doc:"模式: auto/required"`
 	Tools []OpenAIChatCompletionTool `json:"tools" doc:"允许的工具定义列表"`
 }
 
 // OpenAIWebSearchOptions 网页搜索选项
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIWebSearchOptions struct {
 	SearchContextSize enum.SearchContextSize `json:"search_context_size,omitempty" doc:"搜索上下文大小"`
 	UserLocation      *OpenAIUserLocation    `json:"user_location,omitempty" doc:"用户位置信息"`
 }
 
 // OpenAIThinkingParam 思考/推理参数
-//
-//	@author centonhuang
-//	@update 2026-05-26 10:00:00
 type OpenAIThinkingParam struct {
 	Type string `json:"type" doc:"思考类型: enabled/disabled"`
 }
 
 // OpenAIUserLocation 用户位置
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIUserLocation struct {
 	Type        string                     `json:"type" doc:"位置类型: approximate"`
 	Approximate *OpenAIApproximateLocation `json:"approximate,omitempty" doc:"近似位置"`
 }
 
 // OpenAIApproximateLocation 近似位置
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIApproximateLocation struct {
 	City     *string `json:"city,omitempty" doc:"城市"`
 	Country  *string `json:"country,omitempty" doc:"国家(ISO 3166-1两位代码)"`
@@ -474,9 +387,6 @@ type OpenAIApproximateLocation struct {
 // ==================== Chat Completion Response DTOs ====================
 
 // OpenAIChatCompletion Chat Completions响应
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletion struct {
 	ID                string                        `json:"id" doc:"唯一标识符"`
 	Choices           []*OpenAIChatCompletionChoice `json:"choices" doc:"完成选择列表"`
@@ -489,9 +399,6 @@ type OpenAIChatCompletion struct {
 }
 
 // OpenAIChatCompletionChoice 完成选择
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletionChoice struct {
 	FinishReason enum.FinishReason                 `json:"finish_reason" doc:"完成原因"`
 	Index        int                               `json:"index" doc:"选择索引"`
@@ -500,18 +407,12 @@ type OpenAIChatCompletionChoice struct {
 }
 
 // OpenAIMessageAnnotation 消息注释
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIMessageAnnotation struct {
 	Type        string             `json:"type" doc:"注释类型: url_citation"`
 	URLCitation *OpenAIURLCitation `json:"url_citation,omitempty" doc:"URL引用"`
 }
 
 // OpenAIURLCitation URL引用
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIURLCitation struct {
 	EndIndex   int    `json:"end_index" doc:"URL引用结束字符索引"`
 	StartIndex int    `json:"start_index" doc:"URL引用开始字符索引"`
@@ -520,9 +421,6 @@ type OpenAIURLCitation struct {
 }
 
 // OpenAIChatCompletionAudio 聊天完成音频响应
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletionAudio struct {
 	ID         string `json:"id" doc:"音频响应唯一标识符"`
 	Data       string `json:"data" doc:"base64编码的音频数据"`
@@ -531,9 +429,6 @@ type OpenAIChatCompletionAudio struct {
 }
 
 // OpenAIChatCompletionMessageToolCall 聊天完成消息工具调用
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletionMessageToolCall struct {
 	Index    *int                                         `json:"index,omitempty" doc:"工具调用索引(流式delta中使用)"`
 	ID       *string                                      `json:"id,omitempty" doc:"工具调用ID"`
@@ -543,36 +438,24 @@ type OpenAIChatCompletionMessageToolCall struct {
 }
 
 // OpenAIChatCompletionMessageFunctionToolCall 函数工具调用
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletionMessageFunctionToolCall struct {
 	Arguments string `json:"arguments" doc:"函数参数(JSON格式)"`
 	Name      string `json:"name" doc:"函数名称"`
 }
 
 // OpenAIChatCompletionMessageCustomToolCall 自定义工具调用
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletionMessageCustomToolCall struct {
 	Input string `json:"input" doc:"自定义工具输入"`
 	Name  string `json:"name" doc:"自定义工具名称"`
 }
 
 // OpenAILogprobs Log概率信息
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAILogprobs struct {
 	Content []*OpenAIChatCompletionTokenLogprob `json:"content,omitempty" doc:"消息内容token的log概率"`
 	Refusal []*OpenAIChatCompletionTokenLogprob `json:"refusal,omitempty" doc:"拒绝消息token的log概率"`
 }
 
 // OpenAIChatCompletionTokenLogprob Token Log概率
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletionTokenLogprob struct {
 	Token       string                   `json:"token" doc:"token"`
 	Bytes       []int                    `json:"bytes,omitempty" doc:"UTF-8字节表示"`
@@ -581,9 +464,6 @@ type OpenAIChatCompletionTokenLogprob struct {
 }
 
 // OpenAITopTokenLogprob 最可能的Token Log概率
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAITopTokenLogprob struct {
 	Token   string  `json:"token" doc:"token"`
 	Bytes   []int   `json:"bytes,omitempty" doc:"UTF-8字节表示"`
@@ -591,9 +471,6 @@ type OpenAITopTokenLogprob struct {
 }
 
 // OpenAICompletionUsage 完成使用量统计
-//
-//	@author centonhuang
-//	@update 2026-04-28 10:00:00
 type OpenAICompletionUsage struct {
 	CompletionTokens        int                            `json:"completion_tokens" doc:"生成的token数"`
 	PromptTokens            int                            `json:"prompt_tokens" doc:"提示的token数"`
@@ -606,19 +483,11 @@ type OpenAICompletionUsage struct {
 
 // InputOutputTokens 返回 prompt_tokens + completion_tokens；
 // OpenAI 语义下 prompt_tokens 已含 cached_tokens，故等于上游 total_tokens。
-//
-//	@receiver u *OpenAICompletionUsage
-//	@return int64
-//	@author centonhuang
-//	@update 2026-10-08 10:00:00
 func (u *OpenAICompletionUsage) InputOutputTokens() int64 {
 	return int64(u.PromptTokens + u.CompletionTokens)
 }
 
 // OpenAICompletionTokensDetails 完成Token详细信息
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAICompletionTokensDetails struct {
 	AcceptedPredictionTokens *int `json:"accepted_prediction_tokens,omitempty" doc:"接受的预测token数"`
 	AudioTokens              *int `json:"audio_tokens,omitempty" doc:"音频token数"`
@@ -627,9 +496,6 @@ type OpenAICompletionTokensDetails struct {
 }
 
 // OpenAIPromptTokensDetails 提示Token详细信息
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIPromptTokensDetails struct {
 	AudioTokens  *int `json:"audio_tokens,omitempty" doc:"音频token数"`
 	CachedTokens *int `json:"cached_tokens,omitempty" doc:"缓存token数"`
@@ -638,26 +504,17 @@ type OpenAIPromptTokensDetails struct {
 // ==================== Request/Response Wrapper DTOs ====================
 
 // OpenAIChatCompletionRequest Chat Completions请求包装
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletionRequest struct {
 	Body *OpenAIChatCompletionReq `json:"body" doc:"请求体"`
 }
 
 // OpenAIListModelsRsp 模型列表响应体
-//
-//	@author centonhuang
-//	@update 2026-03-31 21:58:01
 type OpenAIListModelsRsp struct {
 	Object string         `json:"object" doc:"对象类型: list"`
 	Data   []*OpenAIModel `json:"data" doc:"模型列表"`
 }
 
 // OpenAIModel OpenAI模型
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIModel struct {
 	ID      string `json:"id" doc:"模型ID"`
 	Created int64  `json:"created" doc:"创建时间戳"`
@@ -668,9 +525,6 @@ type OpenAIModel struct {
 // ==================== OpenAI Error DTOs ====================
 
 // OpenAIError OpenAI错误响应
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIError struct {
 	Message string  `json:"message" doc:"错误消息"`
 	Type    string  `json:"type" doc:"错误类型"`
@@ -679,9 +533,6 @@ type OpenAIError struct {
 }
 
 // OpenAIErrorResponse OpenAI错误响应包装
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIErrorResponse struct {
 	Error *OpenAIError `json:"error" doc:"错误信息"`
 }
@@ -689,9 +540,6 @@ type OpenAIErrorResponse struct {
 // ==================== Chat Completion Chunk (Streaming) DTOs ====================
 
 // OpenAIChatCompletionChunk 聊天完成流式块
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletionChunk struct {
 	ID                string                             `json:"id" doc:"唯一标识符"`
 	Choices           []*OpenAIChatCompletionChunkChoice `json:"choices" doc:"选择列表"`
@@ -704,9 +552,6 @@ type OpenAIChatCompletionChunk struct {
 }
 
 // OpenAIChatCompletionChunkChoice 流式选择
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletionChunkChoice struct {
 	Delta        *OpenAIChatCompletionChunkDelta `json:"delta" doc:"增量内容"`
 	FinishReason *enum.FinishReason              `json:"finish_reason,omitempty" doc:"完成原因"`
@@ -715,9 +560,6 @@ type OpenAIChatCompletionChunkChoice struct {
 }
 
 // OpenAIChatCompletionChunkDelta 流式增量内容
-//
-//	@author centonhuang
-//	@update 2026-03-10 10:00:00
 type OpenAIChatCompletionChunkDelta struct {
 	Content          *string                                `json:"content,omitempty" doc:"内容增量"`
 	ReasoningContent *string                                `json:"reasoning_content,omitempty" doc:"推理内容增量"`

@@ -23,25 +23,11 @@ type listAPIKeysHandler struct {
 }
 
 // NewListAPIKeysHandler 构造查询处理器
-//
-//	@param repo apikey.APIKeyRepository
-//	@return ListAPIKeysHandler
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 func NewListAPIKeysHandler(repo apikey.APIKeyRepository, userRepo identity.UserRepository) port.ListAPIKeysHandler {
 	return &listAPIKeysHandler{repo: repo, userRepo: userRepo}
 }
 
 // Handle 执行列表查询
-//
-//	@receiver h *listAPIKeysHandler
-//	@param ctx context.Context
-//	@param q ListAPIKeysQuery
-//	@return []*APIKeyView
-//	@return *model.PageInfo
-//	@return error
-//	@author centonhuang
-//	@update 2026-05-27 10:00:00
 func (h *listAPIKeysHandler) Handle(ctx context.Context, q port.ListAPIKeysQuery) ([]*port.APIKeyView, *model.PageInfo, error) {
 	log := logger.WithCtx(ctx)
 

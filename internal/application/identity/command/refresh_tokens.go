@@ -21,26 +21,11 @@ type refreshTokensHandler struct {
 }
 
 // NewRefreshTokensHandler 构造刷新处理器
-//
-//	@param repo identity.UserRepository
-//	@param access service.TokenSigner
-//	@param refresh service.TokenSigner
-//	@return RefreshTokensHandler
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 func NewRefreshTokensHandler(repo identity.UserRepository, access, refresh service.TokenSigner) port.RefreshTokensHandler {
 	return &refreshTokensHandler{repo: repo, access: access, refresh: refresh}
 }
 
 // Handle 执行刷新：解析 refresh token → 校验用户存在 → 重新签发一对新 token
-//
-//	@receiver h *refreshTokensHandler
-//	@param ctx context.Context
-//	@param cmd RefreshTokensCommand
-//	@return *vo.TokenPair
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 func (h *refreshTokensHandler) Handle(ctx context.Context, cmd port.RefreshTokensCommand) (*vo.TokenPair, error) {
 	log := logger.WithCtx(ctx)
 

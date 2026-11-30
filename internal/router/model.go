@@ -13,14 +13,6 @@ import (
 )
 
 // initModelRouter 初始化 Model 路由（JWT 鉴权）
-//
-//	@param modelGroup huma.API
-//	@param modelHandler handler.ModelHandler
-//	@param cache *redis.Client
-//	@param demoAccessor demoport.DemoModuleAccessor
-//	@param auditSubmitter demoport.DemoSubmitter
-//	@author centonhuang
-//	@update 2026-08-28 10:00:00
 func initModelRouter(modelGroup huma.API, modelHandler handler.ModelHandler, cache *redis.Client, demoAccessor demoport.DemoModuleAccessor, auditSubmitter demoport.DemoSubmitter) {
 	modelGroup.UseMiddleware(middleware.TokenBucketRateLimiterMiddleware(
 		cache, "modelManage", constant.CtxKeyUserID, constant.PeriodManageAPIKey, constant.LimitManageAPIKey,

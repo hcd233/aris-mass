@@ -6,6 +6,8 @@ import (
 	"net"
 	"testing"
 
+	"github.com/hcd233/aris-mass/internal/util/urlguard"
+
 	"github.com/samber/lo"
 
 	"github.com/hcd233/aris-mass/internal/application/endpoint/command"
@@ -13,13 +15,12 @@ import (
 	"github.com/hcd233/aris-mass/internal/common/model"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/aggregate"
-	"github.com/hcd233/aris-mass/internal/util"
 )
 
 // 命令层 baseURL 校验会做 DNS 解析；注入固定公网解析结果，
 // 禁用真实 DNS（防 NXDOMAIN / CI 无网抖动），SSRF 目标走 IP 字面量与黑名单分支。
 func init() {
-	util.LookupIPFn = func(string) ([]net.IP, error) {
+	urlguard.LookupIPFn = func(string) ([]net.IP, error) {
 		return []net.IP{net.ParseIP("203.0.113.10")}, nil
 	}
 }
@@ -96,9 +97,6 @@ func TestCreateEndpoint_PassesOwnerToRepo(t *testing.T) {
 
 // TestCreateEndpoint_RejectsSSRFBaseURL 验证创建命令在应用层拒绝内网/元数据 baseURL，
 // 且拒绝路径不触达仓储（两个 baseURL 字段都覆盖）。
-//
-//	@author centonhuang
-//	@update 2026-09-26 10:00:00
 func TestCreateEndpoint_RejectsSSRFBaseURL(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -140,9 +138,6 @@ func TestCreateEndpoint_RejectsSSRFBaseURL(t *testing.T) {
 
 // TestUpdateEndpoint_RejectsSSRFBaseURL 验证更新命令在应用层拒绝内网/元数据 baseURL，
 // 校验先于仓储查询（不触达 repo，避免报错差异探测端点存在性）。
-//
-//	@author centonhuang
-//	@update 2026-09-26 10:00:00
 func TestUpdateEndpoint_RejectsSSRFBaseURL(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

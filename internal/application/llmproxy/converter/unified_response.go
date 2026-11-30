@@ -1,8 +1,10 @@
-package dto
+package converter
 
 import (
 	"fmt"
 	"strings"
+
+	"github.com/hcd233/aris-mass/internal/dto"
 
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
@@ -30,19 +32,12 @@ import (
 // image_generation_call, code_interpreter_call, apply_patch_call, ...)
 // are not storable via the unified schema today; skip them silently so we
 // never break a store path because of a new item type upstream.
-//
-//	@author centonhuang
-//	@update 2026-04-18 15:00:00
 
 // FromResponseAPIInputItems 将 Response API 请求 input 数组转换为 UnifiedMessage 列表
 //
 // Top-level `instructions` should be prepended by the caller as a system
 // message — this function only handles the `input` array.
-//
-//	@param items []*ResponseInputItem
-//	@return []*UnifiedMessage
-//	@return error
-func FromResponseAPIInputItems(items []*ResponseInputItem) ([]*vo.UnifiedMessage, error) {
+func FromResponseAPIInputItems(items []*dto.ResponseInputItem) ([]*vo.UnifiedMessage, error) {
 	var msgs []*vo.UnifiedMessage
 	for i, item := range items {
 		if item == nil {
@@ -56,15 +51,11 @@ func FromResponseAPIInputItems(items []*ResponseInputItem) ([]*vo.UnifiedMessage
 			msgs = append(msgs, um)
 		}
 	}
-	return mergeConsecutiveAssistantMessages(msgs), nil
+	return mergeConsecutiveUnifiedAssistantMessages(msgs), nil
 }
 
 // FromResponseAPIOutputItems 将 Response API 响应 output 数组转换为 UnifiedMessage 列表
-//
-//	@param items []*ResponseInputItem
-//	@return []*UnifiedMessage
-//	@return error
-func FromResponseAPIOutputItems(items []*ResponseInputItem) ([]*vo.UnifiedMessage, error) {
+func FromResponseAPIOutputItems(items []*dto.ResponseInputItem) ([]*vo.UnifiedMessage, error) {
 	var msgs []*vo.UnifiedMessage
 	var pendingReasoning strings.Builder
 	for i, item := range items {
@@ -104,21 +95,21 @@ func FromResponseAPIOutputItems(items []*ResponseInputItem) ([]*vo.UnifiedMessag
 			ReasoningContent: pendingReasoning.String(),
 		})
 	}
-	return mergeConsecutiveAssistantMessages(msgs), nil
+	return mergeConsecutiveUnifiedAssistantMessages(msgs), nil
 }
 
-// mergeConsecutiveAssistantMessages 将连续的 assistant 消息合并为一条，
-// 与 converter 路径的 mergeConsecutiveAssistantMessages 行为一致：
+// mergeConsecutiveUnifiedAssistantMessages 将连续的 assistant 消息合并为一条，
+// 与 Chat 消息路径的 mergeConsecutiveAssistantMessages 行为一致：
 // content 取首个非空、tool_calls 追加、reasoning_content / refusal 取首个非空。
 // 空的 assistant 消息（无 content、tool_calls、reasoning、refusal）在合并后被丢弃。
-func mergeConsecutiveAssistantMessages(msgs []*vo.UnifiedMessage) []*vo.UnifiedMessage {
+func mergeConsecutiveUnifiedAssistantMessages(msgs []*vo.UnifiedMessage) []*vo.UnifiedMessage {
 	if len(msgs) == 0 {
 		return msgs
 	}
 	merged := make([]*vo.UnifiedMessage, 0, len(msgs))
 	var pending *vo.UnifiedMessage
 	flushPending := func() {
-		if pending != nil && !isEmptyAssistantMessage(pending) {
+		if pending != nil && !isEmptyUnifiedAssistantMessage(pending) {
 			merged = append(merged, pending)
 		}
 		pending = nil
@@ -135,14 +126,14 @@ func mergeConsecutiveAssistantMessages(msgs []*vo.UnifiedMessage) []*vo.UnifiedM
 		if pending == nil {
 			pending = msg
 		} else {
-			mergeAssistantInto(pending, msg)
+			mergeUnifiedAssistantInto(pending, msg)
 		}
 	}
 	flushPending()
 	return merged
 }
 
-func mergeAssistantInto(dst, src *vo.UnifiedMessage) {
+func mergeUnifiedAssistantInto(dst, src *vo.UnifiedMessage) {
 	if dst.Content == nil || (dst.Content.Text == "" && len(dst.Content.Parts) == 0) {
 		dst.Content = src.Content
 	}
@@ -159,7 +150,7 @@ func mergeAssistantInto(dst, src *vo.UnifiedMessage) {
 	}
 }
 
-func isEmptyAssistantMessage(msg *vo.UnifiedMessage) bool {
+func isEmptyUnifiedAssistantMessage(msg *vo.UnifiedMessage) bool {
 	if msg == nil || msg.Role != enum.RoleAssistant {
 		return false
 	}
@@ -176,7 +167,7 @@ func isEmptyAssistantMessage(msg *vo.UnifiedMessage) bool {
 }
 
 // fromResponseAPIItem 转换单个 Response API item，无法映射时返回 (nil, nil)
-func fromResponseAPIItem(item *ResponseInputItem) (*vo.UnifiedMessage, error) {
+func fromResponseAPIItem(item *dto.ResponseInputItem) (*vo.UnifiedMessage, error) {
 	itemType := lo.FromPtr(item.Type)
 	switch itemType {
 	case "", enum.ResponseInputItemTypeMessage:
@@ -195,7 +186,7 @@ func fromResponseAPIItem(item *ResponseInputItem) (*vo.UnifiedMessage, error) {
 }
 
 // fromResponseAPIMessage 转换 message 类型 item（EasyInputMessage / Message / OutputMessage 共用）
-func fromResponseAPIMessage(item *ResponseInputItem) (*vo.UnifiedMessage, error) {
+func fromResponseAPIMessage(item *dto.ResponseInputItem) (*vo.UnifiedMessage, error) {
 	role := resolveRole(lo.FromPtr(item.Role))
 	um := &vo.UnifiedMessage{Role: role}
 	if item.Content == nil {
@@ -260,7 +251,7 @@ func fromResponseAPIMessage(item *ResponseInputItem) (*vo.UnifiedMessage, error)
 	return um, nil
 }
 
-func fromResponseAPIFunctionCall(item *ResponseInputItem) *vo.UnifiedMessage {
+func fromResponseAPIFunctionCall(item *dto.ResponseInputItem) *vo.UnifiedMessage {
 	args := lo.FromPtr(item.Arguments)
 	if args == "" {
 		args = lo.FromPtr(item.Input)
@@ -276,7 +267,7 @@ func fromResponseAPIFunctionCall(item *ResponseInputItem) *vo.UnifiedMessage {
 }
 
 // fromResponseAPIFunctionCallOutput 将 function_call_output / custom_tool_call_output 转为 tool 角色消息
-func fromResponseAPIFunctionCallOutput(item *ResponseInputItem) *vo.UnifiedMessage {
+func fromResponseAPIFunctionCallOutput(item *dto.ResponseInputItem) *vo.UnifiedMessage {
 	um := &vo.UnifiedMessage{
 		Role:       enum.RoleTool,
 		ToolCallID: lo.FromPtr(item.CallID),
@@ -288,7 +279,7 @@ func fromResponseAPIFunctionCallOutput(item *ResponseInputItem) *vo.UnifiedMessa
 	switch {
 	case out.FunctionOutput != nil:
 		if len(out.FunctionOutput.Parts) > 0 {
-			parts := lo.FilterMap(out.FunctionOutput.Parts, func(p *ResponseInputContent, _ int) (*vo.UnifiedContentPart, bool) {
+			parts := lo.FilterMap(out.FunctionOutput.Parts, func(p *dto.ResponseInputContent, _ int) (*vo.UnifiedContentPart, bool) {
 				if p == nil {
 					return nil, false
 				}
@@ -310,7 +301,7 @@ func fromResponseAPIFunctionCallOutput(item *ResponseInputItem) *vo.UnifiedMessa
 }
 
 // fromResponseAPIReasoning 将 reasoning item 转为独立 assistant 消息
-func fromResponseAPIReasoning(item *ResponseInputItem) *vo.UnifiedMessage {
+func fromResponseAPIReasoning(item *dto.ResponseInputItem) *vo.UnifiedMessage {
 	return &vo.UnifiedMessage{
 		Role:             enum.RoleAssistant,
 		ReasoningContent: collectReasoningText(item),
@@ -318,14 +309,14 @@ func fromResponseAPIReasoning(item *ResponseInputItem) *vo.UnifiedMessage {
 }
 
 // collectReasoningText 合并 reasoning item 的 summary / content 文本
-func collectReasoningText(item *ResponseInputItem) string {
-	summaries := lo.FilterMap(lo.FromPtr(item.Summary), func(s *ResponseReasoningSummary, _ int) (string, bool) {
+func collectReasoningText(item *dto.ResponseInputItem) string {
+	summaries := lo.FilterMap(lo.FromPtr(item.Summary), func(s *dto.ResponseReasoningSummary, _ int) (string, bool) {
 		if s == nil || s.Text == "" {
 			return "", false
 		}
 		return s.Text, true
 	})
-	contents := lo.FilterMap(item.ReasoningContent, func(c *ResponseReasoningTextContent, _ int) (string, bool) {
+	contents := lo.FilterMap(item.ReasoningContent, func(c *dto.ResponseReasoningTextContent, _ int) (string, bool) {
 		if c == nil || c.Text == "" {
 			return "", false
 		}
@@ -337,18 +328,18 @@ func collectReasoningText(item *ResponseInputItem) string {
 // resolveRole 将 Response API 角色字符串解析为 enum.Role，未知值按 user 处理
 func resolveRole(role string) enum.Role {
 	switch role {
-	case string(enum.RoleAssistant):
+	case enum.RoleAssistant:
 		return enum.RoleAssistant
-	case string(enum.RoleSystem):
+	case enum.RoleSystem:
 		return enum.RoleSystem
-	case string(enum.RoleDeveloper):
+	case enum.RoleDeveloper:
 		return enum.RoleDeveloper
-	case string(enum.RoleTool):
+	case enum.RoleTool:
 		return enum.RoleTool
-	case string(enum.RoleUser), "":
+	case enum.RoleUser, "":
 		return enum.RoleUser
 	default:
-		return enum.Role(role)
+		return role
 	}
 }
 
@@ -363,10 +354,7 @@ func resolveRole(role string) enum.Role {
 //
 // namespace 工具承载了 MCP 子工具，铺平后才能完整落到 tools 表，
 // 否则这些子工具会被 FromResponseAPITool 当作未知类型静默丢弃。
-//
-//	@param tools []*ResponseTool
-//	@return []*vo.UnifiedTool
-func FromResponseAPITools(tools []*ResponseTool) []*vo.UnifiedTool {
+func FromResponseAPITools(tools []*dto.ResponseTool) []*vo.UnifiedTool {
 	var result []*vo.UnifiedTool
 	for _, tool := range tools {
 		if tool == nil {
@@ -385,11 +373,11 @@ func FromResponseAPITools(tools []*ResponseTool) []*vo.UnifiedTool {
 
 // fromResponseAPINamespaceTools 将 namespace 工具内的子工具铺平为独立 UnifiedTool。
 // 命名格式 {namespace}__{subToolName}，与 converter.convertNamespaceToolsToChat 一致。
-func fromResponseAPINamespaceTools(ns *ResponseToolNamespace) []*vo.UnifiedTool {
+func fromResponseAPINamespaceTools(ns *dto.ResponseToolNamespace) []*vo.UnifiedTool {
 	if ns == nil || ns.Name == "" {
 		return nil
 	}
-	return lo.FilterMap(ns.Tools, func(sub *ResponseNamespaceTool, _ int) (*vo.UnifiedTool, bool) {
+	return lo.FilterMap(ns.Tools, func(sub *dto.ResponseNamespaceTool, _ int) (*vo.UnifiedTool, bool) {
 		if sub == nil || sub.Name == "" {
 			return nil, false
 		}
@@ -409,10 +397,7 @@ func fromResponseAPINamespaceTools(ns *ResponseToolNamespace) []*vo.UnifiedTool 
 // 可映射的工具类型：function / custom / mcp。
 // 其他类型（file_search/web_search/computer/namespace/...）返回 nil，调用方应跳过。
 // namespace 工具的铺平由 FromResponseAPITools 统一处理。
-//
-//	@param tool *ResponseTool
-//	@return *UnifiedTool
-func FromResponseAPITool(tool *ResponseTool) *vo.UnifiedTool {
+func FromResponseAPITool(tool *dto.ResponseTool) *vo.UnifiedTool {
 	if tool == nil {
 		return nil
 	}

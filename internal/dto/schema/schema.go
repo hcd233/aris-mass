@@ -33,9 +33,6 @@ func (RawJSON) Schema(_ huma.Registry) *huma.Schema {
 //
 // 该类型表示 JSON Schema 的 type 字段联合类型，支持 string 或 string[] 两种形态。
 // 部分客户端（如 Codex Desktop）会在工具参数 schema 中传递 "type": ["string", "null"]。
-//
-//	@author centonhuang
-//	@update 2026-04-26 00:55:00
 type JSONSchemaTypeValue struct {
 	vo.JSONSchemaTypeValue
 }
@@ -43,9 +40,6 @@ type JSONSchemaTypeValue struct {
 // JSONSchemaProperty 是 domain/common/vo.JSONSchemaProperty 的内嵌类型
 //
 // 该类型表示递归 JSON Schema 属性定义，覆盖标准 JSON Schema 字段。
-//
-//	@author centonhuang
-//	@update 2026-04-26 00:55:00
 type JSONSchemaProperty struct {
 	vo.JSONSchemaProperty
 }

@@ -3,8 +3,9 @@ package unified_response
 import (
 	"testing"
 
+	"github.com/hcd233/aris-mass/internal/application/llmproxy/converter"
+
 	"github.com/hcd233/aris-mass/internal/common/enum"
-	"github.com/hcd233/aris-mass/internal/dto"
 )
 
 // TestFromResponseAPI_OutputMergesConsecutiveAssistant 验证 Response API output 中
@@ -15,7 +16,7 @@ func TestFromResponseAPI_OutputMergesConsecutiveAssistant(t *testing.T) {
 	tc := findCase(t, loadCases(t), "reasoning_function_calls_message_merged")
 	_, rsp := parseBodies(t, tc)
 
-	msgs, err := dto.FromResponseAPIOutputItems(rsp.Output)
+	msgs, err := converter.FromResponseAPIOutputItems(rsp.Output)
 	if err != nil {
 		t.Fatalf("FromResponseAPIOutputItems() error: %v", err)
 	}
@@ -54,7 +55,7 @@ func TestFromResponseAPI_InputMergesConsecutiveFunctionCalls(t *testing.T) {
 	tc := findCase(t, loadCases(t), "consecutive_function_calls_in_input")
 	req, _ := parseBodies(t, tc)
 
-	msgs, err := dto.FromResponseAPIInputItems(req.Input.Items)
+	msgs, err := converter.FromResponseAPIInputItems(req.Input.Items)
 	if err != nil {
 		t.Fatalf("FromResponseAPIInputItems() error: %v", err)
 	}

@@ -280,9 +280,6 @@ func TestReadCache_NilCacheBypasses(t *testing.T) {
 
 // TestGetOrLoadWithTTL_UsesCallerTTL 验证 per-call TTL 生效：
 // 自定义 TTL 显著小于默认 5min，miniredis 快进后条目必须已过期回源。
-//
-//	@author centonhuang
-//	@update 2026-10-15 16:00:00
 func TestGetOrLoadWithTTL_UsesCallerTTL(t *testing.T) {
 	t.Parallel()
 	mr, rc := newReadCache(t)

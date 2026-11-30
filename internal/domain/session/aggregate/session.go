@@ -20,9 +20,6 @@ import (
 //
 // Session 持有 MessageID/ToolID 的弱引用（值对象不跨聚合强引用），
 // 一致性边界仅在 Session 自身。
-//
-//	@author centonhuang
-//	@update 2026-04-24 14:00:00
 type Session struct {
 	aggregate.Base
 
@@ -38,15 +35,11 @@ type Session struct {
 
 // CreateSession 创建新 Session 聚合
 //
-//	@param ownerID vo.APIKeyOwnerID 归属 API Key ID（鉴权唯一依据），不得为 0
-//	@param ownerName string 归属 API Key 名称（仅展示与审计可读性），允许为空
-//	@param messageIDs []uint 去重后的消息 ID 列表
-//	@param toolIDs []uint 去重后的工具 ID 列表
-//	@param metadata map[string]string 可选请求元数据
-//	@return *Session
-//	@return error
-//	@author centonhuang
-//	@update 2026-09-27 10:00:00
+//   - ownerID：归属 API Key ID（鉴权唯一依据），不得为 0
+//   - ownerName：归属 API Key 名称（仅展示与审计可读性），允许为空
+//   - messageIDs：去重后的消息 ID 列表
+//   - toolIDs：去重后的工具 ID 列表
+//   - metadata：可选请求元数据
 func CreateSession(ownerID vo.APIKeyOwnerID, ownerName string, messageIDs, toolIDs []uint, metadata map[string]string, now time.Time) (*Session, error) {
 	if ownerID.IsEmpty() {
 		return nil, ierr.New(ierr.ErrValidation, "session api key owner id is empty")
@@ -69,28 +62,14 @@ func CreateSession(ownerID vo.APIKeyOwnerID, ownerName string, messageIDs, toolI
 }
 
 // hasDuplicateIDs 检查 ID 切片是否存在重复值
-//
-//	@param ids []uint
-//	@return bool
 func hasDuplicateIDs(ids []uint) bool {
 	return len(lo.Uniq(ids)) < len(ids)
 }
 
 // RestoreSession 从仓储重建聚合
 //
-//	@param id uint
-//	@param ownerID vo.APIKeyOwnerID 归属 API Key ID（存量可为 0，不校验）
-//	@param ownerName string 归属 API Key 名称（仅展示）
-//	@param messageIDs []uint
-//	@param toolIDs []uint
-//	@param metadata map[string]string
-//	@param summary vo.SessionSummary
-//	@param score vo.SessionScore
-//	@param createdAt time.Time
-//	@param updatedAt time.Time
-//	@return *Session
-//	@author centonhuang
-//	@update 2026-04-23 10:45:00
+//   - ownerID：归属 API Key ID（存量可为 0，不校验）
+//   - ownerName：归属 API Key 名称（仅展示）
 func RestoreSession(id uint, ownerID vo.APIKeyOwnerID, ownerName string, messageIDs, toolIDs []uint,
 	metadata map[string]string, score vo.SessionScore,
 	createdAt, updatedAt time.Time) *Session {
@@ -109,12 +88,6 @@ func RestoreSession(id uint, ownerID vo.APIKeyOwnerID, ownerName string, message
 }
 
 // UpdateScore 更新会话人工评分
-//
-//	@receiver s *Session
-//	@param score vo.SessionScore
-//	@param now time.Time
-//	@author centonhuang
-//	@update 2026-06-03 10:00:00
 func (s *Session) UpdateScore(score vo.SessionScore, now time.Time) {
 	s.score = score
 	s.updatedAt = now
@@ -158,12 +131,6 @@ func (s *Session) UpdatedAt() time.Time { return s.updatedAt }
 //
 // 归属为 0（存量空归属）或请求方 ID 为 0（认证缺失）时恒返回 false：
 // 两个零值不得互相匹配，否则空归属会话会对认证异常的请求全部放行。
-//
-//	@receiver s *Session
-//	@param apiKeyID uint
-//	@return bool
-//	@author centonhuang
-//	@update 2026-09-27 10:00:00
 func (s *Session) IsOwnedByID(apiKeyID uint) bool {
 	if s.ownerID.IsEmpty() || apiKeyID == 0 {
 		return false

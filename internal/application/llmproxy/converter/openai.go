@@ -15,19 +15,9 @@ import (
 )
 
 // OpenAIProtocolConverter 将 Anthropic 协议转换为 OpenAI 协议
-//
-//	@author centonhuang
-//	@update 2026-04-05 10:00:00
 type OpenAIProtocolConverter struct{}
 
 // FromAnthropicRequest 将 Anthropic CreateMessage 请求转换为 OpenAI ChatCompletion 请求
-//
-//	@receiver OpenAIProtocolConverter
-//	@param req *dto.AnthropicCreateMessageReq
-//	@return *dto.OpenAIChatCompletionReq
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-05 10:00:00
 func (*OpenAIProtocolConverter) FromAnthropicRequest(req *dto.AnthropicCreateMessageReq) (*dto.OpenAIChatCompletionReq, error) {
 	openAIReq := &dto.OpenAIChatCompletionReq{
 		Model:               req.Model,
@@ -69,13 +59,6 @@ func (*OpenAIProtocolConverter) FromAnthropicRequest(req *dto.AnthropicCreateMes
 }
 
 // ToAnthropicResponse 将 OpenAI ChatCompletion 响应转换为 Anthropic Message 响应
-//
-//	@receiver OpenAIProtocolConverter
-//	@param completion *dto.OpenAIChatCompletion
-//	@return *dto.AnthropicMessage
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-05 10:00:00
 func (*OpenAIProtocolConverter) ToAnthropicResponse(completion *dto.OpenAIChatCompletion) (*dto.AnthropicMessage, error) {
 	msg := &dto.AnthropicMessage{
 		ID:    completion.ID,
@@ -113,9 +96,6 @@ func (*OpenAIProtocolConverter) ToAnthropicResponse(completion *dto.OpenAIChatCo
 }
 
 // SSEContentBlockTracker 追踪已发送过 content_block_start 的内容块索引
-//
-//	@author centonhuang
-//	@update 2026-04-05 10:00:00
 type SSEContentBlockTracker struct {
 	// startedTextBlocks 已发送 content_block_start（text/thinking）的 choice.Index 集合
 	startedTextBlocks map[int]struct{}
@@ -124,10 +104,6 @@ type SSEContentBlockTracker struct {
 }
 
 // NewSSEContentBlockTracker 创建内容块追踪器
-//
-//	@return *SSEContentBlockTracker
-//	@author centonhuang
-//	@update 2026-04-05 10:00:00
 func NewSSEContentBlockTracker() *SSEContentBlockTracker {
 	return &SSEContentBlockTracker{
 		startedTextBlocks: make(map[int]struct{}),
@@ -139,16 +115,6 @@ func NewSSEContentBlockTracker() *SSEContentBlockTracker {
 //
 //	使用 tracker 追踪 content_block_start 发送状态，确保每个内容块只发送一次 start 事件。
 //	调用方需为同一流的所有 chunk 共享同一个 tracker 实例。
-//
-//	@receiver OpenAIProtocolConverter
-//	@param chunk *dto.OpenAIChatCompletionChunk
-//	@param isFirst bool
-//	@param model string
-//	@param tracker *SSEContentBlockTracker
-//	@return []dto.AnthropicSSEEvent
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-05 10:00:00
 func (c *OpenAIProtocolConverter) ToAnthropicSSEResponse(chunk *dto.OpenAIChatCompletionChunk, isFirst bool, model string, tracker *SSEContentBlockTracker) ([]dto.AnthropicSSEEvent, error) {
 	var events []dto.AnthropicSSEEvent
 

@@ -15,39 +15,39 @@ import (
 
 // Render 将检查结果渲染为三节面板
 func Render(w io.Writer, r *Report) error {
-	indent := constant.ClientUIRowIndent
-	lines := []string{constant.ClientUIStatusTitle, ""}
+	indent := clientUIRowIndent
+	lines := []string{clientUIStatusTitle, ""}
 
-	lines = append(lines, ui.SectionTitle(constant.ClientUISectionServer))
+	lines = append(lines, ui.SectionTitle(clientUISectionServer))
 	switch {
 	case !r.ConfigFound:
-		lines = append(lines, indent+ui.CheckRowWarn(constant.ClientUIStatusNotInitialized, constant.ClientUIStatusRunInitHint))
+		lines = append(lines, indent+ui.CheckRowWarn(clientUIStatusNotInitialized, clientUIStatusRunInitHint))
 	case r.ServerOK:
 		lines = append(lines, indent+ui.CheckRowOK(r.Host, fmt.Sprintf(constant.ArisClientReachableFormat, r.ServerLatency.Round(time.Millisecond))))
 	default:
 		lines = append(lines, indent+ui.CheckRowFail(r.Host, r.ServerErr))
 	}
 
-	lines = append(lines, ui.SectionTitle(constant.ClientUISectionAuth))
+	lines = append(lines, ui.SectionTitle(clientUISectionAuth))
 	switch {
 	case !r.ConfigFound:
-		lines = append(lines, indent+ui.CheckRowWarn(constant.ClientUIStatusNotConfigured, ""))
+		lines = append(lines, indent+ui.CheckRowWarn(clientUIStatusNotConfigured, ""))
 	case r.AuthOK:
-		lines = append(lines, indent+ui.CheckRowOK(constant.ClientUIStatusKeyValid, r.AuthMaskedKey))
+		lines = append(lines, indent+ui.CheckRowOK(clientUIStatusKeyValid, r.AuthMaskedKey))
 	default:
-		lines = append(lines, indent+ui.CheckRowFail(constant.ClientUIStatusKeyInvalid, r.AuthErr))
+		lines = append(lines, indent+ui.CheckRowFail(clientUIStatusKeyInvalid, r.AuthErr))
 	}
 
-	lines = append(lines, ui.SectionTitle(constant.ClientUISectionProviders))
+	lines = append(lines, ui.SectionTitle(clientUISectionProviders))
 	if len(r.ProvidersFound) > 0 {
-		detail := strings.Join(r.ProvidersFound, constant.ClientUISeparatorComma)
+		detail := strings.Join(r.ProvidersFound, clientUISeparatorComma)
 		if len(r.ProvidersMissing) > 0 {
-			lines = append(lines, indent+ui.CheckRowWarn(constant.ClientUIStatusProvidersLabel, detail+constant.ClientUIStatusProvidersMissingPrefix+strings.Join(r.ProvidersMissing, constant.ClientUISeparatorComma)))
+			lines = append(lines, indent+ui.CheckRowWarn(clientUIStatusProvidersLabel, detail+clientUIStatusProvidersMissingPrefix+strings.Join(r.ProvidersMissing, clientUISeparatorComma)))
 		} else {
-			lines = append(lines, indent+ui.CheckRowOK(constant.ClientUIStatusProvidersLabel, detail))
+			lines = append(lines, indent+ui.CheckRowOK(clientUIStatusProvidersLabel, detail))
 		}
 	} else {
-		lines = append(lines, indent+ui.CheckRowWarn(constant.ClientUIStatusProvidersLabel, constant.ClientUIStatusProvidersNoneHint))
+		lines = append(lines, indent+ui.CheckRowWarn(clientUIStatusProvidersLabel, clientUIStatusProvidersNoneHint))
 	}
 
 	_, err := fmt.Fprintln(w, strings.Join(lines, "\n")) //nolint:errcheck // best-effort stdout
@@ -56,7 +56,7 @@ func Render(w io.Writer, r *Report) error {
 
 // RenderJSON 将检查结果渲染为机器可读 JSON（--json）
 func RenderJSON(w io.Writer, r *Report) error {
-	data, err := sonic.MarshalIndent(newJSONReport(r), "", constant.ArisClientJSONIndent)
+	data, err := sonic.MarshalIndent(newJSONReport(r), "", arisClientJSONIndent)
 	if err != nil {
 		return ierr.Wrap(ierr.ErrDTOMarshal, err, "encode status report")
 	}

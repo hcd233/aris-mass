@@ -12,7 +12,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humafiber"
 	"github.com/gofiber/fiber/v3"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	proxyutil "github.com/hcd233/aris-mass/internal/application/llmproxy/util"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
@@ -75,7 +75,7 @@ func TestProxyError404_HTTPBodyNonEmpty(t *testing.T) {
 		Method:      http.MethodPost,
 		Path:        "/chat/completions",
 	}, func(ctx context.Context, _ *struct{}) (*huma.StreamResponse, error) {
-		return apiutil.AdaptProxyResult(ctx, nil, proxyutil.SendOpenAIModelNotFoundError("nonexistent-model-xyz"), nil)
+		return response.AdaptProxyResult(ctx, nil, proxyutil.SendOpenAIModelNotFoundError("nonexistent-model-xyz"), nil)
 	})
 
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/chat/completions",

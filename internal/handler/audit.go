@@ -6,7 +6,7 @@ import (
 	"github.com/samber/lo"
 	"go.uber.org/zap"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	auditport "github.com/hcd233/aris-mass/internal/application/audit/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
@@ -54,7 +54,7 @@ func (h *auditHandler) HandleListAuditLogs(ctx context.Context, req *dto.ListAud
 	)
 	if err != nil {
 		logger.WithCtx(ctx).Error("[AuditHandler] List audit logs failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 
 	rsp.Logs = lo.Map(logs, func(log *auditport.AuditLogView, _ int) *dto.AuditLogItem {
@@ -84,18 +84,10 @@ func (h *auditHandler) HandleListAuditLogs(ctx context.Context, req *dto.ListAud
 		}
 	})
 	rsp.PageInfo = pageInfo
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 // HandleListAuditOption 获取审计筛选选项
-//
-//	@receiver h *auditHandler
-//	@param ctx context.Context
-//	@param req *dto.AuditOptionListReq
-//	@return *dto.HTTPResponse[*dto.AuditOptionListRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-06-10 12:00:00
 func (h *auditHandler) HandleListAuditOption(ctx context.Context, req *dto.AuditOptionListReq) (*dto.HTTPResponse[*dto.AuditOptionListRsp], error) {
 	rsp := &dto.AuditOptionListRsp{}
 
@@ -110,11 +102,11 @@ func (h *auditHandler) HandleListAuditOption(ctx context.Context, req *dto.Audit
 	)
 	if err != nil {
 		logger.WithCtx(ctx).Error("[AuditHandler] List audit options failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 
 	rsp.Items = items
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 // costDisplayFromMicro 微单位费用指针 → 展示单位指针（nil 原样透传=未计价）

@@ -14,7 +14,7 @@ import (
 	"github.com/samber/lo"
 	"go.uber.org/zap"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
@@ -137,14 +137,11 @@ func (r *tokenUsageReporter) Report(ctx context.Context, tokens int64) {
 // 请求前 peek 桶余额；余额 <= 0 时拒绝。通过 context 注入 TokenUsageReporter，
 // 由 Usecase 在拿到上游实际 usage 后调用 Report 扣减。
 //
-//	@param cache *redis.Client Redis 客户端
-//	@param serviceName string 服务名，用于 Redis key 前缀
-//	@param key enum.CtxKey 限流维度 context key，为空则按 IP
-//	@param period time.Duration 令牌完全补满所需时间
-//	@param capacity int64 桶容量
-//	@return func(ctx huma.Context, next func(huma.Context))
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
+//   - cache：Redis 客户端
+//   - serviceName：服务名，用于 Redis key 前缀
+//   - key：限流维度 context key，为空则按 IP
+//   - period：令牌完全补满所需时间
+//   - capacity：桶容量
 func TokenBucketTokenRateLimiterMiddleware(
 	cache *redis.Client,
 	serviceName string,
@@ -159,7 +156,7 @@ func TokenBucketTokenRateLimiterMiddleware(
 		logger := logger.WithCtx(ctx.Context())
 		if cache == nil {
 			logger.Error("[TokenBucketTokenRateLimiter] Redis dependency is nil")
-			lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrInternal.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrInternal.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 
@@ -177,7 +174,7 @@ func TokenBucketTokenRateLimiterMiddleware(
 					zap.String("serviceName", serviceName),
 					zap.String("key", string(key)),
 				)
-				lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrUnauthorized.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+				lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrUnauthorized.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 				return
 			}
 		}
@@ -193,7 +190,7 @@ func TokenBucketTokenRateLimiterMiddleware(
 		).StringSlice()
 		if err != nil {
 			logger.Error("[TokenBucketTokenRateLimiter] Failed to peek rate limit bucket", zap.Error(err))
-			lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrInternal.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrInternal.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 
@@ -213,7 +210,7 @@ func TokenBucketTokenRateLimiterMiddleware(
 			ctx.SetHeader(constant.HTTPHeaderXRateLimitRemaining, constant.ZeroString)
 			ctx.SetHeader(constant.HTTPHeaderRetryAfter, strconv.Itoa(retryAfterSeconds))
 			ctx.SetStatus(fiber.StatusTooManyRequests)
-			lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrTooManyRequests.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrTooManyRequests.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 

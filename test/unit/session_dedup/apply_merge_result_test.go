@@ -43,9 +43,6 @@ func seedApplySessions(t *testing.T, db *gorm.DB) {
 }
 
 // TestApplyMergeResultCommits 验证 ToolIDs 合并与冗余软删在同一事务内成功提交
-//
-//	@author centonhuang
-//	@update 2026-08-19 10:00:00
 func TestApplyMergeResultCommits(t *testing.T) {
 	t.Parallel()
 	db := newApplyTestDB(t, "apply_merge_commit")
@@ -97,9 +94,6 @@ func TestApplyMergeResultCommits(t *testing.T) {
 // 关键：callback 只拦 tool_ids 的 UPDATE，放过软删的 UPDATE（BatchDeleteByField
 // 也走 UPDATE）。若无差别地拦下所有 UPDATE，删除本身也会失败，那么旧的「吞掉错误
 // 继续删」实现同样能让本测试通过，测试就失去区分度。
-//
-//	@author centonhuang
-//	@update 2026-08-19 10:00:00
 func TestApplyMergeResultRollsBackOnFailure(t *testing.T) {
 	t.Parallel()
 	db := newApplyTestDB(t, "apply_merge_rollback")

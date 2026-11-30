@@ -9,7 +9,7 @@ import (
 	"github.com/bytedance/sonic"
 	"github.com/danielgtaylor/huma/v2"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 	"github.com/hcd233/aris-mass/internal/common/model"
 
@@ -21,9 +21,6 @@ import (
 //
 // 注意：该映射仅保留作语义参考（如中间件显式指定状态码），
 // 管理 API 统一错误契约下 huma 错误响应恒为 HTTP 200，见 TestUnifiedHTTP200Contract。
-//
-//	@author centonhuang
-//	@update 2026-08-16 15:00:00
 func TestErrorStatusCode(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -53,12 +50,9 @@ func TestErrorStatusCode(t *testing.T) {
 
 // TestNewHumaBizError_JSONStructure 验证 handler 业务错误序列化为顶层 {"error":{code,message}}，
 // 且 HTTP 状态码恒为 200（统一错误契约，错误语义由 error 体承载）。
-//
-//	@author centonhuang
-//	@update 2026-08-16 15:00:00
 func TestNewHumaBizError_JSONStructure(t *testing.T) {
 	t.Parallel()
-	err := apiutil.NewHumaBizError(context.Background(), ierr.New(ierr.ErrDataNotExists, "session missing"), ierr.ErrInternal.BizError())
+	err := response.NewHumaBizError(context.Background(), ierr.New(ierr.ErrDataNotExists, "session missing"), ierr.ErrInternal.BizError())
 
 	var statusErr huma.StatusError
 	if !errors.As(err, &statusErr) {
@@ -81,12 +75,9 @@ func TestNewHumaBizError_JSONStructure(t *testing.T) {
 
 // TestNewHumaBizError_Fallback 验证非 InternalError 时使用 fallback 业务错误，
 // HTTP 状态码仍为 200（统一错误契约）。
-//
-//	@author centonhuang
-//	@update 2026-08-16 15:00:00
 func TestNewHumaBizError_Fallback(t *testing.T) {
 	t.Parallel()
-	err := apiutil.NewHumaBizError(context.Background(), context.DeadlineExceeded, ierr.ErrInternal.BizError())
+	err := response.NewHumaBizError(context.Background(), context.DeadlineExceeded, ierr.ErrInternal.BizError())
 
 	var statusErr huma.StatusError
 	if !errors.As(err, &statusErr) {
@@ -98,12 +89,9 @@ func TestNewHumaBizError_Fallback(t *testing.T) {
 }
 
 // TestNewHumaBizError_Unauthorized 验证认证错误序列化结构正确，HTTP 状态码恒为 200。
-//
-//	@author centonhuang
-//	@update 2026-08-16 15:00:00
 func TestNewHumaBizError_Unauthorized(t *testing.T) {
 	t.Parallel()
-	err := apiutil.NewHumaBizError(context.Background(), ierr.New(ierr.ErrUnauthorized, "token invalid"), ierr.ErrInternal.BizError())
+	err := response.NewHumaBizError(context.Background(), ierr.New(ierr.ErrUnauthorized, "token invalid"), ierr.ErrInternal.BizError())
 	var statusErr huma.StatusError
 	if !errors.As(err, &statusErr) {
 		t.Fatalf("result does not implement huma.StatusError")
@@ -115,9 +103,6 @@ func TestNewHumaBizError_Unauthorized(t *testing.T) {
 
 // TestHumaNewErrorReplaced 验证 api 包 init 已全局替换 huma.NewError，
 // 框架错误（404 路由未匹配、422 校验等）同样输出顶层 {"error":{code,message}}。
-//
-//	@author centonhuang
-//	@update 2026-08-06 10:00:00
 func TestHumaNewErrorReplaced(t *testing.T) {
 	t.Parallel()
 	// 导入 internal/api 触发其 init() 中对 huma.NewError 的替换。
@@ -135,12 +120,9 @@ func TestHumaNewErrorReplaced(t *testing.T) {
 
 // TestFrameworkError 验证 huma 框架错误（校验失败 422 等）输出统一结构，
 // HTTP 状态码恒为 200（统一错误契约）。
-//
-//	@author centonhuang
-//	@update 2026-08-16 15:00:00
 func TestFrameworkError(t *testing.T) {
 	t.Parallel()
-	err := apiutil.FrameworkError(http.StatusUnprocessableEntity, "validation failed")
+	err := response.FrameworkError(http.StatusUnprocessableEntity, "validation failed")
 
 	var statusErr huma.StatusError
 	if !errors.As(err, &statusErr) {
@@ -163,13 +145,10 @@ func TestFrameworkError(t *testing.T) {
 
 // TestUnifiedHTTP200Contract 验证统一错误契约：管理 API 所有错误路径
 // （业务错误、框架错误）HTTP 状态码恒为 200，错误语义由 error 体承载。
-//
-//	@author centonhuang
-//	@update 2026-08-16 15:00:00
 func TestUnifiedHTTP200Contract(t *testing.T) {
 	t.Parallel()
 	// 业务错误：数据不存在 → 200 + error 体
-	err := apiutil.NewHumaBizError(context.Background(), ierr.New(ierr.ErrDataNotExists, "missing"), ierr.ErrInternal.BizError())
+	err := response.NewHumaBizError(context.Background(), ierr.New(ierr.ErrDataNotExists, "missing"), ierr.ErrInternal.BizError())
 	var statusErr huma.StatusError
 	if !errors.As(err, &statusErr) {
 		t.Fatalf("result does not implement huma.StatusError")

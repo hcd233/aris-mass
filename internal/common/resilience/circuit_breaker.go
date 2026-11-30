@@ -10,9 +10,6 @@ import (
 )
 
 // BreakerConfig 熔断器配置。
-//
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
 type BreakerConfig struct {
 	// Window 滑动窗口时长。
 	Window time.Duration
@@ -50,22 +47,13 @@ type Breaker struct {
 
 // NewBreaker 创建熔断器。onStateChange 在状态转换后回调（锁内调用，实现需原子、不阻塞）。
 //
-//	@param key string 熔断维度标识（如上游 BaseURL|APIKey）
-//	@param cfg BreakerConfig 配置
-//	@param onStateChange func(enum.BreakerState) 状态转换回调，可为 nil
-//	@return *Breaker
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
+//   - key：熔断维度标识（如上游 BaseURL|APIKey）
+//   - cfg：配置
 func NewBreaker(key string, cfg BreakerConfig, onStateChange func(enum.BreakerState)) *Breaker {
 	return &Breaker{key: key, cfg: cfg, onStateChange: onStateChange}
 }
 
 // State 返回当前状态。
-//
-//	@receiver b *Breaker
-//	@return enum.BreakerState
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
 func (b *Breaker) State() enum.BreakerState {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -75,10 +63,7 @@ func (b *Breaker) State() enum.BreakerState {
 // Allow 判断是否放行新请求。Open 状态在 OpenTimeout 期满时自动转 HalfOpen 并放行探测；
 // HalfOpen 状态限量放行 HalfOpenMaxRequests 个并发探测。
 //
-//	@receiver b *Breaker
-//	@return bool 是否放行
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
+//   - 返回 bool：是否放行
 func (b *Breaker) Allow() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -107,10 +92,7 @@ func (b *Breaker) Allow() bool {
 
 // Report 上报一次调用结果（success 由调用方判定），驱动窗口计数与状态转换。
 //
-//	@receiver b *Breaker
-//	@param success bool 调用是否成功
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
+//   - success：调用是否成功
 func (b *Breaker) Report(success bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -141,11 +123,6 @@ func (b *Breaker) Report(success bool) {
 }
 
 // RetryAfter 返回 Open 状态的剩余时间（非 Open 状态返回 0），供 Retry-After 响应头使用。
-//
-//	@receiver b *Breaker
-//	@return time.Duration
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
 func (b *Breaker) RetryAfter() time.Duration {
 	b.mu.Lock()
 	defer b.mu.Unlock()

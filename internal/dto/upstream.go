@@ -14,9 +14,6 @@ import (
 // 在本接口无消费方（分组固定按 endpoint id 升序），前端（web/src/lib/api-client.ts
 // listUpstream）也只传 page/pageSize/query/username——排序参数被静默忽略，
 // 按契约删除而非假装支持（2026-09-25 CR P2）。
-//
-//	@author centonhuang
-//	@update 2026-09-26 00:00:00
 type ListUpstreamReq struct {
 	model.PageParam
 	model.QueryParam
@@ -26,9 +23,6 @@ type ListUpstreamReq struct {
 // ListUpstreamRsp 列出 Upstream 分组响应
 //
 // 分页对象是 endpoint 组：pageInfo.total 为端点数，modelTotal 为当前筛选范围内模型总数。
-//
-//	@author centonhuang
-//	@update 2026-08-27 10:00:00
 type ListUpstreamRsp struct {
 	CommonRsp
 	Groups     []*UpstreamGroupItem `json:"groups,omitempty" doc:"Endpoint 分组列表"`
@@ -37,9 +31,6 @@ type ListUpstreamRsp struct {
 }
 
 // UpstreamGroupItem 单个 Endpoint 及其名下模型的分组项
-//
-//	@author centonhuang
-//	@update 2026-08-27 10:00:00
 type UpstreamGroupItem struct {
 	Endpoint        *UpstreamEndpointItem `json:"endpoint" required:"true" doc:"端点详情"`
 	Models          []*UpstreamModelItem  `json:"models" doc:"端点下模型（组内不分页，上限 200）"`
@@ -49,9 +40,6 @@ type UpstreamGroupItem struct {
 }
 
 // UpstreamUserItem Upstream 归属用户信息（列表嵌套展示）
-//
-//	@author centonhuang
-//	@update 2026-08-27 10:00:00
 type UpstreamUserItem struct {
 	ID     uint   `json:"id" doc:"用户 ID"`
 	Name   string `json:"name" doc:"用户名"`
@@ -59,9 +47,6 @@ type UpstreamUserItem struct {
 }
 
 // UpstreamEndpointItem Endpoint 分组头条目
-//
-//	@author centonhuang
-//	@update 2026-08-27 10:00:00
 type UpstreamEndpointItem struct {
 	ID                          uint               `json:"id" doc:"Endpoint ID"`
 	User                        *UpstreamUserItem  `json:"user,omitempty" doc:"归属用户信息（用户缺失或已删除时缺省）"`
@@ -81,9 +66,6 @@ type UpstreamEndpointItem struct {
 }
 
 // UpstreamOAuthItem 订阅端点凭据投影（仅展示字段；token 永不下发）
-//
-//	@author centonhuang
-//	@update 2026-10-19 10:00:00
 type UpstreamOAuthItem struct {
 	AccountEmail   string              `json:"accountEmail,omitempty" doc:"账号邮箱"`
 	PlanType       string              `json:"planType,omitempty" doc:"订阅类型"`
@@ -96,9 +78,6 @@ type UpstreamOAuthItem struct {
 // UpstreamModelItem 组内 Model 条目
 //
 // 归属关系由分组结构表达，不再嵌套 endpoint 字段。
-//
-//	@author centonhuang
-//	@update 2026-08-27 10:00:00
 type UpstreamModelItem struct {
 	ID               uint                   `json:"id" doc:"Model ID"`
 	User             *UpstreamUserItem      `json:"user,omitempty" doc:"归属用户信息（用户缺失或已删除时缺省）"`

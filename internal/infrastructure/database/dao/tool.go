@@ -1,7 +1,4 @@
 // Package dao Tool DAO
-//
-//	author centonhuang
-//	update 2026-03-18 10:00:00
 package dao
 
 import (
@@ -11,9 +8,6 @@ import (
 )
 
 // ToolDAO 工具数据访问对象
-//
-//	@author centonhuang
-//	@update 2026-03-18 10:00:00
 type ToolDAO struct {
 	baseDAO[dbmodel.Tool]
 }
@@ -25,11 +19,6 @@ type ToolDAO struct {
 //
 //	DoNothing 让冲突行被静默跳过而不报错，这对事务安全是必要的：PostgreSQL 中任一语句
 //	报错后事务即进入 aborted 状态，后续任何语句（包括补查已存在记录）都会失败。
-//
-//	@receiver dao *ToolDAO
-//	@return clause.Expression
-//	@author centonhuang
-//	@update 2026-08-10 10:00:00
 func (dao *ToolDAO) ChecksumConflict() clause.Expression {
 	return clause.OnConflict{
 		Columns:   []clause.Column{{Name: constant.FieldCheckSum}, {Name: constant.FieldDeletedAt}},

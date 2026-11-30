@@ -10,9 +10,6 @@ import (
 )
 
 // SemaphoreConfig 信号量配置。
-//
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
 type SemaphoreConfig struct {
 	// MaxConcurrent 每 key 最大并发数。
 	MaxConcurrent int
@@ -29,11 +26,6 @@ type Semaphore struct {
 }
 
 // NewSemaphore 创建信号量。
-//
-//	@param cfg SemaphoreConfig
-//	@return *Semaphore
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
 func NewSemaphore(cfg SemaphoreConfig) *Semaphore {
 	return &Semaphore{cfg: cfg, slots: make(map[string]chan struct{})}
 }
@@ -41,12 +33,8 @@ func NewSemaphore(cfg SemaphoreConfig) *Semaphore {
 // Acquire 获取 key 的并发槽。等待 AcquireTimeout 内获得则返回幂等 release 闭包；
 // 超时返回 *model.BulkheadFullError；ctx 取消返回 ctx.Err()。
 //
-//	@param ctx context.Context 请求上下文（等待期间监听取消）
-//	@param key string 隔离维度标识
-//	@return release func() 幂等释放函数（未获得槽时为 nil）
-//	@return err error
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
+//   - ctx：请求上下文（等待期间监听取消）
+//   - key：隔离维度标识
 func (s *Semaphore) Acquire(ctx context.Context, key string) (func(), error) {
 	s.mu.Lock()
 	ch, ok := s.slots[key]

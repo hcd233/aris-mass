@@ -23,11 +23,7 @@ type reader struct {
 
 // NewReader 构造已外置图片的读取端
 //
-//	@param db *gorm.DB
-//	@param store blob.ObjectStore 可为 nil：此时 uploaded 图片无法读取
-//	@return blob.ImageReader
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
+//   - store：可为 nil：此时 uploaded 图片无法读取
 func NewReader(db *gorm.DB, store blob.ObjectStore) blob.ImageReader {
 	return &reader{db: db, store: store}
 }

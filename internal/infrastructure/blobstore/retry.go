@@ -17,25 +17,15 @@ import (
 )
 
 // RetryStats 一次重试的统计：Uploaded 为本次成功数，Pending/Failed 为执行后的存量
-//
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 type RetryStats struct{ Uploaded, Pending, Failed int64 }
 
 // RetryUploads 补传一批到期的 pending 图片
 //
-//	先取 ID 再逐行读 data，避免一次把整批大字段读进内存；单行出错只影响该行。
-//	pending 行可能是上传池来不及处理时直接落库的原图，所以上传前统一再压缩一次
-//	（已是存储版本的字节压缩结果不变）。
+//		先取 ID 再逐行读 data，避免一次把整批大字段读进内存；单行出错只影响该行。
+//		pending 行可能是上传池来不及处理时直接落库的原图，所以上传前统一再压缩一次
+//		（已是存储版本的字节压缩结果不变）。
 //
-//	@param ctx context.Context
-//	@param db *gorm.DB
-//	@param store blob.ObjectStore 为 nil 时直接返回
-//	@param now time.Time
-//	@return RetryStats
-//	@return error
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
+//	  - store：为 nil 时直接返回
 func RetryUploads(ctx context.Context, db *gorm.DB, store blob.ObjectStore, now time.Time) (RetryStats, error) {
 	var stats RetryStats
 	if store == nil {

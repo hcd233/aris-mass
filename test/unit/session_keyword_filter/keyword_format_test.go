@@ -10,9 +10,6 @@ import (
 
 // TestFormatBigIntArray 断言 id 数组序列化为 PG bigint[] 字面量。
 // 纯数字拼接，无注入面（禁止用 %s 直接拼用户输入）。
-//
-//	@author centonhuang
-//	@update 2026-10-15 16:00:00
 func TestFormatBigIntArray(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -35,9 +32,6 @@ func TestFormatBigIntArray(t *testing.T) {
 }
 
 // TestNormalizeKeyword 断言 keyword 归一化（trim + 小写）用于缓存 key。
-//
-//	@author centonhuang
-//	@update 2026-10-15 16:00:00
 func TestNormalizeKeyword(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -60,9 +54,6 @@ func TestNormalizeKeyword(t *testing.T) {
 }
 
 // TestEscapeLikePattern 断言 LIKE/ILIKE 通配符按字面转义（\ % _）。
-//
-//	@author centonhuang
-//	@update 2026-10-16 16:00:00
 func TestEscapeLikePattern(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -88,9 +79,6 @@ func TestEscapeLikePattern(t *testing.T) {
 }
 
 // TestKeywordLikePattern 断言 LIKE 模式与缓存 key 同源：归一化 + 通配符转义 + 两侧 %。
-//
-//	@author centonhuang
-//	@update 2026-10-17 22:00:00
 func TestKeywordLikePattern(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -123,9 +111,6 @@ func TestKeywordLikePattern(t *testing.T) {
 
 // TestKeywordCacheKeyFragment 断言缓存 key 片段：摘要稳定、归一化后大小写
 // 与空白变体命中同一 key（对齐 ILIKE 大小写不敏感语义）、用户输入不原样进 key。
-//
-//	@author centonhuang
-//	@update 2026-10-16 16:00:00
 func TestKeywordCacheKeyFragment(t *testing.T) {
 	t.Parallel()
 	base := util.KeywordCacheKeyFragment("Shadcn")

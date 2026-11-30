@@ -24,9 +24,6 @@ var (
 // SetBootstrapContext 设置 cron 任务的父 context（通常是 shutdown context）。
 //
 // InitCronJobs 会自动注入；测试代码可以手动调用以注入自定义 context。
-//
-//	@author centonhuang
-//	@update 2026-06-01 10:00:00
 func SetBootstrapContext(ctx context.Context) {
 	bootstrapCtxMu.Lock()
 	bootstrapCtx = ctx
@@ -43,9 +40,6 @@ func getBootstrapContext() context.Context {
 }
 
 // LockOptions cron 锁的可选参数（0 → 走默认值）
-//
-//	@author centonhuang
-//	@update 2026-06-01 10:00:00
 type LockOptions struct {
 	TTL           time.Duration
 	RenewInterval time.Duration
@@ -54,9 +48,6 @@ type LockOptions struct {
 // RunWithLock 拿 Redis 分布式锁后执行 fn；执行期间 ticker 续期；fn 返回后停止续期，锁由 TTL 自然过期。
 // 续期失败不中断 fn（业务任务均幂等）。
 // 返回 true 表示 fn 被执行，false 表示未获取到锁（跳过）。
-//
-//	@author centonhuang
-//	@update 2026-06-18 01:30:00
 func RunWithLock(
 	parentCtx context.Context,
 	locker lock.Locker,
@@ -130,9 +121,6 @@ func renewLoop(ctx context.Context, locker lock.Locker, key, value string, ttl, 
 //
 // parentCtx 取自 SetBootstrapContext；未设置时退化为 context.Background()。
 // source 为触发来源（scheduled/manual）。
-//
-//	@author centonhuang
-//	@update 2026-08-05 10:00:00
 func wrapCronFunc(name string, locker lock.Locker, key string, opts LockOptions, fn func(ctx context.Context) (*commonmodel.CronCallAuditMetadata, error), source string) func() {
 	return func() {
 		ctx := context.WithValue(getBootstrapContext(), constant.CtxKeyTraceID, uuid.New().String())
@@ -173,9 +161,6 @@ func wrapCronFunc(name string, locker lock.Locker, key string, opts LockOptions,
 
 // TriggerWithLock 手动触发：同步获取分布式锁，拿到锁后在后台 goroutine 执行 fn（含锁续期、
 // panic 恢复与审计，source=manual），立即返回 true；拿不到锁或加锁失败返回 false，不产生任何记录。
-//
-//	@author centonhuang
-//	@update 2026-08-05 10:00:00
 func TriggerWithLock(
 	name string,
 	locker lock.Locker,

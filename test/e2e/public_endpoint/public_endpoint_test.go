@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hcd233/aris-mass/internal/util/urlguard"
+
 	"github.com/alicebob/miniredis/v2"
 	"github.com/bytedance/sonic"
 	"github.com/danielgtaylor/huma/v2"
@@ -43,13 +45,12 @@ import (
 	"github.com/hcd233/aris-mass/internal/infrastructure/jwt"
 	"github.com/hcd233/aris-mass/internal/infrastructure/repository"
 	"github.com/hcd233/aris-mass/internal/router"
-	"github.com/hcd233/aris-mass/internal/util"
 )
 
 // 端点创建会做 baseURL 的 SSRF 校验（含 DNS 解析）：注入固定公网解析结果，
 // 避免测试依赖真实 DNS（与 test/unit/endpoint_command 同一做法）。
 func init() {
-	util.LookupIPFn = func(string) ([]net.IP, error) {
+	urlguard.LookupIPFn = func(string) ([]net.IP, error) {
 		return []net.IP{net.ParseIP("203.0.113.10")}, nil
 	}
 }

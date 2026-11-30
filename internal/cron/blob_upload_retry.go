@@ -2,9 +2,6 @@
 //
 // 把 blobs 表中到期的 pending 图片上传到对象存储，失败按退避重试，超过上限转 failed。
 // 对象存储未配置时每次执行直接跳过。
-//
-//	author centonhuang
-//	update 2026-11-05 10:00:00
 package cron
 
 import (
@@ -27,9 +24,6 @@ import (
 )
 
 // BlobUploadRetryCron 消息图片补传定时任务
-//
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 type BlobUploadRetryCron struct {
 	cron    *cron.Cron
 	db      *gorm.DB
@@ -39,12 +33,6 @@ type BlobUploadRetryCron struct {
 }
 
 // NewBlobUploadRetryCron 创建消息图片补传定时任务
-//
-//	@param db *gorm.DB
-//	@param cache *redis.Client
-//	@return Cron
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 func NewBlobUploadRetryCron(db *gorm.DB, cache *redis.Client) Cron {
 	return &BlobUploadRetryCron{
 		cron:   cron.New(cron.WithLogger(newCronLoggerAdapter(constant.CronModuleBlobUploadRetry))),

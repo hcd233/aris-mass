@@ -17,12 +17,9 @@ import (
 // 背景（2026-10-22 压测）：PG 连接打满时 FindByAlias 失败，旧实现把所有解析错误
 // 都映射成 404，压测表现为「模型不存在」，掩盖了真实的 DB 不可用。
 //
-//	@param err 解析链路返回的错误
-//	@param protocol 入口协议（决定错误 envelope）
-//	@param model 请求中的模型别名（仅 404 body 使用）
-//	@return *port.ProxyError
-//	@author centonhuang
-//	@update 2026-10-23 01:30:00
+//   - err：解析链路返回的错误
+//   - protocol：入口协议（决定错误 envelope）
+//   - model：请求中的模型别名（仅 404 body 使用）
 func ModelResolveError(err error, protocol enum.ProtocolKind, model string) *port.ProxyError {
 	if errors.Is(err, ierr.ErrDataNotExists) {
 		if protocol == enum.ProtocolKindAnthropic {

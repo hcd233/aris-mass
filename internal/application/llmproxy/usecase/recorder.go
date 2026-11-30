@@ -221,10 +221,8 @@ func finishModelCall(ctx context.Context, submitter TaskSubmitter, task *dto.Mod
 // prompt 总量 = 输入 + 缓存创建 + 缓存读取，即上游口径的输入总量；
 // 输入维只计未命中缓存的净输入，避免缓存命中部分被输入价与缓存读价重复计费。
 //
-//	@param task *dto.ModelCallAuditTask 审计任务（token 计数已就位）
-//	@param pricing vo.Pricing 模型定价
-//	@author centonhuang
-//	@update 2026-10-08 10:00:00
+//   - task：审计任务（token 计数已就位）
+//   - pricing：模型定价
 func PriceModelCall(task *dto.ModelCallAuditTask, pricing vo.Pricing) {
 	if task.UpstreamStatusCode != http.StatusOK || !pricing.IsPriced() {
 		return

@@ -49,11 +49,6 @@ func (c *triggerHitSyncCron) Start(spec string) error {
 }
 
 // Trigger 手动触发一次触发词命中同步
-//
-//	@receiver c *triggerHitSyncCron
-//	@return bool
-//	@author centonhuang
-//	@update 2026-08-05 10:00:00
 func (c *triggerHitSyncCron) Trigger() bool {
 	return TriggerWithLock(constant.CronModuleTriggerHitSync, c.locker, c.lockKey, LockOptions{}, c.sync)
 }
@@ -63,10 +58,6 @@ func (c *triggerHitSyncCron) Stop() {
 }
 
 // StopGracefully 仅停止调度，不等待运行中任务完成
-//
-//	@receiver c *triggerHitSyncCron
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 func (c *triggerHitSyncCron) StopGracefully() {
 	c.cron.Stop()
 }

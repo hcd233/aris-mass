@@ -11,7 +11,6 @@ import (
 	"github.com/hcd233/aris-mass/internal/client/api"
 	clientconfig "github.com/hcd233/aris-mass/internal/client/config"
 	"github.com/hcd233/aris-mass/internal/client/model"
-	"github.com/hcd233/aris-mass/internal/common/constant"
 )
 
 // Report aris status 全部检查结果
@@ -88,7 +87,7 @@ func maskAPIKey(key string) string {
 		return ""
 	}
 	if len(key) <= 4 {
-		return constant.ClientUIMaskPrefix
+		return clientUIMaskPrefix
 	}
-	return constant.ClientUIMaskPrefix + key[len(key)-4:]
+	return clientUIMaskPrefix + key[len(key)-4:]
 }

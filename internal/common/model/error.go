@@ -11,9 +11,6 @@ import (
 )
 
 // Error 错误
-//
-//	@author centonhuang
-//	@update 2025-11-10 19:10:53
 type Error struct {
 	Code       int    `json:"code" doc:"Code"`
 	Message    string `json:"message" doc:"Message"`
@@ -21,12 +18,6 @@ type Error struct {
 }
 
 // NewError 创建错误
-//
-//	@param code int
-//	@param message string
-//	@return *Error
-//	@author centonhuang
-//	@update 2025-11-10 19:14:00
 func NewError(code int, message string) *Error {
 	return &Error{
 		Code:    code,
@@ -87,9 +78,6 @@ func (e *Error) StatusCode() int {
 }
 
 // UpstreamError 上游返回非 200 状态码的错误
-//
-//	@author centonhuang
-//	@update 2026-04-29 10:00:00
 type UpstreamError struct {
 	StatusCode int
 	Headers    map[string]string
@@ -108,9 +96,6 @@ func (e *UpstreamError) Retryable() bool {
 }
 
 // UpstreamConnectionError 上游连接错误（网络层错误，无法获取 HTTP 状态码）
-//
-//	@author centonhuang
-//	@update 2026-04-15 19:00:00
 type UpstreamConnectionError struct {
 	Cause error
 }
@@ -134,9 +119,6 @@ func (e *UpstreamConnectionError) Retryable() bool {
 }
 
 // CircuitOpenError 熔断器打开导致的快速失败错误。
-//
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
 type CircuitOpenError struct {
 	Key        string
 	RetryAfter time.Duration
@@ -147,9 +129,6 @@ func (e *CircuitOpenError) Error() string {
 }
 
 // BulkheadFullError 信号量满载（等待超时）导致的快速失败错误。
-//
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
 type BulkheadFullError struct {
 	Key   string
 	Limit int

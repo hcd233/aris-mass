@@ -61,7 +61,7 @@ func TestRuntimeMetricsEndpoint_RequiresAuth(t *testing.T) {
 	}
 	defer resp.Body.Close()
 
-	// 项目错误约定：业务错误以 HTTP 200 + {"error":{...}} 下发（apiutil.WriteErrorResponse），
+	// 项目错误约定：业务错误以 HTTP 200 + {"error":{...}} 下发（response.WriteErrorResponse），
 	// 而非 HTTP 401；无 token 时应返回 code=10001 Unauthorized 业务错误。
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {

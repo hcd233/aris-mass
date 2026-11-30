@@ -13,9 +13,6 @@ import (
 )
 
 // ShareGPTConversation 一条 ShareGPT 训练样本
-//
-//	@author centonhuang
-//	@update 2026-07-03 10:00:00
 type ShareGPTConversation struct {
 	Conversations []ShareGPTMessage `json:"conversations"`
 	Tools         []ShareGPTTool    `json:"tools,omitempty"`
@@ -24,9 +21,6 @@ type ShareGPTConversation struct {
 }
 
 // ShareGPTMessage ShareGPT 对话消息
-//
-//	@author centonhuang
-//	@update 2026-07-03 10:00:00
 type ShareGPTMessage struct {
 	From         string            `json:"from"`
 	Value        string            `json:"value"`
@@ -35,18 +29,12 @@ type ShareGPTMessage struct {
 }
 
 // ShareGPTFuncCall ShareGPT 工具调用
-//
-//	@author centonhuang
-//	@update 2026-07-03 10:00:00
 type ShareGPTFuncCall struct {
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"`
 }
 
 // ShareGPTTool ShareGPT 工具定义
-//
-//	@author centonhuang
-//	@update 2026-07-06 10:00:00
 type ShareGPTTool struct {
 	Name        string                 `json:"name"`
 	Description string                 `json:"description,omitempty"`
@@ -55,9 +43,6 @@ type ShareGPTTool struct {
 
 // ConvertSession 将一条会话的投影转换为 ShareGPT 对话记录。
 // 全量保留：多轮对话、思维链（<think> 标签）、工具调用和工具响应。
-//
-//	@author centonhuang
-//	@update 2026-07-03 10:00:00
 func ConvertSession(
 	messages []*session.MessageDetailProjection,
 	tools []*session.ToolDetailProjection,
@@ -69,9 +54,6 @@ func ConvertSession(
 //
 //	resolve 把图片部分解析为导出值，返回 false 时跳过这张图及其占位符；
 //	为 nil 时不输出图片与占位符，结果与 ConvertSession 一致。
-//
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 func ConvertSessionWithImages(
 	messages []*session.MessageDetailProjection,
 	tools []*session.ToolDetailProjection,
@@ -186,9 +168,6 @@ func extractText(c *vo.UnifiedContent, resolve func(part *vo.UnifiedContentPart)
 }
 
 // MarshalJSONLine 将 ShareGPT 对话序列化为一行 JSON（不含换行符）
-//
-//	@author centonhuang
-//	@update 2026-07-03 10:00:00
 func MarshalJSONLine(c *ShareGPTConversation) ([]byte, error) {
 	return sonic.Marshal(c)
 }

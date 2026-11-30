@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/hcd233/aris-mass/internal/client/atomicfile"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
 
@@ -61,34 +62,7 @@ func backupAndWrite(path string, data []byte) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return ierr.Wrap(ierr.ErrInternal, err, "create config directory")
 	}
-	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return ierr.Wrap(ierr.ErrInternal, err, "create temporary file")
-	}
-	tmpPath := tmp.Name()
-	defer func() { _ = os.Remove(tmpPath) }() //nolint:errcheck // best-effort cleanup
-
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close() //nolint:errcheck // already in error path
-		return ierr.Wrap(ierr.ErrInternal, err, "secure temporary file")
-	}
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close() //nolint:errcheck // already in error path
-		return ierr.Wrap(ierr.ErrInternal, err, "write temporary file")
-	}
-	// rename 只保证目录项原子，不保证数据落盘；掉电后可能留下已 rename 的空文件。
-	// 与 config/update 的原子写保持同一持久性口径。
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close() //nolint:errcheck // already in error path
-		return ierr.Wrap(ierr.ErrInternal, err, "sync temporary file")
-	}
-	if err := tmp.Close(); err != nil {
-		return ierr.Wrap(ierr.ErrInternal, err, "close temporary file")
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return ierr.Wrap(ierr.ErrInternal, err, "replace config file")
-	}
-	return nil
+	return atomicfile.Write(path, data, 0o600)
 }
 
 // readJSONFile 读取 JSON 文件到 dst；文件不存在时不报错（dst 保持零值）

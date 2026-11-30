@@ -7,7 +7,7 @@ import (
 
 	"go.uber.org/zap"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/application/identity/port"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 	commonutil "github.com/hcd233/aris-mass/internal/common/util"
@@ -16,17 +16,11 @@ import (
 )
 
 // TokenHandler 令牌处理器
-//
-//	author centonhuang
-//	update 2025-01-05 21:00:00
 type TokenHandler interface {
 	HandleRefreshToken(ctx context.Context, req *dto.RefreshTokenReq) (*dto.HTTPResponse[*dto.RefreshTokenRsp], error)
 }
 
 // TokenDependencies TokenHandler 依赖项（用于依赖注入）
-//
-//	@author centonhuang
-//	@update 2026-04-26 10:00:00
 type TokenDependencies struct {
 	Refresh port.RefreshTokensHandler
 }
@@ -37,10 +31,7 @@ type tokenHandler struct {
 
 // NewTokenHandler 创建令牌处理器
 //
-//	@param deps TokenDependencies 依赖项（由调用方注入，避免 handler 直接实例化 infrastructure）
-//	@return TokenHandler
-//	@author centonhuang
-//	@update 2026-04-26 10:00:00
+//   - deps：依赖项（由调用方注入，避免 handler 直接实例化 infrastructure）
 func NewTokenHandler(deps TokenDependencies) TokenHandler {
 	return &tokenHandler{
 		refresh: deps.Refresh,
@@ -48,19 +39,11 @@ func NewTokenHandler(deps TokenDependencies) TokenHandler {
 }
 
 // HandleRefreshToken 刷新令牌
-//
-//	@receiver h *tokenHandler
-//	@param ctx context.Context
-//	@param req *dto.RefreshTokenReq
-//	@return *dto.HTTPResponse[*dto.RefreshTokenRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 20:00:00
 func (h *tokenHandler) HandleRefreshToken(ctx context.Context, req *dto.RefreshTokenReq) (*dto.HTTPResponse[*dto.RefreshTokenRsp], error) {
 	rsp := &dto.RefreshTokenRsp{}
 
 	if strings.TrimSpace(req.Body.RefreshToken) == "" {
-		return nil, apiutil.NewHumaBizErrorFromModel(ctx, ierr.ErrValidation.BizError())
+		return nil, response.NewHumaBizErrorFromModel(ctx, ierr.ErrValidation.BizError())
 	}
 
 	pair, err := h.refresh.Handle(ctx, port.RefreshTokensCommand{
@@ -70,10 +53,10 @@ func (h *tokenHandler) HandleRefreshToken(ctx context.Context, req *dto.RefreshT
 		logger.WithCtx(ctx).Warn("[TokenHandler] Refresh token failed",
 			zap.String("refreshToken", commonutil.MaskSecret(req.Body.RefreshToken)),
 			zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 
 	rsp.AccessToken = pair.AccessToken()
 	rsp.RefreshToken = pair.RefreshToken()
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }

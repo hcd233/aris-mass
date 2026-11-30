@@ -84,9 +84,6 @@ func registerEchoOp(t *testing.T, app *fiber.App, maxBodyBytes *int64) *fiber.Ap
 
 // TestLLMProxyBodyLimit_AllowsOversizedBody 验证 LLM 代理路由（MaxBodyBytes=-1）
 // 不再对超大请求体返回 413。
-//
-//	@author centonhuang
-//	@update 2026-08-09 10:00:00
 func TestLLMProxyBodyLimit_AllowsOversizedBody(t *testing.T) {
 	t.Parallel()
 	if constant.MaxLLMProxyBodyBytes != -1 {
@@ -112,9 +109,6 @@ func TestLLMProxyBodyLimit_AllowsOversizedBody(t *testing.T) {
 
 // TestDefaultBodyLimit_RejectsOversizedBody 验证未显式设置 MaxBodyBytes 的路由
 // （管理类接口）仍保留 huma 默认 1MB 限制：2MB body 应返回 413。
-//
-//	@author centonhuang
-//	@update 2026-08-09 10:00:00
 func TestDefaultBodyLimit_RejectsOversizedBody(t *testing.T) {
 	t.Parallel()
 	app := newTestApp(t, nil)
@@ -186,9 +180,6 @@ func TestFiberBodyLimit_RejectsBodyAboveLimit(t *testing.T) {
 
 // TestDefaultBodyLimit_AllowsNormalBody 验证未显式设置 MaxBodyBytes 的路由
 // 正常小请求体不受影响（1MB 内正常通过）。
-//
-//	@author centonhuang
-//	@update 2026-08-09 10:00:00
 func TestDefaultBodyLimit_AllowsNormalBody(t *testing.T) {
 	t.Parallel()
 	app := newTestApp(t, nil)

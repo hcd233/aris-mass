@@ -22,11 +22,6 @@ type sessionDetailCache struct {
 }
 
 // NewSessionDetailCache 创建 session 详情缓存操作实例
-//
-//	@param cache *redis.Client
-//	@return SessionDetailCache
-//	@author centonhuang
-//	@update 2026-05-29 14:00:00
 func NewSessionDetailCache(cache *redis.Client) sessionport.SessionDetailCache {
 	return &sessionDetailCache{cache: cache}
 }

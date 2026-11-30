@@ -162,9 +162,6 @@ type DashboardHeatmapCell struct {
 //
 // 范围语义统一：apiKeyIDs 为 nil 表示不过滤（admin/demo）；非 nil 空切片表示名下无 Key，
 // 必须短路返回空结果，不得退化为全量查询。
-//
-//	@author centonhuang
-//	@update 2026-10-28 10:00:00
 type DashboardRepository interface {
 	// QueryStats 时间窗总量统计（恒返回非 nil）
 	QueryStats(ctx context.Context, apiKeyIDs []uint, start, end time.Time) (*DashboardStats, error)

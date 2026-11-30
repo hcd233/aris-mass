@@ -19,10 +19,7 @@ type prefillSpecHandler struct {
 
 // NewPrefillSpecHandler 构造模型规格导入查询处理器
 //
-//	@param provider port.ModelSpecProvider 公开规格来源
-//	@return port.PrefillSpecHandler
-//	@author centonhuang
-//	@update 2026-10-07 18:00:00
+//   - provider：公开规格来源
 func NewPrefillSpecHandler(provider port.ModelSpecProvider) port.PrefillSpecHandler {
 	return &prefillSpecHandler{provider: provider}
 }
@@ -33,13 +30,7 @@ func NewPrefillSpecHandler(provider port.ModelSpecProvider) port.PrefillSpecHand
 // 区间平铺 [0, ContextLength) 不再追加兜底默认规则（超出末档上界由计价回落末档价）；
 // 时段窗口 models.dev 无数据，不在导入范围（用户手填）。
 //
-//	@receiver h *prefillSpecHandler
-//	@param ctx context.Context
-//	@param q port.PrefillSpecQuery
-//	@return *port.PrefillSpecResult
-//	@return error 恒为 nil
-//	@author centonhuang
-//	@update 2026-10-07 18:00:00
+//   - 返回 error：恒为 nil
 func (h *prefillSpecHandler) Handle(ctx context.Context, q port.PrefillSpecQuery) (*port.PrefillSpecResult, error) {
 	name := strings.TrimSpace(q.UpstreamModel)
 	if name == "" {

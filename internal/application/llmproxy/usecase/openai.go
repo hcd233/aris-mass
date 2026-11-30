@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/hcd233/aris-mass/internal/application/llmproxy/converter"
+
 	"github.com/bytedance/sonic"
 	"github.com/samber/lo"
 	"go.uber.org/zap"
@@ -132,7 +134,14 @@ func (u *openAIUseCase) forwardDecision(ctx context.Context, req *dto.OpenAICrea
 	respBody, err := u.openAIProxy.ForwardCreateDecision(ctx, upstream, body)
 	totalMs := time.Since(startTime).Milliseconds()
 	if err != nil {
-		auditFailure(ctx, m, u.taskSubmitter, u.tokenMetrics, model, ep.Name(), enum.ProtocolOpenAIDecision, totalMs, err)
+		recordModelCall(ctx, u.taskSubmitter, u.tokenMetrics, callOutcome{
+			model:               m,
+			endpoint:            ep.Name(),
+			upstreamProtocol:    enum.ProtocolOpenAIDecision,
+			apiProtocol:         enum.ProtocolOpenAIDecision,
+			firstTokenLatencyMs: totalMs,
+			err:                 err,
+		})
 		return nil, ProxyErrorFromUpstream(err, enum.ProtocolKindOpenAI, openAIInternalErrorBody)
 	}
 
@@ -307,7 +316,7 @@ func (u *openAIUseCase) CreateResponse(ctx context.Context, req *dto.OpenAICreat
 		if hit := u.omitAndCaptureResponseHit(matched, req); hit != nil {
 			submitCaptureAudit(ctx, u.taskSubmitter, m, ep.Name(), openAIResponseRouteUpstreamProtocol(compatRoute), enum.ProtocolOpenAIResponse, hit.words)
 			unified := captureResponseHistory(ctx, req, hit.lastIdx)
-			tools := dto.FromResponseAPITools(req.Body.Tools)
+			tools := converter.FromResponseAPITools(req.Body.Tools)
 			submitCaptureStore(ctx, u.taskSubmitter, m.ModelID(), unified, tools, req.Body.Metadata)
 		}
 

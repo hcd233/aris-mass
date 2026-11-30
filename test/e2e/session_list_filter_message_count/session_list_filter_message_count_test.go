@@ -139,9 +139,6 @@ func parseRange(t *testing.T, v string) (minVal, maxVal int) {
 
 // TestSessionListFilterMessageCount_OptionList 验证 /api/web/v1/session/option/list?field=messageCount
 // 返回 200 且 items 均为合法 "min-max" 区间。
-//
-//	@author centonhuang
-//	@update 2026-08-12 16:00:00
 func TestSessionListFilterMessageCount_OptionList(t *testing.T) {
 	t.Parallel()
 	baseURL, jwtToken := mustEnv(t)
@@ -163,9 +160,6 @@ func TestSessionListFilterMessageCount_OptionList(t *testing.T) {
 }
 
 // TestSessionListFilterMessageCount_NoCrash 验证消息数区间 filter 表达式不触发 500 且返回正常结构。
-//
-//	@author centonhuang
-//	@update 2026-08-12 16:00:00
 func TestSessionListFilterMessageCount_NoCrash(t *testing.T) {
 	t.Parallel()
 	baseURL, jwtToken := mustEnv(t)
@@ -200,9 +194,6 @@ func TestSessionListFilterMessageCount_NoCrash(t *testing.T) {
 }
 
 // TestSessionListFilterMessageCount_InvalidRange 验证非法区间值返回 400 而非 500。
-//
-//	@author centonhuang
-//	@update 2026-08-12 16:00:00
 func TestSessionListFilterMessageCount_InvalidRange(t *testing.T) {
 	t.Parallel()
 	baseURL, jwtToken := mustEnv(t)
@@ -234,9 +225,6 @@ func TestSessionListFilterMessageCount_InvalidRange(t *testing.T) {
 
 // TestSessionListFilterMessageCount_FilterSemantics 从 options 取第一个区间过滤，验证返回
 // 会话的消息数全部落在选中区间并集内（过滤语义正确性）。
-//
-//	@author centonhuang
-//	@update 2026-08-12 16:00:00
 func TestSessionListFilterMessageCount_FilterSemantics(t *testing.T) {
 	t.Parallel()
 	baseURL, jwtToken := mustEnv(t)

@@ -18,19 +18,13 @@ import (
 // key 格式：oauth:state:<state_string>
 // value：创建时间的 Unix 纳秒时间戳
 // TTL：constant.OAuthStateManagerTTL
-//
-//	@author centonhuang
-//	@update 2026-07-30 19:30:00
 type RedisStateManager struct {
 	client *redis.Client
 }
 
 // NewRedisStateManager 创建 Redis 版 State 管理器
 //
-//	@param client *redis.Client 已初始化的 Redis 客户端
-//	@return *RedisStateManager
-//	@author centonhuang
-//	@update 2026-07-30 19:30:00
+//   - client：已初始化的 Redis 客户端
 func NewRedisStateManager(client *redis.Client) *RedisStateManager {
 	return &RedisStateManager{client: client}
 }
@@ -39,13 +33,6 @@ func NewRedisStateManager(client *redis.Client) *RedisStateManager {
 //
 // state 格式："provider:github:<hex>"
 // 存入 Redis，TTL 为 constant.OAuthStateManagerTTL（10 分钟）
-//
-//	@receiver sm *RedisStateManager
-//	@param platform string
-//	@return string
-//	@return error
-//	@author centonhuang
-//	@update 2026-07-30 19:30:00
 func (sm *RedisStateManager) GenerateState(platform string) (string, error) {
 	b := make([]byte, constant.OAuthStateBytes)
 	if _, err := rand.Read(b); err != nil {
@@ -67,12 +54,6 @@ func (sm *RedisStateManager) GenerateState(platform string) (string, error) {
 //
 // 使用 Lua 脚本原子地 GET + DEL，确保一次性语义。
 // 返回 error 以区分「state 不存在」「state 过期」「存储故障」。
-//
-//	@receiver sm *RedisStateManager
-//	@param state string
-//	@return error
-//	@author centonhuang
-//	@update 2026-07-30 19:30:00
 func (sm *RedisStateManager) VerifyState(state string) error {
 	key := constant.RedisOAuthStateKeyPrefix + state
 

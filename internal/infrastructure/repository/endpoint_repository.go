@@ -298,9 +298,6 @@ func (r *endpointRepository) List(ctx context.Context) ([]*aggregate.Endpoint, e
 }
 
 // Paginate 分页查询端点列表
-//
-//	@author centonhuang
-//	@update 2026-05-27 10:00:00
 func (r *endpointRepository) Paginate(ctx context.Context, param model.CommonParam, scopeUserID *uint) ([]*aggregate.Endpoint, *model.PageInfo, error) {
 	db := scopedDB(r.db.WithContext(ctx), scopeUserID)
 	records, pageInfo, err := r.endpointDAO.Paginate(

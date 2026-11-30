@@ -32,22 +32,11 @@ type auditRepository struct {
 }
 
 // NewAuditRepository 构造审计仓储
-//
-//	@return modelcall.AuditRepository
-//	@author centonhuang
-//	@update 2026-05-29 14:00:00
 func NewAuditRepository(db *gorm.DB, rc *cache.ReadCache) modelcall.AuditRepository {
 	return &auditRepository{dao: dao.GetModelCallAuditDAO(), db: db, cache: rc}
 }
 
 // Save 持久化审计聚合
-//
-//	@receiver r *auditRepository
-//	@param ctx context.Context
-//	@param audit *aggregate.ModelCallAudit
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 func (r *auditRepository) Save(ctx context.Context, audit *aggregate.ModelCallAudit) error {
 	db := r.db.WithContext(ctx)
 	inputCostMicro, outputCostMicro, cacheCreateCostMicro, cacheReadCostMicro := audit.CostBreakdownMicro()
@@ -83,20 +72,12 @@ func (r *auditRepository) Save(ctx context.Context, audit *aggregate.ModelCallAu
 }
 
 // ListAll 全量分页查询审计记录（admin 用）
-//
-//	@receiver r *auditRepository
-//	@author centonhuang
-//	@update 2026-06-09 10:00:00
 func (r *auditRepository) ListAll(ctx context.Context, param model.CommonParam, startTime, endTime time.Time, criteria *filter.FilterCriteria) ([]*aggregate.ModelCallAudit, *model.PageInfo, error) {
 	db := r.db.WithContext(ctx)
 	return r.paginate(ctx, db, nil, param, startTime, endTime, criteria)
 }
 
 // ListByAPIKeyIDs 按 api_key_id IN (...) 分页查询；apiKeyIDs 为空时返回空结果且不打 SQL
-//
-//	@receiver r *auditRepository
-//	@author centonhuang
-//	@update 2026-06-09 10:00:00
 func (r *auditRepository) ListByAPIKeyIDs(ctx context.Context, apiKeyIDs []uint, param model.CommonParam, startTime, endTime time.Time, criteria *filter.FilterCriteria) ([]*aggregate.ModelCallAudit, *model.PageInfo, error) {
 	if len(apiKeyIDs) == 0 {
 		page, pageSize := param.Page, param.PageSize

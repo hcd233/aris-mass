@@ -23,9 +23,6 @@ type AuditRelation struct {
 }
 
 // AuditRepository ModelCallAudit 聚合仓储接口
-//
-//	@author centonhuang
-//	@update 2026-06-09 10:00:00
 type AuditRepository interface {
 	// Save 持久化审计聚合（首次 Save 后回填 ID）
 	Save(ctx context.Context, audit *aggregate.ModelCallAudit) error

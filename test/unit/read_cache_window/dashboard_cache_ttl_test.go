@@ -29,11 +29,6 @@ import (
 )
 
 // newDashboardRepo 建 sqlite + miniredis 的 dashboard 仓储，seed 一条窗口内失败调用。
-//
-//	@param t *testing.T
-//	@return modelcall.DashboardRepository
-//	@return *miniredis.Miniredis
-//	@return func() int64 已执行的 DB 查询计数
 func newDashboardRepo(t *testing.T) (modelcall.DashboardRepository, *miniredis.Miniredis, func() int64) {
 	t.Helper()
 

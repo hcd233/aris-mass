@@ -12,9 +12,6 @@ package openai
 // / ComputerCall / WebSearchCall / ...). To avoid duplicating ~30 subtypes
 // we reuse ResponseInputItem here — it already models every documented
 // item type via its flat `type`-dispatched layout.
-//
-//	@author centonhuang
-//	@update 2026-04-18 15:00:00
 
 // OpenAICreateResponseRsp Response API 顶层响应体
 //
@@ -48,11 +45,6 @@ type ResponseUsage struct {
 
 // InputOutputTokens 返回 input_tokens + output_tokens；
 // Response API 的 input_tokens 已含 cached_tokens，故等于上游 total_tokens。
-//
-//	@receiver u *ResponseUsage
-//	@return int64
-//	@author centonhuang
-//	@update 2026-10-08 10:00:00
 func (u *ResponseUsage) InputOutputTokens() int64 {
 	return int64(u.InputTokens + u.OutputTokens)
 }

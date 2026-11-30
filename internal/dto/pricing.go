@@ -36,20 +36,16 @@ type PricingRuleDTO struct {
 
 // PriceMicroFromDisplay 展示单位 → 微单位（1e-6 货币单位），半入。
 //
-//	@param v float64 展示单位价格
-//	@return int64 微单位价格
-//	@author centonhuang
-//	@update 2026-10-05 10:00:00
+//   - v：展示单位价格
+//   - 返回 int64：微单位价格
 func PriceMicroFromDisplay(v float64) int64 {
 	return int64(math.Round(v * 1e6))
 }
 
 // PriceDisplayFromMicro 微单位 → 展示单位。
 //
-//	@param m int64 微单位价格
-//	@return float64 展示单位价格
-//	@author centonhuang
-//	@update 2026-10-05 10:00:00
+//   - m：微单位价格
+//   - 返回 float64：展示单位价格
 func PriceDisplayFromMicro(m int64) float64 {
 	return float64(m) / 1e6
 }

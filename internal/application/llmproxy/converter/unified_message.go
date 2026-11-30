@@ -1,9 +1,11 @@
-package dto
+package converter
 
 import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/hcd233/aris-mass/internal/dto"
 
 	"github.com/bytedance/sonic"
 	"github.com/samber/lo"
@@ -17,13 +19,7 @@ import (
 // ==================== Conversion: OpenAI -> Unified ====================
 
 // FromOpenAIMessage 从 OpenAI ChatCompletionMessageParam 转换为 UnifiedMessage
-//
-//	@param msg *OpenAIChatCompletionMessageParam
-//	@return *UnifiedMessage
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 14:10:00
-func FromOpenAIMessage(msg *OpenAIChatCompletionMessageParam) (*vo.UnifiedMessage, error) {
+func FromOpenAIMessage(msg *dto.OpenAIChatCompletionMessageParam) (*vo.UnifiedMessage, error) {
 	um := &vo.UnifiedMessage{
 		Role: msg.Role,
 	}
@@ -51,7 +47,7 @@ func FromOpenAIMessage(msg *OpenAIChatCompletionMessageParam) (*vo.UnifiedMessag
 
 	// 转换 OpenAI ToolCalls -> UnifiedToolCall
 	if len(msg.ToolCalls) > 0 {
-		um.ToolCalls = lo.Map(msg.ToolCalls, func(tc *OpenAIChatCompletionMessageToolCall, _ int) *vo.UnifiedToolCall {
+		um.ToolCalls = lo.Map(msg.ToolCalls, func(tc *dto.OpenAIChatCompletionMessageToolCall, _ int) *vo.UnifiedToolCall {
 			utc := &vo.UnifiedToolCall{}
 			if tc.ID != nil {
 				utc.ID = *tc.ID
@@ -71,7 +67,7 @@ func FromOpenAIMessage(msg *OpenAIChatCompletionMessageParam) (*vo.UnifiedMessag
 }
 
 // convertOpenAIContent 将 OpenAI MessageContent 转换为 UnifiedContent
-func convertOpenAIContent(mc *OpenAIMessageContent) (*vo.UnifiedContent, error) {
+func convertOpenAIContent(mc *dto.OpenAIMessageContent) (*vo.UnifiedContent, error) {
 	if len(mc.Parts) > 0 {
 		parts := make([]*vo.UnifiedContentPart, 0, len(mc.Parts))
 		for i, p := range mc.Parts {
@@ -87,7 +83,7 @@ func convertOpenAIContent(mc *OpenAIMessageContent) (*vo.UnifiedContent, error) 
 }
 
 // convertOpenAIContentPart 将 OpenAI ChatCompletionContentPart 转换为 UnifiedContentPart
-func convertOpenAIContentPart(p *OpenAIChatCompletionContentPart) (*vo.UnifiedContentPart, error) {
+func convertOpenAIContentPart(p *dto.OpenAIChatCompletionContentPart) (*vo.UnifiedContentPart, error) {
 	switch p.Type {
 	case enum.ContentPartTypeText:
 		text := ""
@@ -108,7 +104,7 @@ func convertOpenAIContentPart(p *OpenAIChatCompletionContentPart) (*vo.UnifiedCo
 		return &vo.UnifiedContentPart{
 			Type:        enum.ContentPartTypeImageURL,
 			ImageURL:    p.ImageURL.URL,
-			ImageDetail: string(p.ImageURL.Detail),
+			ImageDetail: p.ImageURL.Detail,
 		}, nil
 	case enum.ContentPartTypeInputAudio:
 		if p.InputAudio == nil {
@@ -117,7 +113,7 @@ func convertOpenAIContentPart(p *OpenAIChatCompletionContentPart) (*vo.UnifiedCo
 		return &vo.UnifiedContentPart{
 			Type:        enum.ContentPartTypeInputAudio,
 			AudioData:   p.InputAudio.Data,
-			AudioFormat: string(p.InputAudio.Format),
+			AudioFormat: p.InputAudio.Format,
 		}, nil
 	case enum.ContentPartTypeFile:
 		if p.File == nil {
@@ -149,13 +145,7 @@ func convertOpenAIContentPart(p *OpenAIChatCompletionContentPart) (*vo.UnifiedCo
 // ==================== Conversion: Anthropic -> Unified ====================
 
 // FromAnthropicMessage 从 Anthropic 请求消息转换为 UnifiedMessage
-//
-//	@param msg *AnthropicMessageParam
-//	@return *UnifiedMessage
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 14:10:00
-func FromAnthropicMessage(msg *AnthropicMessageParam) (*vo.UnifiedMessage, error) {
+func FromAnthropicMessage(msg *dto.AnthropicMessageParam) (*vo.UnifiedMessage, error) {
 	um := &vo.UnifiedMessage{
 		Role: msg.Role,
 	}
@@ -183,13 +173,7 @@ func FromAnthropicMessage(msg *AnthropicMessageParam) (*vo.UnifiedMessage, error
 }
 
 // FromAnthropicResponse 从 Anthropic 响应消息转换为 UnifiedMessage
-//
-//	@param msg *AnthropicMessage
-//	@return *UnifiedMessage
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 14:10:00
-func FromAnthropicResponse(msg *AnthropicMessage) (*vo.UnifiedMessage, error) {
+func FromAnthropicResponse(msg *dto.AnthropicMessage) (*vo.UnifiedMessage, error) {
 	um := &vo.UnifiedMessage{
 		Role: msg.Role,
 	}
@@ -205,13 +189,7 @@ func FromAnthropicResponse(msg *AnthropicMessage) (*vo.UnifiedMessage, error) {
 }
 
 // extractAnthropicBlocks 从 Anthropic content blocks 中提取统一字段
-//
-//	@param um *UnifiedMessage
-//	@param blocks []*AnthropicContentBlock
-//	@return error
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
-func extractAnthropicBlocks(um *vo.UnifiedMessage, blocks []*AnthropicContentBlock) error {
+func extractAnthropicBlocks(um *vo.UnifiedMessage, blocks []*dto.AnthropicContentBlock) error {
 	var (
 		textParts         []string
 		thinkingParts     []string
@@ -281,7 +259,7 @@ func extractAnthropicBlocks(um *vo.UnifiedMessage, blocks []*AnthropicContentBlo
 	return nil
 }
 
-func buildToolCallFromAnthropicBlock(block *AnthropicContentBlock, idx int) (*vo.UnifiedToolCall, error) {
+func buildToolCallFromAnthropicBlock(block *dto.AnthropicContentBlock, idx int) (*vo.UnifiedToolCall, error) {
 	args, err := sonic.MarshalString(block.Input)
 	if err != nil {
 		return nil, ierr.Wrapf(ierr.ErrDTOMarshal, err, "marshal tool_use input for block[%d]", idx)
@@ -302,13 +280,7 @@ func buildToolCallFromAnthropicBlock(block *AnthropicContentBlock, idx int) (*vo
 }
 
 // extractToolResultContent 提取 tool_result 块的 tool_use_id 与内容（嵌套文本合并、嵌套图片转为图片部分）
-//
-//	@param block *AnthropicContentBlock
-//	@return toolUseID string
-//	@return content *vo.UnifiedContent
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
-func extractToolResultContent(block *AnthropicContentBlock) (toolUseID string, content *vo.UnifiedContent) {
+func extractToolResultContent(block *dto.AnthropicContentBlock) (toolUseID string, content *vo.UnifiedContent) {
 	if block.ToolUseID != nil {
 		toolUseID = *block.ToolUseID
 	}
@@ -320,13 +292,13 @@ func extractToolResultContent(block *AnthropicContentBlock) (toolUseID string, c
 		return
 	}
 	if len(block.Content.Blocks) > 0 {
-		nestedTexts := lo.FilterMap(block.Content.Blocks, func(nested *AnthropicContentBlock, _ int) (string, bool) {
+		nestedTexts := lo.FilterMap(block.Content.Blocks, func(nested *dto.AnthropicContentBlock, _ int) (string, bool) {
 			if nested.Type != enum.AnthropicContentBlockTypeText || nested.Text == nil {
 				return "", false
 			}
 			return *nested.Text, true
 		})
-		nestedImages := lo.FilterMap(block.Content.Blocks, func(nested *AnthropicContentBlock, _ int) (*vo.UnifiedContentPart, bool) {
+		nestedImages := lo.FilterMap(block.Content.Blocks, func(nested *dto.AnthropicContentBlock, _ int) (*vo.UnifiedContentPart, bool) {
 			if nested.Type != enum.AnthropicContentBlockTypeImage {
 				return nil, false
 			}
@@ -339,12 +311,7 @@ func extractToolResultContent(block *AnthropicContentBlock) (toolUseID string, c
 }
 
 // anthropicImagePart 将 Anthropic image 块转为统一图片部分；source 缺失或类型未知时返回 nil
-//
-//	@param block *AnthropicContentBlock
-//	@return *vo.UnifiedContentPart
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
-func anthropicImagePart(block *AnthropicContentBlock) *vo.UnifiedContentPart {
+func anthropicImagePart(block *dto.AnthropicContentBlock) *vo.UnifiedContentPart {
 	if block.Source == nil {
 		return nil
 	}
@@ -363,12 +330,6 @@ func anthropicImagePart(block *AnthropicContentBlock) *vo.UnifiedContentPart {
 
 // buildPartsContent 合并文本与图片：无图时保持 Text 形态（保证纯文本消息 checksum 不变），
 // 有图时文本合并为首个 text 部分、图片按序在后；两者皆空返回 nil
-//
-//	@param texts []string
-//	@param images []*vo.UnifiedContentPart
-//	@return *vo.UnifiedContent
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 func buildPartsContent(texts []string, images []*vo.UnifiedContentPart) *vo.UnifiedContent {
 	text := strings.Join(texts, "\n")
 	if len(images) == 0 {
@@ -385,12 +346,6 @@ func buildPartsContent(texts []string, images []*vo.UnifiedContentPart) *vo.Unif
 }
 
 // appendImages 把顶层图片追加到 tool_result 内容末尾
-//
-//	@param content *vo.UnifiedContent
-//	@param images []*vo.UnifiedContentPart
-//	@return *vo.UnifiedContent
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 func appendImages(content *vo.UnifiedContent, images []*vo.UnifiedContentPart) *vo.UnifiedContent {
 	if len(images) == 0 {
 		return content

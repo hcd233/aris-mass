@@ -63,12 +63,9 @@ type normRule struct {
 
 // NewPricing 构造并校验 Pricing。
 //
-//	@param currency enum.Currency 计价币种（空=未计价）
-//	@param rules []PricingRule 规则表（顺序=匹配优先级）
-//	@return Pricing
-//	@return error 非法配置返回 ierr.ErrValidation
-//	@author centonhuang
-//	@update 2026-10-05 10:00:00
+//   - currency：计价币种（空=未计价）
+//   - rules：规则表（顺序=匹配优先级）
+//   - 返回 error：非法配置返回 ierr.ErrValidation
 func NewPricing(currency enum.Currency, rules []PricingRule) (Pricing, error) {
 	if !currency.Valid() {
 		return Pricing{}, ierr.New(ierr.ErrValidation, "invalid pricing currency")
@@ -112,31 +109,16 @@ func NewPricing(currency enum.Currency, rules []PricingRule) (Pricing, error) {
 }
 
 // IsPriced 是否已计价（currency 非空）。
-//
-//	@receiver p Pricing
-//	@return bool
-//	@author centonhuang
-//	@update 2026-10-05 10:00:00
 func (p Pricing) IsPriced() bool {
 	return p.currency != enum.CurrencyNone
 }
 
 // Currency 计价币种。
-//
-//	@receiver p Pricing
-//	@return enum.Currency
-//	@author centonhuang
-//	@update 2026-10-05 10:00:00
 func (p Pricing) Currency() enum.Currency {
 	return p.currency
 }
 
 // Rules 规则表快照（副本）。
-//
-//	@receiver p Pricing
-//	@return []PricingRule
-//	@author centonhuang
-//	@update 2026-10-05 10:00:00
 func (p Pricing) Rules() []PricingRule {
 	return slices.Clone(p.rules)
 }
@@ -145,12 +127,8 @@ func (p Pricing) Rules() []PricingRule {
 // 全不中时回落最高档（无时段规则中 ContextMin 最大者，末档延伸语义），
 // 计费永不落空为零价；未计价（规则为空）返回零值规则。
 //
-//	@receiver p Pricing
-//	@param at time.Time 调用时刻
-//	@param promptTokens int64 prompt 总 token（input+cacheCreation+cacheRead）
-//	@return PricingRule
-//	@author centonhuang
-//	@update 2026-10-05 10:00:00
+//   - at：调用时刻
+//   - promptTokens：prompt 总 token（input+cacheCreation+cacheRead）
 func (p Pricing) Match(at time.Time, promptTokens int64) PricingRule {
 	for _, n := range p.norms {
 		if n.matchTime(at) && n.raw.matchContext(promptTokens) {
@@ -179,12 +157,6 @@ func (p Pricing) topBand() PricingRule {
 
 // BaseRule 基础档：prompt 为 0、不受时段限制时适用的规则（默认规则或起点为 0 的无时段区间），
 // 用于对外导出单一参考价；未计价返回 false。
-//
-//	@receiver p Pricing
-//	@return PricingRule
-//	@return bool
-//	@author centonhuang
-//	@update 2026-10-08 10:00:00
 func (p Pricing) BaseRule() (PricingRule, bool) {
 	return lo.Find(p.rules, func(r PricingRule) bool {
 		return len(r.TimeWindows) == 0 && r.matchContext(0)
@@ -208,15 +180,11 @@ func (b CostBreakdown) Total() int64 {
 // 缓存创建按 5m/1h 分档计价：CacheCreate1hMicro==0 时 1h 回落 5m 价；
 // CacheCreateMicro 保持合计语义（5m 费用 + 1h 费用）。
 //
-//	@receiver r PricingRule
-//	@param input int64 输入 token
-//	@param output int64 输出 token
-//	@param cacheCreate5m int64 5m 缓存创建 token
-//	@param cacheCreate1h int64 1h 缓存创建 token
-//	@param cacheRead int64 缓存读取 token
-//	@return CostBreakdown
-//	@author centonhuang
-//	@update 2026-10-09 10:00:00
+//   - input：输入 token
+//   - output：输出 token
+//   - cacheCreate5m：5m 缓存创建 token
+//   - cacheCreate1h：1h 缓存创建 token
+//   - cacheRead：缓存读取 token
 func (r PricingRule) CostBreakdown(input, output, cacheCreate5m, cacheCreate1h, cacheRead int64) CostBreakdown {
 	price1h := r.CacheCreate1hMicro
 	if price1h == 0 {

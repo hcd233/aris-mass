@@ -28,9 +28,6 @@ const (
 )
 
 // TestAPIKeyConstants 验证 API Key 常量定义
-//
-//	@author centonhuang
-//	@update 2026-04-08 10:00:00
 func TestAPIKeyConstants(t *testing.T) {
 	t.Parallel()
 	t.Run("prefix constant", func(t *testing.T) {
@@ -83,9 +80,6 @@ func findCase(t *testing.T, cases []testCase, name string) testCase {
 }
 
 // TestAPIKeyConstants_Prefix 验证 API Key 前缀常量
-//
-//	@author centonhuang
-//	@update 2026-04-09 10:00:00
 func TestAPIKeyConstants_Prefix(t *testing.T) {
 	t.Parallel()
 	cases := loadCases(t)
@@ -97,9 +91,6 @@ func TestAPIKeyConstants_Prefix(t *testing.T) {
 }
 
 // TestAPIKeyConstants_RandomLength 验证 API Key 随机部分长度
-//
-//	@author centonhuang
-//	@update 2026-04-09 10:00:00
 func TestAPIKeyConstants_RandomLength(t *testing.T) {
 	t.Parallel()
 	cases := loadCases(t)
@@ -111,9 +102,6 @@ func TestAPIKeyConstants_RandomLength(t *testing.T) {
 }
 
 // TestAPIKeyConstants_TotalLength 验证 API Key 总长度
-//
-//	@author centonhuang
-//	@update 2026-04-09 10:00:00
 func TestAPIKeyConstants_TotalLength(t *testing.T) {
 	t.Parallel()
 	cases := loadCases(t)
@@ -126,9 +114,6 @@ func TestAPIKeyConstants_TotalLength(t *testing.T) {
 }
 
 // TestCreateAPIKeyReqBody_ValidJSON 验证 CreateAPIKeyReqBody JSON 反序列化
-//
-//	@author centonhuang
-//	@update 2026-04-09 10:00:00
 func TestCreateAPIKeyReqBody_ValidJSON(t *testing.T) {
 	t.Parallel()
 	cases := loadCases(t)
@@ -145,9 +130,6 @@ func TestCreateAPIKeyReqBody_ValidJSON(t *testing.T) {
 }
 
 // TestCreateAPIKeyReqBody_EmptyName 验证空名称的 CreateAPIKeyReqBody
-//
-//	@author centonhuang
-//	@update 2026-04-09 10:00:00
 func TestCreateAPIKeyReqBody_EmptyName(t *testing.T) {
 	t.Parallel()
 	cases := loadCases(t)
@@ -164,9 +146,6 @@ func TestCreateAPIKeyReqBody_EmptyName(t *testing.T) {
 }
 
 // TestCreateAPIKeyReqBody_UnicodeName 验证 Unicode 名称的 CreateAPIKeyReqBody
-//
-//	@author centonhuang
-//	@update 2026-04-09 10:00:00
 func TestCreateAPIKeyReqBody_UnicodeName(t *testing.T) {
 	t.Parallel()
 	cases := loadCases(t)

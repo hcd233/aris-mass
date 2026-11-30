@@ -18,12 +18,8 @@ import (
 // 双根结构：login/status 为公开入口挂 publicRoot（各自限流）；
 // config/sessions 受 JWT 保护挂 jwtRoot（Web 分区统一鉴权）。
 //
-//	@param publicRoot huma.API /demo 公开组
-//	@param jwtRoot huma.API /demo JWT 组
-//	@param demoHandler handler.DemoHandler
-//	@param cache *redis.Client
-//	@author centonhuang
-//	@update 2026-08-27
+//   - publicRoot：/demo 公开组
+//   - jwtRoot：/demo JWT 组
 func initDemoRouter(publicRoot, jwtRoot huma.API, demoHandler handler.DemoHandler, cache *redis.Client) {
 	// 公开组：登录入口（IP 限流，参考 oauth2 callback）
 	huma.Register(publicRoot, huma.Operation{

@@ -19,9 +19,6 @@ import (
 // 实现 domain/oauth2/service.Platform 接口。
 // 安全约束：所有实现必须通过 GetAuthURLWithState 携带一次性 state，
 // 静态 state 形态（早期的 GetAuthURL()）已废除，避免 CSRF。
-//
-//	@author centonhuang
-//	@update 2026-04-24 14:00:00
 type Platform interface {
 	// GetAuthURLWithState 获取携带一次性 state 的授权 URL
 	GetAuthURLWithState(state string) string

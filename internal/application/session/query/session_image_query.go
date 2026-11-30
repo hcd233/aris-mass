@@ -23,11 +23,7 @@ type getSessionImageHandler struct {
 
 // NewGetSessionImageHandler 构造会话图片查询处理器
 //
-//	@param metaQuery sessionport.GetSessionMetaByUserHandler 复用会话元数据查询完成归属校验
-//	@param reader blob.ImageReader
-//	@return sessionport.GetSessionImageHandler
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
+//   - metaQuery：复用会话元数据查询完成归属校验
 func NewGetSessionImageHandler(metaQuery sessionport.GetSessionMetaByUserHandler, reader blob.ImageReader) sessionport.GetSessionImageHandler {
 	return &getSessionImageHandler{metaQuery: metaQuery, reader: reader}
 }
@@ -36,14 +32,6 @@ func NewGetSessionImageHandler(metaQuery sessionport.GetSessionMetaByUserHandler
 //
 //	权限与消息列表接口一致（owner / admin / demo 白名单）；图片必须被该会话的消息引用，
 //	防止用自己的会话 ID 探测别人的图片。
-//
-//	@receiver h *getSessionImageHandler
-//	@param ctx context.Context
-//	@param q sessionport.GetSessionImageQuery
-//	@return *sessionport.SessionImageView
-//	@return error
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 func (h *getSessionImageHandler) Handle(ctx context.Context, q sessionport.GetSessionImageQuery) (*sessionport.SessionImageView, error) {
 	if !vo.IsSHA256Hex(q.SHA256) {
 		return nil, ierr.New(ierr.ErrValidation, "invalid image sha256")

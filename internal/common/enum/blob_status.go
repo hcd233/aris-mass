@@ -1,9 +1,6 @@
 package enum
 
 // BlobStatus blobs 表图片上传状态
-//
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 type BlobStatus = string
 
 const (

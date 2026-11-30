@@ -3,9 +3,6 @@
 // 背景：归属原依赖 api_key_name，而该名称在 (user_id, name) 维度唯一、
 // 可跨用户重复，导致普通用户建同名 Key 即可越权操作他人会话。
 // 改为 api_key_id 后名称降级为纯展示字段。
-//
-//	@author centonhuang
-//	@update 2026-09-27
 package session_owner_id
 
 import (

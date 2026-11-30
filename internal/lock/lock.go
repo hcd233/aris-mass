@@ -9,9 +9,6 @@ import (
 )
 
 // Locker 分布式锁接口，供测试 mock 使用
-//
-//	@author centonhuang
-//	@update 2026-06-01 10:00:00
 type Locker interface {
 	Lock(ctx context.Context, key string, value string, expire time.Duration) (success bool, err error)
 	Refresh(ctx context.Context, key string, value string, expire time.Duration) (success bool, err error)
@@ -19,18 +16,11 @@ type Locker interface {
 }
 
 // RedisLocker 基于 Redis 的分布式锁
-//
-//	@author centonhuang
-//	@update 2026-06-01 10:00:00
 type RedisLocker struct {
 	cache *redis.Client
 }
 
 // NewLocker 创建基于 Redis 的分布式锁
-//
-//	@return *RedisLocker
-//	@author centonhuang
-//	@update 2026-06-01 10:00:00
 func NewLocker(cache *redis.Client) *RedisLocker {
 	return &RedisLocker{cache: cache}
 }

@@ -18,13 +18,6 @@ import (
 //
 // 必须在新版本滚动部署之前执行：新版本按 api_key_id 过滤，未回填会让存量
 // 会话对普通用户短时全不可见。
-//
-//	@param ctx context.Context
-//	@param db *gorm.DB
-//	@return sessions int64 本次回填的 sessions 行数
-//	@return err error
-//	@author centonhuang
-//	@update 2026-10-26
 func BackfillSessionAPIKeyID(ctx context.Context, db *gorm.DB) (sessions int64, err error) {
 	db = db.WithContext(ctx)
 	return backfillTable(db, constant.SessionTableName)

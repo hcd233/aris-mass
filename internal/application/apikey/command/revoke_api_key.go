@@ -17,11 +17,6 @@ type revokeAPIKeyHandler struct {
 }
 
 // NewRevokeAPIKeyHandler 构造吊销命令处理器
-//
-//	@param repo apikey.APIKeyRepository
-//	@return RevokeAPIKeyHandler
-//	@author centonhuang
-//	@update 2026-04-23 10:45:00
 func NewRevokeAPIKeyHandler(repo apikey.APIKeyRepository) port.RevokeAPIKeyHandler {
 	return &revokeAPIKeyHandler{repo: repo}
 }
@@ -36,13 +31,6 @@ func NewRevokeAPIKeyHandler(repo apikey.APIKeyRepository) port.RevokeAPIKeyHandl
 //     （UserID==0 的 legacy Key 仅允许 admin 操作）
 //
 //   - 通过校验 → Delete
-//
-//     @receiver h *revokeAPIKeyHandler
-//     @param ctx context.Context
-//     @param cmd RevokeAPIKeyCommand
-//     @return error
-//     @author centonhuang
-//     @update 2026-04-23 10:45:00
 func (h *revokeAPIKeyHandler) Handle(ctx context.Context, cmd port.RevokeAPIKeyCommand) error {
 	log := logger.WithCtx(ctx)
 

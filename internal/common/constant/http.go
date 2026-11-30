@@ -13,7 +13,6 @@ const (
 	HTTPIdleConnTimeout       = 90 * time.Second
 
 	// BulkheadRetryAfterSeconds 信号量满载时建议客户端重试的秒数
-	//	@update 2026-08-20 10:00:00
 	BulkheadRetryAfterSeconds = 5
 
 	// HTTPHeader HTTP 头部常量（全部使用标准 Title-Case 格式）
@@ -78,7 +77,7 @@ const (
 	// QueryParamAPIKeyID Playground 调用归属的 API Key ID（query 参数名）
 	QueryParamAPIKeyID = "apiKeyID"
 
-	// SSRF 防护主机名黑名单（util.ValidateEndpointBaseURL）：localhost 与云元数据域名。
+	// SSRF 防护主机名黑名单（urlguard.ValidateEndpointBaseURL）：localhost 与云元数据域名。
 	HostnameLocalhost              = "localhost"
 	HostnameLocalhostSuffix        = ".localhost"
 	HostnameMetadataGoogleInternal = "metadata.google.internal"

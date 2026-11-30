@@ -11,9 +11,6 @@ import (
 )
 
 // initDatasetRouter 注册数据集导出路由
-//
-//	@author centonhuang
-//	@update 2026-07-03 10:00:00
 func initDatasetRouter(datasetGroup huma.API, datasetHandler handler.DatasetHandler) {
 	huma.Register(datasetGroup, huma.Operation{
 		OperationID: "previewDataset",

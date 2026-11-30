@@ -24,10 +24,8 @@ import (
 // 不可重试：UpstreamError 且 StatusCode 为其他 4xx（客户端错误）、其他错误（请求构建失败等）
 // 判定逻辑下沉 common/model 的 Retryable()，与 usecase 层换端点判定共用一份。
 //
-//	@param err error 错误
-//	@return bool 是否可重试
-//	@author centonhuang
-//	@update 2026-07-22 11:00:00
+//   - err：错误
+//   - 返回 bool：是否可重试
 func IsRetryableError(err error) bool {
 	var connErr *model.UpstreamConnectionError
 	if errors.As(err, &connErr) {
@@ -44,13 +42,11 @@ func IsRetryableError(err error) bool {
 //
 // 公式：base = min(initial * 2^attempt, max)，backoff = base * (1 + jitterFactor * (2*rand - 1))
 //
-//	@param attempt int 当前重试次数（从 0 开始）
-//	@param initial time.Duration 初始退避时间
-//	@param max time.Duration 最大退避时间
-//	@param jitterFactor float64 抖动因子 (0~1)
-//	@return time.Duration 退避等待时间
-//	@author centonhuang
-//	@update 2026-06-23 10:00:00
+//   - attempt：当前重试次数（从 0 开始）
+//   - initial：初始退避时间
+//   - max：最大退避时间
+//   - jitterFactor：抖动因子 (0~1)
+//   - 返回 time.Duration：退避等待时间
 func CalculateBackoff(attempt int, initial, maxBackoff time.Duration, jitterFactor float64) time.Duration {
 	base := initial * time.Duration(1<<uint(attempt))
 	if base > maxBackoff || base <= 0 {
@@ -65,13 +61,10 @@ func CalculateBackoff(attempt int, initial, maxBackoff time.Duration, jitterFact
 // sendFn 每次调用都应重新构建并发送请求（body 为原始字节数组，可重复读取）。
 // 重试参数来自 config 全局变量。退避等待期间监听 ctx.Done()。
 //
-//	@param ctx context.Context 请求上下文
-//	@param module string 模块名（用于日志前缀，如 "OpenAIProxy"）
-//	@param sendFn func(int) (*http.Response, error) 接收从 1 开始的尝试序号
-//	@return *http.Response 成功响应
-//	@return error 错误（不可重试错误、重试耗尽后的最后错误、或 ctx.Err()）
-//	@author centonhuang
-//	@update 2026-06-23 10:00:00
+//   - ctx：请求上下文
+//   - module：模块名（用于日志前缀，如 "OpenAIProxy"）
+//   - 返回 *http.Response：成功响应
+//   - 返回 error：错误（不可重试错误、重试耗尽后的最后错误、或 ctx.Err()）
 func SendUpstreamWithRetry(ctx context.Context, module string, sendFn func(int) (*http.Response, error), upstream ...zap.Field) (*http.Response, error) {
 	log := logger.WithCtx(ctx).With(upstream...)
 

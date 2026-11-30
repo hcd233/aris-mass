@@ -25,22 +25,11 @@ type apiKeyRepository struct {
 }
 
 // NewAPIKeyRepository 构造仓储
-//
-//	@return apikey.APIKeyRepository
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 func NewAPIKeyRepository(db *gorm.DB) apikey.APIKeyRepository {
 	return &apiKeyRepository{dao: dao.GetProxyAPIKeyDAO(), db: db}
 }
 
 // Save 持久化聚合；首次 Save 后回填 ID
-//
-//	@receiver r *apiKeyRepository
-//	@param ctx context.Context
-//	@param key *aggregate.ProxyAPIKey
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 func (r *apiKeyRepository) Save(ctx context.Context, key *aggregate.ProxyAPIKey) error {
 	db := r.db.WithContext(ctx)
 
@@ -68,14 +57,6 @@ func (r *apiKeyRepository) Save(ctx context.Context, key *aggregate.ProxyAPIKey)
 }
 
 // FindByID 按 ID 查询聚合
-//
-//	@receiver r *apiKeyRepository
-//	@param ctx context.Context
-//	@param id uint
-//	@return *aggregate.ProxyAPIKey
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 func (r *apiKeyRepository) FindByID(ctx context.Context, id uint) (*aggregate.ProxyAPIKey, error) {
 	db := r.db.WithContext(ctx)
 	record, err := r.dao.Get(db, &dbmodel.ProxyAPIKey{ID: id}, constant.ProxyAPIKeyRepoFieldsFull)
@@ -89,14 +70,6 @@ func (r *apiKeyRepository) FindByID(ctx context.Context, id uint) (*aggregate.Pr
 }
 
 // ListByUser 查询用户持有的 Key 列表
-//
-//	@receiver r *apiKeyRepository
-//	@param ctx context.Context
-//	@param userID uint
-//	@return []*aggregate.ProxyAPIKey
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 func (r *apiKeyRepository) ListByUser(ctx context.Context, userID uint) ([]*aggregate.ProxyAPIKey, error) {
 	db := r.db.WithContext(ctx)
 	records, err := r.dao.BatchGet(db, &dbmodel.ProxyAPIKey{UserID: userID}, constant.ProxyAPIKeyRepoFieldsFull)
@@ -107,13 +80,6 @@ func (r *apiKeyRepository) ListByUser(ctx context.Context, userID uint) ([]*aggr
 }
 
 // ListAll 查询所有 Key（admin 视图）
-//
-//	@receiver r *apiKeyRepository
-//	@param ctx context.Context
-//	@return []*aggregate.ProxyAPIKey
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 func (r *apiKeyRepository) ListAll(ctx context.Context) ([]*aggregate.ProxyAPIKey, error) {
 	db := r.db.WithContext(ctx)
 	records, err := r.dao.BatchGet(db, &dbmodel.ProxyAPIKey{}, constant.ProxyAPIKeyRepoFieldsFull)
@@ -124,16 +90,6 @@ func (r *apiKeyRepository) ListAll(ctx context.Context) ([]*aggregate.ProxyAPIKe
 }
 
 // PaginateByUser 分页查询指定用户的 Key 列表
-//
-//	@receiver r *apiKeyRepository
-//	@param ctx context.Context
-//	@param userID uint
-//	@param param apikey.PageParam
-//	@return []*aggregate.ProxyAPIKey
-//	@return *model.PageInfo
-//	@return error
-//	@author centonhuang
-//	@update 2026-05-27 10:00:00
 func (r *apiKeyRepository) PaginateByUser(ctx context.Context, userID uint, param model.CommonParam) ([]*aggregate.ProxyAPIKey, *model.PageInfo, error) {
 	db := r.db.WithContext(ctx)
 	records, pageInfo, err := r.dao.Paginate(
@@ -157,15 +113,6 @@ func (r *apiKeyRepository) PaginateByUser(ctx context.Context, userID uint, para
 }
 
 // PaginateAll 分页查询所有 Key（admin 视图）
-//
-//	@receiver r *apiKeyRepository
-//	@param ctx context.Context
-//	@param param apikey.PageParam
-//	@return []*aggregate.ProxyAPIKey
-//	@return *model.PageInfo
-//	@return error
-//	@author centonhuang
-//	@update 2026-05-27 10:00:00
 func (r *apiKeyRepository) PaginateAll(ctx context.Context, param model.CommonParam) ([]*aggregate.ProxyAPIKey, *model.PageInfo, error) {
 	db := r.db.WithContext(ctx)
 	records, pageInfo, err := r.dao.Paginate(
@@ -189,14 +136,6 @@ func (r *apiKeyRepository) PaginateAll(ctx context.Context, param model.CommonPa
 }
 
 // CountByUser 统计用户持有的 Key 总数（含 UserID==0 的历史 key）
-//
-//	@receiver r *apiKeyRepository
-//	@param ctx context.Context
-//	@param userID uint
-//	@return int64
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 func (r *apiKeyRepository) CountByUser(ctx context.Context, userID uint) (int64, error) {
 	db := r.db.WithContext(ctx)
 	count, err := r.dao.Count(db, &dbmodel.ProxyAPIKey{UserID: userID})
@@ -207,13 +146,6 @@ func (r *apiKeyRepository) CountByUser(ctx context.Context, userID uint) (int64,
 }
 
 // Delete 删除 Key（软删除）
-//
-//	@receiver r *apiKeyRepository
-//	@param ctx context.Context
-//	@param id uint
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 func (r *apiKeyRepository) Delete(ctx context.Context, id uint) error {
 	db := r.db.WithContext(ctx)
 	if err := r.dao.Delete(db, &dbmodel.ProxyAPIKey{ID: id}); err != nil {

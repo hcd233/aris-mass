@@ -13,9 +13,6 @@ import (
 //
 // 使用 rejection sampling 避免字节分布偏差，逻辑等价于原
 // service.generateAPIKey（矩阵 / 源码层行为一致）。
-//
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 type APIKeyGenerator interface {
 	Generate() (vo.APIKeySecret, error)
 }
@@ -24,21 +21,11 @@ type APIKeyGenerator interface {
 type apiKeyGenerator struct{}
 
 // NewAPIKeyGenerator 构造生成器
-//
-//	@return APIKeyGenerator
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 func NewAPIKeyGenerator() APIKeyGenerator {
 	return &apiKeyGenerator{}
 }
 
 // Generate 生成一个新的 API Key 密钥值对象
-//
-//	@receiver g *apiKeyGenerator
-//	@return vo.APIKeySecret
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 func (g *apiKeyGenerator) Generate() (vo.APIKeySecret, error) {
 	charsetLen := byte(len(constant.APIKeyCharset))
 	// rejection sampling: 只保留 [0, ByteMax - ByteMax%charsetLen) 范围内的字节，避免分布偏差

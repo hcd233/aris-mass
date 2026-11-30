@@ -173,7 +173,7 @@ func TestPortResponseFileDoesNotImportHTTPTransport(t *testing.T) {
 	forbidden := []string{
 		"github.com/danielgtaylor/huma/v2",
 		"github.com/gofiber/fiber/v3",
-		"internal/api/util",
+		"internal/api/response",
 		"bufio",
 		"net/http",
 	}

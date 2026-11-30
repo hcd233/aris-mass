@@ -18,11 +18,6 @@ type updateProfileHandler struct {
 }
 
 // NewUpdateProfileHandler 构造
-//
-//	@param repo identity.UserRepository
-//	@return UpdateProfileHandler
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 func NewUpdateProfileHandler(repo identity.UserRepository) port.UpdateProfileHandler {
 	return &updateProfileHandler{repo: repo}
 }
@@ -35,13 +30,6 @@ func NewUpdateProfileHandler(repo identity.UserRepository) port.UpdateProfileHan
 //     避免前端误认为更新成功）
 //
 //   - Name 为空 → ErrValidation（与 RegisterUser 对齐）
-//
-//     @receiver h *updateProfileHandler
-//     @param ctx context.Context
-//     @param cmd UpdateProfileCommand
-//     @return error
-//     @author centonhuang
-//     @update 2026-04-23 10:50:00
 func (h *updateProfileHandler) Handle(ctx context.Context, cmd port.UpdateProfileCommand) error {
 	log := logger.WithCtx(ctx)
 

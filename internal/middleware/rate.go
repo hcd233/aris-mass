@@ -10,7 +10,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humafiber"
 	"github.com/gofiber/fiber/v3"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
@@ -102,13 +102,13 @@ return {tostring(tokens), "0", tostring(capacity)}
 //
 //   - Retry-After: 被限流时，恢复 1 个令牌所需的秒数（仅在被拒绝时返回）
 //
-//     @param serviceName string 服务名称，用作 Redis key 前缀
-//     @param key string 限流维度的 context key，为空则按 IP 限流
-//     @param period time.Duration 令牌完全补满所需时间
-//     @param capacity int64 桶容量（最大令牌数），同时也是突发上限
-//     @return func(ctx huma.Context, next func(huma.Context))
-//     @author centonhuang
-//     @update 2026-03-20 10:00:00
+//   - serviceName：服务名称，用作 Redis key 前缀
+//
+//   - key：限流维度的 context key，为空则按 IP 限流
+//
+//   - period：令牌完全补满所需时间
+//
+//   - capacity：桶容量（最大令牌数），同时也是突发上限
 func TokenBucketRateLimiterMiddleware(cache *redis.Client, serviceName string, key enum.CtxKey, period time.Duration, capacity int64, opts ...func(*rateLimiterConfig)) func(ctx huma.Context, next func(huma.Context)) {
 	cfg := &rateLimiterConfig{}
 	for _, opt := range opts {
@@ -131,7 +131,7 @@ func TokenBucketRateLimiterMiddleware(cache *redis.Client, serviceName string, k
 		logger := logger.WithCtx(ctx.Context())
 		if cache == nil {
 			logger.Error("[TokenBucketRateLimiter] Redis dependency is nil")
-			lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrInternal.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrInternal.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 		var keyValue, value string
@@ -148,7 +148,7 @@ func TokenBucketRateLimiterMiddleware(cache *redis.Client, serviceName string, k
 					zap.String("serviceName", serviceName),
 					zap.String("key", string(key)),
 				)
-				lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrUnauthorized.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+				lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrUnauthorized.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 				return
 			}
 		}
@@ -165,7 +165,7 @@ func TokenBucketRateLimiterMiddleware(cache *redis.Client, serviceName string, k
 		).StringSlice()
 		if err != nil {
 			logger.Error("[TokenBucketRateLimiter] Failed to execute rate limit script", zap.Error(err))
-			lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrInternal.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrInternal.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 
@@ -185,7 +185,7 @@ func TokenBucketRateLimiterMiddleware(cache *redis.Client, serviceName string, k
 			ctx.SetHeader(constant.HTTPHeaderXRateLimitLimit, limitStr)
 			ctx.SetHeader(constant.HTTPHeaderXRateLimitRemaining, constant.ZeroString)
 			ctx.SetHeader(constant.HTTPHeaderRetryAfter, strconv.Itoa(retryAfterSeconds))
-			lo.Must0(apiutil.WriteErrorHTTPResponse(
+			lo.Must0(response.WriteErrorHTTPResponse(
 				ctx,
 				fiber.StatusTooManyRequests,
 				ierr.ErrTooManyRequests.BizError().Localize(i18n.FromCtx(ctx.Context())),

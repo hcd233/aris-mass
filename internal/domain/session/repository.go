@@ -12,9 +12,6 @@ import (
 )
 
 // SessionRepository Session 聚合仓储接口
-//
-//	@author centonhuang
-//	@update 2026-04-26 14:00:00
 type SessionRepository interface {
 	// Save 持久化聚合（首次 Save 后回填 ID）
 	Save(ctx context.Context, session *aggregate.Session) error
@@ -29,9 +26,6 @@ type SessionRepository interface {
 }
 
 // PageParam 分页查询参数
-//
-//	@author centonhuang
-//	@update 2026-04-22 19:30:00
 type PageParam struct {
 	Page     int
 	PageSize int
@@ -54,9 +48,6 @@ type SessionSummaryProjection struct {
 }
 
 // MessageDetailProjection 消息详情只读投影
-//
-//	@author centonhuang
-//	@update 2026-04-24 20:00:00
 type MessageDetailProjection struct {
 	ID        uint
 	ModelID   string
@@ -65,9 +56,6 @@ type MessageDetailProjection struct {
 }
 
 // ToolDetailProjection 工具详情只读投影
-//
-//	@author centonhuang
-//	@update 2026-04-24 20:00:00
 type ToolDetailProjection struct {
 	ID        uint
 	Tool      *conversationvo.UnifiedTool
@@ -108,9 +96,6 @@ type SessionDetailProjection struct {
 
 // ExportFilter 训练数据导出筛选条件
 //
-//	@author centonhuang
-//	@update 2026-07-03 10:00:00
-//
 // ExportFilter 导出筛选条件。OwnerIDs 为 nil 表示不过滤（admin），
 // 非 nil 时按归属 API Key ID 过滤（空列表返回空结果，名下无 Key 不得越权
 // 导出全量会话）。归属判定用 ID 而非名称：名称可跨用户重复。
@@ -123,9 +108,6 @@ type ExportFilter struct {
 }
 
 // ExportSessionRow 导出会话行（仅含 ID + 关联 IDs + 元数据，不含消息内容）
-//
-//	@author centonhuang
-//	@update 2026-11-09 10:00:00
 type ExportSessionRow struct {
 	ID         uint
 	CreatedAt  time.Time
@@ -146,9 +128,6 @@ type ExportBounds struct {
 //
 //	汇总字段应用全部筛选条件；ScoreHistogram 不应用 MinScore、ModelFacets 不应用 ModelIDs（分面语义），
 //	使调整某一条件时能看到它在其他条件下的完整分布。
-//
-//	@author centonhuang
-//	@update 2026-11-09 10:00:00
 type ExportPreview struct {
 	TotalSessions int
 	TotalMessages int
@@ -162,9 +141,6 @@ type ExportPreview struct {
 // SessionReadRepository Session 只读查询仓储（CQRS 读模型）
 //
 // 与 SessionRepository 分离，避免写仓储受读模型查询的字段/投影需求污染。
-//
-//	@author centonhuang
-//	@update 2026-06-10 12:00:00
 type SessionReadRepository interface {
 	// ListAllSessions 分页查询所有 Session 列表投影（admin 用）
 	ListAllSessions(ctx context.Context, param model.CommonParam, startTime, endTime time.Time, keyword string, criteria *filter.FilterCriteria) ([]*SessionSummaryProjection, *model.PageInfo, error)

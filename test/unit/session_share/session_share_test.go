@@ -480,9 +480,6 @@ func TestParseExpiresIn(t *testing.T) {
 // TestCreateShareReq_DTOFollowsHumaBodyConvention 防回归：CreateShareReq 必须按 huma 框架的
 // "包装结构 + Body 字段" 模式定义，否则 POST body 反序列化会被 huma 忽略，导致 SessionID
 // 始终是零值（线上曾因此返回错位 session）。
-//
-//	@author centonhuang
-//	@update 2026-05-28 14:35:00
 func TestCreateShareReq_DTOFollowsHumaBodyConvention(t *testing.T) {
 	t.Parallel()
 	reqType := reflect.TypeOf(dto.CreateShareReq{})

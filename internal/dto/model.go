@@ -71,9 +71,6 @@ type DeleteModelReq struct {
 // 分页/排序/筛选字段全部显式声明 query 标签，不复用 model.CommonParam 的嵌入字段：
 // CommonParam.SortField 只有 json 标签而无 query 标签，huma 只认 path/query/header/
 // form/cookie 这类来源标签，缺少时该字段会被静默忽略（永远零值）。
-//
-//	@author centonhuang
-//	@update 2026-08-28 10:00:00
 type ListModelsReq struct {
 	Page        int       `query:"page" required:"true" minimum:"1" doc:"页码"`
 	PageSize    int       `query:"pageSize" required:"true" minimum:"1" maximum:"500" doc:"每页条数"`
@@ -90,9 +87,6 @@ type ListModelsReq struct {
 // ListModelsRsp 平铺模型列表响应
 //
 // 分页对象是 model 行：pageInfo.total 为当前筛选范围内模型总数。
-//
-//	@author centonhuang
-//	@update 2026-08-28 10:00:00
 type ListModelsRsp struct {
 	CommonRsp
 	Items    []*ModelListItem `json:"items,omitempty" doc:"模型列表"`
@@ -102,9 +96,6 @@ type ListModelsRsp struct {
 // ModelListEndpointItem 平铺列表中的所属端点（仅展示所需最小字段）
 //
 // 刻意不含 baseURL / apiKey：平铺视图面向模型编目，不应把上游凭据带进每行。
-//
-//	@author centonhuang
-//	@update 2026-08-28 10:00:00
 type ModelListEndpointItem struct {
 	ID         uint   `json:"id" doc:"Endpoint ID"`
 	Name       string `json:"name" doc:"Endpoint 名称"`
@@ -112,9 +103,6 @@ type ModelListEndpointItem struct {
 }
 
 // ModelListItem 平铺模型列表行
-//
-//	@author centonhuang
-//	@update 2026-08-28 10:00:00
 type ModelListItem struct {
 	ID               uint                   `json:"id" doc:"Model ID"`
 	User             *UpstreamUserItem      `json:"user,omitempty" doc:"归属用户信息（用户缺失或已删除时缺省）"`

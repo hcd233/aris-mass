@@ -21,9 +21,6 @@ import (
 // ExternalizeStats 一次外置的统计
 //
 //	Queued 为原图已落库、且交给上传池的新图；其余状态为提交时的处理结果。
-//
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 type ExternalizeStats struct {
 	Queued, Uploaded, Pending, Unprocessable, Reused, Failed int
 	// SavedBytes message 中被移走的 data URI 字节数
@@ -52,30 +49,17 @@ func (s *ExternalizeStats) add(o ExternalizeStats) {
 }
 
 // Externalizer 把 message 中的 base64 图片替换为引用，图片本体交给 Uploader
-//
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 type Externalizer struct {
 	db       *gorm.DB
 	uploader *Uploader
 }
 
 // NewExternalizer 构造图片外置器
-//
-//	@param db *gorm.DB
-//	@param uploader *Uploader
-//	@return *Externalizer
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 func NewExternalizer(db *gorm.DB, uploader *Uploader) *Externalizer {
 	return &Externalizer{db: db, uploader: uploader}
 }
 
 // Stop 停止上传池，队列中剩余图片由重试任务处理
-//
-//	@receiver e *Externalizer
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 func (e *Externalizer) Stop() {
 	e.uploader.Stop()
 }
@@ -91,14 +75,6 @@ type imageMeta struct {
 //	返回新切片：有图片被替换的消息是副本，其余保持原指针；不修改入参。
 //	已在 blobs 表的图复用其存储版本元数据；新图的引用带原图的 mime/size，本体交给上传器。
 //	查询 blobs 表失败或上传器拒收的图片保留 data URI（checksum 与引用形态一致），之后由存量迁移补外置。
-//
-//	@receiver e *Externalizer
-//	@param ctx context.Context
-//	@param msgs []*vo.UnifiedMessage
-//	@return []*vo.UnifiedMessage
-//	@return ExternalizeStats
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 func (e *Externalizer) Externalize(ctx context.Context, msgs []*vo.UnifiedMessage) ([]*vo.UnifiedMessage, ExternalizeStats) {
 	var stats ExternalizeStats
 	sites, raws, order := collect(ctx, msgs, &stats)
@@ -231,11 +207,6 @@ func collect(ctx context.Context, msgs []*vo.UnifiedMessage, stats *ExternalizeS
 }
 
 // TruncateError 错误信息按字符截断到 last_error 列长度（varchar 按字符计，按字节截断会切坏 UTF-8）
-//
-//	@param err error
-//	@return string
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 func TruncateError(err error) string {
 	msg := strings.ToValidUTF8(err.Error(), "")
 	if utf8.RuneCountInString(msg) <= constant.BlobLastErrorMaxLen {

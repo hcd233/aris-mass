@@ -2,9 +2,6 @@
 package enum
 
 // AnthropicThinkingType Anthropic thinking type values.
-//
-//	@author centonhuang
-//	@update 2026-04-19 10:00:00
 type AnthropicThinkingType = string
 
 const (
@@ -16,9 +13,6 @@ const (
 )
 
 // ResponseReasoningEffort OpenAI Response API reasoning effort values.
-//
-//	@author centonhuang
-//	@update 2026-04-19 10:00:00
 type ResponseReasoningEffort = string
 
 const (

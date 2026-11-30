@@ -6,11 +6,6 @@ import (
 )
 
 // HasNonEmptyDelta 检查 chunk 是否包含有实质内容的 delta（文本、推理内容或工具调用）。
-//
-//	@param chunk *dto.OpenAIChatCompletionChunk
-//	@return bool
-//	@author centonhuang
-//	@update 2026-06-01 20:30:00
 func HasNonEmptyDelta(chunk *dto.OpenAIChatCompletionChunk) bool {
 	if chunk == nil || len(chunk.Choices) == 0 || chunk.Choices[0].Delta == nil {
 		return false
@@ -26,11 +21,6 @@ func HasNonEmptyDelta(chunk *dto.OpenAIChatCompletionChunk) bool {
 }
 
 // NormalizeOpenAIStreamToolCalls 规范化 OpenAI 流式工具调用增量。
-//
-//	@param chunk *dto.OpenAIChatCompletionChunk
-//	@param toolCallIDs map[int]string
-//	@author centonhuang
-//	@update 2026-04-26 14:00:00
 func NormalizeOpenAIStreamToolCalls(chunk *dto.OpenAIChatCompletionChunk, toolCallIDs map[int]string) {
 	if chunk == nil {
 		return

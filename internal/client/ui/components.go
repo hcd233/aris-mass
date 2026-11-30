@@ -5,8 +5,6 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
-
-	"github.com/hcd233/aris-mass/internal/common/constant"
 )
 
 // StepHeader 渲染向导步骤标题，如 "[1/4] Connect to server"
@@ -18,7 +16,7 @@ func StepHeader(step, total int, title string) string {
 
 // SectionTitle 渲染面板节标题，如 "◆ Server"
 func SectionTitle(name string) string {
-	return lipgloss.NewStyle().Foreground(colorPrimary).Render(constant.ClientUIIconSection + " " + name)
+	return lipgloss.NewStyle().Foreground(colorPrimary).Render(clientUIIconSection + " " + name)
 }
 
 // checkRow 渲染一行检查结果：状态图标 + 标签 + 可选 muted 详情
@@ -32,17 +30,17 @@ func checkRow(icon string, color lipgloss.TerminalColor, label, detail string) s
 
 // CheckRowOK 渲染成功检查行
 func CheckRowOK(label, detail string) string {
-	return checkRow(constant.ClientUIIconOK, colorSuccess, label, detail)
+	return checkRow(clientUIIconOK, colorSuccess, label, detail)
 }
 
 // CheckRowFail 渲染失败检查行
 func CheckRowFail(label, detail string) string {
-	return checkRow(constant.ClientUIIconFail, colorError, label, detail)
+	return checkRow(clientUIIconFail, colorError, label, detail)
 }
 
 // CheckRowWarn 渲染警告检查行
 func CheckRowWarn(label, detail string) string {
-	return checkRow(constant.ClientUIIconWarn, colorWarning, label, detail)
+	return checkRow(clientUIIconWarn, colorWarning, label, detail)
 }
 
 // SummaryPanel 渲染带圆角边框的总结面板

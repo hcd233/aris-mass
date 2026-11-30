@@ -4,17 +4,15 @@ package ui
 import (
 	"github.com/charmbracelet/huh"
 	"github.com/charmbracelet/lipgloss"
-
-	"github.com/hcd233/aris-mass/internal/common/constant"
 )
 
 // 语义色（明暗终端自适应）
 var (
-	colorPrimary = lipgloss.AdaptiveColor{Light: constant.ClientUIColorPrimaryLight, Dark: constant.ClientUIColorPrimaryDark}
-	colorSuccess = lipgloss.AdaptiveColor{Light: constant.ClientUIColorSuccessLight, Dark: constant.ClientUIColorSuccessDark}
-	colorWarning = lipgloss.AdaptiveColor{Light: constant.ClientUIColorWarningLight, Dark: constant.ClientUIColorWarningDark}
-	colorError   = lipgloss.AdaptiveColor{Light: constant.ClientUIColorErrorLight, Dark: constant.ClientUIColorErrorDark}
-	colorMuted   = lipgloss.AdaptiveColor{Light: constant.ClientUIColorMutedLight, Dark: constant.ClientUIColorMutedDark}
+	colorPrimary = lipgloss.AdaptiveColor{Light: clientUIColorPrimaryLight, Dark: clientUIColorPrimaryDark}
+	colorSuccess = lipgloss.AdaptiveColor{Light: clientUIColorSuccessLight, Dark: clientUIColorSuccessDark}
+	colorWarning = lipgloss.AdaptiveColor{Light: clientUIColorWarningLight, Dark: clientUIColorWarningDark}
+	colorError   = lipgloss.AdaptiveColor{Light: clientUIColorErrorLight, Dark: clientUIColorErrorDark}
+	colorMuted   = lipgloss.AdaptiveColor{Light: clientUIColorMutedLight, Dark: clientUIColorMutedDark}
 )
 
 // HuhTheme 返回与 ui 主题对齐的 huh 表单主题

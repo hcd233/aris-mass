@@ -16,9 +16,6 @@ import (
 // 14 种 tool 通过 `type` 字段区分。采用自定义 Marshal/Unmarshal 的联合类型方式：
 // ResponseTool 只暴露 Type 与 14 个子结构体指针字段（JSON 侧无对应 tag），
 // 由 MarshalJSON/UnmarshalJSON 根据 Type 路由到具体子结构体。
-//
-//	@author centonhuang
-//	@update 2026-04-17 17:00:00
 
 // Response API tool type 字面量常量见 enum.ResponseToolType*。
 

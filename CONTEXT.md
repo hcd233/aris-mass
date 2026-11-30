@@ -334,7 +334,7 @@ _Avoid_: aris-cli, client tool
 ## Infrastructure（基础设施）
 
 **Dig Container（DI 容器）**:
-使用 `go.uber.org/dig` 管理全部依赖注入。所有 Provider（Repository、UseCase、Handler、Cache、Cron）在 `internal/bootstrap/container.go` 中统一注册，按模块分组。使用 `fx.Module` / `fx.Annotate` 模式管理命名实例、接口绑定和分组。
+使用 `go.uber.org/fx` 管理全部依赖注入。所有 Provider（Repository、UseCase、Handler、Cache、Cron）在 `internal/bootstrap/modules/` 下按模块分组注册，由 `internal/bootstrap/container.go` 组合。使用 `fx.Module` / `fx.Annotate` 模式管理命名实例、接口绑定和分组。
 _Avoid_: di container, dependency graph, ioc container
 
 **Request Trace（请求追踪）**:

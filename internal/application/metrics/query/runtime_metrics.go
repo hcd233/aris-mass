@@ -1,7 +1,4 @@
 // Package query 运行时指标聚合查询
-//
-//	@author centonhuang
-//	@update 2026-06-25 10:00:00
 package query
 
 import (
@@ -23,9 +20,6 @@ import (
 )
 
 // SnapshotReader 运行时快照读取能力（由 cache.RuntimeMetricsCache 实现）。
-//
-//	@author centonhuang
-//	@update 2026-06-25 10:00:00
 type SnapshotReader interface {
 	ListInstances(ctx context.Context, sinceUnix int64) ([]string, error)
 	ReadSnapshots(ctx context.Context, instanceID string, startUnix, endUnix int64) ([][]byte, error)
@@ -47,11 +41,6 @@ type runtimeMetricsInitialEntry struct {
 }
 
 // NewRuntimeMetricsHandler 创建运行时指标聚合查询服务
-//
-//	@param reader SnapshotReader
-//	@return port.RuntimeMetricsService
-//	@author centonhuang
-//	@update 2026-06-25 10:00:00
 func NewRuntimeMetricsHandler(reader SnapshotReader) port.RuntimeMetricsService {
 	return &runtimeMetricsHandler{
 		reader:       reader,
@@ -62,9 +51,6 @@ func NewRuntimeMetricsHandler(reader SnapshotReader) port.RuntimeMetricsService 
 // RangeWindow 单个预设 range 档对应的窗口长度与桶宽。
 //
 // range 档是查询侧口径（属于应用层），故与聚合逻辑同包，不再放在基础设施快照包里。
-//
-//	@author centonhuang
-//	@update 2026-09-15 10:00:00
 type RangeWindow struct {
 	Window time.Duration
 	Bucket time.Duration
@@ -166,14 +152,10 @@ func (h *runtimeMetricsHandler) storeInitial(rangeKey string, series dto.Runtime
 // histogram 取相邻快照各 le 的正向 delta 后跨 instance 合并、求 P95；状态码按 code 求正向 delta 后跨 instance 求和。
 // 只返回时间 >= outputStart 的桶。
 //
-//	@param byInstance map[string][]port.Snapshot
-//	@param alignedStart int64 对齐到桶边界的起始 unix 秒
-//	@param bucket int64 桶宽秒
-//	@param end int64 结束 unix 秒
-//	@param outputStart int64 输出下界 unix 秒
-//	@return dto.RuntimeSeries
-//	@author centonhuang
-//	@update 2026-06-25 10:00:00
+//   - alignedStart：对齐到桶边界的起始 unix 秒
+//   - bucket：桶宽秒
+//   - end：结束 unix 秒
+//   - outputStart：输出下界 unix 秒
 func Aggregate(byInstance map[string][]port.Snapshot, alignedStart, bucket, end, outputStart int64) dto.RuntimeSeries {
 	n := int((end-alignedStart)/bucket) + 1
 	if n <= 0 {

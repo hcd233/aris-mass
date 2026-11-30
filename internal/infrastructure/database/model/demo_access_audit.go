@@ -8,9 +8,6 @@ import (
 //
 // 记录 demo 账户的登录事件与模块级 API 访问（含被白名单拒绝的探测尝试），
 // 供 admin 在 Audit 子页排查「谁在什么时候用 demo 干了什么」。
-//
-//	@author centonhuang
-//	@update 2026-08-23 10:00:00
 type DemoAccessAudit struct {
 	BaseModel
 	Action    string `json:"action" gorm:"column:action;not null;index;comment:动作:login/login_denied/module_access/module_denied"`
@@ -22,9 +19,6 @@ type DemoAccessAudit struct {
 }
 
 // TableName 返回表名
-//
-//	@receiver DemoAccessAudit
-//	@return string
 func (DemoAccessAudit) TableName() string {
 	return constant.DemoAccessAuditTableName
 }

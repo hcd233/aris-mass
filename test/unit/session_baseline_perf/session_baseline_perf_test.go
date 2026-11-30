@@ -47,9 +47,6 @@ import (
 
 // TestSessionSummarySelect_UsesExpressionCountColumns 投影 SQL 必须用表达式从
 // message_ids / tool_ids 实时计算 count，不再依赖物化列。
-//
-//	@author centonhuang
-//	@update 2026-06-09 17:10:00
 func TestSessionSummarySelect_UsesExpressionCountColumns(t *testing.T) {
 	t.Parallel()
 	sel := constant.SessionSummarySelect
@@ -73,9 +70,6 @@ func TestSessionSummarySelect_UsesExpressionCountColumns(t *testing.T) {
 // TestSessionSummarySelect_HasNoWindowCount 投影不得包含 COUNT(*) OVER ()：
 // 窗口函数强制在 LIMIT 前对全部命中行求值 jsonb_array_length，是 session/list
 // 3.7s 尾延迟的主因（2026-10-23 压测复核，见包注释）。
-//
-//	@author centonhuang
-//	@update 2026-10-23 01:20:00
 func TestSessionSummarySelect_HasNoWindowCount(t *testing.T) {
 	t.Parallel()
 	sel := constant.SessionSummarySelect
@@ -96,9 +90,6 @@ func TestSessionSummarySelect_HasNoWindowCount(t *testing.T) {
 //
 // 真实保护是 SessionSummarySelect 与 sessionSummaryRow 必须保持别名一致；
 // 这一对一致性靠 e2e 测试的 pageInfo.total 数值正确性来兜底。
-//
-//	@author centonhuang
-//	@update 2026-06-08 00:55:00
 func TestSessionSummaryProjection_DoesNotLeakTotalCount(t *testing.T) {
 	t.Parallel()
 	rt := reflect.TypeOf(dbmodel.Session{})
@@ -109,9 +100,6 @@ func TestSessionSummaryProjection_DoesNotLeakTotalCount(t *testing.T) {
 
 // TestSessionModelDoesNotHaveMaterializedCountColumns 校验 GORM 模型不再定义
 // message_count / tool_count 物化列，count 从 message_ids / tool_ids 实时计算。
-//
-//	@author centonhuang
-//	@update 2026-06-09 17:10:00
 func TestSessionModelDoesNotHaveMaterializedCountColumns(t *testing.T) {
 	t.Parallel()
 	rt := reflect.TypeOf(dbmodel.Session{})

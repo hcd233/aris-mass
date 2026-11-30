@@ -18,9 +18,6 @@ import (
 //
 //	单个会话内联的 data URI 总字节受 BlobExportSessionMaxBytes 限制，超出的图片连同占位符一起跳过，
 //	避免一行 JSON 把内存撑爆。
-//
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 type ExportImageResolver struct {
 	ctx          context.Context //nolint:containedctx // 解析器生命周期即一次导出请求
 	reader       blob.ImageReader
@@ -33,30 +30,15 @@ type ExportImageResolver struct {
 
 // NewExportImageResolver 构造导出图片解析器
 //
-//	@param ctx context.Context
-//	@param reader blob.ImageReader 可为 nil：此时引用形态的图片一律跳过
-//	@return *ExportImageResolver
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
+//   - reader：可为 nil：此时引用形态的图片一律跳过
 func NewExportImageResolver(ctx context.Context, reader blob.ImageReader) *ExportImageResolver {
 	return &ExportImageResolver{ctx: ctx, reader: reader, cache: map[string]string{}}
 }
 
 // BeginSession 开始导出一个新会话，重置单会话图片字节预算
-//
-//	@receiver r *ExportImageResolver
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 func (r *ExportImageResolver) BeginSession() { r.sessionBytes = 0 }
 
 // Resolve 引用形态取回字节内联；data URI 与外部 URL 原样输出；取图失败或超出会话预算时跳过
-//
-//	@receiver r *ExportImageResolver
-//	@param part *vo.UnifiedContentPart
-//	@return string
-//	@return bool
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 func (r *ExportImageResolver) Resolve(part *vo.UnifiedContentPart) (string, bool) {
 	sha, isRef := vo.ParseImageRef(part.ImageURL)
 	if !isRef {
@@ -102,28 +84,12 @@ func (r *ExportImageResolver) charge(v string) (string, bool) {
 }
 
 // Failed 本次导出中取图失败的次数
-//
-//	@receiver r *ExportImageResolver
-//	@return int
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 func (r *ExportImageResolver) Failed() int { return r.failed }
 
 // Skipped 本次导出中因超出单会话预算被跳过的图片数
-//
-//	@receiver r *ExportImageResolver
-//	@return int
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 func (r *ExportImageResolver) Skipped() int { return r.skipped }
 
 // PreviewImageResolver 格式预览不取图，只显示类型与大小
-//
-//	@param part *vo.UnifiedContentPart
-//	@return string
-//	@return bool
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 func PreviewImageResolver(part *vo.UnifiedContentPart) (string, bool) {
 	if _, isRef := vo.ParseImageRef(part.ImageURL); isRef {
 		return fmt.Sprintf(constant.DatasetPreviewImageTemplate, part.ImageMime, kib(part.ImageSize)), true

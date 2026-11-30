@@ -6,9 +6,6 @@ import (
 )
 
 // DatasetPreviewReq 数据集统计预览请求（GET query 参数）
-//
-//	@author centonhuang
-//	@update 2026-07-03 10:00:00
 type DatasetPreviewReq struct {
 	MinScore  int       `query:"minScore" minimum:"0" maximum:"5" doc:"最低评分阈值(0-5, 0=不筛选)"`
 	ModelIDs  []string  `query:"modelIds" doc:"模型列表筛选(逗号分隔)"`
@@ -19,9 +16,6 @@ type DatasetPreviewReq struct {
 // DatasetPreviewRsp 数据集统计预览响应
 //
 //	汇总字段应用全部筛选条件；scoreHistogram 不应用 minScore、modelFacets 不应用 modelIds（分面语义）。
-//
-//	@author centonhuang
-//	@update 2026-11-09 10:00:00
 type DatasetPreviewRsp struct {
 	CommonRsp
 	TotalSessions  int            `json:"totalSessions" doc:"匹配会话数（与导出条数一致）"`
@@ -32,9 +26,6 @@ type DatasetPreviewRsp struct {
 }
 
 // DatasetExportReq 数据集流式导出请求（GET query 参数）
-//
-//	@author centonhuang
-//	@update 2026-07-03 10:00:00
 type DatasetExportReq struct {
 	MinScore  int       `query:"minScore" minimum:"0" maximum:"5" doc:"最低评分阈值(0-5, 0=不筛选)"`
 	ModelIDs  []string  `query:"modelIds" doc:"模型列表筛选(逗号分隔)"`
@@ -43,9 +34,6 @@ type DatasetExportReq struct {
 }
 
 // DatasetFormatPreviewReq 单条会话格式预览请求（GET query 参数）
-//
-//	@author centonhuang
-//	@update 2026-07-06 10:00:00
 type DatasetFormatPreviewReq struct {
 	MinScore  int       `query:"minScore" minimum:"0" maximum:"5" doc:"最低评分阈值(0-5, 0=不筛选)"`
 	ModelIDs  []string  `query:"modelIds" doc:"模型列表筛选(逗号分隔)"`
@@ -55,9 +43,6 @@ type DatasetFormatPreviewReq struct {
 }
 
 // DatasetFormatPreviewRsp 单条会话格式预览响应
-//
-//	@author centonhuang
-//	@update 2026-11-09 10:00:00
 type DatasetFormatPreviewRsp struct {
 	CommonRsp
 	SessionID    uint      `json:"sessionId,omitempty" doc:"会话 ID"`

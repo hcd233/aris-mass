@@ -6,7 +6,7 @@ import (
 	"github.com/samber/lo"
 	"go.uber.org/zap"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	demoport "github.com/hcd233/aris-mass/internal/application/demo/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
@@ -21,14 +21,6 @@ import (
 //
 // Demo 账户（level 低于 user）一律拒绝；需要按模块放行 Demo 的只读接口
 // 使用 LimitUserPermissionWithDemoMiddleware。
-//
-//	@param serviceName string
-//	@param requiredPermission model.Permission
-//	@return ctx huma.Context
-//	@return next func(huma.Context)
-//	@return func(ctx huma.Context, next func(huma.Context))
-//	@author centonhuang
-//	@update 2026-08-16 10:00:00
 func LimitUserPermissionMiddleware(serviceName string, requiredPermission enum.Permission) func(ctx huma.Context, next func(huma.Context)) {
 	return limitUserPermission(serviceName, requiredPermission, "", nil, nil)
 }
@@ -39,14 +31,9 @@ func LimitUserPermissionMiddleware(serviceName string, requiredPermission enum.P
 // （fail-closed：accessor 缺失或配置读取失败均拒绝）。Demo 用户的每次访问（放行与被拒）
 // 均经 auditSubmitter 提交审计（nil 时跳过）。
 //
-//	@param serviceName string
-//	@param requiredPermission enum.Permission
-//	@param demoModule enum.DemoModule 开放给 Demo 的模块 key，空串=对 Demo 一律拒绝
-//	@param demoAccessor demoport.DemoModuleAccessor Demo 模块放行判断
-//	@param auditSubmitter demoport.DemoSubmitter Demo 访问审计提交
-//	@return func(ctx huma.Context, next func(huma.Context))
-//	@author centonhuang
-//	@update 2026-08-23 10:00:00
+//   - demoModule：开放给 Demo 的模块 key，空串=对 Demo 一律拒绝
+//   - demoAccessor：Demo 模块放行判断
+//   - auditSubmitter：Demo 访问审计提交
 func LimitUserPermissionWithDemoMiddleware(serviceName string, requiredPermission enum.Permission, demoModule enum.DemoModule, demoAccessor demoport.DemoModuleAccessor, auditSubmitter demoport.DemoSubmitter) func(ctx huma.Context, next func(huma.Context)) {
 	return limitUserPermission(serviceName, requiredPermission, demoModule, demoAccessor, auditSubmitter)
 }
@@ -55,13 +42,10 @@ func LimitUserPermissionWithDemoMiddleware(serviceName string, requiredPermissio
 //
 // 非 demo 身份返回 ok=false（admin/user 正常使用路由不产生审计记录）。
 //
-//	@param permission enum.Permission 当前请求身份
-//	@param open bool 目标模块是否对 demo 开放
-//	@return enum.DemoAccessAction
-//	@return string 拒绝原因
-//	@return bool 是否产生审计
-//	@author centonhuang
-//	@update 2026-08-23 10:00:00
+//   - permission：当前请求身份
+//   - open：目标模块是否对 demo 开放
+//   - 返回 string：拒绝原因
+//   - 返回 bool：是否产生审计
 func ClassifyDemoAccess(permission enum.Permission, open bool) (action enum.DemoAccessAction, reason string, audited bool) {
 	switch {
 	case permission != enum.PermissionDemo:
@@ -77,7 +61,7 @@ func limitUserPermission(serviceName string, requiredPermission enum.Permission,
 	return func(ctx huma.Context, next func(huma.Context)) {
 		permission := util.CtxValuePermission(ctx.Context())
 		if permission == "" {
-			lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrNoPermission.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrNoPermission.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 
@@ -101,7 +85,7 @@ func limitUserPermission(serviceName string, requiredPermission enum.Permission,
 				logger.WithCtx(ctx.Context()).Info("[LimitUserPermissionMiddleware] Demo module denied",
 					zap.String("serviceName", serviceName),
 					zap.String("demoModule", demoModule))
-				lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrNoPermission.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+				lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrNoPermission.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 				return
 			}
 			next(ctx)
@@ -113,7 +97,7 @@ func limitUserPermission(serviceName string, requiredPermission enum.Permission,
 				zap.String("serviceName", serviceName),
 				zap.String("requiredPermission", string(requiredPermission)),
 				zap.String("permission", string(permission)))
-			lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrNoPermission.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrNoPermission.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 

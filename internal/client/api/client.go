@@ -24,10 +24,10 @@ type Client struct {
 // New 构造控制面客户端；hc 为 nil 或超时为 0 时使用默认超时
 func New(baseURL, apiKey string, hc *http.Client) *Client {
 	if hc == nil {
-		hc = &http.Client{Timeout: constant.ArisClientHTTPTimeout}
+		hc = &http.Client{Timeout: arisClientHTTPTimeout}
 	} else if hc.Timeout == 0 {
 		clone := *hc
-		clone.Timeout = constant.ArisClientHTTPTimeout
+		clone.Timeout = arisClientHTTPTimeout
 		hc = &clone
 	}
 	return &Client{baseURL: strings.TrimRight(baseURL, "/"), apiKey: apiKey, http: hc}
@@ -91,7 +91,7 @@ func (c *Client) ListModels(ctx context.Context) ([]ClientModel, error) {
 		return nil, ierr.Newf(ierr.ErrBadRequest, "list models rejected with status %d", resp.StatusCode)
 	}
 	var rsp clientModelsList
-	data, err := io.ReadAll(io.LimitReader(resp.Body, constant.ClientModelsListMaxBodyBytes))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, clientModelsListMaxBodyBytes))
 	if err != nil {
 		return nil, ierr.Wrap(ierr.ErrProxySend, err, "read list models response")
 	}

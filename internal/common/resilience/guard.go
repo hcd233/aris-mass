@@ -12,9 +12,6 @@ import (
 )
 
 // GuardConfig Guard 组合配置（熔断 + 信号量）。
-//
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
 type GuardConfig struct {
 	CircuitEnabled             bool
 	CircuitWindow              time.Duration
@@ -28,9 +25,6 @@ type GuardConfig struct {
 }
 
 // Metrics 容错事件指标回调（由接入方实现并注册到 Prometheus；nil 表示不采集）。
-//
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
 type Metrics interface {
 	// SetBreakerState 熔断状态变化（0=closed, 1=open, 2=half-open）。
 	SetBreakerState(key string, state enum.BreakerState)
@@ -56,12 +50,6 @@ type Guard struct {
 }
 
 // NewGuard 创建 Guard。metrics 可为 nil（跳过指标采集）。
-//
-//	@param cfg GuardConfig
-//	@param metrics Metrics
-//	@return *Guard
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
 func NewGuard(cfg GuardConfig, metrics Metrics) *Guard {
 	return &Guard{
 		cfg:      cfg,
@@ -76,12 +64,8 @@ func NewGuard(cfg GuardConfig, metrics Metrics) *Guard {
 
 // Allow 放行则返回幂等 release（调用方 defer 执行）；否则返回熔断/满载错误。
 //
-//	@param ctx context.Context 请求上下文
-//	@param key string 熔断与隔离维度标识
-//	@return release func() 幂等释放函数
-//	@return err error *model.CircuitOpenError / *model.BulkheadFullError / ctx.Err()
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
+//   - ctx：请求上下文
+//   - key：熔断与隔离维度标识
 func (g *Guard) Allow(ctx context.Context, key string) (func(), error) {
 	if g.cfg.CircuitEnabled {
 		b := g.breaker(key)
@@ -107,11 +91,6 @@ func (g *Guard) Allow(ctx context.Context, key string) (func(), error) {
 }
 
 // Report 上报一次调用结果（success 由调用方按业务判定）。
-//
-//	@param key string
-//	@param success bool
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
 func (g *Guard) Report(key string, success bool) {
 	if !g.cfg.CircuitEnabled {
 		return

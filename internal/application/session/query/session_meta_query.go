@@ -22,9 +22,6 @@ type getSessionMetaByUserHandler struct {
 }
 
 // NewGetSessionMetaByUserHandler 构造 handler
-//
-//	@author centonhuang
-//	@update 2026-05-29 14:00:00
 func NewGetSessionMetaByUserHandler(readRepo session.SessionReadRepository, apiKeyRepo apikey.APIKeyRepository, detailCache sessionport.SessionDetailCache, rules agentharness.RuleRepository) sessionport.GetSessionMetaByUserHandler {
 	return &getSessionMetaByUserHandler{
 		readRepo:   readRepo,

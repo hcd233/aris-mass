@@ -6,7 +6,7 @@ import (
 	"github.com/samber/lo"
 	"go.uber.org/zap"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/application/model/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
@@ -56,12 +56,12 @@ func (h *modelHandler) HandleCreateModel(ctx context.Context, req *dto.CreateMod
 	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
 	scope, err := scopeFor(ctx, util.CtxValuePermission(ctx))
 	if err != nil {
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
 	}
 
 	pricing, perr := port.PricingFromDTO(req.Body.Pricing)
 	if perr != nil {
-		return nil, apiutil.NewHumaBizError(ctx, perr, ierr.ErrValidation.BizError())
+		return nil, response.NewHumaBizError(ctx, perr, ierr.ErrValidation.BizError())
 	}
 
 	_, err = h.create.Handle(ctx, port.CreateModelCommand{
@@ -81,19 +81,19 @@ func (h *modelHandler) HandleCreateModel(ctx context.Context, req *dto.CreateMod
 	})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[ModelHandler] Create model failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 
 	logger.WithCtx(ctx).Info("[ModelHandler] Create model success",
 		zap.Uint("userID", userID), zap.String("alias", req.Body.Alias))
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 func (h *modelHandler) HandleUpdateModel(ctx context.Context, req *dto.UpdateModelReq) (*dto.HTTPResponse[*dto.ModelUpdateRsp], error) {
 	rsp := &dto.ModelUpdateRsp{}
 	scope, err := scopeFor(ctx, util.CtxValuePermission(ctx))
 	if err != nil {
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
 	}
 
 	cmd := port.UpdateModelCommand{
@@ -116,7 +116,7 @@ func (h *modelHandler) HandleUpdateModel(ctx context.Context, req *dto.UpdateMod
 	if req.Body.Pricing != nil {
 		pricing, perr := port.PricingFromDTO(req.Body.Pricing)
 		if perr != nil {
-			return nil, apiutil.NewHumaBizError(ctx, perr, ierr.ErrValidation.BizError())
+			return nil, response.NewHumaBizError(ctx, perr, ierr.ErrValidation.BizError())
 		}
 		cmd.Pricing = pricing
 		cmd.PricingSet = true
@@ -124,19 +124,19 @@ func (h *modelHandler) HandleUpdateModel(ctx context.Context, req *dto.UpdateMod
 	counts, err := h.update.Handle(ctx, cmd)
 	if err != nil {
 		logger.WithCtx(ctx).Error("[ModelHandler] Update model failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 	rsp.AuditCount = counts.AuditCount
 	rsp.SessionCount = counts.SessionCount
 	rsp.MessageCount = counts.MessageCount
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 func (h *modelHandler) HandleDeleteModel(ctx context.Context, req *dto.DeleteModelReq) (*dto.HTTPResponse[*dto.EmptyRsp], error) {
 	rsp := &dto.EmptyRsp{}
 	scope, err := scopeFor(ctx, util.CtxValuePermission(ctx))
 	if err != nil {
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
 	}
 
 	err = h.delete.Handle(ctx, port.DeleteModelCommand{
@@ -146,9 +146,9 @@ func (h *modelHandler) HandleDeleteModel(ctx context.Context, req *dto.DeleteMod
 	})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[ModelHandler] Delete model failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 // HandleListModels 平铺模型列表查询（Web 管理端）
@@ -160,7 +160,7 @@ func (h *modelHandler) HandleListModels(ctx context.Context, req *dto.ListModels
 	scope, err := scopeFor(ctx, perm)
 	if err != nil {
 		logger.WithCtx(ctx).Warn("[ModelHandler] List models rejected", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
 	}
 
 	views, pageInfo, err := h.list.Handle(ctx, port.ListModelQuery{
@@ -180,14 +180,14 @@ func (h *modelHandler) HandleListModels(ctx context.Context, req *dto.ListModels
 	})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[ModelHandler] List models failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 
 	rsp.Items = lo.Map(views, func(v *port.ListModelView, _ int) *dto.ModelListItem {
 		return toModelListItem(v)
 	})
 	rsp.PageInfo = pageInfo
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 func toModelListItem(v *port.ListModelView) *dto.ModelListItem {
@@ -218,14 +218,6 @@ func toModelListItem(v *port.ListModelView) *dto.ModelListItem {
 }
 
 // HandlePrefillSpec models.dev 模型规格导入（仅填充表单，未命中/失败降级为 found=false）
-//
-//	@receiver h *modelHandler
-//	@param ctx context.Context
-//	@param req *dto.ModelSpecPrefillReq
-//	@return *dto.HTTPResponse[*dto.ModelSpecPrefillRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-10-07 18:00:00
 func (h *modelHandler) HandlePrefillSpec(ctx context.Context, req *dto.ModelSpecPrefillReq) (*dto.HTTPResponse[*dto.ModelSpecPrefillRsp], error) {
 	rsp := &dto.ModelSpecPrefillRsp{}
 	res, err := h.prefill.Handle(ctx, port.PrefillSpecQuery{UpstreamModel: req.UpstreamModel})
@@ -238,5 +230,5 @@ func (h *modelHandler) HandlePrefillSpec(ctx context.Context, req *dto.ModelSpec
 		rsp.ReasoningEfforts = res.ReasoningEfforts
 		rsp.Pricing = &dto.PricingDTO{Currency: res.Currency, Rules: res.Rules}
 	}
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }

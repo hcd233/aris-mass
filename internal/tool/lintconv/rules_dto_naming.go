@@ -20,7 +20,7 @@ func (c *checker) checkDTONamingInFile(file SourceFile) {
 	}
 	for _, decl := range file.File.Decls {
 		gen, ok := decl.(*ast.GenDecl)
-		if !ok || gen.Tok.String() != constant.ConvCheckTokType {
+		if !ok || gen.Tok.String() != convCheckTokType {
 			continue
 		}
 		for _, spec := range gen.Specs {
@@ -32,23 +32,23 @@ func (c *checker) checkDTONamingInFile(file SourceFile) {
 				continue
 			}
 			if isDTOSuffix(typeSpec.Name.Name) {
-				c.report(file, typeSpec, enum.SeverityError, constant.RuleDTONaming, constant.ConvCheckMsgDTONaming)
+				c.report(file, typeSpec, enum.SeverityError, constant.RuleDTONaming, convCheckMsgDTONaming)
 			}
 		}
 	}
 }
 
 func isDTONamingSkippablePath(path string) bool {
-	return isUnder(path, constant.ConvCheckPathDTO) ||
-		strings.HasSuffix(path, constant.ConvCheckSuffixTestGo) ||
-		isUnder(path, constant.ConvCheckPathTest) ||
-		isUnder(path, constant.ConvCheckPathLintconv)
+	return isUnder(path, convCheckPathDTO) ||
+		strings.HasSuffix(path, convCheckSuffixTestGo) ||
+		isUnder(path, convCheckPathTest) ||
+		isUnder(path, convCheckPathLintconv)
 }
 
 func isDTOSuffix(name string) bool {
 	upper := strings.ToUpper(name)
-	return strings.HasSuffix(upper, constant.ConvCheckSuffixREQ) ||
-		strings.HasSuffix(upper, constant.ConvCheckSuffixRSP) ||
-		strings.HasSuffix(upper, constant.ConvCheckSuffixREQUEST) ||
-		strings.HasSuffix(upper, constant.ConvCheckSuffixRESPONSE)
+	return strings.HasSuffix(upper, convCheckSuffixREQ) ||
+		strings.HasSuffix(upper, convCheckSuffixRSP) ||
+		strings.HasSuffix(upper, convCheckSuffixREQUEST) ||
+		strings.HasSuffix(upper, convCheckSuffixRESPONSE)
 }

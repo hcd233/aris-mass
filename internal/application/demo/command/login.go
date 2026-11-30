@@ -26,14 +26,7 @@ type demoLoginHandler struct {
 
 // NewDemoLoginHandler 构造
 //
-//	@param configRepo port.DemoConfigRepository
-//	@param userRepo identity.UserRepository
-//	@param accessSigner identityservice.TokenSigner
-//	@param refreshSigner identityservice.TokenSigner
-//	@param auditSubmitter port.DemoSubmitter Demo 访问审计提交（nil 时跳过审计）
-//	@return port.DemoLoginHandler
-//	@author centonhuang
-//	@update 2026-08-16 10:00:00
+//   - auditSubmitter：Demo 访问审计提交（nil 时跳过审计）
 func NewDemoLoginHandler(
 	configRepo port.DemoConfigRepository,
 	userRepo identity.UserRepository,
@@ -73,14 +66,6 @@ func (h *demoLoginHandler) submitAudit(ctx context.Context, action enum.DemoAcce
 //   - 入口开关关闭 → ErrNoPermission
 //
 //   - 不存在 Demo 用户（admin 尚未设置）→ ErrDataNotExists
-//
-//     @receiver h *demoLoginHandler
-//     @param ctx context.Context
-//     @param cmd port.DemoLoginCommand
-//     @return *port.DemoLoginResult
-//     @return error
-//     @author centonhuang
-//     @update 2026-08-16 10:00:00
 func (h *demoLoginHandler) Handle(ctx context.Context, cmd port.DemoLoginCommand) (*port.DemoLoginResult, error) {
 	log := logger.WithCtx(ctx)
 
@@ -137,25 +122,11 @@ type demoStatusHandler struct {
 }
 
 // NewDemoStatusHandler 构造
-//
-//	@param configRepo port.DemoConfigRepository
-//	@param userRepo identity.UserRepository
-//	@return port.DemoStatusHandler
-//	@author centonhuang
-//	@update 2026-08-16 10:00:00
 func NewDemoStatusHandler(configRepo port.DemoConfigRepository, userRepo identity.UserRepository) port.DemoStatusHandler {
 	return &demoStatusHandler{configRepo: configRepo, userRepo: userRepo}
 }
 
 // Handle 查询登录页 Demo 入口状态
-//
-//	@receiver h *demoStatusHandler
-//	@param ctx context.Context
-//	@param q port.DemoStatusQuery
-//	@return *port.DemoStatusResult
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-16 10:00:00
 func (h *demoStatusHandler) Handle(ctx context.Context, q port.DemoStatusQuery) (*port.DemoStatusResult, error) {
 	log := logger.WithCtx(ctx)
 

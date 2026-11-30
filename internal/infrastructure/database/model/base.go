@@ -5,9 +5,6 @@ import (
 )
 
 // BaseModel 基础模型
-//
-//	@author centonhuang
-//	@update 2025-09-30 16:37:21
 type BaseModel struct {
 	ID        uint      `json:"id" gorm:"column:id;primary_key;auto_increment;comment:ID"`
 	CreatedAt time.Time `json:"created_at" gorm:"comment:创建时间"`
@@ -16,8 +13,6 @@ type BaseModel struct {
 }
 
 // Models 所有数据库模型
-//
-//	@update 2026-04-23 10:45:00
 var Models = []any{
 	&User{},
 	&Message{},

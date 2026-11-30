@@ -10,9 +10,6 @@ import (
 )
 
 // UserRepository User 聚合仓储接口
-//
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 type UserRepository interface {
 	// Save 持久化聚合（首次 Save 后回填 ID）
 	Save(ctx context.Context, user *aggregate.User) error

@@ -14,7 +14,7 @@ import (
 
 // driveStream 按 adapter 的真实方式消费流式结果：Open 不接收 ctx（签名强制实现使用
 // usecase 构造时捕获的 ctx），Read 拿到的是 adapter ctx——对齐
-// internal/api/util/adapter.go wrapStreamResult。adapter ctx 来自 handler 层，是 usecase
+// internal/api/response/adapter.go wrapStreamResult。adapter ctx 来自 handler 层，是 usecase
 // 内部 ctx 的父节点，看不到 usecase 注入的 CtxKeySkipStore，这正是被回归的缺陷场景。
 func driveStream(t *testing.T, result port.Result) {
 	t.Helper()

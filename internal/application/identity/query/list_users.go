@@ -17,25 +17,11 @@ type listUsersHandler struct {
 }
 
 // NewListUsersHandler 构造
-//
-//	@param repo identity.UserRepository
-//	@return ListUsersHandler
-//	@author centonhuang
-//	@update 2026-08-07 10:00:00
 func NewListUsersHandler(repo identity.UserRepository) port.ListUsersHandler {
 	return &listUsersHandler{repo: repo}
 }
 
 // Handle 执行用户列表查询（管理员视图）
-//
-//	@receiver h *listUsersHandler
-//	@param ctx context.Context
-//	@param q ListUsersQuery
-//	@return []*UserView
-//	@return *model.PageInfo
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-07 10:00:00
 func (h *listUsersHandler) Handle(ctx context.Context, q port.ListUsersQuery) ([]*port.UserView, *model.PageInfo, error) {
 	users, pageInfo, err := h.repo.ListUsers(ctx, q.CommonParam, q.Permission)
 	if err != nil {

@@ -1,9 +1,6 @@
 package enum
 
 // DemoAccessAction Demo 访问审计动作类型
-//
-//	@author centonhuang
-//	@update 2026-08-23 10:00:00
 type DemoAccessAction = string
 
 const (

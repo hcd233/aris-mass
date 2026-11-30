@@ -73,7 +73,7 @@ handler 通过 `req.Body.Field` 取值。需要时加一道 nil 兜底：
 ```go
 if req.Body == nil {
     rsp.Error = ierr.ErrValidation.BizError()
-    return apiutil.WrapHTTPResponse(rsp, nil)
+    return response.WrapHTTPResponse(rsp, nil)
 }
 sessionID := req.Body.SessionID
 ```
@@ -82,7 +82,7 @@ sessionID := req.Body.SessionID
 
 ### 规则 3：响应类型不需要包装，但要理解 huma 的"unwrap"行为
 
-响应统一用 `*dto.HTTPResponse[BodyT]` 包一层并由 `apiutil.WrapHTTPResponse` 构造：
+响应统一用 `*dto.HTTPResponse[BodyT]` 包一层并由 `response.WrapHTTPResponse` 构造：
 
 ```go
 type HTTPResponse[BodyT any] struct {

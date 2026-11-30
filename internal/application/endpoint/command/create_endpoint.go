@@ -3,6 +3,8 @@ package command
 import (
 	"context"
 
+	"github.com/hcd233/aris-mass/internal/util/urlguard"
+
 	"go.uber.org/zap"
 
 	"github.com/hcd233/aris-mass/internal/application/endpoint/port"
@@ -11,7 +13,6 @@ import (
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/aggregate"
 	"github.com/hcd233/aris-mass/internal/logger"
-	"github.com/hcd233/aris-mass/internal/util"
 )
 
 type createEndpointHandler struct {
@@ -38,7 +39,7 @@ func (h *createEndpointHandler) Handle(ctx context.Context, cmd port.CreateEndpo
 		if raw == "" {
 			continue
 		}
-		if err := util.ValidateEndpointBaseURL(raw); err != nil {
+		if err := urlguard.ValidateEndpointBaseURL(raw); err != nil {
 			return nil, err
 		}
 	}

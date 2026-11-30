@@ -9,7 +9,7 @@ import (
 )
 
 // TestLLMProxyApplicationDoesNotImportHTTPTransport 锁定 application 层依赖边界：
-// internal/application/llmproxy/usecase 和 port 不得导入 Huma、Fiber 或 internal/api/util。
+// internal/application/llmproxy/usecase 和 port 不得导入 Huma、Fiber 或 internal/api/response。
 //
 // 通过源码扫描而非编译器错误信息判定，确保后续迁移过程中能够即时暴露越界依赖。
 // 路径基于测试文件本身定位（runtime.Caller），不依赖 go test 的 CWD。
@@ -26,7 +26,7 @@ func TestLLMProxyApplicationDoesNotImportHTTPTransport(t *testing.T) {
 	forbidden := []string{
 		"github.com/danielgtaylor/huma/v2",
 		"github.com/gofiber/fiber/v3",
-		"internal/api/util",
+		"internal/api/response",
 	}
 
 	roots := []string{

@@ -8,9 +8,6 @@ import (
 )
 
 // CronJob 定时任务元数据
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type CronJob struct {
 	Name        string    `gorm:"column:name;primary_key;comment:任务名"`
 	Type        string    `gorm:"column:type;not null;default:functional;comment:任务类型:functional/core" json:"type"`
@@ -23,17 +20,11 @@ type CronJob struct {
 }
 
 // TableName 返回表名
-//
-//	@receiver CronJob
-//	@return string
 func (CronJob) TableName() string {
 	return constant.FieldTableCronJob
 }
 
 // CronCallAudit 定时任务执行审计
-//
-//	@author centonhuang
-//	@update 2026-06-24 10:00:00
 type CronCallAudit struct {
 	BaseModel
 	CronName      string                       `json:"cron_name" gorm:"column:cron_name;not null;comment:任务名;index"`
@@ -48,9 +39,6 @@ type CronCallAudit struct {
 }
 
 // TableName 返回表名
-//
-//	@receiver CronCallAudit
-//	@return string
 func (CronCallAudit) TableName() string {
 	return constant.FieldTableCronCallAudit
 }

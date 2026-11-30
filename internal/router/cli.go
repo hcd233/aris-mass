@@ -14,11 +14,6 @@ import (
 //
 // 路径契约：组内路径全部取 constant 的 RoutePath 常量，客户端可见的绝对路径
 // 由 CLIAPIPrefix + RoutePath 同源派生，不再各自硬编码。
-//
-//	@param cliGroup huma.API
-//	@param deps APIRouterDependencies
-//	@author centonhuang
-//	@update 2026-10-26
 func RegisterCLIAPIRoutes(cliGroup huma.API, deps APIRouterDependencies) {
 	cliGroup.UseMiddleware(middleware.APIKeyMiddleware(deps.DB, deps.Cache))
 

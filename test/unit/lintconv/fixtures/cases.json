@@ -205,6 +205,62 @@
     ]
   },
   {
+    "name": "free function passthrough with identical signature warns",
+    "files": [
+      {
+        "path": "internal/application/demo/ctor.go",
+        "content": "package demo\n\ntype Svc struct{ n int }\n\nfunc NewSvc(n int) *Svc {\n\treturn &Svc{n: n}\n}\n"
+      },
+      {
+        "path": "internal/bootstrap/modules/wire.go",
+        "content": "package modules\n\nimport \"github.com/hcd233/aris-mass/internal/application/demo\"\n\nfunc NewSvc(n int) *demo.Svc {\n\treturn demo.NewSvc(n)\n}\n"
+      }
+    ],
+    "want": [
+      {"rule": "architecture.passthrough", "severity": "warning"}
+    ]
+  },
+  {
+    "name": "free function adapting return type does not warn",
+    "files": [
+      {
+        "path": "internal/application/demo/ctor.go",
+        "content": "package demo\n\ntype Runner interface{ Run() }\n\ntype Svc struct{ n int }\n\nfunc (s *Svc) Run() { s.n++ }\n\nfunc NewSvc(n int) *Svc {\n\treturn &Svc{n: n}\n}\n"
+      },
+      {
+        "path": "internal/bootstrap/modules/wire.go",
+        "content": "package modules\n\nimport \"github.com/hcd233/aris-mass/internal/application/demo\"\n\nfunc NewRunner(n int) demo.Runner {\n\treturn demo.NewSvc(n)\n}\n"
+      }
+    ],
+    "notWant": [
+      {"rule": "architecture.passthrough", "severity": "warning"}
+    ]
+  },
+  {
+    "name": "comment template tags are rejected",
+    "files": [
+      {
+        "path": "internal/application/demo/tagged.go",
+        "content": "package demo\n\n// Run 执行\n//\n//\t@param n int\n//\t@author someone\n//\t@update 2026-01-01 00:00:00\nfunc Run(n int) int {\n\treturn n\n}\n"
+      }
+    ],
+    "want": [
+      {"rule": "style.doc_tag", "severity": "error"}
+    ]
+  },
+  {
+    "name": "prose starting with return is not a template tag",
+    "files": [
+      {
+        "path": "internal/application/demo/prose.go",
+        "content": "package demo\n\n// Run 执行\n// return early when n is zero\nfunc Run(n int) int {\n\treturn n\n}\n"
+      }
+    ],
+    "notWant": [
+      {"rule": "style.doc_tag", "severity": "error"}
+    ]
+  },
+  {
     "name": "commented out code warns",
     "files": [
       {
@@ -699,14 +755,26 @@
     ]
   },
   {
-    "name": "cmd local const is rejected",
+    "name": "cmd exported local const is rejected",
     "files": [
       {
         "path": "cmd/lint/root.go",
-        "content": "package main\n\nconst lintFailedMessage = \"lint checks failed\"\n\nfunc run() string {\n\treturn lintFailedMessage\n}\n"
+        "content": "package main\n\nconst LintFailedMessage = \"lint checks failed\"\n\nfunc run() string {\n\treturn LintFailedMessage\n}\n"
       }
     ],
     "want": [
+      {"rule": "style.local_const", "severity": "error"}
+    ]
+  },
+  {
+    "name": "unexported package const is allowed",
+    "files": [
+      {
+        "path": "internal/client/model/consts.go",
+        "content": "package model\n\nconst (\n\tdefaultProvider = \"aris\"\n\tmaxRetry = 3\n)\n\nfunc provider() (string, int) {\n\treturn defaultProvider, maxRetry\n}\n"
+      }
+    ],
+    "notWant": [
       {"rule": "style.local_const", "severity": "error"}
     ]
   },

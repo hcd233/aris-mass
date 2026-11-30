@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 )
 
@@ -37,19 +36,19 @@ func (c *checker) checkMagicBasicLit(file SourceFile, lit *ast.BasicLit) {
 	}
 	if lit.Kind == token.INT {
 		value, err := strconv.Atoi(lit.Value)
-		if err == nil && value >= constant.ConvCheckMagicNumberThreshold {
-			c.report(file, lit, enum.SeverityError, constant.RuleMagicNumber, constant.ConvCheckMsgMagicNumber)
+		if err == nil && value >= convCheckMagicNumberThreshold {
+			c.report(file, lit, enum.SeverityError, ruleMagicNumber, convCheckMsgMagicNumber)
 		}
 		return
 	}
-	if lit.Kind != token.STRING || !isUnder(file.Path, constant.ConvCheckPathInternal) || strings.HasPrefix(lit.Value, constant.ConvCheckBacktickPrefix) {
+	if lit.Kind != token.STRING || !isUnder(file.Path, convCheckPathInternal) || strings.HasPrefix(lit.Value, convCheckBacktickPrefix) {
 		return
 	}
 	value, err := strconv.Unquote(lit.Value)
-	if err != nil || value == constant.ConvCheckEmptyString || len(value) < 2 || strings.HasPrefix(value, constant.ConvCheckPrefixBracket) || !isMagicStringContext(file, lit) {
+	if err != nil || value == convCheckEmptyString || len(value) < 2 || strings.HasPrefix(value, convCheckPrefixBracket) || !isMagicStringContext(file, lit) {
 		return
 	}
-	c.report(file, lit, enum.SeverityError, constant.RuleMagicString, constant.ConvCheckMsgMagicString)
+	c.report(file, lit, enum.SeverityError, ruleMagicString, convCheckMsgMagicString)
 }
 
 func (c *checker) checkMagicDuration(file SourceFile, expr *ast.BinaryExpr) {
@@ -60,13 +59,13 @@ func (c *checker) checkMagicDuration(file SourceFile, expr *ast.BinaryExpr) {
 		return
 	}
 	receiver, _, ok := selectorName(expr.Y)
-	if ok && receiver == constant.ConvCheckRecvTime {
-		c.report(file, expr, enum.SeverityError, constant.RuleMagicDuration, constant.ConvCheckMsgMagicDuration)
+	if ok && receiver == convCheckRecvTime {
+		c.report(file, expr, enum.SeverityError, ruleMagicDuration, convCheckMsgMagicDuration)
 	}
 }
 
 func (c *checker) checkAnonymousStructs(file SourceFile) {
-	if !isUnder(file.Path, constant.ConvCheckPathInternal) && !isUnder(file.Path, constant.ConvCheckPathCMD) || strings.HasSuffix(file.Path, constant.ConvCheckSuffixTestGo) {
+	if !isUnder(file.Path, convCheckPathInternal) && !isUnder(file.Path, convCheckPathCMD) || strings.HasSuffix(file.Path, convCheckSuffixTestGo) {
 		return
 	}
 	ast.Inspect(file.File, func(node ast.Node) bool {
@@ -77,24 +76,24 @@ func (c *checker) checkAnonymousStructs(file SourceFile) {
 			if current.Fields == nil || len(current.Fields.List) == 0 {
 				return true
 			}
-			c.report(file, current, enum.SeverityError, constant.RuleAnonymousStruct, constant.ConvCheckMsgAnonymousStruct)
+			c.report(file, current, enum.SeverityError, ruleAnonymousStruct, convCheckMsgAnonymousStruct)
 		}
 		return true
 	})
 }
 
 func isMagicScanPath(path string) bool {
-	return isUnder(path, constant.ConvCheckPathInternal) || isUnder(path, constant.ConvCheckPathCMD)
+	return isUnder(path, convCheckPathInternal) || isUnder(path, convCheckPathCMD)
 }
 
 func isMagicExcludedPath(path string) bool {
 	excluded := []string{
-		constant.ConvCheckPathConstant,
-		constant.ConvCheckPathCommonEnum,
-		constant.ConvCheckPathIerr,
-		constant.ConvCheckPathEnum,
-		constant.ConvCheckPathConfig,
-		constant.ConvCheckPathRouter,
+		convCheckPathConstant,
+		convCheckPathCommonEnum,
+		convCheckPathIerr,
+		convCheckPathEnum,
+		convCheckPathConfig,
+		convCheckPathRouter,
 	}
 	for _, prefix := range excluded {
 		if isUnder(path, prefix) {
@@ -228,19 +227,19 @@ func isIgnoredMagicStringCall(call *ast.CallExpr) bool {
 		method, ok = selectorMethodName(call.Fun)
 		return ok && isLoggerMethod(method)
 	}
-	if receiver == constant.ConvCheckRecvIerr && (method == constant.ConvCheckIerrWrap || method == constant.ConvCheckIerrWrapf) {
+	if receiver == convCheckRecvIerr && (method == convCheckIerrWrap || method == convCheckIerrWrapf) {
 		return true
 	}
-	if receiver == constant.ConvCheckRecvIerr && (method == constant.ConvCheckIerrNew || method == constant.ConvCheckIerrNewf) {
+	if receiver == convCheckRecvIerr && (method == convCheckIerrNew || method == convCheckIerrNewf) {
 		return true
 	}
-	if (receiver == constant.ConvCheckRecvLogger || receiver == constant.ConvCheckRecvLog) && isLoggerMethod(method) {
+	if (receiver == convCheckRecvLogger || receiver == convCheckRecvLog) && isLoggerMethod(method) {
 		return true
 	}
-	if receiver == constant.ConvCheckRecvZap {
+	if receiver == convCheckRecvZap {
 		return true
 	}
-	if receiver == constant.ConvCheckRecvReflect && method == constant.ConvCheckMethodTypeFor {
+	if receiver == convCheckRecvReflect && method == convCheckMethodTypeFor {
 		return true
 	}
 	return false
@@ -248,7 +247,7 @@ func isIgnoredMagicStringCall(call *ast.CallExpr) bool {
 
 func isHumaSchemaNameArg(call *ast.CallExpr, lit *ast.BasicLit) bool {
 	method, ok := selectorMethodName(call.Fun)
-	if !ok || method != constant.ConvCheckMethodSchema || len(call.Args) < 3 {
+	if !ok || method != convCheckMethodSchema || len(call.Args) < 3 {
 		return false
 	}
 	return call.Args[2] == lit

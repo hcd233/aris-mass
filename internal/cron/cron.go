@@ -1,6 +1,4 @@
 // Package cron 定时任务模块
-//
-//	update 2024-12-09 15:55:25
 package cron
 
 import (
@@ -29,9 +27,6 @@ import (
 )
 
 // Cron 定时任务接口
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type Cron interface {
 	Start(spec string) error
 	Stop()
@@ -41,9 +36,6 @@ type Cron interface {
 }
 
 // CronRegistryEntry 单个定时任务注册项
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type CronRegistryEntry struct {
 	Name              string
 	Type              string
@@ -56,18 +48,12 @@ type CronRegistryEntry struct {
 }
 
 // CronJobStore 定时任务元数据存储接口
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type CronJobStore interface {
 	Sync(ctx context.Context, jobs []*cronmgmtport.CronJobView) error
 	Get(ctx context.Context, name string) (*cronmgmtport.CronJobView, error)
 }
 
 // CronCallAuditStore 定时任务执行审计存储接口
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type CronCallAuditStore interface {
 	Save(ctx context.Context, audit *cronauditport.CronCallAuditView) error
 }
@@ -78,9 +64,6 @@ var (
 )
 
 // SetCronStores 设置 cron 任务元数据和审计存储
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 func SetCronStores(jobStore CronJobStore, auditStore CronCallAuditStore) {
 	cronJobStore = jobStore
 	cronCallAuditStore = auditStore
@@ -88,8 +71,6 @@ func SetCronStores(jobStore CronJobStore, auditStore CronCallAuditStore) {
 
 // DefaultCronRegistry 默认定时任务注册表，保留用于测试覆盖。生产由 buildRegistryEntries 构造
 // （需要 cache 注入锁依赖，registry Factory 签名不接受 cache 故退化）。
-//
-//	@update 2026-06-01 10:00:00
 var DefaultCronRegistry []CronRegistryEntry
 
 // InitCronJobs 初始化定时任务（每个 cron 自带分布式锁），返回创建的 cron 列表。

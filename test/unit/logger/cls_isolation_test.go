@@ -19,9 +19,6 @@ const (
 // TestEncodeFieldStringIsolation 验证字段字符串与底层字节缓冲区隔离：
 // fasthttp 复用请求字节缓冲区，字段若为零拷贝引用，异步上报时内容会被
 // 后续请求覆盖（router 粘连 bug），EncodeCLSFields 必须输出独立副本。
-//
-//	@author centonhuang
-//	@update 2026-08-24 10:00:00
 func TestEncodeFieldStringIsolation(t *testing.T) {
 	t.Parallel()
 
@@ -37,9 +34,6 @@ func TestEncodeFieldStringIsolation(t *testing.T) {
 }
 
 // TestEncodeFieldKeyIsolation 验证字段 key 与底层字节缓冲区隔离。
-//
-//	@author centonhuang
-//	@update 2026-08-24 10:00:00
 func TestEncodeFieldKeyIsolation(t *testing.T) {
 	t.Parallel()
 

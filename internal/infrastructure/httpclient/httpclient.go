@@ -1,7 +1,4 @@
 // Package httpclient 通用 HTTP 客户端模块
-//
-//	@author centonhuang
-//	@update 2026-04-05 10:00:00
 package httpclient
 
 import (
@@ -20,10 +17,6 @@ var client *http.Client
 var subscriptionClient *http.Client
 
 // GetHTTPClient 获取通用 HTTP 客户端单例
-//
-//	@return *http.Client
-//	@author centonhuang
-//	@update 2026-04-05 10:00:00
 func GetHTTPClient() *http.Client {
 	return client
 }
@@ -48,9 +41,6 @@ func GetEndpointHTTPClient(authType enum.EndpointAuthType) *http.Client {
 //
 // Client.Timeout 默认 5min（可通过环境变量 HTTP_CLIENT_TIMEOUT 配置，如 30m），
 // 因为 LLM 流式响应的总传输时长可能很长
-//
-//	@author centonhuang
-//	@update 2026-04-05 10:00:00
 func InitHTTPClient() {
 	subscriptionClient = nil
 	client = &http.Client{

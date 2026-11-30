@@ -25,9 +25,6 @@ import (
 // 会同步读完剩余响应），取消就要等整条上游流读完才生效。
 // 实测（Go 1.25，darwin）：HTTP/1.1 客户端 body 带 earlyCloseFn，未读到 EOF 时 Close
 // 直接 abort 连接而非 drain（微秒级返回），故这里是防御性顺序，不是已观测缺陷的修复。
-//
-//	@author centonhuang
-//	@update 2026-09-15 10:00:00
 type drainCancelBody struct {
 	io.ReadCloser
 	closeOnce func()

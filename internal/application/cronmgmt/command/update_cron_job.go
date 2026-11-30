@@ -10,30 +10,17 @@ import (
 )
 
 // updateCronJobHandler 更新 CronJob 处理器
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type updateCronJobHandler struct {
 	repo    port.CronJobRepository
 	manager port.CronManager
 }
 
 // NewUpdateCronJobHandler 构造更新 CronJob 处理器
-//
-//	@param repo port.CronJobRepository
-//	@param manager port.CronManager
-//	@return port.UpdateCronJobHandler
 func NewUpdateCronJobHandler(repo port.CronJobRepository, manager port.CronManager) port.UpdateCronJobHandler {
 	return &updateCronJobHandler{repo: repo, manager: manager}
 }
 
 // Handle 处理更新 CronJob 请求
-//
-//	@receiver h *updateCronJobHandler
-//	@param ctx context.Context
-//	@param name string
-//	@param params port.UpdateCronJobParams
-//	@return error
 func (h *updateCronJobHandler) Handle(ctx context.Context, name string, params port.UpdateCronJobParams) error {
 	// 校验 spec 合法性
 	if params.Spec != nil {

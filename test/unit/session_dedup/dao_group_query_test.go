@@ -7,9 +7,6 @@
 // 关键不变量：SessionFirstMessageIDCondition 的表达式必须与生产索引
 // idx_sessions_first_msg 的索引表达式 (message_ids::jsonb->>0) 逐字一致，
 // 否则插入路径的组查询退化为全表 JSON 扫描。
-//
-//	@author centonhuang
-//	@update 2026-08-29 10:00:00
 package session_dedup
 
 import (

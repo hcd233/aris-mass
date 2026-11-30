@@ -23,9 +23,6 @@ type listModelHandler struct {
 }
 
 // NewListModelHandler 构造平铺模型列表查询处理器
-//
-//	@author centonhuang
-//	@update 2026-08-28 10:00:00
 func NewListModelHandler(modelRepo llmproxy.ModelRepository, endpointRepo llmproxy.EndpointRepository, userRepo identity.UserRepository) port.ListModelHandler {
 	return &listModelHandler{modelRepo: modelRepo, endpointRepo: endpointRepo, userRepo: userRepo}
 }

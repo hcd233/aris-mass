@@ -10,9 +10,6 @@
 // 流程：同一对话连续两轮 chat completions（轮次1消息带随机标记）→ 轮次2 的快照
 // 合并回轮次1的会话行 → 以标记为 keyword 轮询 session/list，两轮都只剩 1 条、
 // messageCount 等于该轮消息数（含 assistant 回复），且两轮 session ID 相同。
-//
-//	@author centonhuang
-//	@update 2026-08-29 10:00:00
 package session_dedup
 
 import (

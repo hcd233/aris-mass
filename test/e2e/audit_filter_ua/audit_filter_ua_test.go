@@ -117,9 +117,6 @@ func doListAuditOptions(t *testing.T, client *http.Client, baseURL, jwtToken, fi
 
 // TestAuditListFilterUA_NoCrash 验证各种 ua filter 表达式不触发 500 且返回正常结构。
 // 覆盖含空格的引号包裹 UA（如 Mozilla/5.0 (Macintosh)）与多值 | 连接。
-//
-//	@author centonhuang
-//	@update 2026-08-10 16:00:00
 func TestAuditListFilterUA_NoCrash(t *testing.T) {
 	t.Parallel()
 	baseURL, jwtToken := mustEnv(t)
@@ -154,9 +151,6 @@ func TestAuditListFilterUA_NoCrash(t *testing.T) {
 }
 
 // TestAuditListFilterUA_OptionList 验证 /api/web/v1/audit/model/option/list?field=ua 返回正常。
-//
-//	@author centonhuang
-//	@update 2026-08-10 16:00:00
 func TestAuditListFilterUA_OptionList(t *testing.T) {
 	t.Parallel()
 	baseURL, jwtToken := mustEnv(t)

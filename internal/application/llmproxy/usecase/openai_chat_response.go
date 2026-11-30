@@ -58,7 +58,14 @@ func (u *openAIUseCase) forwardChatViaResponse(ctx context.Context, req *dto.Ope
 	stream, err := u.openAIProxy.OpenCreateResponseStream(ctx, upstream, body)
 	if err != nil {
 		totalMs := time.Since(startTime).Milliseconds()
-		auditFailureWithProviders(ctx, m, u.taskSubmitter, u.tokenMetrics, req.Body.Model, ep.Name(), enum.ProtocolOpenAIResponse, enum.ProtocolOpenAIChatCompletion, totalMs, err)
+		recordModelCall(ctx, u.taskSubmitter, u.tokenMetrics, callOutcome{
+			model:               m,
+			endpoint:            ep.Name(),
+			upstreamProtocol:    enum.ProtocolOpenAIResponse,
+			apiProtocol:         enum.ProtocolOpenAIChatCompletion,
+			firstTokenLatencyMs: totalMs,
+			err:                 err,
+		})
 		return nil, ProxyErrorFromUpstream(err, enum.ProtocolKindOpenAI, openAIInternalErrorBody)
 	}
 

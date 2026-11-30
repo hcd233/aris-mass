@@ -18,9 +18,6 @@ import (
 )
 
 // CompressResult 压缩结果
-//
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 type CompressResult struct {
 	Data          []byte
 	Mime          string
@@ -37,11 +34,6 @@ var decodeMu sync.Mutex
 // Compress 把原始图片字节压成不超过 2MB 的存储版本
 //
 //	小图原样保留；超限时缩放并重新编码；无法处理时原样保留（≤2MB）或标记 Unprocessable。
-//
-//	@param raw []byte
-//	@return CompressResult
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 func Compress(raw []byte) CompressResult {
 	mime := detectMime(raw)
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
@@ -59,11 +51,7 @@ func Compress(raw []byte) CompressResult {
 
 // StorageKey 对象 key：images/<sha[0:2]>/<sha[2:4]>/<sha><ext>
 //
-//	@param sha string 64 位 hex
-//	@param mime string
-//	@return string
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
+//   - sha：64 位 hex
 func StorageKey(sha, mime string) string {
 	ext, ok := constant.BlobMimeExtensions[mime]
 	if !ok {

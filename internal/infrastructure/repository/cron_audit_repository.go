@@ -21,9 +21,6 @@ import (
 )
 
 // cronCallAuditRepository CronCallAuditRepository 的 GORM 实现
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type cronCallAuditRepository struct {
 	db    *gorm.DB
 	dao   *dao.CronCallAuditDAO
@@ -31,19 +28,11 @@ type cronCallAuditRepository struct {
 }
 
 // NewCronCallAuditRepository 构造 CronCallAudit 仓储
-//
-//	@param db *gorm.DB
-//	@return port.CronCallAuditRepository
 func NewCronCallAuditRepository(db *gorm.DB, rc *cache.ReadCache) port.CronCallAuditRepository {
 	return &cronCallAuditRepository{db: db, dao: dao.GetCronCallAuditDAO(), cache: rc}
 }
 
 // Save 保存 CronCallAudit
-//
-//	@receiver r *cronCallAuditRepository
-//	@param ctx context.Context
-//	@param audit *port.CronCallAuditView
-//	@return error
 func (r *cronCallAuditRepository) Save(ctx context.Context, audit *port.CronCallAuditView) error {
 	record := &dbmodel.CronCallAudit{
 		CronName:      audit.CronName,
@@ -64,16 +53,6 @@ func (r *cronCallAuditRepository) Save(ctx context.Context, audit *port.CronCall
 }
 
 // List 分页列出 CronCallAudit
-//
-//	@receiver r *cronCallAuditRepository
-//	@param ctx context.Context
-//	@param param model.CommonParam
-//	@param startTime time.Time
-//	@param endTime time.Time
-//	@param filterExp string
-//	@return []*port.CronCallAuditView
-//	@return *model.PageInfo
-//	@return error
 func (r *cronCallAuditRepository) List(ctx context.Context, param model.CommonParam, startTime, endTime time.Time, filterExp string) ([]*port.CronCallAuditView, *model.PageInfo, error) {
 	if param.Page < 1 {
 		param.Page = 1
@@ -130,14 +109,6 @@ func (r *cronCallAuditRepository) List(ctx context.Context, param model.CommonPa
 }
 
 // ListDistinctTypes 列出 distinct cron_name
-//
-//	@receiver r *cronCallAuditRepository
-//	@param ctx context.Context
-//	@param keyword string
-//	@param startTime time.Time
-//	@param endTime time.Time
-//	@return []string
-//	@return error
 func (r *cronCallAuditRepository) ListDistinctTypes(ctx context.Context, keyword string, startTime, endTime time.Time) ([]string, error) {
 	key := readCacheKey(constant.ReadCachePurposeCronOptionType, keyword, cacheTimeBucket(startTime), cacheTimeBucket(endTime))
 	return cachedSliceByKeyword(ctx, r.cache, key, keyword, func(loadCtx context.Context) ([]string, error) {
@@ -168,14 +139,6 @@ func (r *cronCallAuditRepository) loadDistinctTypes(ctx context.Context, keyword
 }
 
 // ListDistinctStatuses 列出 distinct status
-//
-//	@receiver r *cronCallAuditRepository
-//	@param ctx context.Context
-//	@param keyword string
-//	@param startTime time.Time
-//	@param endTime time.Time
-//	@return []string
-//	@return error
 func (r *cronCallAuditRepository) ListDistinctStatuses(ctx context.Context, keyword string, startTime, endTime time.Time) ([]string, error) {
 	key := readCacheKey(constant.ReadCachePurposeCronOptionStatus, keyword, cacheTimeBucket(startTime), cacheTimeBucket(endTime))
 	return cachedSliceByKeyword(ctx, r.cache, key, keyword, func(loadCtx context.Context) ([]string, error) {

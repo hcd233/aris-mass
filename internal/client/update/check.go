@@ -30,7 +30,7 @@ func StartCheck(ctx context.Context, opts CheckOptions) func() {
 		out = os.Stderr
 	}
 	checkTimeout := cmp.Or(opts.CheckTimeout, constant.ArisClientUpdateCheckTimeout)
-	noticeWait := cmp.Or(opts.NoticeWait, constant.ArisClientUpdateNoticeWait)
+	noticeWait := cmp.Or(opts.NoticeWait, arisClientUpdateNoticeWait)
 	hc := opts.HTTPClient
 	if hc == nil {
 		hc = newHTTPClient(checkTimeout)
@@ -59,7 +59,7 @@ func StartCheck(ctx context.Context, opts CheckOptions) func() {
 		select {
 		case latest := <-result:
 			if IsNewer(latest, opts.Current) {
-				_, _ = fmt.Fprintf(out, constant.ArisClientUpdateAvailableFormat+"\n", latest, opts.Current) //nolint:errcheck // best-effort notice
+				_, _ = fmt.Fprintf(out, arisClientUpdateAvailableFormat+"\n", latest, opts.Current) //nolint:errcheck // best-effort notice
 			}
 		case <-timer.C:
 		}

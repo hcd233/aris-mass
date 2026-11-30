@@ -1,7 +1,4 @@
 // Package cron 提取消息中 <think> 标签内容到 reasoning_content 的定时任务
-//
-//	@author centonhuang
-//	@update 2026-06-02 10:00:00
 package cron
 
 import (
@@ -28,9 +25,6 @@ import (
 var thinkRegexp = regexp.MustCompile(constant.ThinkTagRegexpPattern)
 
 // ThinkExtractCron 消息推理内容提取定时任务
-//
-//	@author centonhuang
-//	@update 2026-06-02 10:00:00
 type ThinkExtractCron struct {
 	cron    *cron.Cron
 	repo    conversation.ThinkExtractRepository
@@ -40,10 +34,6 @@ type ThinkExtractCron struct {
 }
 
 // NewThinkExtractCron 创建消息推理内容提取定时任务
-//
-//	@return Cron
-//	@author centonhuang
-//	@update 2026-06-02 10:00:00
 func NewThinkExtractCron(repo conversation.ThinkExtractRepository, cache *redis.Client) Cron {
 	return &ThinkExtractCron{
 		cron: cron.New(
@@ -56,10 +46,6 @@ func NewThinkExtractCron(repo conversation.ThinkExtractRepository, cache *redis.
 }
 
 // Stop 停止消息推理内容提取定时任务
-//
-//	@receiver c *ThinkExtractCron
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 func (c *ThinkExtractCron) Stop() {
 	if c.cron != nil {
 		ctx := c.cron.Stop()
@@ -68,10 +54,6 @@ func (c *ThinkExtractCron) Stop() {
 }
 
 // StopGracefully 仅停止调度，不等待运行中任务完成
-//
-//	@receiver c *ThinkExtractCron
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 func (c *ThinkExtractCron) StopGracefully() {
 	if c.cron != nil {
 		c.cron.Stop()
@@ -80,11 +62,7 @@ func (c *ThinkExtractCron) StopGracefully() {
 
 // Start 启动消息推理内容提取定时任务
 //
-//	@receiver c *ThinkExtractCron
-//	@param spec string cron 表达式
-//	@return error
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
+//   - spec：cron 表达式
 func (c *ThinkExtractCron) Start(spec string) error {
 	c.lockKey = fmt.Sprintf(constant.CronLockKeyTemplate, constant.CronModuleThinkExtract)
 	entryID, err := c.cron.AddFunc(spec, wrapCronFunc(constant.CronModuleThinkExtract, c.locker, c.lockKey, LockOptions{}, c.extract, constant.CronTriggerSourceScheduled))
@@ -101,21 +79,11 @@ func (c *ThinkExtractCron) Start(spec string) error {
 }
 
 // Trigger 手动触发一次推理内容提取
-//
-//	@receiver c *ThinkExtractCron
-//	@return bool
-//	@author centonhuang
-//	@update 2026-08-05 10:00:00
 func (c *ThinkExtractCron) Trigger() bool {
 	return TriggerWithLock(constant.CronModuleThinkExtract, c.locker, c.lockKey, LockOptions{}, c.extract)
 }
 
 // extract 执行推理内容提取逻辑
-//
-//	@receiver c *ThinkExtractCron
-//	@param ctx context.Context
-//	@author centonhuang
-//	@update 2026-06-24 10:00:00
 func (c *ThinkExtractCron) extract(ctx context.Context) (*commonmodel.CronCallAuditMetadata, error) {
 	log := logger.WithCtx(ctx)
 	var startTime, endTime time.Time
@@ -183,10 +151,7 @@ func (c *ThinkExtractCron) extract(ctx context.Context) (*commonmodel.CronCallAu
 
 // extractThinkFromContent 从消息内容中提取 <think> 标签内容并移除标签
 //
-//	@param msg *vo.UnifiedMessage
-//	@return string 提取的推理内容
-//	@author centonhuang
-//	@update 2026-06-02 10:00:00
+//   - 返回 string：提取的推理内容
 func extractThinkFromContent(msg *vo.UnifiedMessage) string {
 	if msg.Content == nil {
 		return ""
@@ -219,11 +184,9 @@ func extractThinkFromContent(msg *vo.UnifiedMessage) string {
 
 // extractAndRemoveThinkTags 从文本中提取 <think>...</think> 内容并移除标签
 //
-//	@param text string 原始文本
-//	@return string 提取的推理内容
-//	@return string 移除标签后的文本
-//	@author centonhuang
-//	@update 2026-06-02 10:00:00
+//   - text：原始文本
+//   - 返回 string：提取的推理内容
+//   - 返回 string：移除标签后的文本
 func extractAndRemoveThinkTags(text string) (thinking, remaining string) {
 	matches := thinkRegexp.FindAllStringSubmatch(text, -1)
 	if len(matches) == 0 {

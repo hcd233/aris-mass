@@ -3,6 +3,8 @@ package usecase
 import (
 	"context"
 
+	"github.com/hcd233/aris-mass/internal/application/llmproxy/converter"
+
 	"github.com/samber/lo"
 
 	proxyutil "github.com/hcd233/aris-mass/internal/application/llmproxy/util"
@@ -49,7 +51,7 @@ func (u *anthropicUseCase) convertAnthropicRequestMessages(ctx context.Context, 
 	log := logger.WithCtx(ctx)
 	messages = make([]*convvo.UnifiedMessage, 0, len(req.Body.Messages)+1)
 	for _, msg := range req.Body.Messages {
-		um, convErr := dto.FromAnthropicMessage(msg)
+		um, convErr := converter.FromAnthropicMessage(msg)
 		if convErr != nil {
 			log.Error("[AnthropicUseCase] Failed to convert anthropic message", logger.ErrorFields(convErr)...)
 			return nil, nil, 0, 0, convErr
@@ -57,7 +59,7 @@ func (u *anthropicUseCase) convertAnthropicRequestMessages(ctx context.Context, 
 		messages = append(messages, um)
 	}
 
-	aiMsg, convErr := dto.FromAnthropicResponse(assistantMsg)
+	aiMsg, convErr := converter.FromAnthropicResponse(assistantMsg)
 	if convErr != nil {
 		log.Error("[AnthropicUseCase] Failed to convert anthropic response", logger.ErrorFields(convErr)...)
 		return nil, nil, 0, 0, convErr
@@ -65,7 +67,7 @@ func (u *anthropicUseCase) convertAnthropicRequestMessages(ctx context.Context, 
 	messages = append(messages, aiMsg)
 
 	tools = lo.Map(req.Body.Tools, func(tool *dto.AnthropicTool, _ int) *convvo.UnifiedTool {
-		return dto.FromAnthropicTool(tool)
+		return converter.FromAnthropicTool(tool)
 	})
 
 	if assistantMsg.Usage != nil {

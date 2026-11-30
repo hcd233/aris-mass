@@ -19,9 +19,6 @@ import (
 // UserExistenceChecker 用户存在性校验器（跨域适配接口，避免 apikey 域强依赖 identity 域）
 //
 // 返回 (true, nil) 表示用户存在；(false, nil) 表示用户不存在；(_, err) 表示查询失败。
-//
-//	@author centonhuang
-//	@update 2026-04-22 20:00:00
 type UserExistenceChecker interface {
 	Exists(ctx context.Context, userID uint) (bool, error)
 }
@@ -34,12 +31,7 @@ type issueAPIKeyHandler struct {
 
 // NewIssueAPIKeyHandler 构造签发命令处理器
 //
-//	@param repo apikey.APIKeyRepository
-//	@param generator service.APIKeyGenerator
-//	@param userExistsCh 用户存在性校验器，若为 nil 则跳过前置存在性校验（用于测试场景）
-//	@return IssueAPIKeyHandler
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
+//   - userExistsCh：用户存在性校验器，若为 nil 则跳过前置存在性校验（用于测试场景）
 func NewIssueAPIKeyHandler(repo apikey.APIKeyRepository, generator service.APIKeyGenerator, userExistsCh UserExistenceChecker) port.IssueAPIKeyHandler {
 	return &issueAPIKeyHandler{repo: repo, generator: generator, userExistsCh: userExistsCh}
 }
@@ -47,14 +39,6 @@ func NewIssueAPIKeyHandler(repo apikey.APIKeyRepository, generator service.APIKe
 // Handle 执行签发命令
 //
 // 流程：生成 Secret → 统计已有数量 → 聚合根 IssueProxyAPIKey 校验配额并记录事件 → 仓储 Save 回填 ID
-//
-//	@receiver h *issueAPIKeyHandler
-//	@param ctx context.Context
-//	@param cmd IssueAPIKeyCommand
-//	@return *IssueAPIKeyResult
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 func (h *issueAPIKeyHandler) Handle(ctx context.Context, cmd port.IssueAPIKeyCommand) (*port.IssueAPIKeyResult, error) {
 	log := logger.WithCtx(ctx)
 

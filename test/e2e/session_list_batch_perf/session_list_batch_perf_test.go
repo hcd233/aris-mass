@@ -104,9 +104,6 @@ func doListSessions(t *testing.T, client *http.Client, baseURL, jwtToken string,
 
 // TestSessionListBatchPerf_NoCrashAndFast 验证 pageSize=200 时接口不崩溃且
 // 显著低于旧实现的 6.1s 基准。
-//
-//	@author centonhuang
-//	@update 2026-06-07 01:35:00
 func TestSessionListBatchPerf_NoCrashAndFast(t *testing.T) {
 	t.Parallel()
 	baseURL, jwtToken := mustEnv(t)
@@ -132,9 +129,6 @@ func TestSessionListBatchPerf_NoCrashAndFast(t *testing.T) {
 }
 
 // TestSessionListBatchPerf_PageSize20StillFast 验证小分页耗时极小。
-//
-//	@author centonhuang
-//	@update 2026-06-07 01:35:00
 func TestSessionListBatchPerf_PageSize20StillFast(t *testing.T) {
 	t.Parallel()
 	baseURL, jwtToken := mustEnv(t)

@@ -1,14 +1,9 @@
 // Package model defines the database schema for the model.
-//
-//	update 2026-03-18 10:00:00
 package model
 
 import "github.com/hcd233/aris-mass/internal/common/vo"
 
 // Tool 工具数据库模型
-//
-//	@author centonhuang
-//	@update 2026-08-10 10:00:00
 //
 // 索引说明（bugfix/tool-checksum-dedup-2026-08-10）：
 //   - idx_tool_checksum_deleted 为 (check_sum, deleted_at) 复合唯一索引，语义是

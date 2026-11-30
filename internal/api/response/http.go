@@ -1,4 +1,5 @@
-package apiutil
+// Package response 把 handler / middleware 的结果写成统一 HTTP 响应：业务错误映射、JSON 包装与代理结果适配。
+package response
 
 import (
 	"context"
@@ -51,13 +52,6 @@ var streamLifecycleKey streamLifecycleKeyType
 //
 // onStart 在真正开始向客户端写流时触发，onEnd 在流结束（含异常/中断）时触发；
 // 二者由 adapter.wrapStreamResult 在 SendStreamWriter 回调内部 bracket 真实写入过程。
-//
-//	@param ctx context.Context
-//	@param onStart func()
-//	@param onEnd func()
-//	@return context.Context
-//	@author centonhuang
-//	@update 2026-06-25 20:00:00
 func WithStreamLifecycle(ctx context.Context, onStart, onEnd func()) context.Context {
 	return context.WithValue(ctx, streamLifecycleKey, streamLifecycle{onStart: onStart, onEnd: onEnd})
 }

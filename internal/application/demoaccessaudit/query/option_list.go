@@ -13,11 +13,6 @@ type listDemoAccessAuditOptionsHandler struct {
 }
 
 // NewListDemoAccessAuditOptionsHandler 构造获取 Demo 访问审计筛选项处理器
-//
-//	@param repo port.DemoAccessAuditRepository
-//	@return port.ListDemoAccessAuditOptionsHandler
-//	@author centonhuang
-//	@update 2026-08-23 10:00:00
 func NewListDemoAccessAuditOptionsHandler(repo port.DemoAccessAuditRepository) port.ListDemoAccessAuditOptionsHandler {
 	return &listDemoAccessAuditOptionsHandler{repo: repo}
 }

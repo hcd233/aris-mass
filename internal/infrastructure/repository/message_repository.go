@@ -23,9 +23,6 @@ type messageRepository struct {
 }
 
 // NewThinkExtractRepository 构造推理内容提取仓储
-//
-//	@param db *gorm.DB
-//	@return conversation.ThinkExtractRepository
 func NewThinkExtractRepository(db *gorm.DB) conversation.ThinkExtractRepository {
 	return &messageRepository{dao: dao.GetMessageDAO(), db: db}
 }

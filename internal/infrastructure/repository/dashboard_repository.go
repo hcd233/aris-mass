@@ -23,11 +23,7 @@ type dashboardRepository struct {
 
 // NewDashboardRepository 构造 dashboard 聚合仓储
 //
-//	@param db *gorm.DB
-//	@param rc *cache.ReadCache 为 nil 时不走读缓存
-//	@return modelcall.DashboardRepository
-//	@author centonhuang
-//	@update 2026-10-28 10:00:00
+//   - rc：为 nil 时不走读缓存
 func NewDashboardRepository(db *gorm.DB, rc *cache.ReadCache) modelcall.DashboardRepository {
 	return &dashboardRepository{db: db, cache: rc}
 }

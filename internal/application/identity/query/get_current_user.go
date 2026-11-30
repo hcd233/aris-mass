@@ -17,24 +17,11 @@ type getCurrentUserHandler struct {
 }
 
 // NewGetCurrentUserHandler 构造
-//
-//	@param repo identity.UserRepository
-//	@return GetCurrentUserHandler
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 func NewGetCurrentUserHandler(repo identity.UserRepository) port.GetCurrentUserHandler {
 	return &getCurrentUserHandler{repo: repo}
 }
 
 // Handle 执行查询
-//
-//	@receiver h *getCurrentUserHandler
-//	@param ctx context.Context
-//	@param q GetCurrentUserQuery
-//	@return *UserView
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 func (h *getCurrentUserHandler) Handle(ctx context.Context, q port.GetCurrentUserQuery) (*port.UserView, error) {
 	log := logger.WithCtx(ctx)
 

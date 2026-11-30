@@ -1,7 +1,4 @@
 // Package pool 协程池管理器
-//
-//	author centonhuang
-//	update 2026-04-05 10:00:00
 package pool
 
 import (
@@ -27,12 +24,6 @@ import (
 )
 
 // SubmitMessageStoreTask 提交消息存储任务到协程池
-//
-//	@receiver pm *PoolManager
-//	@param task *dto.MessageStoreTask
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-09 10:00:00
 func (pm *PoolManager) SubmitMessageStoreTask(task *dto.MessageStoreTask) error {
 	return pm.storePool.Go(func() {
 		pm.runMessageStoreTask(task)
@@ -145,11 +136,8 @@ func (pm *PoolManager) runMessageStoreTask(task *dto.MessageStoreTask) {
 // 残留重复由该对话下次插入时的去重自愈。task.Ctx 经 CopyContextValues
 // 已脱离请求生命周期，事务提交后使用安全。
 //
-//	@receiver pm *PoolManager
-//	@param ctx context.Context 脱离请求生命周期的存储上下文
-//	@param session *dbmodel.Session 本轮已提交的新行；消息为空时短路
-//	@author centonhuang
-//	@update 2026-10-22 10:00:00
+//   - ctx：脱离请求生命周期的存储上下文
+//   - session：本轮已提交的新行；消息为空时短路
 func (pm *PoolManager) mergeSessionSnapshot(ctx context.Context, session *dbmodel.Session) {
 	if session == nil || len(session.MessageIDs) == 0 {
 		return
@@ -174,11 +162,7 @@ func (pm *PoolManager) mergeSessionSnapshot(ctx context.Context, session *dbmode
 // 除 keeper 外，被合并 tool_ids 的容器行同样要失效，否则 tool 列表最长陈旧
 // SessionDetailCacheTTL（60min）。删除失败仅记日志，由 TTL 兜底。
 //
-//	@receiver pm *PoolManager
-//	@param ctx context.Context
-//	@param sessionIDs []uint 本轮被更新过的会话 ID
-//	@author centonhuang
-//	@update 2026-10-22 20:00:00
+//   - sessionIDs：本轮被更新过的会话 ID
 func (pm *PoolManager) invalidateSessionMetas(ctx context.Context, sessionIDs []uint) {
 	if pm.sessionCache == nil || len(sessionIDs) == 0 {
 		return
@@ -214,13 +198,7 @@ func extractAssistantModelIDs(messages []*dbmodel.Message) []string {
 
 // upgradeReasoningContent 补充存量消息的 reasoning_content
 //
-//	@receiver pm *PoolManager
-//	@param tx *gorm.DB
-//	@param messages []*dbmodel.Message
-//	@param messageIDs []uint 与 messages 顺序对齐的 ID 列表
-//	@return error
-//	@author centonhuang
-//	@update 2026-06-13 10:00:00
+//   - messageIDs：与 messages 顺序对齐的 ID 列表
 func (pm *PoolManager) upgradeReasoningContent(tx *gorm.DB, messages []*dbmodel.Message, messageIDs []uint) error {
 	msgByID := make(map[uint]*vo.UnifiedMessage)
 	needsUpgradeIDs := lo.FilterMap(messages, func(m *dbmodel.Message, i int) (uint, bool) {
@@ -272,12 +250,6 @@ func auditNow(task *dto.ModelCallAuditTask) time.Time {
 //
 // 审计落库统一经 modelcall.AuditRepository 聚合仓储，与审计读路径共用同一 seam，
 // 不再由 PoolManager 直接拼装 dbmodel 调 DAO。
-//
-//	@receiver pm *PoolManager
-//	@param task *dto.ModelCallAuditTask
-//	@return error
-//	@author centonhuang
-//	@update 2026-06-25 10:00:00
 func (pm *PoolManager) SubmitModelCallAuditTask(task *dto.ModelCallAuditTask) error {
 	l := logger.WithCtx(task.Ctx)
 
@@ -320,12 +292,6 @@ func (pm *PoolManager) SubmitModelCallAuditTask(task *dto.ModelCallAuditTask) er
 // SubmitDemoAccessAuditTask 提交 Demo 访问审计任务到协程池
 //
 // best-effort：落库失败仅打日志，不影响业务请求。
-//
-//	@receiver pm *PoolManager
-//	@param task *dto.DemoAccessAuditTask
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-23 10:00:00
 func (pm *PoolManager) SubmitDemoAccessAuditTask(task *dto.DemoAccessAuditTask) error {
 	return pm.storePool.Go(func() {
 		l := logger.WithCtx(task.Ctx)

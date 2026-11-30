@@ -11,7 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humafiber"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/inflight"
@@ -20,9 +20,6 @@ import (
 )
 
 // PingHandler 健康检查处理器
-//
-//	author centonhuang
-//	update 2025-01-04 15:52:48
 type PingHandler interface {
 	HandlePing(ctx context.Context, req *dto.EmptyReq) (rsp *dto.HTTPResponse[*dto.PingRsp], err error)
 	HandleReady(ctx context.Context, req *dto.EmptyReq) (rsp *dto.HTTPResponse[*dto.PingRsp], err error)
@@ -34,10 +31,6 @@ type pingHandler struct {
 }
 
 // NewPingHandler 创建健康检查处理器
-//
-//	return PingHandler
-//	author centonhuang
-//	update 2025-01-04 15:52:48
 func NewPingHandler(tracker *inflight.Tracker) PingHandler {
 	return &pingHandler{tracker: tracker}
 }
@@ -48,7 +41,7 @@ func (h *pingHandler) HandlePing(_ context.Context, _ *dto.EmptyReq) (*dto.HTTPR
 		Status: constant.PingStatusOK,
 	}
 
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 func (h *pingHandler) HandleReady(_ context.Context, _ *dto.EmptyReq) (*dto.HTTPResponse[*dto.PingRsp], error) {
@@ -58,7 +51,7 @@ func (h *pingHandler) HandleReady(_ context.Context, _ *dto.EmptyReq) (*dto.HTTP
 	rsp := &dto.PingRsp{
 		Status: constant.PingStatusOK,
 	}
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 func (h *pingHandler) HandleSSEPing(_ context.Context, _ *dto.EmptyReq) (rsp *huma.StreamResponse, err error) {

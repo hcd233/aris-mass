@@ -8,9 +8,6 @@ import (
 )
 
 // ReconstructAuditInput 从持久层重建聚合的输入参数
-//
-//	@author centonhuang
-//	@update 2026-06-21 10:00:00
 type ReconstructAuditInput struct {
 	APIKeyID         uint
 	ModelID          string
@@ -28,11 +25,6 @@ type ReconstructAuditInput struct {
 }
 
 // ReconstructAudit 从持久层数据重建审计聚合（用于读查询）
-//
-//	@param input ReconstructAuditInput
-//	@return *ModelCallAudit
-//	@author centonhuang
-//	@update 2026-05-11 10:00:00
 func ReconstructAudit(input ReconstructAuditInput) *ModelCallAudit {
 	return &ModelCallAudit{
 		apiKeyID:         input.APIKeyID,

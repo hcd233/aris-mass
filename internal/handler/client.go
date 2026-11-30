@@ -7,7 +7,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/gofiber/fiber/v3"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	llmproxyport "github.com/hcd233/aris-mass/internal/application/llmproxy/port"
 	"github.com/hcd233/aris-mass/internal/dto"
 )
@@ -34,14 +34,8 @@ func NewClientHandler(deps ClientDependencies) ClientHandler {
 }
 
 // HandleListModels 返回启用中的模型列表（含能力与限制）
-//
-//	@receiver h *clientHandler
-//	@param ctx context.Context
-//	@param req *dto.ClientModelsReq
-//	@return *dto.HTTPResponse[*dto.ClientModelsRsp]
-//	@return error
 func (h *clientHandler) HandleListModels(ctx context.Context, _ *dto.ClientModelsReq) (*dto.HTTPResponse[*dto.ClientModelsRsp], error) {
-	return apiutil.WrapHTTPResponse(h.list.Handle(ctx))
+	return response.WrapHTTPResponse(h.list.Handle(ctx))
 }
 
 // HandleCheckArisClient 校验 API Key；鉴权由 API Key 中间件完成，命中即 204。

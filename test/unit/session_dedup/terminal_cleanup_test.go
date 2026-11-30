@@ -1,7 +1,4 @@
 // Package session_dedup SessionTerminalCleanupCron 纯函数用例
-//
-//	@author centonhuang
-//	@update 2026-08-29 10:00:00
 package session_dedup
 
 import (

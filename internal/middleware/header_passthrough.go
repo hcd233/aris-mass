@@ -30,10 +30,6 @@ var passthroughExcludedHeaders = map[string]struct{}{
 //
 // 从客户端请求头中排除代理自身管理的头后，存入 context，
 // 供传输层在构建上游请求时使用。
-//
-//	@return func(ctx huma.Context, next func(huma.Context))
-//	@author centonhuang
-//	@update 2026-04-28 10:00:00
 func HeaderPassthroughMiddleware() func(ctx huma.Context, next func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
 		passthroughHeaders := make(map[string]string, 8)

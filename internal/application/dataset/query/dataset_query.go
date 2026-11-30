@@ -35,10 +35,6 @@ type previewDatasetHandler struct {
 }
 
 // NewPreviewDatasetHandler 构造统计预览处理器
-//
-//	@return datasetport.PreviewDatasetHandler
-//	@author centonhuang
-//	@update 2026-07-03 10:00:00
 func NewPreviewDatasetHandler(readRepo session.SessionReadRepository, apiKeyRepo apikey.APIKeyRepository) datasetport.PreviewDatasetHandler {
 	return &previewDatasetHandler{readRepo: readRepo, apiKeyRepo: apiKeyRepo}
 }
@@ -71,10 +67,6 @@ type exportDatasetHandler struct {
 }
 
 // NewExportDatasetHandler 构造流式导出处理器
-//
-//	@return datasetport.ExportDatasetHandler
-//	@author centonhuang
-//	@update 2026-07-03 10:00:00
 func NewExportDatasetHandler(readRepo session.SessionReadRepository, apiKeyRepo apikey.APIKeyRepository, images blob.ImageReader) datasetport.ExportDatasetHandler {
 	return &exportDatasetHandler{readRepo: readRepo, apiKeyRepo: apiKeyRepo, images: images}
 }
@@ -226,10 +218,6 @@ type previewFormatDatasetHandler struct {
 }
 
 // NewPreviewFormatDatasetHandler 构造单条会话格式预览处理器
-//
-//	@return datasetport.PreviewFormatDatasetHandler
-//	@author centonhuang
-//	@update 2026-07-06 10:00:00
 func NewPreviewFormatDatasetHandler(readRepo session.SessionReadRepository, apiKeyRepo apikey.APIKeyRepository) datasetport.PreviewFormatDatasetHandler {
 	return &previewFormatDatasetHandler{readRepo: readRepo, apiKeyRepo: apiKeyRepo}
 }

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/logger"
 	"github.com/samber/lo"
@@ -12,9 +11,6 @@ import (
 )
 
 // Diagnostic 诊断结果
-//
-//	@author centonhuang
-//	@update 2026-04-28 20:30:24
 type Diagnostic struct {
 	Rule     string
 	Severity enum.Severity
@@ -24,29 +20,16 @@ type Diagnostic struct {
 }
 
 // Result 诊断结果
-//
-//	@author centonhuang
-//	@update 2026-04-28 20:30:29
 type Result struct {
 	Diagnostics []Diagnostic
 }
 
 // ErrorCount 错误数量
-//
-//	@receiver r Result
-//	@return int
-//	@author centonhuang
-//	@update 2026-04-28 20:30:34
 func (r Result) ErrorCount() int {
 	return lo.CountBy(r.Diagnostics, func(d Diagnostic) bool { return d.Severity == enum.SeverityError })
 }
 
 // WarningCount 警告数量
-//
-//	@receiver r Result
-//	@return int
-//	@author centonhuang
-//	@update 2026-04-28 20:30:39
 func (r Result) WarningCount() int {
 	return lo.CountBy(r.Diagnostics, func(d Diagnostic) bool { return d.Severity == enum.SeverityWarning })
 }
@@ -73,17 +56,17 @@ func (r Result) Log() {
 			logFunc = logger.Warn
 		default:
 		}
-		logFunc(constant.ConvCheckLogPrefix+constant.ConvCheckLogViolation,
+		logFunc(convCheckLogPrefix+convCheckLogViolation,
 			zap.String("path", fmt.Sprintf("%s:%d", diagnostic.Path, diagnostic.Line)),
 			zap.String("rule", diagnostic.Rule),
 			zap.String("message", diagnostic.Message),
 		)
 	}
 	if r.ErrorCount() == 0 && r.WarningCount() == 0 {
-		logger.Info(constant.ConvCheckLogPrefix + constant.ConvCheckLogPassed)
+		logger.Info(convCheckLogPrefix + convCheckLogPassed)
 		return
 	}
-	logger.Info(constant.ConvCheckLogPrefix+constant.ConvCheckLogSummary,
+	logger.Info(convCheckLogPrefix+convCheckLogSummary,
 		zap.Int("errors", r.ErrorCount()),
 		zap.Int("warnings", r.WarningCount()),
 	)

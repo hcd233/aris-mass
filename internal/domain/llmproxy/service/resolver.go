@@ -102,14 +102,9 @@ func (r *endpointResolver) ResolveCandidatesWithAffinity(ctx context.Context, us
 //
 //  6. 无候选返回 ErrDataNotExists
 //
-//     @param ctx context.Context
-//     @param userID uint 请求用户（多租户隔离）
-//     @param alias vo.EndpointAlias 模型别名
-//     @param matcher func(*aggregate.Endpoint) bool 端点能力过滤（如协议支持），nil 不筛选
-//     @return []Candidate 有序候选（首选在前）
-//     @return error
-//     @author centonhuang
-//     @update 2026-10-09 10:00:00
+//     - userID：请求用户（多租户隔离）
+//     - alias：模型别名
+//     - 返回 []Candidate：有序候选（首选在前）
 func (r *endpointResolver) ResolveCandidates(ctx context.Context, userID uint, alias vo.EndpointAlias, matcher func(*aggregate.Endpoint) bool) ([]Candidate, error) {
 	if alias.IsEmpty() {
 		return nil, ierr.New(ierr.ErrValidation, "endpoint alias is empty")

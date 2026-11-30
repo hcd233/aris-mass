@@ -7,9 +7,6 @@ import (
 )
 
 // TestIsSafeInstallHost_Allow 验证合法 host（域名、端口、IPv6、带端口域名）全部通过。
-//
-//	@author centonhuang
-//	@update 2026-08-06 10:00:00
 func TestIsSafeInstallHost_Allow(t *testing.T) {
 	t.Parallel()
 	cases := []string{
@@ -34,9 +31,6 @@ func TestIsSafeInstallHost_Allow(t *testing.T) {
 // TestIsSafeInstallHost_Reject 验证含 shell 元字符 / 空白 / 空串的 host 全部拒绝。
 //
 // 覆盖单引号、双引号、反引号、$()、分号、管道、换行等 shell 注入向量。
-//
-//	@author centonhuang
-//	@update 2026-08-06 10:00:00
 func TestIsSafeInstallHost_Reject(t *testing.T) {
 	t.Parallel()
 	cases := []string{
@@ -66,9 +60,6 @@ func TestIsSafeInstallHost_Reject(t *testing.T) {
 //
 // 覆盖：空 scheme 回退 http、域名+端口、IPv4 字面量（安装层不拒绝回环——
 // 注入层面无风险，回环可达性属于 SSRF 范畴）、host 大小写原样保留（url.Parse 不归一化 host）。
-//
-//	@author centonhuang
-//	@update 2026-09-26 10:00:00
 func TestSafeInstallOrigin_Allow(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -102,9 +93,6 @@ func TestSafeInstallOrigin_Allow(t *testing.T) {
 // 覆盖：X-Forwarded-Proto 携带整段 URL/引号/分号/反引号/$()/路径（攻击载荷落进 Path）、
 // Host 头带 / ' ; 空格 换行 反引号 $()、畸形方括号 host、IPv6 字面量（按语义拒绝，
 // 见 util.SafeInstallOrigin 注释）、非法 scheme（含严格模式下的大写 HTTPS）。
-//
-//	@author centonhuang
-//	@update 2026-09-26 10:00:00
 func TestSafeInstallOrigin_Reject(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

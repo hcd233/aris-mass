@@ -11,9 +11,6 @@ import (
 // APIKeyRepository API Key 仓储接口
 //
 // 具体实现由 infrastructure/repository 提供；领域层通过接口倒置 GORM 依赖。
-//
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 type APIKeyRepository interface {
 	// Save 新建或更新聚合根（首次 Save 后回填 ID）
 	Save(ctx context.Context, key *aggregate.ProxyAPIKey) error

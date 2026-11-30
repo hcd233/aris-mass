@@ -14,19 +14,11 @@ import (
 //
 // 用两类 ZSET：实例注册表（心跳）+ 每实例快照时序（score=unix秒）。
 // 实现 metrics.SnapshotStore 的写入能力，并提供聚合查询所需的读取能力。
-//
-//	@author centonhuang
-//	@update 2026-06-25 10:00:00
 type RuntimeMetricsCache struct {
 	client *redis.Client
 }
 
 // NewRuntimeMetricsCache 创建运行时指标缓存
-//
-//	@param client *redis.Client
-//	@return *RuntimeMetricsCache
-//	@author centonhuang
-//	@update 2026-06-25 10:00:00
 func NewRuntimeMetricsCache(client *redis.Client) *RuntimeMetricsCache {
 	return &RuntimeMetricsCache{client: client}
 }
@@ -37,14 +29,9 @@ func runtimeMetricsDataKey(instanceID string) string {
 
 // WriteSnapshot 写入一份快照并滚动裁剪过期数据（实现 metrics.SnapshotStore）。
 //
-//	@receiver c *RuntimeMetricsCache
-//	@param instanceID string
-//	@param score int64 快照 unix 秒
-//	@param payload []byte 快照 JSON
-//	@param retentionCutoff int64 保留窗口下界 unix 秒（早于此的快照/死实例被清理）
-//	@return error
-//	@author centonhuang
-//	@update 2026-06-25 10:00:00
+//   - score：快照 unix 秒
+//   - payload：快照 JSON
+//   - retentionCutoff：保留窗口下界 unix 秒（早于此的快照/死实例被清理）
 func (c *RuntimeMetricsCache) WriteSnapshot(instanceID string, score int64, payload []byte, retentionCutoff int64) error {
 	ctx := context.Background()
 	dataKey := runtimeMetricsDataKey(instanceID)
@@ -69,14 +56,6 @@ func (c *RuntimeMetricsCache) WriteSnapshot(instanceID string, score int64, payl
 }
 
 // ListInstances 列出 since（unix 秒）之后有过心跳的活跃实例。
-//
-//	@receiver c *RuntimeMetricsCache
-//	@param ctx context.Context
-//	@param sinceUnix int64
-//	@return []string
-//	@return error
-//	@author centonhuang
-//	@update 2026-06-25 10:00:00
 func (c *RuntimeMetricsCache) ListInstances(ctx context.Context, sinceUnix int64) ([]string, error) {
 	return c.client.ZRangeByScore(ctx, constant.RuntimeMetricsInstancesKey, &redis.ZRangeBy{
 		Min: strconv.FormatInt(sinceUnix, constant.DecimalBase),
@@ -85,16 +64,6 @@ func (c *RuntimeMetricsCache) ListInstances(ctx context.Context, sinceUnix int64
 }
 
 // ReadSnapshots 读取单个实例在 [startUnix, endUnix] 窗口内、按时间升序的快照 payload。
-//
-//	@receiver c *RuntimeMetricsCache
-//	@param ctx context.Context
-//	@param instanceID string
-//	@param startUnix int64
-//	@param endUnix int64
-//	@return [][]byte
-//	@return error
-//	@author centonhuang
-//	@update 2026-06-25 10:00:00
 func (c *RuntimeMetricsCache) ReadSnapshots(ctx context.Context, instanceID string, startUnix, endUnix int64) ([][]byte, error) {
 	raw, err := c.client.ZRangeByScore(ctx, runtimeMetricsDataKey(instanceID), &redis.ZRangeBy{
 		Min: strconv.FormatInt(startUnix, constant.DecimalBase),
