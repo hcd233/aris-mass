@@ -10,6 +10,7 @@ import (
 
 	"github.com/samber/lo"
 
+	"github.com/hcd233/aris-mass/internal/client/api"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
@@ -63,7 +64,7 @@ type opencodeCost struct {
 
 // toOpenCodeCost 服务端基础档单价 → OpenCode cost；未计价返回 nil 让字段整体省略，
 // 写零会把未计价模型显现成“真的免费”。
-func toOpenCodeCost(c *TargetCost) *opencodeCost {
+func toOpenCodeCost(c *api.ClientModelCost) *opencodeCost {
 	if c == nil {
 		return nil
 	}
@@ -169,7 +170,7 @@ func (OpenCodeTarget) ConfigPath(home string) string {
 }
 
 // Write merge 本工具 provider 的 models 到既有配置；provider 段只覆盖本工具管理的键
-func (OpenCodeTarget) Write(path, host, apiKey string, models []TargetModel) error {
+func (OpenCodeTarget) Write(path, host, apiKey string, models []api.ClientModel) error {
 	cfg, err := readJSONObject(path)
 	if err != nil {
 		return err
@@ -258,7 +259,7 @@ func (PiTarget) ConfigPath(home string) string {
 }
 
 // Write merge 模型到 providers.<providerID>.models 列表（Pi models.json 顶层为 providers 包裹）
-func (PiTarget) Write(path, host, apiKey string, models []TargetModel) error {
+func (PiTarget) Write(path, host, apiKey string, models []api.ClientModel) error {
 	cfg, err := readJSONObject(path)
 	if err != nil {
 		return err
@@ -308,10 +309,10 @@ func (PiTarget) Write(path, host, apiKey string, models []TargetModel) error {
 // newPiModel 生成 Pi 单模型配置：Pi 的 input 只接受 text/image（pdf/video/audio
 // 写入会让 Pi 拒绝加载整份配置），长度缺失时回落默认值。
 // Pi 要求每个模型都带 cost 元数据，未计价（nil）时回落零值。
-func newPiModel(m TargetModel) piModel {
+func newPiModel(m api.ClientModel) piModel {
 	cost := m.Cost
 	if cost == nil {
-		cost = &TargetCost{}
+		cost = &api.ClientModelCost{}
 	}
 	return piModel{
 		ThinkingLevelMap: toPiThinkingLevelMap(m.ReasoningEfforts),

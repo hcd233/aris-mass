@@ -51,13 +51,14 @@ type clientModelsList struct {
 
 // ClientModel 服务端返回的启用模型条目
 type ClientModel struct {
-	Alias            string           `json:"alias"`
-	UpstreamModel    string           `json:"upstreamModel"`
-	ContextLength    int              `json:"contextLength"`
-	MaxOutputTokens  int              `json:"maxOutputTokens"`
-	Capabilities     []string         `json:"capabilities"`
-	ReasoningEfforts []string         `json:"reasoningEfforts"`
-	Cost             *ClientModelCost `json:"cost"`
+	Alias            string   `json:"alias"`
+	UpstreamModel    string   `json:"upstreamModel"`
+	ContextLength    int      `json:"contextLength"`
+	MaxOutputTokens  int      `json:"maxOutputTokens"`
+	Capabilities     []string `json:"capabilities"`
+	ReasoningEfforts []string `json:"reasoningEfforts"` // 推理强度档位（枚举序）；空表示服务端未配置
+	// Cost 基础档单价；nil 表示未计价，由各写入目标决定省略（OpenCode）还是回落零值（Pi 要求 cost）
+	Cost *ClientModelCost `json:"cost"`
 }
 
 // ClientModelCost 服务端下发的基础档单价（USD/1M tokens）；未计价时该字段整体缺省

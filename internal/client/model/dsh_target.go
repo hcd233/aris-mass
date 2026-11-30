@@ -14,6 +14,7 @@ import (
 	"github.com/samber/lo"
 	"gopkg.in/yaml.v3"
 
+	"github.com/hcd233/aris-mass/internal/client/api"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
@@ -46,7 +47,7 @@ func (DSHTarget) ConfigPath(home string) string {
 }
 
 // Write 把模型写进 llm-pi-ai 条目，并把 API Key 写进凭证文件的 refs 引用
-func (DSHTarget) Write(path, host, apiKey string, models []TargetModel) error {
+func (DSHTarget) Write(path, host, apiKey string, models []api.ClientModel) error {
 	if _, statErr := os.Stat(filepath.Dir(path)); statErr != nil {
 		return ierr.New(ierr.ErrValidation, clientModelExportDSHProfileMissing)
 	}
@@ -166,7 +167,7 @@ func spliceDSHEntry(content, block string) string {
 }
 
 // mergeDSHProvider 只覆盖本工具管理的字段，provider 上其余手改字段原样保留
-func mergeDSHProvider(entry *dshEntry, host string, models []TargetModel) {
+func mergeDSHProvider(entry *dshEntry, host string, models []api.ClientModel) {
 	if entry.Config == nil {
 		entry.Config = map[string]any{}
 	}
@@ -182,7 +183,7 @@ func mergeDSHProvider(entry *dshEntry, host string, models []TargetModel) {
 
 // mergeDSHModels 以服务端列表为准重排模型：同名条目保留手写字段（reasoningEfforts 等），
 // 只刷新服务端下发的规格；name 缺失或仍是上次写下的 alias 时按展示名刷新；未选中的条目被移除。
-func mergeDSHModels(existing any, models []TargetModel) []any {
+func mergeDSHModels(existing any, models []api.ClientModel) []any {
 	previous := map[string]map[string]any{}
 	rawModels, _ := existing.([]any)
 	for _, raw := range rawModels {

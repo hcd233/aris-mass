@@ -88,17 +88,7 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 	}
 	selectedIdx := lo.SliceToMap(selectedAliases, func(alias string) (string, bool) { return alias, true })
 
-	selected := lo.FilterMap(models, func(m api.ClientModel, _ int) (TargetModel, bool) {
-		return TargetModel{
-			Alias:            m.Alias,
-			UpstreamModel:    m.UpstreamModel,
-			ContextLength:    m.ContextLength,
-			MaxOutputTokens:  m.MaxOutputTokens,
-			Capabilities:     m.Capabilities,
-			ReasoningEfforts: m.ReasoningEfforts,
-			Cost:             toTargetCost(m.Cost),
-		}, selectedIdx[m.Alias]
-	})
+	selected := lo.Filter(models, func(m api.ClientModel, _ int) bool { return selectedIdx[m.Alias] })
 	// 回显选中模型（huh 表单结束会清屏，保留交互上下文到终端输出）
 	ui.PrintLines(out, ui.SectionTitle(clientModelExportSelectedTitle))
 	for _, m := range selected {
@@ -140,18 +130,4 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 		clientModelExportBackupHint,
 	))
 	return nil
-}
-
-// toTargetCost 服务端基础档单价 → 写入目标单价；未计价（nil）保持 nil，
-// 由各目标决定是省略成本字段（OpenCode）还是回落零值（Pi 要求 cost 元数据）。
-func toTargetCost(c *api.ClientModelCost) *TargetCost {
-	if c == nil {
-		return nil
-	}
-	return &TargetCost{
-		Input:      c.Input,
-		Output:     c.Output,
-		CacheRead:  c.CacheRead,
-		CacheWrite: c.CacheWrite,
-	}
 }

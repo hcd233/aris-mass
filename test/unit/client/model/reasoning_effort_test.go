@@ -6,13 +6,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hcd233/aris-mass/internal/client/api"
+
 	"github.com/bytedance/sonic"
 
 	"github.com/hcd233/aris-mass/internal/client/model"
 )
 
 // reasoningModels 一个配了档位（含 none）、一个配了档位（不含 none）、一个未配置
-var reasoningModels = []model.TargetModel{
+var reasoningModels = []api.ClientModel{
 	{Alias: "gpt-4o", Capabilities: []string{"text"}, ReasoningEfforts: []string{"none", "low", "medium", "high", "xhigh"}},
 	{Alias: "ds", Capabilities: []string{"text"}, ReasoningEfforts: []string{"low", "high", "max"}},
 	{Alias: "plain", Capabilities: []string{"text"}},
@@ -108,7 +110,7 @@ func TestDSHWrite_ReasoningEfforts(t *testing.T) {
 	patchPath := writeTempFile(t, filepath.Join(home, ".dsh", "profiles", "desktop"), "cordis.patch.yml", dshPatchFixture)
 	writeTempFile(t, filepath.Join(home, ".dsh"), ".credentials.yaml", dshCredentialsFixture)
 
-	models := []model.TargetModel{
+	models := []api.ClientModel{
 		{Alias: "gpt-4o", Capabilities: []string{"text"}, ReasoningEfforts: []string{"none", "low", "high"}},
 		{Alias: "ds", Capabilities: []string{"text"}, ReasoningEfforts: []string{"low", "high", "max"}},
 	}
@@ -126,7 +128,7 @@ func TestDSHWrite_ReasoningEfforts(t *testing.T) {
 	}
 
 	// 再导出一次未配置档位的同名模型：手写（上次写入）的 reasoningEfforts 原样保留
-	if err := (model.DSHTarget{}).Write(patchPath, "https://aris.example.com", "sk-test", []model.TargetModel{{Alias: "ds", Capabilities: []string{"text"}}}); err != nil {
+	if err := (model.DSHTarget{}).Write(patchPath, "https://aris.example.com", "sk-test", []api.ClientModel{{Alias: "ds", Capabilities: []string{"text"}}}); err != nil {
 		t.Fatal(err)
 	}
 	spec := dshModelByID(t, dshProvider(t, dshEntries(t, readFileString(t, patchPath)), "aris"), "ds")

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/hcd233/aris-mass/internal/client/api"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
@@ -25,7 +26,7 @@ func (ClaudeCodeTarget) ConfigPath(home string) string {
 }
 
 // Write merge ANTHROPIC_* env 到 settings.json；context ≥ 1M 的模型 alias 加 [1m] 后缀
-func (ClaudeCodeTarget) Write(path, host, apiKey string, models []TargetModel) error {
+func (ClaudeCodeTarget) Write(path, host, apiKey string, models []api.ClientModel) error {
 	cfg, err := readJSONObject(path)
 	if err != nil {
 		return err
@@ -36,7 +37,7 @@ func (ClaudeCodeTarget) Write(path, host, apiKey string, models []TargetModel) e
 	env[claudeEnvAuthToken] = apiKey
 	// tier 按 context 由大到小依次分配：opus 最大，sonnet 次之，haiku 最小；模型不足时缺的 tier 不写
 	byContext := slices.Clone(models)
-	slices.SortStableFunc(byContext, func(a, b TargetModel) int { return cmp.Compare(b.ContextLength, a.ContextLength) })
+	slices.SortStableFunc(byContext, func(a, b api.ClientModel) int { return cmp.Compare(b.ContextLength, a.ContextLength) })
 	for tier, key := range constant.ClaudeTierEnvKeys {
 		index := slices.Index(constant.ClaudeTierOrder, tier)
 		if index < 0 || index >= len(byContext) {
@@ -126,7 +127,7 @@ func tomlQuote(s string) string {
 }
 
 // Write 清理旧 provider/root 配置后写入新的 root 与 provider TOML 块
-func (CodexTarget) Write(path, host, apiKey string, models []TargetModel) error {
+func (CodexTarget) Write(path, host, apiKey string, models []api.ClientModel) error {
 	original, err := os.ReadFile(path) //nolint:gosec // path is a fixed config path from caller
 	if err != nil && !os.IsNotExist(err) {
 		return ierr.Wrap(ierr.ErrInternal, err, "read config file")

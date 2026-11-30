@@ -5,28 +5,10 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/hcd233/aris-mass/internal/client/api"
 	"github.com/hcd233/aris-mass/internal/client/atomicfile"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
-
-// TargetModel 写入目标的统一模型描述
-type TargetModel struct {
-	Alias            string
-	UpstreamModel    string
-	ContextLength    int
-	MaxOutputTokens  int
-	Capabilities     []string
-	ReasoningEfforts []string    // 支持的推理强度档位（枚举序）；空表示服务端未配置
-	Cost             *TargetCost // 基础档单价（USD/1M tokens）；nil 表示服务端未计价
-}
-
-// TargetCost 模型基础档单价（USD/1M tokens）
-type TargetCost struct {
-	Input      float64
-	Output     float64
-	CacheRead  float64
-	CacheWrite float64
-}
 
 // Target 单个 agent harness 配置写入器
 type Target interface {
@@ -37,7 +19,7 @@ type Target interface {
 	// ConfigPath 默认配置路径（home 注入便于测试）
 	ConfigPath(home string) string
 	// Write 将模型配置写入 path；已存在时先备份 .bak 再原子替换
-	Write(path string, host, apiKey string, models []TargetModel) error
+	Write(path string, host, apiKey string, models []api.ClientModel) error
 }
 
 // Targets 返回全部支持的写入器，顺序即交互展示顺序

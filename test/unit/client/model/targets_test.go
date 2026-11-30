@@ -6,11 +6,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hcd233/aris-mass/internal/client/api"
+
 	"github.com/bytedance/sonic"
 	"github.com/hcd233/aris-mass/internal/client/model"
 )
 
-var fixtureModels = []model.TargetModel{
+var fixtureModels = []api.ClientModel{
 	{Alias: "gpt-4o", UpstreamModel: "gpt-4o-2024", ContextLength: 128000, MaxOutputTokens: 16384, Capabilities: []string{"text", "image"}},
 	{Alias: "sonnet", UpstreamModel: "claude-sonnet", ContextLength: 1000000, MaxOutputTokens: 64000, Capabilities: []string{"text"}},
 }
@@ -236,10 +238,10 @@ func TestTargets_IncludesAllAgents(t *testing.T) {
 func TestPiWrite_FiltersUnsupportedModalitiesAndWritesCost(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "models.json")
-	models := []model.TargetModel{{
+	models := []api.ClientModel{{
 		Alias:        "omni",
 		Capabilities: []string{"text", "image", "pdf", "video", "audio"},
-		Cost:         &model.TargetCost{Input: 1.25, Output: 10, CacheRead: 0.125, CacheWrite: 1.5},
+		Cost:         &api.ClientModelCost{Input: 1.25, Output: 10, CacheRead: 0.125, CacheWrite: 1.5},
 	}, {
 		Alias:        "pdf-only",
 		Capabilities: []string{"text", "pdf"},
@@ -277,9 +279,9 @@ func TestPiWrite_FiltersUnsupportedModalitiesAndWritesCost(t *testing.T) {
 func TestOpenCodeWrite_WritesCostOnlyWhenPriced(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "opencode.json")
-	models := []model.TargetModel{{
+	models := []api.ClientModel{{
 		Alias: "omni",
-		Cost:  &model.TargetCost{Input: 0.5077, Output: 1.0154, CacheRead: 0.0042},
+		Cost:  &api.ClientModelCost{Input: 0.5077, Output: 1.0154, CacheRead: 0.0042},
 	}, {
 		Alias: "unpriced",
 	}}
@@ -317,10 +319,10 @@ func TestPiWrite_RefreshesExportedModelsAndKeepsUserModels(t *testing.T) {
 	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil { //nolint:gosec // test fixture
 		t.Fatal(err)
 	}
-	models := []model.TargetModel{{
+	models := []api.ClientModel{{
 		Alias:         "gpt-4o",
 		ContextLength: 128000,
-		Cost:          &model.TargetCost{Input: 1.25, Output: 10},
+		Cost:          &api.ClientModelCost{Input: 1.25, Output: 10},
 	}}
 	target := model.PiTarget{}
 	if err := target.Write(path, "https://aris.example.com", "sk-test", models); err != nil {
@@ -382,7 +384,7 @@ func TestPiWrite_RefreshesExportedModelsAndKeepsUserModels(t *testing.T) {
 func TestOpenCodeWrite_PDFEnablesAttachment(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "opencode.json")
-	models := []model.TargetModel{
+	models := []api.ClientModel{
 		{Alias: "pdf", Capabilities: []string{"text", "pdf"}},
 		{Alias: "plain", Capabilities: []string{"text"}},
 	}
