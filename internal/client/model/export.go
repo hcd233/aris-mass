@@ -1,4 +1,3 @@
-// Package model 实现 aris model export 交互式导出。
 package model
 
 import (
@@ -42,7 +41,8 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 		return pathErr
 	}
 	store := clientconfig.NewStore(paths)
-	cfg, loadErr := store.Load(ctx) //nolint:errcheck // 读不到按未初始化处理
+	// 读不到或缺字段都按未初始化处理
+	cfg, loadErr := store.Load(ctx)
 	if loadErr != nil || cfg.Host == "" || cfg.APIKey == "" {
 		return ierr.New(ierr.ErrValidation, clientModelExportNeedInitMessage)
 	}
@@ -55,13 +55,13 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 	defer cleanup()
 
 	var models []api.ClientModel
-	fetchErr2 := ui.RunWithSpinner(ttyIn, ttyOut, clientModelExportFetchingMessage, func() error {
+	spinErr := ui.RunWithSpinner(ttyIn, ttyOut, clientModelExportFetchingMessage, func() error {
 		var fetchErr error
 		models, fetchErr = api.New(host, cfg.APIKey, opts.HTTPClient).ListModels(ctx)
 		return fetchErr
 	})
-	if fetchErr2 != nil {
-		return fetchErr2
+	if spinErr != nil {
+		return spinErr
 	}
 	if len(models) == 0 {
 		return ierr.New(ierr.ErrValidation, clientModelExportEmptyModelsMessage)

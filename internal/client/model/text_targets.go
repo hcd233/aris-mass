@@ -2,10 +2,13 @@ package model
 
 import (
 	"os"
+	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/hcd233/aris-mass/internal/common/constant"
+	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
 
 // ─── Claude Code ───
@@ -24,7 +27,7 @@ type ClaudeCodeTarget struct{}
 func (ClaudeCodeTarget) Key() string   { return clientModelTargetClaudeCode }
 func (ClaudeCodeTarget) Label() string { return clientModelLabelClaudeCode }
 func (ClaudeCodeTarget) ConfigPath(home string) string {
-	return filepathJoin(home, clientModelClaudeCodePath)
+	return filepath.Join(home, clientModelClaudeCodePath)
 }
 
 // Write merge ANTHROPIC_* env 到 settings.json；context ≥ 1M 的模型 alias 加 [1m] 后缀
@@ -94,7 +97,7 @@ type CodexTarget struct{}
 func (CodexTarget) Key() string   { return clientModelTargetCodex }
 func (CodexTarget) Label() string { return clientModelLabelCodex }
 func (CodexTarget) ConfigPath(home string) string {
-	return filepathJoin(home, clientModelCodexPath)
+	return filepath.Join(home, clientModelCodexPath)
 }
 
 // tomlTableHeader 匹配任意 TOML 表头（含数组表与注释）
@@ -158,7 +161,7 @@ func tomlQuote(s string) string {
 func (CodexTarget) Write(path, host, apiKey string, models []TargetModel) error {
 	original, err := os.ReadFile(path) //nolint:gosec // path is a fixed config path from caller
 	if err != nil && !os.IsNotExist(err) {
-		return ierrWrapRead(path, err)
+		return ierr.Wrap(ierr.ErrInternal, err, "read config file")
 	}
 
 	model := ""
@@ -177,7 +180,7 @@ func (CodexTarget) Write(path, host, apiKey string, models []TargetModel) error 
 	rootBlock := []string{
 		"model = " + tomlQuote(model),
 		"model_provider = " + tomlQuote(clientModelProviderID),
-		"model_context_window = " + itoa(contextWindow),
+		"model_context_window = " + strconv.Itoa(contextWindow),
 	}
 	providerBlock := []string{
 		`[model_providers.` + tomlQuote(clientModelProviderID) + `]`,
@@ -286,10 +289,10 @@ func cleanCodexConfig(lines []string) codexCleanResult {
 	return result
 }
 
-// codexMemoryModel 从原配置提取首个 root model 值作为 memories 模型缺省
 // tomlRootModelValue 匹配 root 层 model = 行（仅精确键 model）
 var tomlRootModelValue = regexp.MustCompile(`^\s*model\s*=`)
 
+// codexMemoryModel 从原配置提取首个 root model 值作为 memories 模型缺省
 func codexMemoryModel(lines []string) string {
 	for _, line := range lines {
 		if tomlRootModelValue.MatchString(line) {
@@ -311,4 +314,13 @@ func trimTrailingBlank(lines []string) []string {
 		lines = lines[:len(lines)-1]
 	}
 	return lines
+}
+
+// splitLines 按行拆分（容忍 \r\n）
+func splitLines(s string) []string {
+	s = strings.ReplaceAll(s, clientModelCRLF, clientModelLF)
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, "\n")
 }
