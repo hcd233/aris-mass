@@ -11,6 +11,7 @@ import {
 } from "react";
 import { AUTH_EXPIRED_EVENT, api } from "./api-client";
 import { normalizeDemoModules } from "./demo-modules";
+import { clearTokens, getAccessToken, getRefreshToken, saveTokens } from "./token-store";
 import type { DemoModule, DetailedUser, OAuth2Provider } from "./types";
 
 interface AuthContextValue {
@@ -30,14 +31,9 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function readStorage(key: string): string | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem(key);
-}
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<DetailedUser | null>(null);
-  const [accessToken, setAccessToken] = useState<string | null>(() => readStorage("access_token"));
+  const [accessToken, setAccessToken] = useState<string | null>(getAccessToken);
   const [isLoading, setIsLoading] = useState(true);
   const [demoModules, setDemoModules] = useState<DemoModule[] | null>(null);
   const initRan = useRef(false);
@@ -71,8 +67,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (initRan.current) return;
     initRan.current = true;
 
-    const storedAccess = readStorage("access_token");
-    const storedRefresh = readStorage("refresh_token");
+    const storedAccess = getAccessToken();
+    const storedRefresh = getRefreshToken();
 
     if (storedAccess) {
       fetchUser().finally(() => setIsLoading(false));
@@ -83,18 +79,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (rsp.error) {
             throw new Error(rsp.error.message);
           }
+          saveTokens({ accessToken: rsp.accessToken, refreshToken: rsp.refreshToken });
           if (rsp.accessToken) {
-            localStorage.setItem("access_token", rsp.accessToken);
             setAccessToken(rsp.accessToken);
-          }
-          if (rsp.refreshToken) {
-            localStorage.setItem("refresh_token", rsp.refreshToken);
           }
           return fetchUser();
         })
         .catch(() => {
-          localStorage.removeItem("access_token");
-          localStorage.removeItem("refresh_token");
+          clearTokens();
           setAccessToken(null);
           setUser(null);
         })
@@ -122,8 +114,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const handleCallback = useCallback(
     async (newAccessToken: string, newRefreshToken: string) => {
-      localStorage.setItem("access_token", newAccessToken);
-      localStorage.setItem("refresh_token", newRefreshToken);
+      saveTokens({ accessToken: newAccessToken, refreshToken: newRefreshToken });
       setAccessToken(newAccessToken);
       await fetchUser();
     },
@@ -131,8 +122,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(() => {
-    localStorage.removeItem("access_token");
-    localStorage.removeItem("refresh_token");
+    clearTokens();
     setAccessToken(null);
     setUser(null);
     setDemoModules(null);

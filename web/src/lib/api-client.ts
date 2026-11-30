@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 import { detectBrowserLocale, translate } from "@/lib/i18n";
 import { LOGIN_PATH, withBasePath } from "@/lib/routes";
+import { clearTokens, getAccessToken, getRefreshToken, saveTokens } from "@/lib/token-store";
 import type {
   AddDemoSessionsReqBody,
   AuditOptionListReq,
@@ -147,11 +148,9 @@ class ApiClient {
       "Content-Type": "application/json",
       "Accept-Language": detectBrowserLocale(),
     };
-    if (typeof window !== "undefined") {
-      const token = localStorage.getItem("access_token");
-      if (token) {
-        headers["Authorization"] = `Bearer ${token}`;
-      }
+    const token = getAccessToken();
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
     }
     return headers;
   }
@@ -160,7 +159,7 @@ class ApiClient {
     if (this.refreshing) return this.refreshing;
 
     this.refreshing = (async () => {
-      const refreshToken = localStorage.getItem("refresh_token");
+      const refreshToken = getRefreshToken();
       if (!refreshToken) return false;
 
       try {
@@ -180,14 +179,14 @@ class ApiClient {
         const accessToken =
           data && typeof data === "object" ? (data as { accessToken?: unknown }).accessToken : null;
         if (typeof accessToken === "string" && accessToken) {
-          localStorage.setItem("access_token", accessToken);
           const refreshToken =
             data && typeof data === "object"
               ? (data as { refreshToken?: unknown }).refreshToken
               : null;
-          if (typeof refreshToken === "string" && refreshToken) {
-            localStorage.setItem("refresh_token", refreshToken);
-          }
+          saveTokens({
+            accessToken,
+            refreshToken: typeof refreshToken === "string" ? refreshToken : null,
+          });
           return true;
         }
         return false;
@@ -234,11 +233,7 @@ class ApiClient {
   }
 
   private clearAuthAndPromptLogin(): void {
-    const hadCredentials =
-      localStorage.getItem("access_token") !== null ||
-      localStorage.getItem("refresh_token") !== null;
-    localStorage.removeItem("access_token");
-    localStorage.removeItem("refresh_token");
+    const hadCredentials = clearTokens();
     window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
     // 并发 401 会各自走到这里：凭据已经清理过就不再重复弹 toast
     if (!hadCredentials) return;
