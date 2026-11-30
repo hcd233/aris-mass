@@ -87,7 +87,7 @@ func RunInit(ctx context.Context, opts InitOptions) error {
 	}
 
 	printStep(out, 3, arisClientInitTitleSave)
-	if err := ui.RunWithSpinner(ttyIn, ttyOut, arisClientInitSavingConfig, func() error {
+	if err := ui.RunWithSpinner(ctx, ttyIn, ttyOut, arisClientInitSavingConfig, func(ctx context.Context) error {
 		return store.Save(ctx, clientconfig.Config{Host: host, APIKey: apiKey})
 	}); err != nil {
 		return err
@@ -138,7 +138,7 @@ func checkHealthWithRetry(ctx context.Context, client *api.Client, ttyIn io.Read
 	// 有上限：client/host 在循环外定型，无上限时输错地址会永远重试同一个值
 	for attempt := range arisClientInitMaxRetries {
 		var latency time.Duration
-		err := ui.RunWithSpinner(ttyIn, ttyOut, fmt.Sprintf(arisClientInitConnectingFormat, host), func() error {
+		err := ui.RunWithSpinner(ctx, ttyIn, ttyOut, fmt.Sprintf(arisClientInitConnectingFormat, host), func(ctx context.Context) error {
 			var checkErr error
 			latency, checkErr = client.CheckHealth(ctx)
 			return checkErr
@@ -166,7 +166,7 @@ func checkHealthWithRetry(ctx context.Context, client *api.Client, ttyIn io.Read
 func checkAPIKeyWithRetry(ctx context.Context, client *api.Client, ttyIn io.Reader, ttyOut, out io.Writer) error {
 	// 与健康检查同理：key 在循环外定型，必须有重试上限并提示改用 env/重新 init
 	for attempt := range arisClientInitMaxRetries {
-		err := ui.RunWithSpinner(ttyIn, ttyOut, arisClientInitValidatingKey, func() error {
+		err := ui.RunWithSpinner(ctx, ttyIn, ttyOut, arisClientInitValidatingKey, func(ctx context.Context) error {
 			return client.CheckAPIKey(ctx)
 		})
 		if err == nil {

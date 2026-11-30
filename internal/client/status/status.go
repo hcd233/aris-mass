@@ -38,13 +38,12 @@ func RunStatus(ctx context.Context, opts StatusOptions) error {
 		in = os.Stdin
 	}
 
-	collect := func() *Report { return Collect(ctx, paths, opts.HTTPClient) }
 	if opts.JSON {
-		return RenderJSON(out, collect())
+		return RenderJSON(out, Collect(ctx, paths, opts.HTTPClient))
 	}
 	var report *Report
-	if err := ui.RunWithSpinner(in, out, clientUIStatusChecking, func() error {
-		report = collect()
+	if err := ui.RunWithSpinner(ctx, in, out, clientUIStatusChecking, func(ctx context.Context) error {
+		report = Collect(ctx, paths, opts.HTTPClient)
 		return nil
 	}); err != nil {
 		return err

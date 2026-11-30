@@ -85,7 +85,7 @@ func Run(ctx context.Context, opts Options) error {
 
 	var binary []byte
 	title := fmt.Sprintf(arisClientUpdateDownloadingFormat, latest)
-	err = ui.RunWithSpinner(in, out, title, func() error {
+	err = ui.RunWithSpinner(ctx, in, out, title, func(ctx context.Context) error {
 		archive, downloadErr := downloadAsset(ctx, base, hc)
 		if downloadErr != nil {
 			return downloadErr

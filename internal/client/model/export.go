@@ -54,7 +54,7 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 	defer cleanup()
 
 	var models []api.ClientModel
-	spinErr := ui.RunWithSpinner(ttyIn, ttyOut, clientModelExportFetchingMessage, func() error {
+	spinErr := ui.RunWithSpinner(ctx, ttyIn, ttyOut, clientModelExportFetchingMessage, func(ctx context.Context) error {
 		var fetchErr error
 		models, fetchErr = api.New(host, cfg.APIKey, opts.HTTPClient).ListModels(ctx)
 		return fetchErr
@@ -117,7 +117,7 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 	path := target.ConfigPath(home)
 	// 回显目标选择（huh 表单结束会清屏，保留交互上下文到终端输出）
 	ui.PrintLines(out, ui.CheckRowOK(fmt.Sprintf(clientModelExportTargetResultFormat, target.Label()), ""))
-	writeErr := ui.RunWithSpinner(ttyIn, ttyOut, fmt.Sprintf(clientModelExportWritingFormat, target.Label()), func() error {
+	writeErr := ui.RunWithSpinner(ctx, ttyIn, ttyOut, fmt.Sprintf(clientModelExportWritingFormat, target.Label()), func(context.Context) error {
 		return target.Write(path, host, cfg.APIKey, selected)
 	})
 	if writeErr != nil {
