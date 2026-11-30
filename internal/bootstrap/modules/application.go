@@ -5,27 +5,21 @@ import (
 	"fmt"
 
 	harnesscommand "github.com/hcd233/aris-mass/internal/application/agentharness/command"
-	harnessport "github.com/hcd233/aris-mass/internal/application/agentharness/port"
 	harnessquery "github.com/hcd233/aris-mass/internal/application/agentharness/query"
 	apikeycommand "github.com/hcd233/aris-mass/internal/application/apikey/command"
-	apikeyport "github.com/hcd233/aris-mass/internal/application/apikey/port"
 	apikeyquery "github.com/hcd233/aris-mass/internal/application/apikey/query"
 	auditport "github.com/hcd233/aris-mass/internal/application/audit/port"
 	auditquery "github.com/hcd233/aris-mass/internal/application/audit/query"
-	cronauditport "github.com/hcd233/aris-mass/internal/application/cronaudit/port"
 	cronauditquery "github.com/hcd233/aris-mass/internal/application/cronaudit/query"
 	cronmgmtcommand "github.com/hcd233/aris-mass/internal/application/cronmgmt/command"
 	cronmgmtport "github.com/hcd233/aris-mass/internal/application/cronmgmt/port"
 	cronmgmtquery "github.com/hcd233/aris-mass/internal/application/cronmgmt/query"
-	datasetport "github.com/hcd233/aris-mass/internal/application/dataset/port"
 	datasetquery "github.com/hcd233/aris-mass/internal/application/dataset/query"
 	democommand "github.com/hcd233/aris-mass/internal/application/demo/command"
 	demoport "github.com/hcd233/aris-mass/internal/application/demo/port"
 	demoquery "github.com/hcd233/aris-mass/internal/application/demo/query"
-	demoauditport "github.com/hcd233/aris-mass/internal/application/demoaccessaudit/port"
 	demoauditquery "github.com/hcd233/aris-mass/internal/application/demoaccessaudit/query"
 	endpointcommand "github.com/hcd233/aris-mass/internal/application/endpoint/command"
-	endpointport "github.com/hcd233/aris-mass/internal/application/endpoint/port"
 	endpointquery "github.com/hcd233/aris-mass/internal/application/endpoint/query"
 	identitycommand "github.com/hcd233/aris-mass/internal/application/identity/command"
 	identityport "github.com/hcd233/aris-mass/internal/application/identity/port"
@@ -46,19 +40,14 @@ import (
 	triggercommand "github.com/hcd233/aris-mass/internal/application/trigger/command"
 	triggerport "github.com/hcd233/aris-mass/internal/application/trigger/port"
 	triggerquery "github.com/hcd233/aris-mass/internal/application/trigger/query"
-	upstreamport "github.com/hcd233/aris-mass/internal/application/upstream/port"
 	upstreamquery "github.com/hcd233/aris-mass/internal/application/upstream/query"
 	"github.com/hcd233/aris-mass/internal/common/constant"
-	"github.com/hcd233/aris-mass/internal/common/enum"
 	cronpkg "github.com/hcd233/aris-mass/internal/cron"
 	"github.com/hcd233/aris-mass/internal/domain/agentharness"
 	"github.com/hcd233/aris-mass/internal/domain/apikey"
-	apikeyservice "github.com/hcd233/aris-mass/internal/domain/apikey/service"
-	"github.com/hcd233/aris-mass/internal/domain/blob"
 	"github.com/hcd233/aris-mass/internal/domain/identity"
 	identityservice "github.com/hcd233/aris-mass/internal/domain/identity/service"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy"
-	llmproxyservice "github.com/hcd233/aris-mass/internal/domain/llmproxy/service"
 	"github.com/hcd233/aris-mass/internal/domain/modelcall"
 	oauthsvc "github.com/hcd233/aris-mass/internal/domain/oauth2/service"
 	"github.com/hcd233/aris-mass/internal/domain/session"
@@ -74,27 +63,27 @@ import (
 var ApplicationModule = fx.Module(constant.DigNameApplicationModule,
 	fx.Provide(
 		apikeycommand.NewUserExistenceChecker,
-		NewIssueAPIKeyHandler,
-		NewRevokeAPIKeyHandler,
-		NewListAPIKeysHandler,
-		NewCreateEndpointHandler,
-		NewUpdateEndpointHandler,
-		NewDeleteEndpointHandler,
-		NewOAuthAuthorizeHandler,
-		NewOAuthExchangeHandler,
-		NewOAuthReauthHandler,
-		NewGetOAuthQuotaHandler,
-		NewOAuthProbeHandler,
-		NewCreateModelHandler,
-		NewUpdateModelHandler,
-		NewDeleteModelHandler,
+		apikeycommand.NewIssueAPIKeyHandler,
+		apikeycommand.NewRevokeAPIKeyHandler,
+		apikeyquery.NewListAPIKeysHandler,
+		endpointcommand.NewCreateEndpointHandler,
+		endpointcommand.NewUpdateEndpointHandler,
+		endpointcommand.NewDeleteEndpointHandler,
+		endpointcommand.NewOAuthAuthorizeHandler,
+		endpointcommand.NewOAuthExchangeHandler,
+		endpointcommand.NewOAuthReauthHandler,
+		endpointquery.NewGetOAuthQuotaHandler,
+		endpointcommand.NewOAuthProbeHandler,
+		modelcommand.NewCreateModelHandler,
+		modelcommand.NewUpdateModelHandler,
+		modelcommand.NewDeleteModelHandler,
 		NewListModelHandler,
-		NewPrefillSpecHandler,
-		NewListUpstreamHandler,
+		modelquery.NewPrefillSpecHandler,
+		upstreamquery.NewListUpstreamHandler,
 		NewRefreshTokensHandler,
-		NewUpdateProfileHandler,
-		NewGetCurrentUserHandler,
-		NewListUsersHandler,
+		identitycommand.NewUpdateProfileHandler,
+		identityquery.NewGetCurrentUserHandler,
+		identityquery.NewListUsersHandler,
 		NewApproveUserHandler,
 		NewDemoteUserHandler,
 		NewDeleteUserHandler,
@@ -109,36 +98,36 @@ var ApplicationModule = fx.Module(constant.DigNameApplicationModule,
 		democommand.NewRemoveDemoSessionsHandler,
 		NewDemoAccessAuditSubmitter,
 		NewDemoLoginHandler,
-		NewDemoStatusHandler,
-		NewInitiateLoginHandler,
+		democommand.NewDemoStatusHandler,
+		appoauth.NewInitiateLoginHandler,
 		NewHandleCallbackHandler,
 		auditquery.NewListAllAuditLogsHandler,
 		NewListAuditLogsByUserHandler,
 		NewListAuditOptionHandler,
-		NewAuditService,
+		auditquery.NewAuditService,
 		NewDashboardService,
-		NewListCronJobsHandler,
+		cronmgmtquery.NewListCronJobsHandler,
 		NewUpdateCronJobHandler,
 		NewTriggerCronJobHandler,
-		NewListCronCallAuditsHandler,
-		NewListDemoAccessAuditsHandler,
-		NewListDemoAccessAuditOptionsHandler,
-		NewListCronCallAuditOptionsHandler,
-		NewListSessionsByUserHandler,
-		NewListHarnessRulesHandler,
-		NewCreateHarnessRuleHandler,
-		NewUpdateHarnessRuleHandler,
-		NewDeleteHarnessRuleHandler,
-		NewPreviewHarnessHandler,
-		NewGetSessionByUserHandler,
-		NewGetSessionMetaByUserHandler,
-		NewListSessionMessagesHandler,
-		NewGetSessionImageHandler,
-		NewListSessionToolsHandler,
-		NewDeleteSessionHandler,
-		NewScoreSessionHandler,
-		NewDeleteScoreSessionHandler,
-		NewCreateShareHandler,
+		cronauditquery.NewListCronCallAuditsHandler,
+		demoauditquery.NewListDemoAccessAuditsHandler,
+		demoauditquery.NewListDemoAccessAuditOptionsHandler,
+		cronauditquery.NewListCronCallAuditOptionsHandler,
+		sessionquery.NewListSessionsByUserHandler,
+		harnessquery.NewListHarnessRulesHandler,
+		harnesscommand.NewCreateHarnessRuleHandler,
+		harnesscommand.NewUpdateHarnessRuleHandler,
+		harnesscommand.NewDeleteHarnessRuleHandler,
+		harnessquery.NewPreviewHarnessHandler,
+		sessionquery.NewGetSessionByUserHandler,
+		sessionquery.NewGetSessionMetaByUserHandler,
+		sessionquery.NewListSessionMessagesHandler,
+		sessionquery.NewGetSessionImageHandler,
+		sessionquery.NewListSessionToolsHandler,
+		sessioncommand.NewDeleteSessionHandler,
+		sessioncommand.NewScoreSessionHandler,
+		sessioncommand.NewDeleteScoreSessionHandler,
+		sessioncommand.NewCreateShareHandler,
 		NewSessionOptionHandler,
 		usecase.NewListOpenAIModels,
 		usecase.NewListAnthropicModels,
@@ -149,17 +138,17 @@ var ApplicationModule = fx.Module(constant.DigNameApplicationModule,
 		usecase.NewCountTokens,
 		usecase.NewOpenAIUseCase,
 		usecase.NewAnthropicUseCase,
-		NewTriggerService,
+		triggerapp.NewTriggerService,
 		NewTriggerChecker,
 		NewTriggerHitRecorder,
 		NewCreateTriggerHandler,
 		NewUpdateTriggerHandler,
 		NewDeleteTriggerHandler,
-		NewListTriggerHandler,
+		triggerquery.NewListTriggerHandler,
 		NewRuntimeMetricsHandler,
-		NewPreviewDatasetHandler,
-		NewExportDatasetHandler,
-		NewPreviewFormatDatasetHandler,
+		datasetquery.NewPreviewDatasetHandler,
+		datasetquery.NewExportDatasetHandler,
+		datasetquery.NewPreviewFormatDatasetHandler,
 	),
 )
 
@@ -195,89 +184,8 @@ func NewHandleCallbackHandler(params handleCallbackParams) oauthport.HandleCallb
 	)
 }
 
-func NewInitiateLoginHandler(platforms map[string]oauthsvc.Platform, stateManager oauthsvc.StateManager) oauthport.InitiateLoginHandler {
-	return appoauth.NewInitiateLoginHandler(platforms, stateManager)
-}
-
-func NewIssueAPIKeyHandler(repo apikey.APIKeyRepository, generator apikeyservice.APIKeyGenerator, userExistsCh apikeycommand.UserExistenceChecker) apikeyport.IssueAPIKeyHandler {
-	return apikeycommand.NewIssueAPIKeyHandler(repo, generator, userExistsCh)
-}
-
-func NewRevokeAPIKeyHandler(repo apikey.APIKeyRepository) apikeyport.RevokeAPIKeyHandler {
-	return apikeycommand.NewRevokeAPIKeyHandler(repo)
-}
-
-func NewListAPIKeysHandler(repo apikey.APIKeyRepository, userRepo identity.UserRepository) apikeyport.ListAPIKeysHandler {
-	return apikeyquery.NewListAPIKeysHandler(repo, userRepo)
-}
-
-func NewCreateEndpointHandler(repo llmproxy.EndpointRepository) endpointport.CreateEndpointHandler {
-	return endpointcommand.NewCreateEndpointHandler(repo)
-}
-
-func NewUpdateEndpointHandler(repo llmproxy.EndpointRepository) endpointport.UpdateEndpointHandler {
-	return endpointcommand.NewUpdateEndpointHandler(repo)
-}
-
-func NewDeleteEndpointHandler(endpointRepo llmproxy.EndpointRepository) endpointport.DeleteEndpointHandler {
-	return endpointcommand.NewDeleteEndpointHandler(endpointRepo)
-}
-
-func NewOAuthAuthorizeHandler(flowStore llmproxyservice.OAuthFlowStore, clients map[enum.OAuthProvider]llmproxyservice.OAuthProviderClient) endpointport.AuthorizeOAuthHandler {
-	return endpointcommand.NewOAuthAuthorizeHandler(flowStore, clients)
-}
-
-func NewOAuthExchangeHandler(flowStore llmproxyservice.OAuthFlowStore, clients map[enum.OAuthProvider]llmproxyservice.OAuthProviderClient, repo llmproxy.OAuthEndpointRepository) endpointport.ExchangeOAuthHandler {
-	return endpointcommand.NewOAuthExchangeHandler(flowStore, clients, repo)
-}
-
-func NewOAuthReauthHandler(flowStore llmproxyservice.OAuthFlowStore, clients map[enum.OAuthProvider]llmproxyservice.OAuthProviderClient, endpointRepo llmproxy.EndpointRepository, credRepo llmproxy.OAuthCredentialRepository, accessCache llmproxyservice.OAuthAccessCache) endpointport.ReauthOAuthHandler {
-	return endpointcommand.NewOAuthReauthHandler(flowStore, clients, endpointRepo, credRepo, accessCache)
-}
-
-func NewGetOAuthQuotaHandler(endpointRepo llmproxy.EndpointRepository, credRepo llmproxy.OAuthCredentialRepository) endpointport.GetOAuthQuotaHandler {
-	return endpointquery.NewGetOAuthQuotaHandler(endpointRepo, credRepo)
-}
-
-func NewOAuthProbeHandler(endpointRepo llmproxy.EndpointRepository, credRepo llmproxy.OAuthCredentialRepository, tokens llmproxyservice.OAuthTokenProvider, clients map[enum.OAuthProvider]llmproxyservice.OAuthProviderClient) endpointport.ProbeOAuthQuotaHandler {
-	return endpointcommand.NewOAuthProbeHandler(endpointRepo, credRepo, tokens, clients)
-}
-
-func NewCreateModelHandler(endpointRepo llmproxy.EndpointRepository, modelRepo llmproxy.ModelRepository) modelport.CreateModelHandler {
-	return modelcommand.NewCreateModelHandler(endpointRepo, modelRepo)
-}
-
-func NewUpdateModelHandler(endpointRepo llmproxy.EndpointRepository, repo llmproxy.ModelRepository) modelport.UpdateModelHandler {
-	return modelcommand.NewUpdateModelHandler(endpointRepo, repo)
-}
-
-func NewDeleteModelHandler(repo llmproxy.ModelRepository, endpointRepo llmproxy.EndpointRepository) modelport.DeleteModelHandler {
-	return modelcommand.NewDeleteModelHandler(repo, endpointRepo)
-}
-
 func NewListModelHandler(endpointRepo llmproxy.EndpointRepository, modelRepo llmproxy.ModelRepository, userRepo identity.UserRepository) modelport.ListModelHandler {
 	return modelquery.NewListModelHandler(modelRepo, endpointRepo, userRepo)
-}
-
-// NewPrefillSpecHandler 构造模型规格导入查询处理器
-func NewPrefillSpecHandler(provider modelport.ModelSpecProvider) modelport.PrefillSpecHandler {
-	return modelquery.NewPrefillSpecHandler(provider)
-}
-
-func NewListUpstreamHandler(endpointRepo llmproxy.EndpointRepository, modelRepo llmproxy.ModelRepository, userRepo identity.UserRepository, credRepo llmproxy.OAuthCredentialRepository) upstreamport.ListUpstreamHandler {
-	return upstreamquery.NewListUpstreamHandler(endpointRepo, modelRepo, userRepo, credRepo)
-}
-
-func NewUpdateProfileHandler(repo identity.UserRepository) identityport.UpdateProfileHandler {
-	return identitycommand.NewUpdateProfileHandler(repo)
-}
-
-func NewGetCurrentUserHandler(repo identity.UserRepository) identityport.GetCurrentUserHandler {
-	return identityquery.NewGetCurrentUserHandler(repo)
-}
-
-func NewListUsersHandler(repo identity.UserRepository) identityport.ListUsersHandler {
-	return identityquery.NewListUsersHandler(repo)
 }
 
 func NewApproveUserHandler(repo identity.UserRepository, cache *redis.Client) identityport.ApproveUserHandler {
@@ -330,10 +238,6 @@ func NewDemoAccessAuditSubmitter(pm *pool.PoolManager) demoport.DemoSubmitter {
 	return pm
 }
 
-func NewDemoStatusHandler(configRepo demoport.DemoConfigRepository, userRepo identity.UserRepository) demoport.DemoStatusHandler {
-	return democommand.NewDemoStatusHandler(configRepo, userRepo)
-}
-
 // invalidateJWTUserCache 构造删除 Redis jwt:user:{id} 缓存的回调
 //
 // 用户删除/权限变更后调用，使 JwtMiddleware 的用户缓存立即失效（TTL 内不再以旧状态放行）。
@@ -358,87 +262,13 @@ func NewListAuditOptionHandler(repo modelcall.AuditRepository, apiKeyRepo apikey
 	return auditquery.NewListAuditOptionHandler(repo, apiKeyRepo)
 }
 
-// NewModelCostHandler 构造模型成本排行处理器（admin/demo 全量视角）
-// NewAuditService 构造审计列表/选项的权限派发服务
-func NewAuditService(
-	listAll auditquery.ListAllAuditLogsHandler,
-	listByUser auditquery.ListAuditLogsByUserHandler,
-	listAuditOption auditquery.ListAuditOptionHandler,
-) auditport.AuditService {
-	return auditquery.NewAuditService(listAll, listByUser, listAuditOption)
-}
-
 // NewDashboardService 构造 dashboard 查询服务（审计仓储提供 Key 归属，规则仓储提供 harness 指纹）
 func NewDashboardService(repo modelcall.DashboardRepository, apiKeyRepo apikey.APIKeyRepository, auditRepo modelcall.AuditRepository, rules agentharness.RuleRepository) auditport.DashboardService {
 	return auditquery.NewDashboardService(repo, apiKeyRepo, auditRepo, rules)
 }
 
-func NewListHarnessRulesHandler(rules agentharness.RuleRepository) harnessport.ListHarnessRulesHandler {
-	return harnessquery.NewListHarnessRulesHandler(rules)
-}
-
-func NewCreateHarnessRuleHandler(rules agentharness.RuleRepository) harnessport.CreateHarnessRuleHandler {
-	return harnesscommand.NewCreateHarnessRuleHandler(rules)
-}
-
-func NewUpdateHarnessRuleHandler(rules agentharness.RuleRepository) harnessport.UpdateHarnessRuleHandler {
-	return harnesscommand.NewUpdateHarnessRuleHandler(rules)
-}
-
-func NewDeleteHarnessRuleHandler(rules agentharness.RuleRepository) harnessport.DeleteHarnessRuleHandler {
-	return harnesscommand.NewDeleteHarnessRuleHandler(rules)
-}
-
-func NewPreviewHarnessHandler(rules agentharness.RuleRepository) harnessport.PreviewHarnessHandler {
-	return harnessquery.NewPreviewHarnessHandler(rules)
-}
-
-func NewListSessionsByUserHandler(readRepo session.SessionReadRepository, apiKeyRepo apikey.APIKeyRepository, rules agentharness.RuleRepository) sessionport.ListSessionsByUserHandler {
-	return sessionquery.NewListSessionsByUserHandler(readRepo, apiKeyRepo, rules)
-}
-
-func NewGetSessionByUserHandler(readRepo session.SessionReadRepository, apiKeyRepo apikey.APIKeyRepository, rules agentharness.RuleRepository) sessionport.GetSessionByUserHandler {
-	return sessionquery.NewGetSessionByUserHandler(readRepo, apiKeyRepo, rules)
-}
-
-func NewGetSessionMetaByUserHandler(readRepo session.SessionReadRepository, apiKeyRepo apikey.APIKeyRepository, detailCache sessionport.SessionDetailCache, rules agentharness.RuleRepository) sessionport.GetSessionMetaByUserHandler {
-	return sessionquery.NewGetSessionMetaByUserHandler(readRepo, apiKeyRepo, detailCache, rules)
-}
-
-func NewListSessionMessagesHandler(readRepo session.SessionReadRepository, metaQuery sessionport.GetSessionMetaByUserHandler, detailCache sessionport.SessionDetailCache) sessionport.ListSessionMessagesHandler {
-	return sessionquery.NewListSessionMessagesHandler(readRepo, metaQuery, detailCache)
-}
-
-func NewGetSessionImageHandler(metaQuery sessionport.GetSessionMetaByUserHandler, reader blob.ImageReader) sessionport.GetSessionImageHandler {
-	return sessionquery.NewGetSessionImageHandler(metaQuery, reader)
-}
-
-func NewListSessionToolsHandler(readRepo session.SessionReadRepository, metaQuery sessionport.GetSessionMetaByUserHandler, detailCache sessionport.SessionDetailCache) sessionport.ListSessionToolsHandler {
-	return sessionquery.NewListSessionToolsHandler(readRepo, metaQuery, detailCache)
-}
-
-func NewDeleteSessionHandler(sessionRepo session.SessionRepository, apiKeyRepo apikey.APIKeyRepository) sessionport.DeleteSessionHandler {
-	return sessioncommand.NewDeleteSessionHandler(sessionRepo, apiKeyRepo)
-}
-
-func NewScoreSessionHandler(sessionRepo session.SessionRepository, apiKeyRepo apikey.APIKeyRepository) sessionport.ScoreSessionHandler {
-	return sessioncommand.NewScoreSessionHandler(sessionRepo, apiKeyRepo)
-}
-
-func NewDeleteScoreSessionHandler(sessionRepo session.SessionRepository, apiKeyRepo apikey.APIKeyRepository) sessionport.DeleteScoreSessionHandler {
-	return sessioncommand.NewDeleteScoreSessionHandler(sessionRepo, apiKeyRepo)
-}
-
-func NewCreateShareHandler(getByUser sessionport.GetSessionByUserHandler, shareCache sessionport.ShareCreator) sessionport.CreateShareHandler {
-	return sessioncommand.NewCreateShareHandler(getByUser, shareCache)
-}
-
 func NewSessionOptionHandler(readRepo session.SessionReadRepository, apiKeyRepo apikey.APIKeyRepository, rules agentharness.RuleRepository) sessionport.ListSessionOptionHandler {
 	return sessionquery.NewListSessionOptionHandler(readRepo, apiKeyRepo, rules)
-}
-
-func NewTriggerService(repo triggerdomain.TriggerRepository, hitRecorder triggerport.HitRecorder, cache *redis.Client) *triggerapp.TriggerService {
-	return triggerapp.NewTriggerService(repo, hitRecorder, cache)
 }
 
 func NewTriggerChecker(svc *triggerapp.TriggerService) usecase.TriggerChecker {
@@ -473,28 +303,8 @@ func NewDeleteTriggerHandler(repo triggerdomain.TriggerRepository, svc *triggera
 	)
 }
 
-func NewListTriggerHandler(repo triggerdomain.TriggerRepository) triggerport.ListTriggerHandler {
-	return triggerquery.NewListTriggerHandler(repo)
-}
-
 func NewRuntimeMetricsHandler(runtimeCache *cache.RuntimeMetricsCache) metricsport.RuntimeMetricsService {
 	return metricsquery.NewRuntimeMetricsHandler(runtimeCache)
-}
-
-func NewPreviewDatasetHandler(readRepo session.SessionReadRepository, apiKeyRepo apikey.APIKeyRepository) datasetport.PreviewDatasetHandler {
-	return datasetquery.NewPreviewDatasetHandler(readRepo, apiKeyRepo)
-}
-
-func NewExportDatasetHandler(readRepo session.SessionReadRepository, apiKeyRepo apikey.APIKeyRepository, images blob.ImageReader) datasetport.ExportDatasetHandler {
-	return datasetquery.NewExportDatasetHandler(readRepo, apiKeyRepo, images)
-}
-
-func NewPreviewFormatDatasetHandler(readRepo session.SessionReadRepository, apiKeyRepo apikey.APIKeyRepository) datasetport.PreviewFormatDatasetHandler {
-	return datasetquery.NewPreviewFormatDatasetHandler(readRepo, apiKeyRepo)
-}
-
-func NewListCronJobsHandler(repo cronmgmtport.CronJobRepository) cronmgmtport.ListCronJobsHandler {
-	return cronmgmtquery.NewListCronJobsHandler(repo)
 }
 
 func NewUpdateCronJobHandler(repo cronmgmtport.CronJobRepository, manager *cronpkg.CronManager) cronmgmtport.UpdateCronJobHandler {
@@ -503,20 +313,4 @@ func NewUpdateCronJobHandler(repo cronmgmtport.CronJobRepository, manager *cronp
 
 func NewTriggerCronJobHandler(manager *cronpkg.CronManager) cronmgmtport.TriggerCronJobHandler {
 	return cronmgmtcommand.NewTriggerCronJobHandler(manager)
-}
-
-func NewListCronCallAuditsHandler(repo cronauditport.CronCallAuditRepository) cronauditport.ListCronCallAuditsHandler {
-	return cronauditquery.NewListCronCallAuditsHandler(repo)
-}
-
-func NewListCronCallAuditOptionsHandler(repo cronauditport.CronCallAuditRepository) cronauditport.ListCronCallAuditOptionsHandler {
-	return cronauditquery.NewListCronCallAuditOptionsHandler(repo)
-}
-
-func NewListDemoAccessAuditsHandler(repo demoauditport.DemoAccessAuditRepository) demoauditport.ListDemoAccessAuditsHandler {
-	return demoauditquery.NewListDemoAccessAuditsHandler(repo)
-}
-
-func NewListDemoAccessAuditOptionsHandler(repo demoauditport.DemoAccessAuditRepository) demoauditport.ListDemoAccessAuditOptionsHandler {
-	return demoauditquery.NewListDemoAccessAuditOptionsHandler(repo)
 }

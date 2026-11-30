@@ -17,15 +17,11 @@ import (
 
 var CronModule = fx.Module(constant.DigNameCronModule,
 	fx.Provide(
-		NewThinkExtractRepo,
+		repository.NewThinkExtractRepository,
 		NewCronManager,
 		NewCronEntries,
 	),
 )
-
-func NewThinkExtractRepo(db *gorm.DB) conversation.ThinkExtractRepository {
-	return repository.NewThinkExtractRepository(db)
-}
 
 func NewCronManager(db *gorm.DB, poolManager *pool.PoolManager, cache *redis.Client, thinkRepo conversation.ThinkExtractRepository) *cron.CronManager {
 	m := cron.NewCronManager(cron.CronDeps{

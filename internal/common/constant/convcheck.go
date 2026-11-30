@@ -187,6 +187,12 @@ const (
 	ConvCheckMethodSave   = "Save"
 	ConvCheckFuncInit     = "init"
 
+	ConvCheckModulePath     = "github.com/hcd233/aris-mass"
+	ConvCheckSeparatorDot   = "."
+	ConvCheckSeparatorComma = ","
+	ConvCheckBlankIdent     = "_"
+	ConvCheckSignatureArrow = "->"
+
 	ConvCheckImportInfra            = "github.com/hcd233/aris-mass/internal/infrastructure/"
 	ConvCheckImportInfraCache       = "github.com/hcd233/aris-mass/internal/infrastructure/cache"
 	ConvCheckImportDatabaseModel    = "github.com/hcd233/aris-mass/internal/infrastructure/database/model"

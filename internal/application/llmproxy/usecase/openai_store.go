@@ -208,14 +208,6 @@ func buildResponseRequestUnifiedMessages(ctx context.Context, req *dto.OpenAICre
 	return messages, true
 }
 
-// buildResponseUnifiedTools Response API 请求 tools → UnifiedTool
-//
-// namespace 工具会被铺平为多个子工具（承载 MCP 子工具），与 converter 链路保持一致，
-// 保证 MCP 子工具完整落到 tools 表。
-func buildResponseUnifiedTools(tools []*dto.ResponseTool) []*vo.UnifiedTool {
-	return dto.FromResponseAPITools(tools)
-}
-
 // submitResponseMessageStoreTask Response API 路径统一的消息存储投递
 func submitResponseMessageStoreTask(ctx context.Context, submitter TaskSubmitter, req *dto.OpenAICreateResponseRequest, modelID string, messages []*vo.UnifiedMessage, inputTokens, outputTokens int) {
 	log := logger.WithCtx(ctx)
@@ -225,7 +217,7 @@ func submitResponseMessageStoreTask(ctx context.Context, submitter TaskSubmitter
 		APIKeyID:     util.CtxValueUint(ctx, constant.CtxKeyAPIKeyID),
 		ModelID:      modelID,
 		Messages:     messages,
-		Tools:        buildResponseUnifiedTools(req.Body.Tools),
+		Tools:        dto.FromResponseAPITools(req.Body.Tools),
 		InputTokens:  inputTokens,
 		OutputTokens: outputTokens,
 		Metadata:     req.Body.Metadata,

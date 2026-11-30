@@ -205,6 +205,38 @@
     ]
   },
   {
+    "name": "free function passthrough with identical signature warns",
+    "files": [
+      {
+        "path": "internal/application/demo/ctor.go",
+        "content": "package demo\n\ntype Svc struct{ n int }\n\nfunc NewSvc(n int) *Svc {\n\treturn &Svc{n: n}\n}\n"
+      },
+      {
+        "path": "internal/bootstrap/modules/wire.go",
+        "content": "package modules\n\nimport \"github.com/hcd233/aris-mass/internal/application/demo\"\n\nfunc NewSvc(n int) *demo.Svc {\n\treturn demo.NewSvc(n)\n}\n"
+      }
+    ],
+    "want": [
+      {"rule": "architecture.passthrough", "severity": "warning"}
+    ]
+  },
+  {
+    "name": "free function adapting return type does not warn",
+    "files": [
+      {
+        "path": "internal/application/demo/ctor.go",
+        "content": "package demo\n\ntype Runner interface{ Run() }\n\ntype Svc struct{ n int }\n\nfunc (s *Svc) Run() { s.n++ }\n\nfunc NewSvc(n int) *Svc {\n\treturn &Svc{n: n}\n}\n"
+      },
+      {
+        "path": "internal/bootstrap/modules/wire.go",
+        "content": "package modules\n\nimport \"github.com/hcd233/aris-mass/internal/application/demo\"\n\nfunc NewRunner(n int) demo.Runner {\n\treturn demo.NewSvc(n)\n}\n"
+      }
+    ],
+    "notWant": [
+      {"rule": "architecture.passthrough", "severity": "warning"}
+    ]
+  },
+  {
     "name": "commented out code warns",
     "files": [
       {
