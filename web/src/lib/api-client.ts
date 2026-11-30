@@ -1,5 +1,5 @@
 import { toast } from "sonner";
-import { translate } from "@/lib/i18n";
+import { detectBrowserLocale, translate } from "@/lib/i18n";
 import { LOGIN_PATH, withBasePath } from "@/lib/routes";
 import type {
   AddDemoSessionsReqBody,
@@ -143,15 +143,14 @@ class ApiClient {
   private refreshing: Promise<boolean> | null = null;
 
   private getHeaders(): HeadersInit {
-    const headers: HeadersInit = { "Content-Type": "application/json" };
+    const headers: HeadersInit = {
+      "Content-Type": "application/json",
+      "Accept-Language": detectBrowserLocale(),
+    };
     if (typeof window !== "undefined") {
       const token = localStorage.getItem("access_token");
       if (token) {
         headers["Authorization"] = `Bearer ${token}`;
-      }
-      const locale = localStorage.getItem("locale");
-      if (locale === "zh" || locale === "en") {
-        headers["Accept-Language"] = locale;
       }
     }
     return headers;
@@ -504,9 +503,10 @@ class ApiClient {
    * 同样遵循统一错误契约：body 携带 error 结构即抛错。
    */
   private async publicGet<T>(path: string): Promise<T> {
-    const headers: HeadersInit = { "Content-Type": "application/json" };
-    const locale = typeof window !== "undefined" ? localStorage.getItem("locale") : null;
-    if (locale === "zh" || locale === "en") headers["Accept-Language"] = locale;
+    const headers: HeadersInit = {
+      "Content-Type": "application/json",
+      "Accept-Language": detectBrowserLocale(),
+    };
     const res = await fetch(`${API_BASE}${path}`, { method: "GET", headers });
     const body = await resolveResponse(res);
     return body as T;
