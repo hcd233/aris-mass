@@ -65,20 +65,43 @@ func backupAndWrite(path string, data []byte) error {
 	return atomicfile.Write(path, data, 0o600)
 }
 
-// readJSONFile 读取 JSON 文件到 dst；文件不存在时不报错（dst 保持零值）
-func readJSONFile(path string, dst any) error {
+// readJSONObject 读取 JSON 对象配置；文件不存在、为空或为 null 时返回空对象。
+// 未知字段原样留在 map 里，写回时不丢用户配置。
+func readJSONObject(path string) (map[string]any, error) {
+	obj := map[string]any{}
 	data, err := os.ReadFile(path) //nolint:gosec // path 由调用方传入固定配置路径
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil
+			return obj, nil
 		}
-		return ierr.Wrap(ierr.ErrInternal, err, "read config file")
+		return nil, ierr.Wrap(ierr.ErrInternal, err, "read config file")
 	}
 	if len(data) == 0 {
-		return nil
+		return obj, nil
 	}
-	if err := sonicUnmarshal(data, dst); err != nil {
-		return err
+	if err := sonicUnmarshal(data, &obj); err != nil {
+		return nil, err
 	}
-	return nil
+	if obj == nil {
+		obj = map[string]any{}
+	}
+	return obj, nil
+}
+
+// childMap 返回 parent[key] 下的对象；缺失或类型不符时新建并挂回 parent
+func childMap(parent map[string]any, key string) map[string]any {
+	child, ok := parent[key].(map[string]any)
+	if !ok {
+		child = map[string]any{}
+		parent[key] = child
+	}
+	return child
+}
+
+// positiveOr 服务端未下发（<=0）的长度回落到目标默认值：0 写进目标配置会被拒绝加载
+func positiveOr(value, fallback int) int {
+	if value <= 0 {
+		return fallback
+	}
+	return value
 }

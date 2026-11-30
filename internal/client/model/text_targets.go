@@ -15,14 +15,6 @@ import (
 
 // ─── Claude Code ───
 
-// claudeSettings Claude Code settings.json（env 之外的键经 Raw 保留）
-type claudeSettings struct {
-	Raw map[string]any `json:"-"`
-}
-
-func (c *claudeSettings) UnmarshalJSON(data []byte) error { return sonicUnmarshal(data, &c.Raw) }
-func (c *claudeSettings) MarshalJSON() ([]byte, error)    { return sonicMarshal(c.Raw) }
-
 // ClaudeCodeTarget 写入 ~/.claude/settings.json 的 env 块
 type ClaudeCodeTarget struct{}
 
@@ -34,17 +26,11 @@ func (ClaudeCodeTarget) ConfigPath(home string) string {
 
 // Write merge ANTHROPIC_* env 到 settings.json；context ≥ 1M 的模型 alias 加 [1m] 后缀
 func (ClaudeCodeTarget) Write(path, host, apiKey string, models []TargetModel) error {
-	var cfg claudeSettings
-	if err := readJSONFile(path, &cfg); err != nil {
+	cfg, err := readJSONObject(path)
+	if err != nil {
 		return err
 	}
-	if cfg.Raw == nil {
-		cfg.Raw = map[string]any{}
-	}
-	env, _ := cfg.Raw[clientModelKeyEnv].(map[string]any)
-	if env == nil {
-		env = map[string]any{}
-	}
+	env := childMap(cfg, clientModelKeyEnv)
 	// Claude Code 会在 base URL 后追加 /v1/messages，故用不带 /v1 的 ClaudeCodeBaseURLPrefix
 	env[claudeEnvBaseURL] = host + constant.ClaudeCodeBaseURLPrefix
 	env[claudeEnvAuthToken] = apiKey
@@ -63,9 +49,8 @@ func (ClaudeCodeTarget) Write(path, host, apiKey string, models []TargetModel) e
 		}
 		env[key] = alias
 	}
-	cfg.Raw[clientModelKeyEnv] = env
 
-	data, err := sonicMarshal(&cfg)
+	data, err := sonicMarshal(cfg)
 	if err != nil {
 		return err
 	}
@@ -151,9 +136,7 @@ func (CodexTarget) Write(path, host, apiKey string, models []TargetModel) error 
 	contextWindow := clientModelDefaultContext
 	if len(models) > 0 {
 		model = models[0].Alias
-		if models[0].ContextLength > 0 {
-			contextWindow = models[0].ContextLength
-		}
+		contextWindow = positiveOr(models[0].ContextLength, clientModelDefaultContext)
 	}
 
 	lines := splitLines(string(original))

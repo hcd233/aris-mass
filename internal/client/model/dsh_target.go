@@ -170,14 +170,7 @@ func mergeDSHProvider(entry *dshEntry, host string, models []TargetModel) {
 	if entry.Config == nil {
 		entry.Config = map[string]any{}
 	}
-	providers, _ := entry.Config[clientModelKeyProviders].(map[string]any)
-	if providers == nil {
-		providers = map[string]any{}
-	}
-	provider, _ := providers[clientModelDSHProviderID].(map[string]any)
-	if provider == nil {
-		provider = map[string]any{}
-	}
+	provider := childMap(childMap(entry.Config, clientModelKeyProviders), clientModelDSHProviderID)
 	if _, ok := provider[clientModelKeyDisplayName].(string); !ok {
 		provider[clientModelKeyDisplayName] = clientModelDSHProviderDisplayName
 	}
@@ -185,8 +178,6 @@ func mergeDSHProvider(entry *dshEntry, host string, models []TargetModel) {
 	provider[clientModelKeyAPIKeyEnv] = clientModelDSHCredentialRef
 	provider[clientModelKeyBaseURL] = host + constant.OpenAIProxyPrefix
 	provider[clientModelKeyModels] = mergeDSHModels(provider[clientModelKeyModels], models)
-	providers[clientModelDSHProviderID] = provider
-	entry.Config[clientModelKeyProviders] = providers
 }
 
 // mergeDSHModels 以服务端列表为准重排模型：同名条目保留手写字段（reasoningEfforts 等），
@@ -213,18 +204,9 @@ func mergeDSHModels(existing any, models []TargetModel) []any {
 		if specName, _ := spec[clientModelKeyName].(string); specName == "" || specName == m.Alias {
 			spec[clientModelKeyName] = dshModelDisplayName(m.Alias)
 		}
-		// 长度缺失时回落默认值：0 写进 DSH 会让 provider 拒绝加载整份配置
-		contextLen := m.ContextLength
-		if contextLen <= 0 {
-			contextLen = clientModelDefaultContext
-		}
-		maxTokens := m.MaxOutputTokens
-		if maxTokens <= 0 {
-			maxTokens = clientModelPiDefaultMaxTokens
-		}
-		spec[clientModelKeyContextWindow] = contextLen
-		spec[clientModelKeyMaxTokens] = maxTokens
-		spec[clientModelKeyInput] = dshInputModalities(m.Capabilities)
+		spec[clientModelKeyContextWindow] = positiveOr(m.ContextLength, clientModelDefaultContext)
+		spec[clientModelKeyMaxTokens] = positiveOr(m.MaxOutputTokens, clientModelPiDefaultMaxTokens)
+		spec[clientModelKeyInput] = piInputModalities(m.Capabilities)
 		// 服务端配置了档位才覆盖；未配置时保留手写的 reasoningEfforts
 		if len(m.ReasoningEfforts) > 0 {
 			spec[clientModelKeyReasoningEfforts] = dshReasoningEfforts(m.ReasoningEfforts)
@@ -266,17 +248,6 @@ func dshModelDisplayName(alias string) string {
 		words[i] = upperFirst(word)
 	}
 	return strings.Join(words, clientModelDSHNameWordSep)
-}
-
-// dshInputModalities 与 Pi 同一套 schema：只保留 text/image，其余模态丢弃
-func dshInputModalities(capabilities []string) []string {
-	modalities := lo.Filter(capabilities, func(capability string, _ int) bool {
-		return slices.Contains(constant.ClientModelPiInputModalities, capability)
-	})
-	if len(modalities) == 0 {
-		return []string{enum.InputModalityText}
-	}
-	return modalities
 }
 
 // marshalDSHEntry 按 2 空格缩进序列化单条目（与 DSH profile 既有风格一致）

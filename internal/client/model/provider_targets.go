@@ -85,16 +85,6 @@ type limitSpec struct {
 	Output  int `json:"output"`
 }
 
-// opencodeConfig opencode.json 顶层结构：其余字段经 Raw 透传保留，
-// 本工具只覆盖自己管理的 provider 段（与 Pi 的 piConfig 同款做法）。
-type opencodeConfig struct {
-	Raw map[string]any `json:"-"`
-}
-
-func (c *opencodeConfig) UnmarshalJSON(data []byte) error { return sonicUnmarshal(data, &c.Raw) }
-
-func (c *opencodeConfig) MarshalJSON() ([]byte, error) { return sonicMarshal(c.Raw) }
-
 func defaultCapabilities() []string { return []string{enum.InputModalityText} }
 
 // migrateLegacyProvider 把品牌升级前的 provider 配置迁移到新键：
@@ -180,18 +170,11 @@ func (OpenCodeTarget) ConfigPath(home string) string {
 
 // Write merge 本工具 provider 的 models 到既有配置；provider 段只覆盖本工具管理的键
 func (OpenCodeTarget) Write(path, host, apiKey string, models []TargetModel) error {
-	var cfg opencodeConfig
-	if err := readJSONFile(path, &cfg); err != nil {
+	cfg, err := readJSONObject(path)
+	if err != nil {
 		return err
 	}
-	if cfg.Raw == nil {
-		cfg.Raw = map[string]any{}
-	}
-	providers, _ := cfg.Raw[clientModelKeyProvider].(map[string]any)
-	if providers == nil {
-		providers = map[string]any{}
-		cfg.Raw[clientModelKeyProvider] = providers
-	}
+	providers := childMap(cfg, clientModelKeyProvider)
 	migrateLegacyProvider(providers)
 	provider, _ := providers[clientModelProviderID].(map[string]any)
 	if provider == nil {
@@ -204,43 +187,26 @@ func (OpenCodeTarget) Write(path, host, apiKey string, models []TargetModel) err
 	// name/baseURL/apiKey 由本工具管理，每次导出覆盖：保留旧值会让存量配置永远停在错误地址。
 	// models 保持 merge 语义，保留用户手工添加的模型。
 	provider[clientModelKeyName] = clientModelProviderID
-	options, _ := provider[clientModelKeyOptions].(map[string]any)
-	if options == nil {
-		options = map[string]any{}
-	}
-	headers, _ := options[clientModelKeyHeaders].(map[string]any)
-	if headers == nil {
-		headers = map[string]any{}
-	}
-	headers[constant.HTTPHeaderAuthorization] = clientModelAuthBearer + apiKey
-	options[clientModelKeyHeaders] = headers
+	options := childMap(provider, clientModelKeyOptions)
+	childMap(options, clientModelKeyHeaders)[constant.HTTPHeaderAuthorization] = clientModelAuthBearer + apiKey
 	options[clientModelKeyBaseURL] = host + constant.OpenAIProxyPrefix
-	provider[clientModelKeyOptions] = options
 
-	entries, _ := provider[clientModelKeyModels].(map[string]any)
-	if entries == nil {
-		entries = map[string]any{}
-	}
+	entries := childMap(provider, clientModelKeyModels)
 	for _, m := range models {
 		caps := m.Capabilities
 		if len(caps) == 0 {
 			caps = defaultCapabilities()
 		}
-		contextLen := m.ContextLength
-		if contextLen <= 0 {
-			contextLen = clientModelDefaultContext
-		}
-		outputLen := m.MaxOutputTokens
-		if outputLen <= 0 {
-			outputLen = clientModelOpenCodeDefaultOutput
-		}
 		entry := opencodeModel{
-			Name:        upperFirst(m.Alias),
-			Modalities:  &modalitiesSpec{Input: caps, Output: []string{enum.InputModalityText}},
-			Reasoning:   len(m.ReasoningEfforts) > 0,
-			Variants:    toOpenCodeVariants(m.ReasoningEfforts),
-			Cost:        toOpenCodeCost(m.Cost),
-			Limit:       limitSpec{Context: contextLen, Output: outputLen},
+			Name:       upperFirst(m.Alias),
+			Modalities: &modalitiesSpec{Input: caps, Output: []string{enum.InputModalityText}},
+			Reasoning:  len(m.ReasoningEfforts) > 0,
+			Variants:   toOpenCodeVariants(m.ReasoningEfforts),
+			Cost:       toOpenCodeCost(m.Cost),
+			Limit: limitSpec{
+				Context: positiveOr(m.ContextLength, clientModelDefaultContext),
+				Output:  positiveOr(m.MaxOutputTokens, clientModelOpenCodeDefaultOutput),
+			},
 			Temperature: true,
 			ToolCall:    true,
 		}
@@ -249,10 +215,8 @@ func (OpenCodeTarget) Write(path, host, apiKey string, models []TargetModel) err
 		})
 		entries[m.Alias] = entry
 	}
-	provider[clientModelKeyModels] = entries
-	providers[clientModelProviderID] = provider
 
-	data, err := sonicMarshal(&cfg)
+	data, err := sonicMarshal(cfg)
 	if err != nil {
 		return err
 	}
@@ -284,15 +248,6 @@ type piCost struct {
 	CacheWrite float64 `json:"cacheWrite"`
 }
 
-// piConfig Pi models.json：provider -> models 数组（其余字段经 Raw 透传保留）
-type piConfig struct {
-	Raw map[string]any `json:"-"`
-}
-
-func (c *piConfig) UnmarshalJSON(data []byte) error { return sonicUnmarshal(data, &c.Raw) }
-
-func (c *piConfig) MarshalJSON() ([]byte, error) { return sonicMarshal(c.Raw) }
-
 // PiTarget 写入 ~/.pi/agent/models.json
 type PiTarget struct{}
 
@@ -304,24 +259,13 @@ func (PiTarget) ConfigPath(home string) string {
 
 // Write merge 模型到 providers.<providerID>.models 列表（Pi models.json 顶层为 providers 包裹）
 func (PiTarget) Write(path, host, apiKey string, models []TargetModel) error {
-	var cfg piConfig
-	if err := readJSONFile(path, &cfg); err != nil {
+	cfg, err := readJSONObject(path)
+	if err != nil {
 		return err
 	}
-	if cfg.Raw == nil {
-		cfg.Raw = map[string]any{}
-	}
-	providers, _ := cfg.Raw[clientModelKeyProviders].(map[string]any)
-	if providers == nil {
-		providers = map[string]any{}
-		cfg.Raw[clientModelKeyProviders] = providers
-	}
+	providers := childMap(cfg, clientModelKeyProviders)
 	migrateLegacyProvider(providers)
-	provider, _ := providers[clientModelProviderID].(map[string]any)
-	if provider == nil {
-		provider = map[string]any{clientModelKeyName: clientModelProviderID}
-		providers[clientModelProviderID] = provider
-	}
+	provider := childMap(providers, clientModelProviderID)
 	// name/baseUrl/apiKey 由本工具管理，每次导出覆盖：保留旧值会让存量配置永远停在错误地址。
 	// models 保持 merge 语义：服务端列表内的同名条目整体刷新（否则调价后仍是旧价），
 	// 用户自己添加的模型（不在服务端列表内）原样保留。
@@ -351,7 +295,7 @@ func (PiTarget) Write(path, host, apiKey string, models []TargetModel) error {
 	}
 	provider[clientModelKeyModels] = rawModels
 
-	data, err := sonicMarshal(&cfg)
+	data, err := sonicMarshal(cfg)
 	if err != nil {
 		return err
 	}
@@ -365,20 +309,6 @@ func (PiTarget) Write(path, host, apiKey string, models []TargetModel) error {
 // 写入会让 Pi 拒绝加载整份配置），长度缺失时回落默认值。
 // Pi 要求每个模型都带 cost 元数据，未计价（nil）时回落零值。
 func newPiModel(m TargetModel) piModel {
-	caps := lo.Filter(m.Capabilities, func(c string, _ int) bool {
-		return slices.Contains(constant.ClientModelPiInputModalities, c)
-	})
-	if len(caps) == 0 {
-		caps = defaultCapabilities()
-	}
-	contextLen := m.ContextLength
-	if contextLen <= 0 {
-		contextLen = clientModelDefaultContext
-	}
-	maxTokens := m.MaxOutputTokens
-	if maxTokens <= 0 {
-		maxTokens = clientModelPiDefaultMaxTokens
-	}
 	cost := m.Cost
 	if cost == nil {
 		cost = &TargetCost{}
@@ -388,9 +318,9 @@ func newPiModel(m TargetModel) piModel {
 		ID:               m.Alias,
 		Name:             m.Alias,
 		Reasoning:        true,
-		Input:            caps,
-		ContextWindow:    contextLen,
-		MaxTokens:        maxTokens,
+		Input:            piInputModalities(m.Capabilities),
+		ContextWindow:    positiveOr(m.ContextLength, clientModelDefaultContext),
+		MaxTokens:        positiveOr(m.MaxOutputTokens, clientModelPiDefaultMaxTokens),
 		Cost: piCost{
 			Input:      cost.Input,
 			Output:     cost.Output,
@@ -398,6 +328,18 @@ func newPiModel(m TargetModel) piModel {
 			CacheWrite: cost.CacheWrite,
 		},
 	}
+}
+
+// piInputModalities Pi / DSH 的 input 只接受 text/image：其余模态写入会让目标拒绝加载整份配置，
+// 过滤后为空时回落 text。
+func piInputModalities(capabilities []string) []string {
+	modalities := lo.Filter(capabilities, func(capability string, _ int) bool {
+		return slices.Contains(constant.ClientModelPiInputModalities, capability)
+	})
+	if len(modalities) == 0 {
+		return defaultCapabilities()
+	}
+	return modalities
 }
 
 // toPiThinkingLevelMap 推理强度档位 → Pi thinkingLevelMap：支持的档位同名透传、其余置 null 隐藏；
