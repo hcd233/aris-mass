@@ -29,7 +29,7 @@
 - `src/components/ui/`：shadcn 生成的基础组件，遵循其约定，禁止手改命名/导出方式。
 - `src/components/chat/`、`src/components/session-detail/`、`src/components/share/`：业务组件按页面切分。
 - `src/components/permission-guard.tsx`：基于 `auth-context` 的角色守卫。
-- `src/lib/api-client.ts`：统一 fetch 封装，自动带 `Authorization: Bearer <access_token>` 并处理 401 → `/api/v1/token` 刷新。
+- `src/lib/api-client.ts`：统一 fetch 封装，自动带 `Authorization: Bearer <access_token>` 与 `Accept-Language`（取当前界面语言），未授权时调 `/api/web/v1/token/refresh` 刷新一次后重试。
 - `src/lib/auth-context.tsx`：登录态、`isAdmin/isUser` 判断、`access_token` / `refresh_token` 存储。
 - `src/lib/types.ts`：与后端 huma DTO 对应的 TS 类型；后端 DTO 改动时必须同步。
 - `src/hooks/use-mobile.ts`：响应式断点 hook。
