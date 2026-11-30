@@ -18,9 +18,6 @@ import (
 )
 
 // UserHandler 用户处理器
-//
-//	@author centonhuang
-//	@update 2025-01-04 15:56:20
 type UserHandler interface {
 	HandleGetCurUser(ctx context.Context, req *dto.EmptyReq) (*dto.HTTPResponse[*dto.GetCurUserRsp], error)
 	HandleUpdateUser(ctx context.Context, req *dto.UpdateUserReq) (*dto.HTTPResponse[*dto.EmptyRsp], error)
@@ -33,9 +30,6 @@ type UserHandler interface {
 }
 
 // UserDependencies UserHandler 依赖项（用于依赖注入）
-//
-//	@author centonhuang
-//	@update 2026-04-26 10:00:00
 type UserDependencies struct {
 	GetCurrentUser  port.GetCurrentUserHandler
 	UpdateProfile   port.UpdateProfileHandler
@@ -60,10 +54,7 @@ type userHandler struct {
 
 // NewUserHandler 创建用户处理器
 //
-//	@param deps UserDependencies 依赖项（由调用方注入，避免 handler 直接实例化 infrastructure）
-//	@return UserHandler
-//	@author centonhuang
-//	@update 2026-04-26 10:00:00
+//   - deps：依赖项（由调用方注入，避免 handler 直接实例化 infrastructure）
 func NewUserHandler(deps UserDependencies) UserHandler {
 	return &userHandler{
 		getCurrentUser:  deps.GetCurrentUser,
@@ -78,14 +69,6 @@ func NewUserHandler(deps UserDependencies) UserHandler {
 }
 
 // HandleGetCurUser 获取当前用户信息
-//
-//	@receiver h *userHandler
-//	@param ctx context.Context
-//	@param req *dto.EmptyReq
-//	@return *dto.HTTPResponse[*dto.GetCurUserRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 20:00:00
 func (h *userHandler) HandleGetCurUser(ctx context.Context, _ *dto.EmptyReq) (*dto.HTTPResponse[*dto.GetCurUserRsp], error) {
 	rsp := &dto.GetCurUserRsp{}
 	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
@@ -119,14 +102,6 @@ func (h *userHandler) HandleGetCurUser(ctx context.Context, _ *dto.EmptyReq) (*d
 }
 
 // HandleUpdateUser 更新当前用户资料
-//
-//	@receiver h *userHandler
-//	@param ctx context.Context
-//	@param req *dto.UpdateUserReq
-//	@return *dto.HTTPResponse[*dto.EmptyRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 20:00:00
 func (h *userHandler) HandleUpdateUser(ctx context.Context, req *dto.UpdateUserReq) (*dto.HTTPResponse[*dto.EmptyRsp], error) {
 	rsp := &dto.EmptyRsp{}
 	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
@@ -145,14 +120,6 @@ func (h *userHandler) HandleUpdateUser(ctx context.Context, req *dto.UpdateUserR
 }
 
 // HandleListUsers 用户列表（admin）
-//
-//	@receiver h *userHandler
-//	@param ctx context.Context
-//	@param req *dto.ListUsersReq
-//	@return *dto.HTTPResponse[*dto.ListUsersRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-07 10:00:00
 func (h *userHandler) HandleListUsers(ctx context.Context, req *dto.ListUsersReq) (*dto.HTTPResponse[*dto.ListUsersRsp], error) {
 	rsp := &dto.ListUsersRsp{}
 	views, pageInfo, err := h.listUsers.Handle(ctx, port.ListUsersQuery{
@@ -179,14 +146,6 @@ func (h *userHandler) HandleListUsers(ctx context.Context, req *dto.ListUsersReq
 }
 
 // HandleApproveUser 审核用户：pending → user（admin）
-//
-//	@receiver h *userHandler
-//	@param ctx context.Context
-//	@param req *dto.ApproveUserReq
-//	@return *dto.HTTPResponse[*dto.EmptyRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-07 10:00:00
 func (h *userHandler) HandleApproveUser(ctx context.Context, req *dto.ApproveUserReq) (*dto.HTTPResponse[*dto.EmptyRsp], error) {
 	operatorID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
 	if err := h.approveUser.Handle(ctx, port.ApproveUserCommand{
@@ -200,14 +159,6 @@ func (h *userHandler) HandleApproveUser(ctx context.Context, req *dto.ApproveUse
 }
 
 // HandleDemoteUser 降级用户：user → pending（admin）
-//
-//	@receiver h *userHandler
-//	@param ctx context.Context
-//	@param req *dto.DemoteUserReq
-//	@return *dto.HTTPResponse[*dto.EmptyRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-08 10:00:00
 func (h *userHandler) HandleDemoteUser(ctx context.Context, req *dto.DemoteUserReq) (*dto.HTTPResponse[*dto.EmptyRsp], error) {
 	operatorID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
 	if err := h.demoteUser.Handle(ctx, port.DemoteUserCommand{
@@ -221,14 +172,6 @@ func (h *userHandler) HandleDemoteUser(ctx context.Context, req *dto.DemoteUserR
 }
 
 // HandleDeleteUser 删除用户（admin）
-//
-//	@receiver h *userHandler
-//	@param ctx context.Context
-//	@param req *dto.DeleteUserReq
-//	@return *dto.HTTPResponse[*dto.EmptyRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-08 10:00:00
 func (h *userHandler) HandleDeleteUser(ctx context.Context, req *dto.DeleteUserReq) (*dto.HTTPResponse[*dto.EmptyRsp], error) {
 	operatorID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
 	if err := h.deleteUser.Handle(ctx, port.DeleteUserCommand{
@@ -242,14 +185,6 @@ func (h *userHandler) HandleDeleteUser(ctx context.Context, req *dto.DeleteUserR
 }
 
 // HandleSetDemoUser 设置 Demo 账户：pending/user → demo（admin）
-//
-//	@receiver h *userHandler
-//	@param ctx context.Context
-//	@param req *dto.SetDemoUserReq
-//	@return *dto.HTTPResponse[*dto.EmptyRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-16 10:00:00
 func (h *userHandler) HandleSetDemoUser(ctx context.Context, req *dto.SetDemoUserReq) (*dto.HTTPResponse[*dto.EmptyRsp], error) {
 	operatorID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
 	if err := h.setDemoUser.Handle(ctx, port.SetDemoUserCommand{
@@ -263,14 +198,6 @@ func (h *userHandler) HandleSetDemoUser(ctx context.Context, req *dto.SetDemoUse
 }
 
 // HandleRestoreDemoUser 恢复 Demo 账户：demo → user（admin）
-//
-//	@receiver h *userHandler
-//	@param ctx context.Context
-//	@param req *dto.RestoreDemoUserReq
-//	@return *dto.HTTPResponse[*dto.EmptyRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-16 10:00:00
 func (h *userHandler) HandleRestoreDemoUser(ctx context.Context, req *dto.RestoreDemoUserReq) (*dto.HTTPResponse[*dto.EmptyRsp], error) {
 	operatorID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
 	if err := h.restoreDemoUser.Handle(ctx, port.RestoreDemoUserCommand{

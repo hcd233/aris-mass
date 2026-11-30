@@ -24,14 +24,6 @@ import (
 // CollectImageRefs 收集指定 message 中引用的图片 sha256（去重）
 //
 //	在硬删除 message 的同一事务内调用，供 SchedulePurge 持久化候选。
-//
-//	@param ctx context.Context
-//	@param db *gorm.DB
-//	@param messageIDs []uint
-//	@return []string
-//	@return error
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 func CollectImageRefs(ctx context.Context, db *gorm.DB, messageIDs []uint) ([]string, error) {
 	db = db.WithContext(ctx)
 	var shas []string

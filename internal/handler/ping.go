@@ -20,9 +20,6 @@ import (
 )
 
 // PingHandler 健康检查处理器
-//
-//	author centonhuang
-//	update 2025-01-04 15:52:48
 type PingHandler interface {
 	HandlePing(ctx context.Context, req *dto.EmptyReq) (rsp *dto.HTTPResponse[*dto.PingRsp], err error)
 	HandleReady(ctx context.Context, req *dto.EmptyReq) (rsp *dto.HTTPResponse[*dto.PingRsp], err error)
@@ -34,10 +31,6 @@ type pingHandler struct {
 }
 
 // NewPingHandler 创建健康检查处理器
-//
-//	return PingHandler
-//	author centonhuang
-//	update 2025-01-04 15:52:48
 func NewPingHandler(tracker *inflight.Tracker) PingHandler {
 	return &pingHandler{tracker: tracker}
 }

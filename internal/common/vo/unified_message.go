@@ -11,21 +11,12 @@ import (
 // ==================== Unified Content Types ====================
 
 // UnifiedContent 统一消息内容（替代 any），纯文本时仅使用 Text，多部分内容时使用 Parts
-//
-//	@author centonhuang
-//	@update 2026-04-22 14:10:00
 type UnifiedContent struct {
 	Text  string                `json:"-"`
 	Parts []*UnifiedContentPart `json:"-"`
 }
 
 // UnmarshalJSON 自定义反序列化：兼容旧数据（string / array / object）
-//
-//	@receiver c *UnifiedContent
-//	@param data []byte
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 14:10:00
 func (c *UnifiedContent) UnmarshalJSON(data []byte) error {
 	// 1. 尝试作为字符串
 	var s string
@@ -38,12 +29,6 @@ func (c *UnifiedContent) UnmarshalJSON(data []byte) error {
 }
 
 // MarshalJSON 自定义序列化：Parts 优先，否则输出字符串
-//
-//	@receiver c UnifiedContent
-//	@return []byte
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 14:10:00
 func (c UnifiedContent) MarshalJSON() ([]byte, error) {
 	if len(c.Parts) > 0 {
 		return sonic.Marshal(c.Parts)
@@ -52,12 +37,6 @@ func (c UnifiedContent) MarshalJSON() ([]byte, error) {
 }
 
 // Schema 实现 huma.SchemaProvider：UnifiedContent 是 string|array 联合类型
-//
-//	@receiver UnifiedContent
-//	@param r huma.Registry
-//	@return *huma.Schema
-//	@author centonhuang
-//	@update 2026-04-22 14:10:00
 func (UnifiedContent) Schema(_ huma.Registry) *huma.Schema {
 	return &huma.Schema{OneOf: []*huma.Schema{
 		{Type: enum.JSONSchemaTypeString},
@@ -66,9 +45,6 @@ func (UnifiedContent) Schema(_ huma.Registry) *huma.Schema {
 }
 
 // UnifiedContentPart 统一内容部分
-//
-//	@author centonhuang
-//	@update 2026-04-22 14:10:00
 type UnifiedContentPart struct {
 	Type        string `json:"type"`                   // text/image_url/input_audio/file/refusal
 	Text        string `json:"text,omitempty"`         // type=text 或 type=refusal
@@ -86,9 +62,6 @@ type UnifiedContentPart struct {
 // ==================== Unified Message ====================
 
 // UnifiedMessage 统一消息格式，用于跨 Provider 的消息存储
-//
-//	@author centonhuang
-//	@update 2026-04-22 14:10:00
 type UnifiedMessage struct {
 	Role             enum.Role          `json:"role" doc:"消息角色"`
 	Content          *UnifiedContent    `json:"content,omitempty" doc:"消息内容"`
@@ -100,9 +73,6 @@ type UnifiedMessage struct {
 }
 
 // UnifiedToolCall 统一工具调用
-//
-//	@author centonhuang
-//	@update 2026-04-22 14:10:00
 type UnifiedToolCall struct {
 	ID        string `json:"id,omitempty" doc:"工具调用ID"`
 	Name      string `json:"name" doc:"工具/函数名称"`

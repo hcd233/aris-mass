@@ -34,22 +34,11 @@ type sessionRepository struct {
 }
 
 // NewSessionRepository 构造 SessionRepository
-//
-//	@return session.SessionRepository
-//	@author centonhuang
-//	@update 2026-04-22 19:30:00
 func NewSessionRepository(db *gorm.DB) session.SessionRepository {
 	return &sessionRepository{dao: dao.GetSessionDAO(), db: db}
 }
 
 // Save 持久化 Session 聚合（首次 Save 回填 ID；已有 ID 执行 Update）
-//
-//	@receiver r *sessionRepository
-//	@param ctx context.Context
-//	@param s *aggregate.Session
-//	@return error
-//	@author centonhuang
-//	@update 2026-06-09 17:10:00
 func (r *sessionRepository) Save(ctx context.Context, s *aggregate.Session) error {
 	db := r.db.WithContext(ctx)
 
@@ -95,13 +84,7 @@ func applyScore(record *dbmodel.Session, score vo.SessionScore) {
 
 // FindByID 按 ID 查询 Session 聚合
 //
-//	@receiver r *sessionRepository
-//	@param ctx context.Context
-//	@param id uint
-//	@return *aggregate.Session 未找到返回 nil
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 19:30:00
+//   - 返回 *aggregate.Session：未找到返回 nil
 func (r *sessionRepository) FindByID(ctx context.Context, id uint) (*aggregate.Session, error) {
 	db := r.db.WithContext(ctx)
 	record, err := r.dao.Get(db, &dbmodel.Session{ID: id}, constant.SessionRepoFieldsDetail)
@@ -115,13 +98,6 @@ func (r *sessionRepository) FindByID(ctx context.Context, id uint) (*aggregate.S
 }
 
 // Delete 软删除
-//
-//	@receiver r *sessionRepository
-//	@param ctx context.Context
-//	@param id uint
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 19:30:00
 func (r *sessionRepository) Delete(ctx context.Context, id uint) error {
 	db := r.db.WithContext(ctx)
 	if err := r.dao.Delete(db, &dbmodel.Session{ID: id}); err != nil {
@@ -131,14 +107,6 @@ func (r *sessionRepository) Delete(ctx context.Context, id uint) error {
 }
 
 // UpdateScore 更新会话评分
-//
-//	@receiver r *sessionRepository
-//	@param ctx context.Context
-//	@param id uint
-//	@param score vo.SessionScore
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-26 14:00:00
 func (r *sessionRepository) UpdateScore(ctx context.Context, id uint, score vo.SessionScore) error {
 	db := r.db.WithContext(ctx)
 	updates := map[string]any{
@@ -182,11 +150,7 @@ type sessionReadRepository struct {
 
 // NewSessionReadRepository 构造只读仓储
 //
-//	@param db *gorm.DB
-//	@param rc *cache.ReadCache keyword 命中集读缓存；nil 时退化为无缓存直查
-//	@return session.SessionReadRepository
-//	@author centonhuang
-//	@update 2026-10-15 16:00:00
+//   - rc：keyword 命中集读缓存；nil 时退化为无缓存直查
 func NewSessionReadRepository(db *gorm.DB, rc *cache.ReadCache) session.SessionReadRepository {
 	return &sessionReadRepository{
 		db:         db,

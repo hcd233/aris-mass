@@ -27,22 +27,11 @@ type userRepository struct {
 }
 
 // NewUserRepository 构造
-//
-//	@return identity.UserRepository
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 func NewUserRepository(db *gorm.DB) identity.UserRepository {
 	return &userRepository{dao: dao.GetUserDAO(), db: db}
 }
 
 // Save 持久化聚合；首次 Save 后回填 ID
-//
-//	@receiver r *userRepository
-//	@param ctx context.Context
-//	@param user *aggregate.User
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 func (r *userRepository) Save(ctx context.Context, user *aggregate.User) error {
 	db := r.db.WithContext(ctx)
 
@@ -77,13 +66,6 @@ func (r *userRepository) Save(ctx context.Context, user *aggregate.User) error {
 }
 
 // TouchLastLogin 仅更新 last_login 字段
-//
-//	@receiver r *userRepository
-//	@param ctx context.Context
-//	@param userID uint
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 20:00:00
 func (r *userRepository) TouchLastLogin(ctx context.Context, userID uint) error {
 	db := r.db.WithContext(ctx)
 	if err := r.dao.Update(db, &dbmodel.User{ID: userID}, map[string]any{
@@ -96,13 +78,7 @@ func (r *userRepository) TouchLastLogin(ctx context.Context, userID uint) error 
 
 // FindByID 按 ID 查询用户聚合
 //
-//	@receiver r *userRepository
-//	@param ctx context.Context
-//	@param id uint
-//	@return *aggregate.User 未找到返回 nil
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
+//   - 返回 *aggregate.User：未找到返回 nil
 func (r *userRepository) FindByID(ctx context.Context, id uint) (*aggregate.User, error) {
 	db := r.db.WithContext(ctx)
 	record, err := r.dao.Get(db, &dbmodel.User{ID: id}, constant.UserRepoFieldsFull)
@@ -118,14 +94,6 @@ func (r *userRepository) FindByID(ctx context.Context, id uint) (*aggregate.User
 // BatchFindByIDs 批量按 ID 查询用户聚合
 //
 // 入参去重并过滤 0；未找到的 ID 不出现在返回 map 中。
-//
-//	@receiver r *userRepository
-//	@param ctx context.Context
-//	@param ids []uint
-//	@return map[uint]*aggregate.User
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-25 10:00:00
 func (r *userRepository) BatchFindByIDs(ctx context.Context, ids []uint) (map[uint]*aggregate.User, error) {
 	ids = lo.Uniq(lo.Filter(ids, func(id uint, _ int) bool { return id != 0 }))
 	out := make(map[uint]*aggregate.User, len(ids))
@@ -144,14 +112,6 @@ func (r *userRepository) BatchFindByIDs(ctx context.Context, ids []uint) (map[ui
 }
 
 // FindByGithubBindID 按 github 绑定 ID 查询
-//
-//	@receiver r *userRepository
-//	@param ctx context.Context
-//	@param bindID string
-//	@return *aggregate.User
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 func (r *userRepository) FindByGithubBindID(ctx context.Context, bindID string) (*aggregate.User, error) {
 	db := r.db.WithContext(ctx)
 	record, err := r.dao.Get(db, &dbmodel.User{GithubBindID: bindID}, constant.UserRepoFieldsFull)
@@ -165,14 +125,6 @@ func (r *userRepository) FindByGithubBindID(ctx context.Context, bindID string) 
 }
 
 // FindByGoogleBindID 按 google 绑定 ID 查询
-//
-//	@receiver r *userRepository
-//	@param ctx context.Context
-//	@param bindID string
-//	@return *aggregate.User
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 func (r *userRepository) FindByGoogleBindID(ctx context.Context, bindID string) (*aggregate.User, error) {
 	db := r.db.WithContext(ctx)
 	record, err := r.dao.Get(db, &dbmodel.User{GoogleBindID: bindID}, constant.UserRepoFieldsFull)
@@ -187,13 +139,7 @@ func (r *userRepository) FindByGoogleBindID(ctx context.Context, bindID string) 
 
 // FindByPermission 按权限精确查询（全局单例 Demo 账户定位）
 //
-//	@receiver r *userRepository
-//	@param ctx context.Context
-//	@param permission enum.Permission
-//	@return *aggregate.User 未找到返回 nil
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-16 10:00:00
+//   - 返回 *aggregate.User：未找到返回 nil
 func (r *userRepository) FindByPermission(ctx context.Context, permission enum.Permission) (*aggregate.User, error) {
 	db := r.db.WithContext(ctx)
 	record, err := r.dao.Get(db, &dbmodel.User{Permission: permission}, constant.UserRepoFieldsFull)
@@ -208,13 +154,8 @@ func (r *userRepository) FindByPermission(ctx context.Context, permission enum.P
 
 // FindByName 按用户名精确查询；未找到返回 (nil, nil)
 //
-//	@receiver r *userRepository
-//	@param ctx context.Context
-//	@param name string 用户名
-//	@return *aggregate.User 未找到返回 nil
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-26
+//   - name：用户名
+//   - 返回 *aggregate.User：未找到返回 nil
 func (r *userRepository) FindByName(ctx context.Context, name string) (*aggregate.User, error) {
 	db := r.db.WithContext(ctx)
 	record, err := r.dao.Get(db, &dbmodel.User{Name: name}, constant.UserRepoFieldsFull)
@@ -286,15 +227,8 @@ func toUserAggregate(m *dbmodel.User) *aggregate.User {
 
 // ListUsers 分页查询用户（管理员视图）
 //
-//	@receiver r *userRepository
-//	@param ctx context.Context
-//	@param param model.CommonParam 分页/搜索参数
-//	@param permission enum.Permission 权限过滤，空串=全部
-//	@return []*aggregate.User
-//	@return *model.PageInfo
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-07 10:00:00
+//   - param：分页/搜索参数
+//   - permission：权限过滤，空串=全部
 func (r *userRepository) ListUsers(ctx context.Context, param model.CommonParam, permission enum.Permission) ([]*aggregate.User, *model.PageInfo, error) {
 	db := r.db.WithContext(ctx)
 	records, pageInfo, err := r.dao.Paginate(
@@ -316,13 +250,6 @@ func (r *userRepository) ListUsers(ctx context.Context, param model.CommonParam,
 }
 
 // DeleteCascade 软删除用户及其全部 API Keys（事务保护）
-//
-//	@receiver r *userRepository
-//	@param ctx context.Context
-//	@param id uint
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-08 10:00:00
 func (r *userRepository) DeleteCascade(ctx context.Context, id uint) error {
 	db := r.db.WithContext(ctx)
 	return db.Transaction(func(tx *gorm.DB) error {

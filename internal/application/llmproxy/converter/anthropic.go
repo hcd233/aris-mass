@@ -18,19 +18,9 @@ import (
 )
 
 // AnthropicProtocolConverter 将 OpenAI 协议转换为 Anthropic 协议
-//
-//	@author centonhuang
-//	@update 2026-04-05 10:00:00
 type AnthropicProtocolConverter struct{}
 
 // FromOpenAIRequest 将 OpenAI ChatCompletion 请求转换为 Anthropic CreateMessage 请求
-//
-//	@receiver AnthropicProtocolConverter
-//	@param req *dto.OpenAIChatCompletionReq
-//	@return *dto.AnthropicCreateMessageReq
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-05 10:00:00
 func (*AnthropicProtocolConverter) FromOpenAIRequest(req *dto.OpenAIChatCompletionReq) (*dto.AnthropicCreateMessageReq, error) {
 	anthropicReq := &dto.AnthropicCreateMessageReq{
 		Model:       req.Model,
@@ -69,13 +59,6 @@ func (*AnthropicProtocolConverter) FromOpenAIRequest(req *dto.OpenAIChatCompleti
 }
 
 // ToOpenAIResponse 将 Anthropic Message 响应转换为 OpenAI ChatCompletion 响应
-//
-//	@receiver AnthropicProtocolConverter
-//	@param msg *dto.AnthropicMessage
-//	@return *dto.OpenAIChatCompletion
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-05 10:00:00
 func (*AnthropicProtocolConverter) ToOpenAIResponse(msg *dto.AnthropicMessage) (*dto.OpenAIChatCompletion, error) {
 	completion := &dto.OpenAIChatCompletion{
 		ID:      msg.ID,
@@ -110,15 +93,6 @@ func (*AnthropicProtocolConverter) ToOpenAIResponse(msg *dto.AnthropicMessage) (
 }
 
 // ToOpenAISSEResponse 将 Anthropic SSE 事件转换为 OpenAI ChatCompletionChunk 流式块
-//
-//	@receiver AnthropicProtocolConverter
-//	@param event dto.AnthropicSSEEvent
-//	@param model string
-//	@param chunkID string
-//	@return []*dto.OpenAIChatCompletionChunk
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-05 10:00:00
 func (*AnthropicProtocolConverter) ToOpenAISSEResponse(event dto.AnthropicSSEEvent, model, chunkID string) ([]*dto.OpenAIChatCompletionChunk, error) {
 	switch event.Event {
 	case enum.AnthropicSSEEventTypeContentBlockDelta:

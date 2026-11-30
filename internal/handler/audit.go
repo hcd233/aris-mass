@@ -88,14 +88,6 @@ func (h *auditHandler) HandleListAuditLogs(ctx context.Context, req *dto.ListAud
 }
 
 // HandleListAuditOption 获取审计筛选选项
-//
-//	@receiver h *auditHandler
-//	@param ctx context.Context
-//	@param req *dto.AuditOptionListReq
-//	@return *dto.HTTPResponse[*dto.AuditOptionListRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-06-10 12:00:00
 func (h *auditHandler) HandleListAuditOption(ctx context.Context, req *dto.AuditOptionListReq) (*dto.HTTPResponse[*dto.AuditOptionListRsp], error) {
 	rsp := &dto.AuditOptionListRsp{}
 

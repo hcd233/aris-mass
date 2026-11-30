@@ -5,11 +5,6 @@ import (
 )
 
 // FromOpenAITool 从 OpenAI ChatCompletionTool 转换为 UnifiedTool
-//
-//	@param tool *OpenAIChatCompletionTool
-//	@return *vo.UnifiedTool
-//	@author centonhuang
-//	@update 2026-04-22 14:10:00
 func FromOpenAITool(tool *OpenAIChatCompletionTool) *vo.UnifiedTool {
 	unified := &vo.UnifiedTool{}
 	if tool.Function != nil {
@@ -23,11 +18,6 @@ func FromOpenAITool(tool *OpenAIChatCompletionTool) *vo.UnifiedTool {
 }
 
 // FromAnthropicTool 从 Anthropic AnthropicTool 转换为 UnifiedTool
-//
-//	@param tool *AnthropicTool
-//	@return *UnifiedTool
-//	@author centonhuang
-//	@update 2026-04-22 14:10:00
 func FromAnthropicTool(tool *AnthropicTool) *vo.UnifiedTool {
 	unified := &vo.UnifiedTool{}
 	if tool.Name != nil {

@@ -10,12 +10,8 @@ import (
 
 // ParseExpiresIn 解析分享过期选项为 TTL。
 //
-//	@param expiresIn string 过期选项: 1d | 7d | 30d | never | custom
-//	@param customAt *int64 自定义过期时间戳（秒），expiresIn=custom 时使用
-//	@return time.Duration
-//	@return error
-//	@author centonhuang
-//	@update 2026-06-02 10:00:00
+//   - expiresIn：过期选项: 1d | 7d | 30d | never | custom
+//   - customAt：自定义过期时间戳（秒），expiresIn=custom 时使用
 func ParseExpiresIn(expiresIn string, customAt *int64) (time.Duration, error) {
 	switch expiresIn {
 	case constant.ShareExpireOption1Day, "":

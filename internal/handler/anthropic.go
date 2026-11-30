@@ -23,9 +23,6 @@ var anthropicInternalFallbackBody = lo.Must1(sonic.Marshal(&dto.AnthropicErrorRe
 }))
 
 // AnthropicHandler Anthropic兼容接口处理器
-//
-//	@author centonhuang
-//	@update 2026-03-17 10:00:00
 type AnthropicHandler interface {
 	HandleListModels(ctx context.Context, req *dto.EmptyReq) (*dto.HTTPResponse[*dto.AnthropicListModelsRsp], error)
 	HandleCreateMessage(ctx context.Context, req *dto.AnthropicCreateMessageRequest) (*huma.StreamResponse, error)
@@ -33,9 +30,6 @@ type AnthropicHandler interface {
 }
 
 // AnthropicDependencies AnthropicHandler 依赖项（用于依赖注入）
-//
-//	@author centonhuang
-//	@update 2026-04-26 10:00:00
 type AnthropicDependencies struct {
 	UseCase  port.AnthropicUseCase
 	SSEGauge *metrics.SSEGauge
@@ -48,10 +42,7 @@ type anthropicHandler struct {
 
 // NewAnthropicHandler 创建Anthropic兼容接口处理器
 //
-//	@param deps AnthropicDependencies 依赖项（由调用方注入，避免 handler 直接实例化 infrastructure）
-//	@return AnthropicHandler
-//	@author centonhuang
-//	@update 2026-04-26 10:00:00
+//   - deps：依赖项（由调用方注入，避免 handler 直接实例化 infrastructure）
 func NewAnthropicHandler(deps AnthropicDependencies) AnthropicHandler {
 	return &anthropicHandler{
 		uc:       deps.UseCase,
@@ -60,27 +51,11 @@ func NewAnthropicHandler(deps AnthropicDependencies) AnthropicHandler {
 }
 
 // HandleListModels 获取Anthropic模型列表
-//
-//	@receiver h *anthropicHandler
-//	@param ctx context.Context
-//	@param req *dto.EmptyReq
-//	@return *dto.HTTPResponse[*dto.AnthropicListModelsRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 21:00:00
 func (h *anthropicHandler) HandleListModels(ctx context.Context, _ *dto.EmptyReq) (*dto.HTTPResponse[*dto.AnthropicListModelsRsp], error) {
 	return response.WrapHTTPResponse(h.uc.ListModels(ctx))
 }
 
 // HandleCreateMessage 处理创建消息请求
-//
-//	@receiver h *anthropicHandler
-//	@param ctx context.Context
-//	@param req *dto.AnthropicCreateMessageRequest
-//	@return *huma.StreamResponse
-//	@return error
-//	@author centonhuang
-//	@update 2026-07-25 10:00:00
 func (h *anthropicHandler) HandleCreateMessage(ctx context.Context, req *dto.AnthropicCreateMessageRequest) (*huma.StreamResponse, error) {
 	ctx = response.WithStreamLifecycle(ctx,
 		func() { h.sseGauge.Inc(constant.SSEProviderAnthropic) },
@@ -91,14 +66,6 @@ func (h *anthropicHandler) HandleCreateMessage(ctx context.Context, req *dto.Ant
 }
 
 // HandleCountTokens 处理Token计数请求
-//
-//	@receiver h *anthropicHandler
-//	@param ctx context.Context
-//	@param req *dto.AnthropicCountTokensRequest
-//	@return *dto.HTTPResponse[*dto.AnthropicTokensCount]
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 21:00:00
 func (h *anthropicHandler) HandleCountTokens(ctx context.Context, req *dto.AnthropicCountTokensRequest) (*dto.HTTPResponse[*dto.AnthropicTokensCount], error) {
 	return response.WrapHTTPResponse(h.uc.CountTokens(ctx, req))
 }

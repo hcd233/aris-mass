@@ -8,10 +8,6 @@ import (
 )
 
 // NewFiberApp 创建 Fiber 应用实例
-//
-//	@return *fiber.App
-//	@author centonhuang
-//	@update 2026-04-28 10:00:00
 func NewFiberApp() *fiber.App {
 	return fiber.New(fiber.Config{
 		ReadTimeout:  config.ReadTimeout,

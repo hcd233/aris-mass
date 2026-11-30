@@ -4,9 +4,6 @@ import "time"
 
 // ModelCallAudit 模型调用审计数据库模型
 //
-//	@author centonhuang
-//	@update 2026-06-21 10:00:00
-//
 // 索引说明（perf/model-call-audit-indexes-2026-08-02）：
 //   - CreatedAt 在此重声明以覆盖 BaseModel.CreatedAt，仅为给本表挂 created_at 索引 tag，
 //     避免污染其他继承 BaseModel 的表。

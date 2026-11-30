@@ -12,10 +12,6 @@ import (
 )
 
 // initOpenAIRouter 初始化OpenAI兼容路由
-//
-//	@param openaiGroup huma.API
-//	@author centonhuang
-//	@update 2026-03-06 10:00:00
 func initOpenAIRouter(openaiGroup huma.API, openaiHandler handler.OpenAIHandler, db *gorm.DB, cache *redis.Client) {
 	openaiGroup.UseMiddleware(middleware.APIKeyMiddleware(db, cache), middleware.HeaderPassthroughMiddleware())
 

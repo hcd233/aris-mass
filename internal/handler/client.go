@@ -34,12 +34,6 @@ func NewClientHandler(deps ClientDependencies) ClientHandler {
 }
 
 // HandleListModels 返回启用中的模型列表（含能力与限制）
-//
-//	@receiver h *clientHandler
-//	@param ctx context.Context
-//	@param req *dto.ClientModelsReq
-//	@return *dto.HTTPResponse[*dto.ClientModelsRsp]
-//	@return error
 func (h *clientHandler) HandleListModels(ctx context.Context, _ *dto.ClientModelsReq) (*dto.HTTPResponse[*dto.ClientModelsRsp], error) {
 	return response.WrapHTTPResponse(h.list.Handle(ctx))
 }

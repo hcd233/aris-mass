@@ -8,9 +8,6 @@ import (
 )
 
 // ListAuditLogsReq 审计日志列表请求
-//
-//	@author centonhuang
-//	@update 2026-06-09 10:00:00
 type ListAuditLogsReq struct {
 	Page      int       `query:"page" required:"true" minimum:"1"`
 	PageSize  int       `query:"pageSize" required:"true" minimum:"1" maximum:"500"`
@@ -23,9 +20,6 @@ type ListAuditLogsReq struct {
 }
 
 // ListAuditLogsRsp 审计日志列表响应
-//
-//	@author centonhuang
-//	@update 2026-05-11 10:00:00
 type ListAuditLogsRsp struct {
 	CommonRsp
 	Logs     []*AuditLogItem `json:"logs,omitempty" doc:"审计日志列表"`
@@ -33,9 +27,6 @@ type ListAuditLogsRsp struct {
 }
 
 // AuditLogItem 审计日志条目
-//
-//	@author centonhuang
-//	@update 2026-06-21 10:00:00
 type AuditLogItem struct {
 	ID                       uint          `json:"id" doc:"记录ID"`
 	CreatedAt                time.Time     `json:"createdAt" doc:"创建时间"`

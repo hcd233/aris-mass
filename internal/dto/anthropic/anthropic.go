@@ -13,9 +13,6 @@ import (
 // ==================== Anthropic Common DTOs ====================
 
 // CacheControl Anthropic 缓存控制
-//
-//	@author centonhuang
-//	@update 2026-03-31 10:00:00
 type CacheControl struct {
 	Type  string  `json:"type" doc:"缓存类型: ephemeral"`
 	TTL   *string `json:"ttl,omitempty" doc:"缓存存活时间: 5m/1h"`
@@ -23,17 +20,11 @@ type CacheControl struct {
 }
 
 // CitationsConfig Anthropic 引用配置
-//
-//	@author centonhuang
-//	@update 2026-03-31 10:00:00
 type CitationsConfig struct {
 	Enabled *bool `json:"enabled,omitempty" doc:"是否启用引用"`
 }
 
 // AnthropicUserLocation 用户位置信息（用于 web_search 工具）
-//
-//	@author centonhuang
-//	@update 2026-03-31 10:00:00
 type AnthropicUserLocation struct {
 	Type     string  `json:"type" doc:"位置类型: approximate"`
 	City     *string `json:"city,omitempty" doc:"用户所在城市"`
@@ -45,18 +36,12 @@ type AnthropicUserLocation struct {
 // ==================== Anthropic Context Management DTOs ====================
 
 // AnthropicContextManagementEdit Anthropic 上下文管理编辑项
-//
-//	@author centonhuang
-//	@update 2026-03-18 10:00:00
 type AnthropicContextManagementEdit struct {
 	Type string  `json:"type" doc:"编辑类型"`
 	Keep *string `json:"keep,omitempty" doc:"保留策略"`
 }
 
 // AnthropicContextManagement Anthropic 上下文管理配置
-//
-//	@author centonhuang
-//	@update 2026-03-18 10:00:00
 type AnthropicContextManagement struct {
 	Edits []*AnthropicContextManagementEdit `json:"edits,omitempty" doc:"上下文编辑操作列表"`
 }
@@ -64,9 +49,6 @@ type AnthropicContextManagement struct {
 // ==================== Anthropic Tool DTOs ====================
 
 // AnthropicTool Anthropic 工具定义（联合结构体，覆盖所有工具类型）
-//
-//	@author centonhuang
-//	@update 2026-03-31 10:00:00
 type AnthropicTool struct { // 通用字段（所有工具类型共享）
 	Type           *string       `json:"type,omitempty" doc:"工具类型: custom/bash_20250124/text_editor_20250124/text_editor_20250429/text_editor_20250728/computer_20250124/code_execution_20250522/code_execution_20250825/code_execution_20260120/memory_20250818/web_search_20250305/web_search_20260209/web_fetch_20250910/web_fetch_20260209/web_fetch_20260309/tool_search_tool_bm25_20251119/tool_search_tool_regex_20251119"`
 	Name           *string       `json:"name,omitempty" doc:"工具名称"`
@@ -102,9 +84,6 @@ type AnthropicTool struct { // 通用字段（所有工具类型共享）
 // ==================== Anthropic Message Param DTOs ====================
 
 // AnthropicMessageContent Anthropic 消息内容（字符串或 ContentBlock 数组的联合类型）
-//
-//	@author centonhuang
-//	@update 2026-03-18 10:00:00
 type AnthropicMessageContent struct {
 	Text   string                   `json:"-"`
 	Blocks []*AnthropicContentBlock `json:"-"`
@@ -140,9 +119,6 @@ func (c AnthropicMessageContent) Schema(r huma.Registry) *huma.Schema {
 }
 
 // AnthropicToolResultContent tool_result 的嵌套内容（字符串或 ContentBlock 数组的联合类型）
-//
-//	@author centonhuang
-//	@update 2026-03-18 10:00:00
 type AnthropicToolResultContent struct {
 	Text   string                   `json:"-"`
 	Blocks []*AnthropicContentBlock `json:"-"`
@@ -182,9 +158,6 @@ func (c AnthropicToolResultContent) Schema(r huma.Registry) *huma.Schema {
 //	Image: Base64ImageSource(type=base64, data, media_type) | URLImageSource(type=url, url)
 //	Document: Base64PDFSource(type=base64, data, media_type) | PlainTextSource(type=text, data, media_type)
 //	          | ContentBlockSource(type=content, content) | URLPDFSource(type=url, url)
-//
-//	@author centonhuang
-//	@update 2026-03-31 10:00:00
 type AnthropicContentSource struct {
 	Type      string                   `json:"type" doc:"来源类型: base64/url/text/content"`
 	MediaType *string                  `json:"media_type,omitempty" doc:"媒体类型: image/jpeg, image/png, image/gif, image/webp, application/pdf, text/plain"`
@@ -194,27 +167,18 @@ type AnthropicContentSource struct {
 }
 
 // AnthropicContentBlockCaller 内容块调用者信息
-//
-//	@author centonhuang
-//	@update 2026-03-31 10:00:00
 type AnthropicContentBlockCaller struct {
 	Type   string  `json:"type" doc:"调用者类型: direct/code_execution_20250825/code_execution_20260120"`
 	ToolID *string `json:"tool_id,omitempty" doc:"工具ID(server tool caller)"`
 }
 
 // AnthropicMessageParam Anthropic 消息参数
-//
-//	@author centonhuang
-//	@update 2026-03-18 10:00:00
 type AnthropicMessageParam struct {
 	Role    string                   `json:"role" doc:"消息角色: user 或 assistant"`
 	Content *AnthropicMessageContent `json:"content" doc:"消息内容(字符串或ContentBlock数组)"`
 }
 
 // AnthropicContentBlock Anthropic 内容块（联合结构体，覆盖所有内容块类型）
-//
-//	@author centonhuang
-//	@update 2026-03-31 10:00:00
 type AnthropicContentBlock struct {
 	Type string `json:"type" doc:"内容块类型: text/image/document/search_result/thinking/redacted_thinking/tool_use/tool_result/tool_search_tool_result/container_upload"`
 
@@ -322,12 +286,6 @@ func newAnthropicToolUseContentBlockWire(b *AnthropicContentBlock) anthropicTool
 // The struct field uses `input,omitempty` on map[string]any; encoding/json omits nil and empty maps, so
 // valid no-argument tool calls lose the "input" key. Some Anthropic-compatible upstreams require an
 // explicit object (e.g. "{}").
-//
-//	@receiver b *AnthropicContentBlock
-//	@return []byte
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-19 10:00:00
 func (b *AnthropicContentBlock) MarshalJSON() ([]byte, error) {
 	if b == nil {
 		return []byte(constant.NullJSONLiteral), nil
@@ -346,18 +304,12 @@ func (b *AnthropicContentBlock) MarshalJSON() ([]byte, error) {
 // ==================== Anthropic Output Config DTOs ====================
 
 // AnthropicJSONOutputFormat Anthropic JSON输出格式配置
-//
-//	@author centonhuang
-//	@update 2026-03-18 10:00:00
 type AnthropicJSONOutputFormat struct {
 	Type   string                     `json:"type" doc:"格式类型: json_schema"`
 	Schema *schema.JSONSchemaProperty `json:"schema,omitempty" doc:"JSON Schema对象"`
 }
 
 // AnthropicOutputConfig Anthropic 输出配置
-//
-//	@author centonhuang
-//	@update 2026-03-31 10:00:00
 type AnthropicOutputConfig struct {
 	Effort *string                    `json:"effort,omitempty" doc:"努力级别: low/medium/high/max"`
 	Format *AnthropicJSONOutputFormat `json:"format,omitempty" doc:"输出格式配置"`
@@ -366,9 +318,6 @@ type AnthropicOutputConfig struct {
 // ==================== Anthropic Thinking Config DTOs ====================
 
 // AnthropicThinkingConfig Anthropic 思考配置（联合类型：enabled/disabled/adaptive）
-//
-//	@author centonhuang
-//	@update 2026-03-31 10:00:00
 type AnthropicThinkingConfig struct {
 	Type         string  `json:"type" doc:"思考类型: enabled/disabled/adaptive"`
 	BudgetTokens *int    `json:"budget_tokens,omitempty" doc:"思考预算token数(type=enabled时必填)"`
@@ -378,9 +327,6 @@ type AnthropicThinkingConfig struct {
 // ==================== Anthropic Tool Choice DTOs ====================
 
 // AnthropicToolChoice Anthropic 工具选择配置（联合类型：auto/any/tool/none）
-//
-//	@author centonhuang
-//	@update 2026-03-31 10:00:00
 type AnthropicToolChoice struct {
 	Type                   string  `json:"type" doc:"工具选择类型: auto/any/tool/none"`
 	Name                   *string `json:"name,omitempty" doc:"指定工具名称(type=tool时必填)"`
@@ -390,9 +336,6 @@ type AnthropicToolChoice struct {
 // ==================== Anthropic Metadata DTOs ====================
 
 // AnthropicMetadata Anthropic 请求元数据
-//
-//	@author centonhuang
-//	@update 2026-03-18 10:00:00
 type AnthropicMetadata struct {
 	UserID *string `json:"user_id,omitempty" doc:"用户标识符"`
 }
@@ -400,9 +343,6 @@ type AnthropicMetadata struct {
 // ==================== Anthropic Create Message Request DTOs ====================
 
 // AnthropicCreateMessageReq Anthropic Create Message 请求体
-//
-//	@author centonhuang
-//	@update 2026-03-31 10:00:00
 type AnthropicCreateMessageReq struct {
 	MaxTokens         int                         `json:"max_tokens" doc:"最大生成 token 数"`
 	Messages          []*AnthropicMessageParam    `json:"messages" doc:"消息列表"`
@@ -426,9 +366,6 @@ type AnthropicCreateMessageReq struct {
 }
 
 // AnthropicCreateMessageRequest Anthropic Create Message 请求包装（Huma格式）
-//
-//	@author centonhuang
-//	@update 2026-03-17 10:00:00
 type AnthropicCreateMessageRequest struct {
 	Body *AnthropicCreateMessageReq `json:"body" doc:"请求体"`
 }
@@ -436,9 +373,6 @@ type AnthropicCreateMessageRequest struct {
 // ==================== Anthropic Create Message Response DTOs ====================
 
 // AnthropicMessage Anthropic Message 响应
-//
-//	@author centonhuang
-//	@update 2026-04-25 10:00:00
 type AnthropicMessage struct {
 	ID           string                       `json:"id"`
 	Type         string                       `json:"type"`
@@ -452,9 +386,6 @@ type AnthropicMessage struct {
 }
 
 // AnthropicRefusalStopDetails Anthropic 拒绝停止详细信息
-//
-//	@author centonhuang
-//	@update 2026-04-25 10:00:00
 type AnthropicRefusalStopDetails struct {
 	Type        string  `json:"type"`
 	Category    *string `json:"category"`
@@ -462,18 +393,12 @@ type AnthropicRefusalStopDetails struct {
 }
 
 // AnthropicCacheCreation 缓存创建明细（新版 usage.cache_creation 对象）
-//
-//	@author centonhuang
-//	@update 2026-10-09 10:00:00
 type AnthropicCacheCreation struct {
 	Ephemeral5mInputTokens *int `json:"ephemeral_5m_input_tokens,omitempty"`
 	Ephemeral1hInputTokens *int `json:"ephemeral_1h_input_tokens,omitempty"`
 }
 
 // AnthropicUsage Anthropic Token 用量统计
-//
-//	@author centonhuang
-//	@update 2026-03-17 10:00:00
 type AnthropicUsage struct {
 	InputTokens              int                     `json:"input_tokens"`
 	OutputTokens             int                     `json:"output_tokens"`
@@ -485,11 +410,6 @@ type AnthropicUsage struct {
 }
 
 // InputOutputTokens 返回 input + output token 总数，不包含 cache。
-//
-//	@receiver u *AnthropicUsage
-//	@return int64
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 func (u *AnthropicUsage) InputOutputTokens() int64 {
 	return int64(u.InputTokens + u.OutputTokens)
 }
@@ -497,9 +417,6 @@ func (u *AnthropicUsage) InputOutputTokens() int64 {
 // ==================== Anthropic List Models DTOs ====================
 
 // AnthropicModelInfo Anthropic 模型信息
-//
-//	@author centonhuang
-//	@update 2026-03-17 10:00:00
 type AnthropicModelInfo struct {
 	ID          string `json:"id" doc:"模型ID"`
 	CreatedAt   string `json:"created_at" doc:"创建时间(RFC3339)"`
@@ -508,9 +425,6 @@ type AnthropicModelInfo struct {
 }
 
 // AnthropicListModelsRsp Anthropic 模型列表响应
-//
-//	@author centonhuang
-//	@update 2026-03-17 10:00:00
 type AnthropicListModelsRsp struct {
 	Data    []*AnthropicModelInfo `json:"data" doc:"模型列表"`
 	HasMore bool                  `json:"has_more" doc:"是否有更多"`
@@ -521,18 +435,12 @@ type AnthropicListModelsRsp struct {
 // ==================== Anthropic Error DTOs ====================
 
 // AnthropicError Anthropic 错误信息
-//
-//	@author centonhuang
-//	@update 2026-03-17 10:00:00
 type AnthropicError struct {
 	Type    string `json:"type" doc:"错误类型"`
 	Message string `json:"message" doc:"错误消息"`
 }
 
 // AnthropicErrorResponse Anthropic 错误响应包装
-//
-//	@author centonhuang
-//	@update 2026-03-17 10:00:00
 type AnthropicErrorResponse struct {
 	Type  string          `json:"type" doc:"对象类型: error"`
 	Error *AnthropicError `json:"error" doc:"错误信息"`
@@ -541,9 +449,6 @@ type AnthropicErrorResponse struct {
 // ==================== Anthropic Count Tokens DTOs ====================
 
 // AnthropicCountTokensReq Anthropic Count Tokens 请求体
-//
-//	@author centonhuang
-//	@update 2026-03-31 10:00:00
 type AnthropicCountTokensReq struct {
 	Messages     []*AnthropicMessageParam `json:"messages" doc:"消息列表"`
 	Model        string                   `json:"model" doc:"模型ID"`
@@ -556,25 +461,16 @@ type AnthropicCountTokensReq struct {
 }
 
 // AnthropicCountTokensRequest Anthropic Count Tokens 请求包装（Huma格式）
-//
-//	@author centonhuang
-//	@update 2026-03-20 10:00:00
 type AnthropicCountTokensRequest struct {
 	Body *AnthropicCountTokensReq `json:"body" doc:"请求体"`
 }
 
 // AnthropicTokensCount Anthropic Token 计数响应
-//
-//	@author centonhuang
-//	@update 2026-03-20 10:00:00
 type AnthropicTokensCount struct {
 	InputTokens int `json:"input_tokens" doc:"消息、系统提示和工具中的总token数"`
 }
 
 // AnthropicSSEEvent 表示一个解析后的 Anthropic SSE 事件
-//
-//	@author centonhuang
-//	@update 2026-03-29 10:00:00
 type AnthropicSSEEvent struct {
 	Event string                 `json:"event"`
 	Data  sonic.NoCopyRawMessage `json:"data"`
@@ -583,26 +479,17 @@ type AnthropicSSEEvent struct {
 // ==================== Anthropic SSE Payload DTOs ====================
 
 // AnthropicSSEMessageStart message_start 事件的 payload
-//
-//	@author centonhuang
-//	@update 2026-03-29 10:00:00
 type AnthropicSSEMessageStart struct {
 	Message *AnthropicMessage `json:"message"`
 }
 
 // AnthropicSSEContentBlockStart content_block_start 事件的 payload
-//
-//	@author centonhuang
-//	@update 2026-03-29 10:00:00
 type AnthropicSSEContentBlockStart struct {
 	Index        int                    `json:"index"`
 	ContentBlock *AnthropicContentBlock `json:"content_block"`
 }
 
 // AnthropicSSEContentBlockDeltaPayload content_block_delta 事件的 delta 部分
-//
-//	@author centonhuang
-//	@update 2026-03-29 10:00:00
 type AnthropicSSEContentBlockDeltaPayload struct {
 	Type        string `json:"type"`
 	Text        string `json:"text"`
@@ -611,18 +498,12 @@ type AnthropicSSEContentBlockDeltaPayload struct {
 }
 
 // AnthropicSSEContentBlockDelta content_block_delta 事件的 payload
-//
-//	@author centonhuang
-//	@update 2026-03-31 21:57:51
 type AnthropicSSEContentBlockDelta struct {
 	Index int                                  `json:"index"`
 	Delta AnthropicSSEContentBlockDeltaPayload `json:"delta"`
 }
 
 // AnthropicSSEMessageDeltaPayload message_delta 事件的 delta 部分
-//
-//	@author centonhuang
-//	@update 2026-04-25 10:00:00
 type AnthropicSSEMessageDeltaPayload struct {
 	StopReason   *string                      `json:"stop_reason"`
 	StopSequence *string                      `json:"stop_sequence"`
@@ -630,9 +511,6 @@ type AnthropicSSEMessageDeltaPayload struct {
 }
 
 // AnthropicSSEMessageDelta message_delta 事件的 payload
-//
-//	@author centonhuang
-//	@update 2026-03-29 10:00:00
 type AnthropicSSEMessageDelta struct {
 	Delta AnthropicSSEMessageDeltaPayload `json:"delta"`
 	Usage *AnthropicUsage                 `json:"usage"`

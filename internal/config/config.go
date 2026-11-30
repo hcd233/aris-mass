@@ -14,35 +14,27 @@ import (
 
 var (
 	// Env string 环境
-	//	@update 2026-01-31 15:20:42
 	Env enum.Env
 
 	// ReadTimeout time Fiber读取超时时间
-	//	update 2024-06-22 08:59:40
 	ReadTimeout time.Duration
 
 	// WriteTimeout time Fiber写入超时时间
-	//	update 2024-06-22 08:59:37
 	WriteTimeout time.Duration
 
 	// LogLevel string 日志级别
-	//	update 2024-06-22 08:59:29
 	LogLevel string
 
 	// LogDirPath string 日志目录路径
-	//	update 2024-06-22 08:59:26
 	LogDirPath string
 
 	// Oauth2GithubClientID string Github OAuth2 Client ID
-	//	update 2024-06-22 08:59:22
 	Oauth2GithubClientID string
 
 	// Oauth2GithubClientSecret string Github OAuth2 Client Secret
-	//	update 2024-06-22 08:59:17
 	Oauth2GithubClientSecret string
 
 	// Oauth2GithubRedirectURL string Github OAuth2 Redirect URL
-	//	update 2024-06-22 08:59:07
 	Oauth2GithubRedirectURL string
 
 	// Oauth2GoogleClientID string Google OAuth2 Client ID
@@ -55,27 +47,21 @@ var (
 	Oauth2GoogleRedirectURL string
 
 	// PostgresUser string Postgres用户名
-	//	update 2024-06-22 09:00:30
 	PostgresUser string
 
 	// PostgresPassword string Postgres密码
-	//	update 2024-06-22 09:00:45
 	PostgresPassword string
 
 	// PostgresHost string Postgres主机
-	//	update 2024-06-22 09:01:02
 	PostgresHost string
 
 	// PostgresPort string Postgres端口
-	//	update 2024-06-22 09:01:18
 	PostgresPort string
 
 	// PostgresDatabase string Postgres数据库
-	//	update 2024-06-22 09:01:34
 	PostgresDatabase string
 
 	// PostgresSSLMode string Postgres SSL模式
-	//	update 2024-06-22 09:01:50
 	PostgresSSLMode string
 
 	// RedisHost string Redis主机
@@ -109,92 +95,71 @@ var (
 	ObjectStoragePathStyle bool
 
 	// JwtAccessTokenExpired time.Duration Access Jwt Token过期时间
-	//	update 2024-06-22 11:09:19
 	JwtAccessTokenExpired time.Duration
 
 	// JwtAccessTokenSecret string Jwt Access Token密钥
-	//	update 2024-06-22 11:15:55
 	JwtAccessTokenSecret string
 
 	// JwtRefreshTokenExpired time.Duration Refresh Jwt Token过期时间
-	//	update 2024-06-22 11:09:19
 	JwtRefreshTokenExpired time.Duration
 
 	// JwtRefreshTokenSecret string Jwt Refresh Token密钥
-	//	update 2024-06-22 11:15:55
 	JwtRefreshTokenSecret string
 
 	// SQLBatchSize int SQL批量操作大小
-	//	@update 2026-03-19 10:00:00
 	SQLBatchSize int
 
 	// TrustedProxies []string 可信代理IP列表
-	//	@update 2026-04-04 10:00:00
 	TrustedProxies []string
 
 	// GuardAllowIPs []string 路由扫描防护白名单 IP 列表
-	//	@update 2026-07-01 10:00:00
 	GuardAllowIPs []string
 
 	// CLSEndpoint string 腾讯云 CLS Endpoint
-	//	@update 2026-04-25 10:00:00
 	CLSEndpoint string
 
 	// CLSSecretID string 腾讯云 CLS Secret ID
-	//	@update 2026-04-25 10:00:00
 	CLSSecretID string
 
 	// CLSSecretKey string 腾讯云 CLS Secret Key
-	//	@update 2026-04-25 10:00:00
 	CLSSecretKey string
 
 	// CLSTopicID string 腾讯云 CLS 日志主题 ID
-	//	@update 2026-04-25 10:00:00
 	CLSTopicID string
 
 	// CLSLevel string 腾讯云 CLS 日志级别
-	//	@update 2026-04-25 10:00:00
 	CLSLevel string
 
 	// CronSessionTerminalCleanupEnabled bool 是否启用 Session 终态清理定时任务
-	//	@update 2026-08-29 10:00:00
 	CronSessionTerminalCleanupEnabled bool
 
 	// CronBlobUploadRetryEnabled bool 是否启用消息图片补传定时任务
 	CronBlobUploadRetryEnabled bool
 
 	// CronSoftDeletePurgeEnabled bool 是否启用软删除清理定时任务
-	//	@update 2026-05-01 10:00:00
 	CronSoftDeletePurgeEnabled bool
 
 	// CronThinkExtractEnabled bool 是否启用 Think 内容提取定时任务
-	//	@update 2026-06-02 10:00:00
 	CronThinkExtractEnabled bool
 
 	// CronOAuthMaintenanceEnabled bool 是否启用订阅账号维护定时任务（临期 token 刷新 + 额度探测）
-	//	@update 2026-10-18 10:00:00
 	CronOAuthMaintenanceEnabled bool
 
 	// UpstreamRetryMaxAttempts int 上游请求重试最大次数（不含首次请求）
-	//	@update 2026-06-23 10:00:00
 	UpstreamRetryMaxAttempts int
 
 	// UpstreamRetryInitialBackoff time.Duration 上游请求重试初始退避时间
-	//	@update 2026-06-23 10:00:00
 	UpstreamRetryInitialBackoff time.Duration
 
 	// UpstreamRetryMaxBackoff time.Duration 上游请求重试最大退避时间
-	//	@update 2026-06-23 10:00:00
 	UpstreamRetryMaxBackoff time.Duration
 
 	// UpstreamRetryJitterFactor float64 上游请求重试退避抖动因子 (0~1)
-	//	@update 2026-06-23 10:00:00
 	UpstreamRetryJitterFactor float64
 
 	// MockUpstreamEnabled bool 是否启用 mock 上游（压测用）
 	//	开启后 Model 表 upstream_model = mock-llm 的请求改由进程内随机流生成，
 	//	不向上游发起 HTTP；默认关闭，避免生产误配后拿到假响应。
-	//	@update 2026-10-15 10:00:00
 	MockUpstreamEnabled bool
 
 	// OAuthCredentialKey []byte 订阅账号 OAuth 凭据加密密钥（AES-256-GCM）
@@ -206,70 +171,52 @@ var (
 	OAuthSubscriptionProxy string
 
 	// UpstreamCircuitEnabled bool 是否启用上游熔断
-	//	@update 2026-08-20 10:00:00
 	UpstreamCircuitEnabled bool
 
 	// UpstreamCircuitWindow time.Duration 熔断滑动窗口时长
-	//	@update 2026-08-20 10:00:00
 	UpstreamCircuitWindow time.Duration
 
 	// UpstreamCircuitMinRequests int 窗口内最少请求数（低于该值不熔断）
-	//	@update 2026-08-20 10:00:00
 	UpstreamCircuitMinRequests int
 
 	// UpstreamCircuitErrorThreshold float64 熔断错误率阈值 (0~1)
-	//	@update 2026-08-20 10:00:00
 	UpstreamCircuitErrorThreshold float64
 
 	// UpstreamCircuitOpenTimeout time.Duration 熔断打开保持时长
-	//	@update 2026-08-20 10:00:00
 	UpstreamCircuitOpenTimeout time.Duration
 
 	// UpstreamCircuitHalfOpenMaxRequests int 半开期并发探测请求数
-	//	@update 2026-08-20 10:00:00
 	UpstreamCircuitHalfOpenMaxRequests int
 
 	// UpstreamBulkheadEnabled bool 是否启用每上游并发隔离
-	//	@update 2026-08-20 10:00:00
 	UpstreamBulkheadEnabled bool
 
 	// UpstreamBulkheadMaxConcurrent int 每上游最大并发转发数
-	//	@update 2026-08-20 10:00:00
 	UpstreamBulkheadMaxConcurrent int
 
 	// UpstreamBulkheadAcquireTimeout time.Duration 获取信号量等待超时
-	//	@update 2026-08-20 10:00:00
 	UpstreamBulkheadAcquireTimeout time.Duration
 
 	// HTTPClientTimeout time.Duration 上游 HTTP 客户端总超时时间（含响应 body 读取）
-	//	@update 2026-08-12 10:00:00
 	HTTPClientTimeout time.Duration
 
 	// HTTPBodyLimit int fiber 层全局请求体上限（BodyLimit，字节），HTTP_BODY_LIMIT 环境变量可覆盖
-	//	@update 2026-10-07 14:00:00
 	HTTPBodyLimit int
 
 	// GatewaySharedPoolFallback bool 网关模型解析共享池回退开关
 	//
 	// 开启后：用户名下解析不到 alias 时，回退查共享池（user_id=0 的存量/共享配置）。
 	// 用于用户级多租户化（PR #162）上线后的平滑过渡，避免存量用户 LLM 调用即刻中断。
-	//	@update 2026-08-28 10:00:00
 	GatewaySharedPoolFallback bool
 )
 
 // PoolGroupConfig 协程池分组配置
-//
-//	@author centonhuang
-//	@update 2026-04-05 10:00:00
 type PoolGroupConfig struct {
 	Workers   int
 	QueueSize int
 }
 
 // PoolConfig 协程池配置
-//
-//	@author centonhuang
-//	@update 2026-04-05 10:00:00
 type PoolConfig struct {
 	Store PoolGroupConfig
 	Agent PoolGroupConfig
@@ -297,9 +244,6 @@ func parseOAuthCredentialKey(raw string) []byte {
 }
 
 // InitEnvironment 从环境变量重新加载配置（包 init 时自动调用；测试中可重复调用以验证环境变量覆盖）。
-//
-//	@author centonhuang
-//	@update 2026-08-12 23:00:00
 func InitEnvironment() {
 	config := viper.New()
 	config.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))

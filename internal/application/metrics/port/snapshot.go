@@ -7,9 +7,6 @@ package port
 //
 // 放在应用层端口包：基础设施负责采集与存储（infrastructure/metrics、
 // infrastructure/cache），应用层聚合只依赖这个数据契约，不再反向 import 基础设施实现。
-//
-//	@author centonhuang
-//	@update 2026-09-15 10:00:00
 type Snapshot struct {
 	TS          int64              `json:"ts"`                   // unix 秒
 	Goroutines  float64            `json:"goroutines"`           // gauge

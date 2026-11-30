@@ -15,9 +15,6 @@ import (
 // 参考 docs/openai/create_response.md（Body Parameters 第 13-4316 行）
 //
 // 所有字段按文档精确建模，联合类型通过专用结构体 + 自定义 Marshal/Unmarshal + Schema 实现。
-//
-//	@author centonhuang
-//	@update 2026-04-17 17:00:00
 
 // ==================== reasoning 字段 ====================
 

@@ -16,17 +16,11 @@ import (
 )
 
 // TokenHandler 令牌处理器
-//
-//	author centonhuang
-//	update 2025-01-05 21:00:00
 type TokenHandler interface {
 	HandleRefreshToken(ctx context.Context, req *dto.RefreshTokenReq) (*dto.HTTPResponse[*dto.RefreshTokenRsp], error)
 }
 
 // TokenDependencies TokenHandler 依赖项（用于依赖注入）
-//
-//	@author centonhuang
-//	@update 2026-04-26 10:00:00
 type TokenDependencies struct {
 	Refresh port.RefreshTokensHandler
 }
@@ -37,10 +31,7 @@ type tokenHandler struct {
 
 // NewTokenHandler 创建令牌处理器
 //
-//	@param deps TokenDependencies 依赖项（由调用方注入，避免 handler 直接实例化 infrastructure）
-//	@return TokenHandler
-//	@author centonhuang
-//	@update 2026-04-26 10:00:00
+//   - deps：依赖项（由调用方注入，避免 handler 直接实例化 infrastructure）
 func NewTokenHandler(deps TokenDependencies) TokenHandler {
 	return &tokenHandler{
 		refresh: deps.Refresh,
@@ -48,14 +39,6 @@ func NewTokenHandler(deps TokenDependencies) TokenHandler {
 }
 
 // HandleRefreshToken 刷新令牌
-//
-//	@receiver h *tokenHandler
-//	@param ctx context.Context
-//	@param req *dto.RefreshTokenReq
-//	@return *dto.HTTPResponse[*dto.RefreshTokenRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 20:00:00
 func (h *tokenHandler) HandleRefreshToken(ctx context.Context, req *dto.RefreshTokenReq) (*dto.HTTPResponse[*dto.RefreshTokenRsp], error) {
 	rsp := &dto.RefreshTokenRsp{}
 

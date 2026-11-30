@@ -19,9 +19,6 @@ import (
 )
 
 // MigrateOptions 存量迁移参数
-//
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 type MigrateOptions struct {
 	BatchSize int
 	// StartID 从 id > StartID 的行开始（断点续跑）
@@ -32,9 +29,6 @@ type MigrateOptions struct {
 }
 
 // MigrateStats 存量迁移统计
-//
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 type MigrateStats struct {
 	Scanned, Migrated, ParseFailed, ChecksumKept int64
 	// LastID 最后处理的 message ID，可作为下次 --start-id
@@ -43,9 +37,6 @@ type MigrateStats struct {
 }
 
 // Migrator 把 messages 表中存量 base64 图片外置为引用
-//
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 type Migrator struct {
 	db           *gorm.DB
 	externalizer *Externalizer
@@ -70,25 +61,11 @@ func parseImageRefs(ctx context.Context, row messageRow) []string {
 }
 
 // NewMigrator 构造存量迁移器
-//
-//	@param db *gorm.DB
-//	@param externalizer *Externalizer
-//	@return *Migrator
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 func NewMigrator(db *gorm.DB, externalizer *Externalizer) *Migrator {
 	return &Migrator{db: db, externalizer: externalizer}
 }
 
 // Run 按 id 升序分批迁移含 data URI 图片的 message（含已软删的行）
-//
-//	@receiver m *Migrator
-//	@param ctx context.Context
-//	@param opts MigrateOptions
-//	@return MigrateStats
-//	@return error
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 func (m *Migrator) Run(ctx context.Context, opts MigrateOptions) (MigrateStats, error) {
 	log := logger.WithCtx(ctx)
 	batch := cmp.Or(max(opts.BatchSize, 0), constant.BlobMigrateDefaultBatchSize)

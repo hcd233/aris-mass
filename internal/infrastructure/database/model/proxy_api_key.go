@@ -4,9 +4,6 @@ package model
 //
 // 对应原 config.yaml 中的 api_keys 配置。
 // 存储代理自身对外暴露的 API Key，用于客户端认证。
-//
-//	@author centonhuang
-//	@update 2026-04-08 10:00:00
 type ProxyAPIKey struct {
 	BaseModel
 	ID        uint   `json:"id" gorm:"column:id;primary_key;auto_increment;comment:密钥ID"`

@@ -39,10 +39,8 @@ type modelListCacheSign struct {
 // 键 = scope 片段（userID 或 admin 全量）+ 查询签名（分页/筛选/排序参数）的 SHA-256 摘要。
 // 查询参数由前端任意组合，摘要保证键长固定且不碰撞。
 //
-//	@param param model.CommonParam 已完成排序列白名单归一化的列表参数
-//	@param filter llmproxy.ModelListFilter
-//	@param scopeUserID *uint nil = admin 全量视角
-//	@return string
+//   - param：已完成排序列白名单归一化的列表参数
+//   - scopeUserID：nil = admin 全量视角
 func modelListCacheKey(param model.CommonParam, filter llmproxy.ModelListFilter, scopeUserID *uint) string {
 	scope := constant.ReadCacheModelListScopeAll
 	if scopeUserID != nil {
@@ -58,9 +56,8 @@ func modelListCacheKey(param model.CommonParam, filter llmproxy.ModelListFilter,
 // 用途（如 "audit:distinct:model"）与全部影响结果的参数一起进摘要：键长固定、无分隔符歧义，
 // 调用方必须把 scope（apiKeyIDs / ownerIDs / sessionIDs）显式放进 parts——漏传即跨租户串数据。
 //
-//	@param purpose 用途标识，需全局唯一
-//	@param parts 影响结果的全部参数
-//	@return string
+//   - purpose：用途标识，需全局唯一
+//   - parts：影响结果的全部参数
 func readCacheKey(purpose string, parts ...any) string {
 	sign, _ := sonic.MarshalString(parts) //nolint:errcheck // 纯数据结构序列化不会失败
 	sum := sha256.Sum256([]byte(purpose + "\x00" + sign))
@@ -92,12 +89,9 @@ func cacheTimeBucket(t time.Time) time.Time {
 //
 // 空结果由 GetOrLoad 写空值标记（防穿透），回源错误不写缓存，Redis 故障由 ReadCache fail-open 回源。
 //
-//	@param ctx context.Context
-//	@param rc *cache.ReadCache 为 nil 时退化为直接回源
-//	@param key 缓存键（readCacheKey 产出）
-//	@param loader 回源加载器
-//	@return []T
-//	@return error
+//   - rc：为 nil 时退化为直接回源
+//   - key：缓存键（readCacheKey 产出）
+//   - loader：回源加载器
 func cachedSlice[T any](ctx context.Context, rc *cache.ReadCache, key string, loader func(context.Context) ([]T, error)) ([]T, error) {
 	return cachedSliceWithTTL(ctx, rc, key, constant.ReadCacheWindowTTL, constant.ReadCacheWindowTTLJitter, loader)
 }
@@ -107,14 +101,11 @@ func cachedSlice[T any](ctx context.Context, rc *cache.ReadCache, key string, lo
 // 仅用于新鲜度要求更高的时间窗查询（如 dashboard 秒级看板）。空结果标记仍由
 // GetOrLoad 按固定短 TTL 写入，不受 ttl 参数影响。
 //
-//	@param ctx context.Context
-//	@param rc *cache.ReadCache 为 nil 时退化为直接回源
-//	@param key 缓存键（readCacheKey 产出）
-//	@param ttl time.Duration 条目基准 TTL
-//	@param jitter time.Duration TTL 随机抖动上限（<=0 表示不抖动）
-//	@param loader 回源加载器
-//	@return []T
-//	@return error
+//   - rc：为 nil 时退化为直接回源
+//   - key：缓存键（readCacheKey 产出）
+//   - ttl：条目基准 TTL
+//   - jitter：TTL 随机抖动上限（<=0 表示不抖动）
+//   - loader：回源加载器
 func cachedSliceWithTTL[T any](
 	ctx context.Context,
 	rc *cache.ReadCache,
@@ -147,13 +138,10 @@ func cachedSliceWithTTL[T any](
 // SET 并把 Redis 键空间按「scope × 输入片段 × 分钟」放大。因此 keyword 非空时直接回源，
 // 只有「无关键词」这类可复用的全量选项查询才落缓存。
 //
-//	@param ctx context.Context
-//	@param rc *cache.ReadCache 为 nil 时退化为直接回源
-//	@param key 缓存键（readCacheKey 产出）
-//	@param keyword string 用户输入的关键词；非空时不走缓存
-//	@param loader 回源加载器
-//	@return []T
-//	@return error
+//   - rc：为 nil 时退化为直接回源
+//   - key：缓存键（readCacheKey 产出）
+//   - keyword：用户输入的关键词；非空时不走缓存
+//   - loader：回源加载器
 func cachedSliceByKeyword[T any](
 	ctx context.Context,
 	rc *cache.ReadCache,

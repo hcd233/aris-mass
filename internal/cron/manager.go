@@ -17,9 +17,6 @@ import (
 )
 
 // CronDeps 创建 cron 实例所需的依赖
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type CronDeps struct {
 	DB          *gorm.DB
 	PoolManager *pool.PoolManager
@@ -28,9 +25,6 @@ type CronDeps struct {
 }
 
 // managedEntry 管理中的 cron 实例
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type managedEntry struct {
 	cron    Cron
 	spec    string
@@ -38,9 +32,6 @@ type managedEntry struct {
 }
 
 // CronManager cron 实例热重载管理器
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type CronManager struct {
 	mu      sync.RWMutex
 	entries map[string]*managedEntry
@@ -50,9 +41,6 @@ type CronManager struct {
 }
 
 // NewCronManager 构造 CronManager
-//
-//	@param deps CronDeps
-//	@return *CronManager
 func NewCronManager(deps CronDeps) *CronManager {
 	podID, err := os.Hostname()
 	if err != nil {
@@ -66,12 +54,6 @@ func NewCronManager(deps CronDeps) *CronManager {
 }
 
 // Register 注册运行中的 cron 实例
-//
-//	@receiver m *CronManager
-//	@param name string
-//	@param c Cron
-//	@param spec string
-//	@param factory func(...) Cron
 func (m *CronManager) Register(name string, c Cron, spec string, factory func(db *gorm.DB, poolManager *pool.PoolManager, cache *redis.Client, thinkRepo conversation.ThinkExtractRepository) Cron) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -83,9 +65,6 @@ func (m *CronManager) Register(name string, c Cron, spec string, factory func(db
 }
 
 // StartListener 启动 Redis pub/sub 监听，接收来自其他 Pod 的 cron 变更通知
-//
-//	@receiver m *CronManager
-//	@param parentCtx context.Context
 func (m *CronManager) StartListener(parentCtx context.Context) {
 	if m.deps.Cache == nil {
 		return
@@ -107,9 +86,6 @@ type cronReloadMsg struct {
 }
 
 // handleMessage 处理来自 Redis pub/sub 的 cron 变更消息
-//
-//	@receiver m *CronManager
-//	@param msg *redis.Message
 func (m *CronManager) handleMessage(msg *redis.Message) {
 	var payload cronReloadMsg
 	if err := sonic.Unmarshal([]byte(msg.Payload), &payload); err != nil {
@@ -151,10 +127,6 @@ func (m *CronManager) handleMessage(msg *redis.Message) {
 }
 
 // publish 向 Redis pub/sub 广播 cron 变更
-//
-//	@receiver m *CronManager
-//	@param action string
-//	@param name string
 func (m *CronManager) publish(action, name string) {
 	if m.deps.Cache == nil {
 		return
@@ -172,11 +144,6 @@ func (m *CronManager) publish(action, name string) {
 }
 
 // Restart 停旧启新（热重载），成功后广播到其他 Pod
-//
-//	@receiver m *CronManager
-//	@param name string
-//	@param newSpec string
-//	@return error
 func (m *CronManager) Restart(name, newSpec string) error {
 	if err := m.restartLocked(name, newSpec); err != nil {
 		return err
@@ -216,10 +183,6 @@ func (m *CronManager) restartLocked(name, newSpec string) error {
 }
 
 // Disable 停止指定任务（只停不启），成功后广播到其他 Pod
-//
-//	@receiver m *CronManager
-//	@param name string
-//	@return error
 func (m *CronManager) Disable(name string) error {
 	if err := m.disableLocked(name); err != nil {
 		return err
@@ -244,11 +207,6 @@ func (m *CronManager) disableLocked(name string) error {
 }
 
 // Enable 启用指定任务（从停用状态恢复），成功后广播到其他 Pod
-//
-//	@receiver m *CronManager
-//	@param name string
-//	@param spec string
-//	@return error
 func (m *CronManager) Enable(name, spec string) error {
 	if err := m.enableLocked(name, spec); err != nil {
 		return err
@@ -286,10 +244,6 @@ func (m *CronManager) enableLocked(name, spec string) error {
 // Trigger 手动触发指定 cron 任务。
 // 任务未注册返回 ErrDataNotExists；目标正在执行（拿不到锁）返回 ErrResourceLocked。
 // 触发不是配置变更，不做 pub/sub 广播；锁保证单实例执行。
-//
-//	@receiver m *CronManager
-//	@param name string
-//	@return error
 func (m *CronManager) Trigger(name string) error {
 	m.mu.RLock()
 	entry, ok := m.entries[name]
@@ -307,10 +261,6 @@ func (m *CronManager) Trigger(name string) error {
 }
 
 // StopAll 优雅关闭所有 cron 实例
-//
-//	@receiver m *CronManager
-//	@param ctx context.Context
-//	@return error
 func (m *CronManager) StopAll(ctx context.Context) error {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

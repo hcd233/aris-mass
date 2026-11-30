@@ -25,41 +25,21 @@ type GithubUserInfo struct {
 }
 
 // GetID 获取Github用户ID
-//
-//	@receiver u *GithubUserInfo
-//	@return string
-//	@author centonhuang
-//	@update 2025-08-25 12:45:36
 func (u *GithubUserInfo) GetID() string {
 	return strconv.FormatInt(u.ID, 10)
 }
 
 // GetName 获取Github用户名
-//
-//	@receiver u *GithubUserInfo
-//	@return string
-//	@author centonhuang
-//	@update 2025-08-25 12:45:38
 func (u *GithubUserInfo) GetName() string {
 	return u.Login
 }
 
 // GetEmail 获取Github用户邮箱
-//
-//	@receiver u *GithubUserInfo
-//	@return string
-//	@author centonhuang
-//	@update 2025-08-25 12:45:41
 func (u *GithubUserInfo) GetEmail() string {
 	return u.Email
 }
 
 // GetAvatar 获取Github用户头像
-//
-//	@receiver u *GithubUserInfo
-//	@return string
-//	@author centonhuang
-//	@update 2025-08-25 12:45:43
 func (u *GithubUserInfo) GetAvatar() string {
 	return u.AvatarURL
 }
@@ -76,10 +56,6 @@ type githubPlatform struct {
 }
 
 // NewGithubPlatform Github提供商
-//
-//	@return Platform
-//	@author centonhuang
-//	@update 2025-10-31 14:56:59
 func NewGithubPlatform() Platform {
 	return &githubPlatform{
 		oauth2Config: &oauth2.Config{

@@ -31,11 +31,6 @@ type ReadCache struct {
 }
 
 // NewReadCache 创建通用读缓存
-//
-//	@param client *redis.Client
-//	@return *ReadCache
-//	@author centonhuang
-//	@update 2026-10-10 10:00:00
 func NewReadCache(client *redis.Client) *ReadCache {
 	return &ReadCache{client: client}
 }
@@ -46,14 +41,8 @@ func NewReadCache(client *redis.Client) *ReadCache {
 // loader 返回 mo.None 表示「查无此物」，写入空值标记（短 TTL）防缓存穿透，
 // 后续同 key 请求直接返回零值，不再回源。
 //
-//	@param ctx context.Context
-//	@param c *ReadCache 为 nil 时退化为直接回源（无缓存装配）
-//	@param key string 缓存键（constant.ReadCache*KeyTemplate）
-//	@param loader func(context.Context) (mo.Option[T], error) 回源加载器，空结果返回 mo.None
-//	@return mo.Option[T]
-//	@return error
-//	@author centonhuang
-//	@update 2026-10-10 10:00:00
+//   - c：为 nil 时退化为直接回源（无缓存装配）
+//   - key：缓存键（constant.ReadCache*KeyTemplate）
 func GetOrLoad[T any](ctx context.Context, c *ReadCache, key string, loader func(context.Context) (mo.Option[T], error)) (mo.Option[T], error) {
 	return GetOrLoadWithTTL(ctx, c, key, constant.ReadCacheTTL, constant.ReadCacheTTLJitter, loader)
 }
@@ -64,16 +53,10 @@ func GetOrLoad[T any](ctx context.Context, c *ReadCache, key string, loader func
 // （如 keyword 命中集需要 60s±10s 的新鲜度）。jitter 语义同 ReadCacheTTLJitter；
 // 空值标记（防穿透）仍用固定短 TTL，不受调用方 ttl 影响。
 //
-//	@param ctx context.Context
-//	@param c *ReadCache 为 nil 时退化为直接回源（无缓存装配）
-//	@param key string 缓存键（constant.ReadCache*KeyTemplate）
-//	@param ttl time.Duration 条目基准 TTL
-//	@param jitter time.Duration TTL 随机抖动上限（<=0 表示不抖动）
-//	@param loader func(context.Context) (mo.Option[T], error) 回源加载器，空结果返回 mo.None
-//	@return mo.Option[T]
-//	@return error
-//	@author centonhuang
-//	@update 2026-10-15 16:00:00
+//   - c：为 nil 时退化为直接回源（无缓存装配）
+//   - key：缓存键（constant.ReadCache*KeyTemplate）
+//   - ttl：条目基准 TTL
+//   - jitter：TTL 随机抖动上限（<=0 表示不抖动）
 func GetOrLoadWithTTL[T any](ctx context.Context, c *ReadCache, key string, ttl, jitter time.Duration, loader func(context.Context) (mo.Option[T], error)) (mo.Option[T], error) {
 	if c == nil || c.client == nil {
 		return loader(ctx)
@@ -119,11 +102,6 @@ func GetOrLoadWithTTL[T any](ctx context.Context, c *ReadCache, key string, ttl,
 // 写低频读高频，SCAN + DEL 的全量失效成本可接受；相比按 owner 记账，
 // 不存在「admin 删他人数据漏失效」的记账漏洞。失效后的新鲜数据由
 // TTL 抖动 + singleflight 平滑回源。失败仅记日志，由 TTL 兜底收敛。
-//
-//	@receiver c *ReadCache
-//	@param ctx context.Context
-//	@author centonhuang
-//	@update 2026-10-10 10:00:00
 func (c *ReadCache) InvalidateAll(ctx context.Context) {
 	if c == nil || c.client == nil {
 		return

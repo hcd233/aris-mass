@@ -7,9 +7,6 @@ import (
 )
 
 // ObjectStore S3 兼容对象存储
-//
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 type ObjectStore interface {
 	Put(ctx context.Context, key, contentType string, data []byte) error
 	Get(ctx context.Context, key string) ([]byte, error)
@@ -22,9 +19,6 @@ type ObjectStore interface {
 //
 //	已上传时给出预签名 URL；pending/failed 给出 blobs 表中暂存的字节；
 //	unprocessable（无法压缩到上限内的原图）两者都不给。
-//
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 type ImageView struct {
 	Mime          string
 	Size          int64
@@ -35,9 +29,6 @@ type ImageView struct {
 }
 
 // ImageReader 已外置图片的读取端口
-//
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 type ImageReader interface {
 	// IsReferenced 判断给定 message 中是否引用了该图片
 	IsReferenced(ctx context.Context, messageIDs []uint, sha string) (bool, error)

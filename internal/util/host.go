@@ -13,10 +13,7 @@ import (
 // Host 头由客户端可控，若包含单引号 / 反引号 / $() 等字符可突破 shell 字符串注入任意命令。
 // 白名单仅放行字母数字与 . : [ ] -（覆盖域名、端口、IPv6 字面量）。
 //
-//	@param host string 请求 Host 头值（含端口）
-//	@return bool
-//	@author centonhuang
-//	@update 2026-08-06 10:00:00
+//   - host：请求 Host 头值（含端口）
 func IsSafeInstallHost(host string) bool {
 	if host == "" {
 		return false
@@ -48,12 +45,10 @@ func IsSafeInstallHost(host string) bool {
 // 收紧可最小化嵌入 shell 引号串的字符集（含 `a[b` 这类畸形方括号 host）；
 // IsSafeInstallHost 的字符白名单保持放行方括号不变，供其他调用方复用。
 //
-//	@param scheme string X-Forwarded-Proto 头值（可空，空值回退 http）
-//	@param host string Host 头值（含端口）
-//	@return string 校验通过的 origin（parsed.Scheme://parsed.Host）
-//	@return bool 是否通过校验
-//	@author centonhuang
-//	@update 2026-09-26 10:00:00
+//   - scheme：X-Forwarded-Proto 头值（可空，空值回退 http）
+//   - host：Host 头值（含端口）
+//   - 返回 string：校验通过的 origin（parsed.Scheme://parsed.Host）
+//   - 返回 bool：是否通过校验
 func SafeInstallOrigin(scheme, host string) (string, bool) {
 	if scheme == "" {
 		scheme = constant.HTTPSchemeHTTP

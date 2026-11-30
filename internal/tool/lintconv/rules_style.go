@@ -26,6 +26,7 @@ var (
 func (c *checker) checkStyle() {
 	for _, file := range c.files {
 		c.checkCommentedCode(file)
+		c.checkDocTags(file)
 		c.checkImplementationDetailNames(file)
 		c.checkLocalConst(file)
 		c.checkTypeAlias(file)
@@ -50,6 +51,18 @@ func (c *checker) checkImportAliasUnderscore(file SourceFile) {
 			c.report(file, spec, enum.SeverityError, ruleImportAliasUnderscore, convCheckMsgImportAliasUnderscore)
 		}
 	})
+}
+
+// checkDocTags 拒绝 @author/@update/@param 等注释模板：作者与时间由 git 记录，行为写进文档首句。
+func (c *checker) checkDocTags(file SourceFile) {
+	for _, group := range file.File.Comments {
+		for _, comment := range group.List {
+			text := strings.TrimSpace(strings.TrimPrefix(comment.Text, convCheckPrefixComment))
+			if tag, ok := strings.CutPrefix(text, convCheckPrefixAtSign); ok && isDocTag(tag) {
+				c.report(file, comment, enum.SeverityError, ruleDocTag, convCheckMsgDocTag)
+			}
+		}
+	}
 }
 
 func (c *checker) checkCommentedCode(file SourceFile) {

@@ -23,21 +23,12 @@ import (
 // 部分客户端（如 Codex Desktop）会在工具参数 schema 中传递
 // `"type": ["string", "null"]`。为兼容该合法写法，这里支持
 // 字符串和字符串数组两种形态。
-//
-//	@author centonhuang
-//	@update 2026-04-22 14:00:00
 type JSONSchemaTypeValue struct {
 	Single string   `json:"-"`
 	Multi  []string `json:"-"`
 }
 
 // UnmarshalJSON 解析 string 或 string[]
-//
-//	@receiver t *JSONSchemaTypeValue
-//	@param data []byte
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 14:00:00
 func (t *JSONSchemaTypeValue) UnmarshalJSON(data []byte) error {
 	var single string
 	if err := sonic.Unmarshal(data, &single); err == nil {
@@ -57,12 +48,6 @@ func (t *JSONSchemaTypeValue) UnmarshalJSON(data []byte) error {
 }
 
 // MarshalJSON 按原始分支输出
-//
-//	@receiver t JSONSchemaTypeValue
-//	@return []byte
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 14:00:00
 func (t JSONSchemaTypeValue) MarshalJSON() ([]byte, error) {
 	if len(t.Multi) > 0 {
 		return sonic.Marshal(t.Multi)
@@ -71,12 +56,6 @@ func (t JSONSchemaTypeValue) MarshalJSON() ([]byte, error) {
 }
 
 // HasType 判断是否包含目标 type 字面量
-//
-//	@receiver t *JSONSchemaTypeValue
-//	@param typeName string
-//	@return bool
-//	@author centonhuang
-//	@update 2026-04-22 14:00:00
 func (t *JSONSchemaTypeValue) HasType(typeName string) bool {
 	if t == nil {
 		return false
@@ -88,9 +67,6 @@ func (t *JSONSchemaTypeValue) HasType(typeName string) bool {
 }
 
 // JSONSchemaProperty 递归 JSON Schema 属性定义，覆盖标准 JSON Schema 字段
-//
-//	@author centonhuang
-//	@update 2026-04-22 14:00:00
 type JSONSchemaProperty struct {
 	Type                 *JSONSchemaTypeValue            `json:"type,omitempty" doc:"数据类型(string/number/integer/boolean/array/object/null，支持 string 或 string[])"`
 	Description          string                          `json:"description,omitempty" doc:"属性描述"`
@@ -143,23 +119,11 @@ type JSONSchemaProperty struct {
 // JSON Schema 本身是递归多态结构，字段如 additionalProperties 可以是 bool 或嵌套 schema、
 // default 可以是任意 JSON 值，无法用固定的 OpenAPI schema 描述。
 // 因此直接声明为 object 类型，跳过 Huma 的严格类型校验。
-//
-//	@receiver JSONSchemaProperty
-//	@param r huma.Registry
-//	@return *huma.Schema
-//	@author centonhuang
-//	@update 2026-04-22 14:00:00
 func (JSONSchemaProperty) Schema(_ huma.Registry) *huma.Schema {
 	return &huma.Schema{Type: enum.JSONSchemaTypeObject}
 }
 
 // HasType 判断 JSON Schema 的 type 是否包含给定类型
-//
-//	@receiver p *JSONSchemaProperty
-//	@param typeName string
-//	@return bool
-//	@author centonhuang
-//	@update 2026-04-22 14:00:00
 func (p *JSONSchemaProperty) HasType(typeName string) bool {
 	if p == nil {
 		return false

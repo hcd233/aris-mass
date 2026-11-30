@@ -13,15 +13,9 @@ import (
 )
 
 // ToolSchemaMap 工具名 → 参数 Schema 的映射表，用于 schema-aware checksum 计算
-//
-//	@author centonhuang
-//	@update 2026-04-22 14:15:00
 type ToolSchemaMap map[string]*JSONSchemaProperty
 
 // messageChecksumWire 用于稳定 message checksum 序列化的内部结构体
-//
-//	@author centonhuang
-//	@update 2026-06-16 10:00:00
 type messageChecksumWire struct {
 	ModelID          string             `json:"model_id"`
 	Role             enum.Role          `json:"role"`
@@ -51,12 +45,9 @@ type messageChecksumWire struct {
 //
 //   - 序列化规范化后的结构体，计算 SHA256
 //
-//     @param msg *UnifiedMessage
-//     @param modelID string 业务模型ID（非 assistant 消息可为空字符串）
-//     @param toolSchemas ToolSchemaMap 工具 Schema 映射表（可为 nil，nil 时退化为无 schema 模式）
-//     @return string
-//     @author centonhuang
-//     @update 2026-06-16 10:00:00
+//   - modelID：业务模型ID（非 assistant 消息可为空字符串）
+//
+//   - toolSchemas：工具 Schema 映射表（可为 nil，nil 时退化为无 schema 模式）
 func ComputeMessageChecksum(msg *UnifiedMessage, modelID string, toolSchemas ToolSchemaMap) string {
 	normalized := *msg
 
@@ -102,11 +93,6 @@ func ComputeMessageChecksum(msg *UnifiedMessage, modelID string, toolSchemas Too
 //
 //	同一张图无论以 base64 还是以引用存储，checksum 都一致；ImageMime/ImageSize 不参与。
 //	没有托管图片时返回原指针，保证不含图片的消息 checksum 逐字节不变；有图片时返回副本，不修改入参。
-//
-//	@param content *UnifiedContent
-//	@return *UnifiedContent
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 func normalizeImageParts(content *UnifiedContent) *UnifiedContent {
 	if content == nil {
 		return nil
@@ -134,11 +120,6 @@ func normalizeImageParts(content *UnifiedContent) *UnifiedContent {
 }
 
 // isUnifiedContentEmpty 判断 UnifiedContent 是否为空
-//
-//	@param content *UnifiedContent
-//	@return bool
-//	@author centonhuang
-//	@update 2026-06-16 10:00:00
 func isUnifiedContentEmpty(content *UnifiedContent) bool {
 	if content == nil {
 		return true
@@ -163,11 +144,11 @@ func isUnifiedContentEmpty(content *UnifiedContent) bool {
 //
 //   - 最终 encode 失败 → 回退原始字符串
 //
-//     @param args string arguments JSON 字符串
-//     @param schema *JSONSchemaProperty 工具参数 schema（可为 nil）
-//     @return string 规范化后的 JSON 字符串
-//     @author centonhuang
-//     @update 2026-04-23 11:00:00
+//   - args：arguments JSON 字符串
+//
+//   - schema：工具参数 schema（可为 nil）
+//
+//   - 返回 string：规范化后的 JSON 字符串
 func normalizeArgumentsWithSchema(args string, schema *JSONSchemaProperty) string {
 	// 此处使用 map[string]any 是故意的：JSON 反序列化到未知结构的参数
 	// 没有静态类型可表达，属于 JSON Schema 表示的必要豁免。
@@ -207,12 +188,6 @@ func normalizeArgumentsWithSchema(args string, schema *JSONSchemaProperty) strin
 }
 
 // jsonEqual 比较两个通过 JSON 反序列化得到的值是否语义相等
-//
-//	@param a any
-//	@param b any
-//	@return bool
-//	@author centonhuang
-//	@update 2026-04-22 14:15:00
 func jsonEqual(a, b any) bool {
 	aBytes := lo.Must1(encoder.Encode(a, encoder.SortMapKeys))
 	bBytes := lo.Must1(encoder.Encode(b, encoder.SortMapKeys))
@@ -233,11 +208,6 @@ type toolChecksumWire struct {
 //
 // Description 参与计算：同名同参数 Schema 但描述不同的工具（不同客户端或不同版本对同一
 // 工具的 prompt 调优）视为不同工具，不再被去重合并。
-//
-//	@param tool *UnifiedTool
-//	@return string
-//	@author centonhuang
-//	@update 2026-08-10 10:00:00
 func ComputeToolChecksum(tool *UnifiedTool) string {
 	data := toolChecksumWire{
 		Name:        tool.Name,

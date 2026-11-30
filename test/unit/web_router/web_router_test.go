@@ -93,9 +93,6 @@ func TestRegisterWebRouter_FallbackAndStaticNotFound(t *testing.T) {
 //
 // 背景：CI 曾遗漏 gzip 步骤，线上 embed 只有 index.html 无 index.html.gz，
 // 旧实现读 index.html.gz 失败后不注册路由，整个 Web 控制台 404。
-//
-//	@author centonhuang
-//	@update 2026-08-05 01:30:00
 func TestRegisterWebRouter_FallsBackToRawAssets(t *testing.T) {
 	t.Parallel()
 	app := fiber.New()

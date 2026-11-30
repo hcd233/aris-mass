@@ -12,13 +12,6 @@ import (
 )
 
 // FromResponseAPIRequest 将 OpenAI Response API 请求转换为 Anthropic CreateMessage 请求
-//
-//	@receiver *AnthropicProtocolConverter
-//	@param req *dto.OpenAICreateResponseReq
-//	@return *dto.AnthropicCreateMessageReq
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-18 18:00:00
 func (*AnthropicProtocolConverter) FromResponseAPIRequest(req *dto.OpenAICreateResponseReq) (*dto.AnthropicCreateMessageReq, error) {
 	model := lo.FromPtr(req.Model)
 	anthropicReq := &dto.AnthropicCreateMessageReq{

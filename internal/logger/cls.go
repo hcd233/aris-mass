@@ -19,9 +19,6 @@ import (
 )
 
 // clsCore 实现 zapcore.Core，将日志异步上报到腾讯云 CLS。
-//
-//	@author centonhuang
-//	@update 2026-04-25 10:00:00
 type clsCore struct {
 	producer *tcclssdk.AsyncProducerClient
 	topicID  string
@@ -30,9 +27,6 @@ type clsCore struct {
 }
 
 // clsCallback CLS 发送结果回调，避免使用 logger 防止循环。
-//
-//	@author centonhuang
-//	@update 2026-04-25 10:00:00
 type clsCallback struct{}
 
 // Success 发送成功回调。
@@ -50,9 +44,6 @@ func (c *clsCallback) Fail(result *tcclssdk.Result) {
 }
 
 // newCLSCore 创建 CLS Core。如果配置不完整则返回 nil。
-//
-//	@author centonhuang
-//	@update 2026-04-25 10:00:00
 func newCLSCore() *clsCore {
 	if config.CLSEndpoint == "" || config.CLSSecretID == "" || config.CLSSecretKey == "" || config.CLSTopicID == "" {
 		return nil
@@ -88,17 +79,11 @@ func newCLSCore() *clsCore {
 }
 
 // Enabled 判断指定日志级别是否启用。
-//
-//	@author centonhuang
-//	@update 2026-04-25 10:00:00
 func (c *clsCore) Enabled(level zapcore.Level) bool {
 	return c.level.Enabled(level)
 }
 
 // With 返回附加字段后的新 Core。
-//
-//	@author centonhuang
-//	@update 2026-04-25 10:00:00
 func (c *clsCore) With(fields []zapcore.Field) zapcore.Core {
 	merged := lo.Values(lo.Assign(lo.SliceToMap(c.fields, func(field zapcore.Field) (string, zapcore.Field) {
 		return field.Key, field
@@ -114,9 +99,6 @@ func (c *clsCore) With(fields []zapcore.Field) zapcore.Core {
 }
 
 // Check 检查日志级别，满足条件时将自身加入写入列表。
-//
-//	@author centonhuang
-//	@update 2026-04-25 10:00:00
 func (c *clsCore) Check(entry zapcore.Entry, ce *zapcore.CheckedEntry) *zapcore.CheckedEntry {
 	if c.Enabled(entry.Level) {
 		return ce.AddCore(entry, c)
@@ -130,9 +112,6 @@ func (c *clsCore) Check(entry zapcore.Entry, ce *zapcore.CheckedEntry) *zapcore.
 // fiber/fasthttp 字节缓冲区的零拷贝引用，请求结束后缓冲区会被后续请求复用
 // 覆盖（如 /ready 探活导致 path 粘连成 /readypenai/...）。因此所有进入
 // contents 的字符串必须在此处深拷贝。
-//
-//	@author centonhuang
-//	@update 2026-04-25 10:00:00
 func (c *clsCore) Write(entry zapcore.Entry, fields []zapcore.Field) error {
 	contents := make(map[string]string, len(c.fields)+len(fields)+4)
 
@@ -159,9 +138,6 @@ func (c *clsCore) Write(entry zapcore.Entry, fields []zapcore.Field) error {
 }
 
 // Sync 优雅关闭 CLS Producer，等待内部队列发送完成。
-//
-//	@author centonhuang
-//	@update 2026-04-25 10:00:00
 func (c *clsCore) Sync() error {
 	if c.producer != nil {
 		if err := c.producer.Close(constant.CLSProducerCloseTimeoutMs); err != nil {
@@ -175,9 +151,6 @@ func (c *clsCore) Sync() error {
 //
 // 返回的 map 及其 key/value 均与输入中可能存在的字节缓冲区零拷贝引用隔离，
 // 可安全地交给异步消费者（如 CLS 异步生产者）。
-//
-//	@author centonhuang
-//	@update 2026-04-25 10:00:00
 func EncodeCLSFields(fields []zapcore.Field) map[string]string {
 	enc := zapcore.NewMapObjectEncoder()
 	for _, f := range fields {
@@ -190,9 +163,6 @@ func EncodeCLSFields(fields []zapcore.Field) map[string]string {
 }
 
 // valueToString 将任意值转换为字符串表示。
-//
-//	@author centonhuang
-//	@update 2026-04-25 10:00:00
 func valueToString(v any) string {
 	switch val := v.(type) {
 	case string:

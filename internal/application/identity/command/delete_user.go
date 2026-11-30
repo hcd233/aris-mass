@@ -20,11 +20,7 @@ type deleteUserHandler struct {
 
 // NewDeleteUserHandler 构造
 //
-//	@param repo identity.UserRepository
-//	@param invalidateUserCache 用户删除后清理 Redis JWT 用户缓存（可为 nil）
-//	@return DeleteUserHandler
-//	@author centonhuang
-//	@update 2026-08-08 10:00:00
+//   - invalidateUserCache：用户删除后清理 Redis JWT 用户缓存（可为 nil）
 func NewDeleteUserHandler(repo identity.UserRepository, invalidateUserCache func(ctx context.Context, userID uint)) port.DeleteUserHandler {
 	return &deleteUserHandler{repo: repo, invalidateUserCache: invalidateUserCache}
 }
@@ -36,13 +32,6 @@ func NewDeleteUserHandler(repo identity.UserRepository, invalidateUserCache func
 //   - 操作者即目标（禁止自删）→ ErrValidation
 //   - 目标为 admin → ErrValidation（admin 只读）
 //   - 通过校验 → DeleteCascade（事务内软删用户 + 批量软删 API Keys）
-//
-// @receiver h *deleteUserHandler
-// @param ctx context.Context
-// @param cmd DeleteUserCommand
-// @return error
-// @author centonhuang
-// @update 2026-08-08 10:00:00
 func (h *deleteUserHandler) Handle(ctx context.Context, cmd port.DeleteUserCommand) error {
 	log := logger.WithCtx(ctx)
 

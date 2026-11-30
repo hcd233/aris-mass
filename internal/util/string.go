@@ -19,11 +19,9 @@ import (
 // maxLen 是字节上限；截断点回退到 rune 边界，避免把中文/emoji 切成非法 UTF-8
 // （否则日志里是乱码，JSON 编码器还会把残字节替换成 U+FFFD）。
 //
-//	@param val 原始值
-//	@param maxLen 最大字节数
-//	@return string 截断后的字符串
-//	@author centonhuang
-//	@update 2026-10-22 20:00:00
+//   - val：原始值
+//   - maxLen：最大字节数
+//   - 返回 string：截断后的字符串
 func TruncateFieldValue(val string, maxLen int) string {
 	if len(val) <= maxLen {
 		return val
@@ -42,11 +40,9 @@ func TruncateFieldValue(val string, maxLen int) string {
 
 // TruncateMapValues 递归截断 map 中过长的字符串值
 //
-//	@param m 原始 map
-//	@param maxLen 字符串最大长度
-//	@return map[string]any 截断后的 map
-//	@author centonhuang
-//	@update 2026-04-09 15:00:00
+//   - m：原始 map
+//   - maxLen：字符串最大长度
+//   - 返回 map[string]any：截断后的 map
 func TruncateMapValues(m map[string]any, maxLen int) map[string]any {
 	return lo.MapValues(m, func(v any, _ string) any { return truncateValue(v, maxLen) })
 }
@@ -66,11 +62,6 @@ func truncateValue(val any, maxLen int) any {
 
 // SafeSortField 校验排序字段是否仅由 [a-zA-Z0-9_] 构成，防止 ORDER BY SQL 注入。
 // 合法则原样返回，否则返回空字符串。
-//
-//	@param field string
-//	@return string
-//	@author centonhuang
-//	@update 2026-06-24 19:00:00
 func SafeSortField(field string) string {
 	if field == "" {
 		return ""
@@ -89,20 +80,12 @@ var likePatternEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 // EscapeLikePattern 转义 SQL LIKE/ILIKE 模式中的通配符（\ % _），让用户输入按字面匹配。
 // 需配合 SQL 侧 ESCAPE '\' 子句（PG 的 LIKE 默认转义符就是反斜杠，显式声明防语义丢失）。
 //
-//	@param s string 用户输入的搜索词
-//	@return string
-//	@author centonhuang
-//	@update 2026-10-16 16:00:00
+//   - s：用户输入的搜索词
 func EscapeLikePattern(s string) string {
 	return likePatternEscaper.Replace(s)
 }
 
 // ExtractMessageText 从 UnifiedContent 中提取纯文本内容
-//
-//	@param c *vo.UnifiedContent
-//	@return string
-//	@author centonhuang
-//	@update 2026-06-09 10:00:00
 func ExtractMessageText(c *vo.UnifiedContent) string {
 	if c == nil {
 		return ""

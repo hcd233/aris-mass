@@ -98,9 +98,6 @@ func TestAuditLogItem_JSONTags(t *testing.T) {
 // TestAuditOptionListReq_FieldEnumIncludesUA 防回归：AuditOptionListReq.Field 的 huma enum
 // 必须包含 ua，否则前端审计页并发请求 field=ua 时会被 huma 422 拦截（线上曾因 DTO 枚举
 // 遗漏 ua 导致 UA 筛选项始终为空）。
-//
-//	@author centonhuang
-//	@update 2026-08-10 16:00:00
 func TestAuditOptionListReq_FieldEnumIncludesUA(t *testing.T) {
 	t.Parallel()
 	reqType := reflect.TypeOf(dto.AuditOptionListReq{})

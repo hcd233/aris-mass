@@ -10,11 +10,7 @@ import (
 // PricingFromDTO wire 定价 → 值对象；校验统一走 vo.NewPricing（错误为 ErrValidation → 422）。
 // 放在 application port 层：handler 只依赖 application，不得直触 domain。
 //
-//	@param d *dto.PricingDTO wire 定价（nil=未计价）
-//	@return vo.Pricing
-//	@return error
-//	@author centonhuang
-//	@update 2026-10-05 10:00:00
+//   - d：wire 定价（nil=未计价）
 func PricingFromDTO(d *dto.PricingDTO) (vo.Pricing, error) {
 	if d == nil {
 		return vo.Pricing{}, nil
@@ -37,11 +33,6 @@ func PricingFromDTO(d *dto.PricingDTO) (vo.Pricing, error) {
 }
 
 // PricingToDTO 值对象 → wire 定价（未计价返回 nil，响应省略字段）。
-//
-//	@param p vo.Pricing
-//	@return *dto.PricingDTO
-//	@author centonhuang
-//	@update 2026-10-05 10:00:00
 func PricingToDTO(p vo.Pricing) *dto.PricingDTO {
 	if !p.IsPriced() {
 		return nil

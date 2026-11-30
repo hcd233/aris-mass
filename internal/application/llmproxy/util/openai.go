@@ -228,11 +228,6 @@ func ConcatChatCompletionChunks(chunks []*dto.OpenAIChatCompletionChunk) (*dto.O
 // (response.completed / response.failed / response.incomplete). Each of
 // them carries the final Response object with usage, which the gateway
 // needs for both audit accounting and error reporting.
-//
-//	@param event string
-//	@return bool
-//	@author centonhuang
-//	@update 2026-04-18 17:00:00
 func IsResponseAPITerminalEvent(event string) bool {
 	switch event {
 	case enum.ResponseStreamEventCompleted,
@@ -276,11 +271,6 @@ func FillResponseTerminalOutput(data []byte, accumulatedOutput []*dto.ResponseIn
 // not. Measuring time-to-first-token on delta events keeps the audit
 // metric comparable to /chat/completions (which only points on content
 // deltas) instead of the first SSE frame of the stream.
-//
-//	@param event string
-//	@return bool
-//	@author centonhuang
-//	@update 2026-04-18 17:00:00
 func IsResponseAPIDeltaEvent(event string) bool {
 	return strings.HasSuffix(event, enum.ResponseStreamEventDeltaSuffix)
 }

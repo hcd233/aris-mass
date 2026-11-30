@@ -17,9 +17,6 @@ import (
 )
 
 // CronHandler Cron 相关 HTTP 处理器接口
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type CronHandler interface {
 	HandleListCronJobs(ctx context.Context, req *dto.ListCronJobsReq) (*dto.HTTPResponse[*dto.ListCronJobsRsp], error)
 	HandleUpdateCronJob(ctx context.Context, req *dto.UpdateCronJobReq) (*dto.HTTPResponse[*dto.UpdateCronJobRsp], error)
@@ -31,9 +28,6 @@ type CronHandler interface {
 }
 
 // CronDependencies CronHandler 依赖
-//
-//	@author centonhuang
-//	@update 2026-08-05 10:00:00
 type CronDependencies struct {
 	ListCronJobs               cronmgmtport.ListCronJobsHandler
 	UpdateCronJob              cronmgmtport.UpdateCronJobHandler
@@ -55,9 +49,6 @@ type cronHandler struct {
 }
 
 // NewCronHandler 构造 CronHandler
-//
-//	@param deps CronDependencies
-//	@return CronHandler
 func NewCronHandler(deps CronDependencies) CronHandler {
 	return &cronHandler{
 		listCronJobs:          deps.ListCronJobs,

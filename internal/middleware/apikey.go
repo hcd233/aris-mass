@@ -37,9 +37,6 @@ import (
 var apiKeyAuthGroup singleflight.Group
 
 // APIKeyAuth API Key 鉴权载荷（不含密钥本身，可安全写入 Redis）
-//
-//	@author centonhuang
-//	@update 2026-10-22 20:00:00
 type APIKeyAuth struct {
 	APIKeyID   uint   `json:"apiKeyId"`
 	APIKeyName string `json:"apiKeyName"`
@@ -50,14 +47,8 @@ type APIKeyAuth struct {
 //
 // 导出供回归测试断言「命中缓存后不再查库」（同 repository.FormatBigIntArray 的约定）。
 //
-//	@param ctx context.Context
-//	@param db *gorm.DB
-//	@param cache *redis.Client 可为 nil（退化为每次查库）
-//	@param token string 明文 API Key
-//	@return *APIKeyAuth
-//	@return error
-//	@author centonhuang
-//	@update 2026-10-22 20:00:00
+//   - cache：可为 nil（退化为每次查库）
+//   - token：明文 API Key
 func ResolveAPIKeyAuth(ctx context.Context, db *gorm.DB, cache *redis.Client, token string) (*APIKeyAuth, error) {
 	cacheKey := apiKeyAuthCacheKey(token)
 	if cached := loadAPIKeyAuthCache(ctx, cache, cacheKey); cached != nil {
@@ -146,10 +137,7 @@ func apiKeyAuthCacheTTL() time.Duration {
 // DB 不可用等其他错误是服务端问题 → 503，让 SDK 重试而不是误以为 Key 失效。
 // 导出仅供回归测试断言（同 ResolveAPIKeyAuth 的约定）。
 //
-//	@param err ResolveAPIKeyAuth 返回的错误
-//	@return int HTTP 状态码
-//	@author centonhuang
-//	@update 2026-10-23 01:30:00
+//   - err：返回的错误
 func APIKeyAuthFailureStatus(err error) int {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return fiber.StatusUnauthorized
@@ -163,11 +151,7 @@ func APIKeyAuthFailureStatus(err error) int {
 // 未命中时 2 次（key 一次、用户一次，用户部分复用 JwtMiddleware 的 jwt:user:{id} 缓存）。
 // TTL 带抖动、并发 miss 经 singleflight 合并，避免同批条目同时过期造成回源尖峰。
 //
-//	@param db *gorm.DB
-//	@param cache *redis.Client 可为 nil（退化为每请求直查 DB）
-//	@return func(ctx huma.Context, next func(huma.Context))
-//	@author centonhuang
-//	@update 2026-10-22 20:00:00
+//   - cache：可为 nil（退化为每请求直查 DB）
 func APIKeyMiddleware(db *gorm.DB, cache *redis.Client) func(ctx huma.Context, next func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
 		tokenString := ctx.Header(constant.HTTPHeaderAuthorization)

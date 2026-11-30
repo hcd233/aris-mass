@@ -28,9 +28,6 @@ type shareRecord struct {
 }
 
 // ShareCache 分享缓存操作接口
-//
-//	@author centonhuang
-//	@update 2026-05-28 10:00:00
 type ShareCache interface {
 	CreateShare(ctx context.Context, userID, sessionID uint, ttl time.Duration) (string, time.Time, error)
 	GetShareSessionID(ctx context.Context, shareID string) (uint, error)
@@ -45,26 +42,11 @@ type shareCache struct {
 }
 
 // NewShareCache 创建分享缓存操作实例
-//
-//	@param cache *redis.Client
-//	@return ShareCache
-//	@author centonhuang
-//	@update 2026-05-28 10:00:00
 func NewShareCache(cache *redis.Client) ShareCache {
 	return &shareCache{cache: cache}
 }
 
 // CreateShare 创建分享链接
-//
-//	@receiver s *shareCache
-//	@param ctx context.Context
-//	@param userID uint
-//	@param sessionID uint
-//	@return string shareID
-//	@return time.Time expiresAt
-//	@return error
-//	@author centonhuang
-//	@update 2026-05-28 10:00:00
 func (s *shareCache) CreateShare(ctx context.Context, userID, sessionID uint, ttl time.Duration) (string, time.Time, error) {
 	if sessionID == 0 {
 		return "", time.Time{}, ierr.New(ierr.ErrValidation, "sessionID must be greater than 0")
@@ -127,15 +109,6 @@ func (s *shareCache) CreateShare(ctx context.Context, userID, sessionID uint, tt
 
 // reserveShareID 通过 Redis SET NX 原子占位完成 shareID 防撞，
 // 冲突时先在当前长度内重试，超过尝试次数再增加 1 位长度，最长不超过 constant.ShareIDMaxLen。
-//
-//	@receiver s *shareCache
-//	@param ctx context.Context
-//	@param sessionID uint
-//	@return string shareID 已成功占位的短码
-//	@return string key 已写入的 Redis share key（用于失败回滚）
-//	@return error
-//	@author centonhuang
-//	@update 2026-05-28 20:10:00
 func (s *shareCache) reserveShareID(ctx context.Context, sessionID uint, ttl time.Duration) (shareID, key string, err error) {
 	for length := constant.ShareIDMinLen; length <= constant.ShareIDMaxLen; length++ {
 		for range constant.ShareIDMaxAttemptsPerLen {
@@ -158,14 +131,6 @@ func (s *shareCache) reserveShareID(ctx context.Context, sessionID uint, ttl tim
 }
 
 // GetShareSessionID 获取分享链接对应的 sessionID
-//
-//	@receiver s *shareCache
-//	@param ctx context.Context
-//	@param shareID string
-//	@return uint
-//	@return error
-//	@author centonhuang
-//	@update 2026-05-28 10:00:00
 func (s *shareCache) GetShareSessionID(ctx context.Context, shareID string) (uint, error) {
 	key := fmt.Sprintf(constant.ShareKeyTemplate, shareID)
 	val, err := s.cache.Get(ctx, key).Result()
@@ -189,14 +154,6 @@ func (s *shareCache) GetShareSessionID(ctx context.Context, shareID string) (uin
 }
 
 // DeleteShare 删除分享链接（含归属校验）
-//
-//	@receiver s *shareCache
-//	@param ctx context.Context
-//	@param userID uint
-//	@param shareID string
-//	@return error
-//	@author centonhuang
-//	@update 2026-05-28 10:00:00
 func (s *shareCache) DeleteShare(ctx context.Context, userID uint, shareID string) error {
 	userSharesKey := fmt.Sprintf(constant.UserSharesKeyTemplate, userID)
 
@@ -234,17 +191,6 @@ func (s *shareCache) DeleteShare(ctx context.Context, userID uint, shareID strin
 }
 
 // ListUserShares 获取用户的所有分享链接（含 retention 窗口内已过期条目）
-//
-//	@receiver s *shareCache
-//	@param ctx context.Context
-//	@param userID uint
-//	@param page int
-//	@param pageSize int
-//	@return []*dto.ShareItem
-//	@return *model.PageInfo
-//	@return error
-//	@author centonhuang
-//	@update 2026-05-28 10:00:00
 func (s *shareCache) ListUserShares(ctx context.Context, userID uint, page, pageSize int) ([]*dto.ShareItem, *model.PageInfo, error) {
 	userSharesKey := fmt.Sprintf(constant.UserSharesKeyTemplate, userID)
 	if page < 1 {

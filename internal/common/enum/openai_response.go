@@ -5,9 +5,6 @@ package enum
 //
 // 参考 docs/openai/create_response.md 第 77-2896 行 InputItemList 定义。
 // 28 种 input item 通过 `type` 字段区分。
-//
-//	@author centonhuang
-//	@update 2026-04-17 17:00:00
 
 // ResponseInputItemType Response API input item 的 type 枚举
 type ResponseInputItemType = string

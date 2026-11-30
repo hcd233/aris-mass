@@ -23,11 +23,6 @@ type demoAccessAuditRepository struct {
 }
 
 // NewDemoAccessAuditRepository 构造 DemoAccessAudit 仓储
-//
-//	@param db *gorm.DB
-//	@return demoauditport.DemoAccessAuditRepository
-//	@author centonhuang
-//	@update 2026-08-23 10:00:00
 func NewDemoAccessAuditRepository(db *gorm.DB) demoauditport.DemoAccessAuditRepository {
 	return &demoAccessAuditRepository{db: db}
 }

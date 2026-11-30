@@ -4,9 +4,6 @@ package dto
 import "time"
 
 // AuditOptionListReq 审计筛选选项请求
-//
-//	@author centonhuang
-//	@update 2026-08-10 16:00:00
 type AuditOptionListReq struct {
 	Field     string    `query:"field" required:"true" enum:"user,model,status,ua" doc:"筛选字段"`
 	Keyword   string    `query:"keyword" maxLength:"100" doc:"搜索关键词"`
@@ -15,18 +12,12 @@ type AuditOptionListReq struct {
 }
 
 // AuditOptionListRsp 审计筛选选项响应
-//
-//	@author centonhuang
-//	@update 2026-06-09 10:00:00
 type AuditOptionListRsp struct {
 	CommonRsp
 	Items []string `json:"items" doc:"选项列表"`
 }
 
 // SessionOptionListReq 会话筛选选项请求
-//
-//	@author centonhuang
-//	@update 2026-08-12 16:00:00
 type SessionOptionListReq struct {
 	Field     string    `query:"field" required:"true" enum:"score,model,messageCount,harness" doc:"筛选字段"`
 	Keyword   string    `query:"keyword" maxLength:"100" doc:"搜索关键词"`
@@ -35,9 +26,6 @@ type SessionOptionListReq struct {
 }
 
 // SessionOptionListRsp 会话筛选选项响应
-//
-//	@author centonhuang
-//	@update 2026-06-10 12:00:00
 type SessionOptionListRsp struct {
 	CommonRsp
 	Items []string `json:"items" doc:"选项列表"`

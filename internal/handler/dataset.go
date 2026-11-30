@@ -20,9 +20,6 @@ import (
 )
 
 // DatasetHandler 数据集导出处理器接口
-//
-//	@author centonhuang
-//	@update 2026-07-03 10:00:00
 type DatasetHandler interface {
 	HandlePreview(ctx context.Context, req *dto.DatasetPreviewReq) (*dto.HTTPResponse[*dto.DatasetPreviewRsp], error)
 	HandleExport(ctx context.Context, req *dto.DatasetExportReq) (*huma.StreamResponse, error)
@@ -30,9 +27,6 @@ type DatasetHandler interface {
 }
 
 // DatasetDependencies 数据集处理器依赖
-//
-//	@author centonhuang
-//	@update 2026-07-03 10:00:00
 type DatasetDependencies struct {
 	Preview       datasetport.PreviewDatasetHandler
 	Export        datasetport.ExportDatasetHandler
@@ -46,11 +40,6 @@ type datasetHandler struct {
 }
 
 // NewDatasetHandler 构造数据集处理器
-//
-//	@param deps DatasetDependencies
-//	@return DatasetHandler
-//	@author centonhuang
-//	@update 2026-07-03 10:00:00
 func NewDatasetHandler(deps DatasetDependencies) DatasetHandler {
 	return &datasetHandler{preview: deps.Preview, export: deps.Export, previewFormat: deps.PreviewFormat}
 }

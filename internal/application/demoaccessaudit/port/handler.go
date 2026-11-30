@@ -9,9 +9,6 @@ import (
 )
 
 // DemoAccessAuditView Demo 访问审计展示视图
-//
-//	@author centonhuang
-//	@update 2026-08-23 10:00:00
 type DemoAccessAuditView struct {
 	ID        uint
 	Action    string
@@ -24,25 +21,16 @@ type DemoAccessAuditView struct {
 }
 
 // ListDemoAccessAuditsHandler 列出 DemoAccessAudit 处理器接口
-//
-//	@author centonhuang
-//	@update 2026-08-23 10:00:00
 type ListDemoAccessAuditsHandler interface {
 	Handle(ctx context.Context, param commonmodel.CommonParam, startTime, endTime time.Time, filterExp string) ([]*DemoAccessAuditView, *commonmodel.PageInfo, error)
 }
 
 // ListDemoAccessAuditOptionsHandler 获取 DemoAccessAudit 筛选项处理器接口
-//
-//	@author centonhuang
-//	@update 2026-08-23 10:00:00
 type ListDemoAccessAuditOptionsHandler interface {
 	Handle(ctx context.Context, field, keyword string, startTime, endTime time.Time) ([]string, error)
 }
 
 // DemoAccessAuditRepository DemoAccessAudit 仓储接口（异步写路径与查询共用）
-//
-//	@author centonhuang
-//	@update 2026-08-23 10:00:00
 type DemoAccessAuditRepository interface {
 	Save(ctx context.Context, view *DemoAccessAuditView) error
 	List(ctx context.Context, param commonmodel.CommonParam, startTime, endTime time.Time, filterExp string) ([]*DemoAccessAuditView, *commonmodel.PageInfo, error)

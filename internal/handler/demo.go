@@ -18,9 +18,6 @@ import (
 )
 
 // DemoHandler Demo 演示账户处理器
-//
-//	@author centonhuang
-//	@update 2026-08-16 10:00:00
 type DemoHandler interface {
 	HandleLogin(ctx context.Context, req *dto.EmptyReq) (*dto.HTTPResponse[*dto.DemoLoginRsp], error)
 	HandleStatus(ctx context.Context, req *dto.EmptyReq) (*dto.HTTPResponse[*dto.DemoStatusRsp], error)
@@ -32,9 +29,6 @@ type DemoHandler interface {
 }
 
 // DemoHandlerDependencies DemoHandler 依赖项（用于依赖注入）
-//
-//	@author centonhuang
-//	@update 2026-08-16 10:00:00
 type DemoHandlerDependencies struct {
 	Login              port.DemoLoginHandler
 	Status             port.DemoStatusHandler
@@ -57,10 +51,7 @@ type demoHandler struct {
 
 // NewDemoHandler 创建 Demo 处理器
 //
-//	@param deps DemoHandlerDependencies 依赖项（由调用方注入）
-//	@return DemoHandler
-//	@author centonhuang
-//	@update 2026-08-16 10:00:00
+//   - deps：依赖项（由调用方注入）
 func NewDemoHandler(deps DemoHandlerDependencies) DemoHandler {
 	return &demoHandler{
 		login:              deps.Login,
@@ -74,14 +65,6 @@ func NewDemoHandler(deps DemoHandlerDependencies) DemoHandler {
 }
 
 // HandleLogin Demo 账户登录（无需 OAuth）
-//
-//	@receiver h *demoHandler
-//	@param ctx context.Context
-//	@param req *dto.EmptyReq
-//	@return *dto.HTTPResponse[*dto.DemoLoginRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-16 10:00:00
 func (h *demoHandler) HandleLogin(ctx context.Context, _ *dto.EmptyReq) (*dto.HTTPResponse[*dto.DemoLoginRsp], error) {
 	rsp := &dto.DemoLoginRsp{}
 	cmd := port.DemoLoginCommand{
@@ -99,14 +82,6 @@ func (h *demoHandler) HandleLogin(ctx context.Context, _ *dto.EmptyReq) (*dto.HT
 }
 
 // HandleStatus Demo 登录入口状态（无需鉴权）
-//
-//	@receiver h *demoHandler
-//	@param ctx context.Context
-//	@param req *dto.EmptyReq
-//	@return *dto.HTTPResponse[*dto.DemoStatusRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-16 10:00:00
 func (h *demoHandler) HandleStatus(ctx context.Context, _ *dto.EmptyReq) (*dto.HTTPResponse[*dto.DemoStatusRsp], error) {
 	rsp := &dto.DemoStatusRsp{}
 	result, err := h.status.Handle(ctx, port.DemoStatusQuery{})
@@ -120,14 +95,6 @@ func (h *demoHandler) HandleStatus(ctx context.Context, _ *dto.EmptyReq) (*dto.H
 }
 
 // HandleGetConfig 读取 Demo 配置（登录用户均可）
-//
-//	@receiver h *demoHandler
-//	@param ctx context.Context
-//	@param req *dto.EmptyReq
-//	@return *dto.HTTPResponse[*dto.GetDemoConfigRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-16 10:00:00
 func (h *demoHandler) HandleGetConfig(ctx context.Context, _ *dto.EmptyReq) (*dto.HTTPResponse[*dto.GetDemoConfigRsp], error) {
 	rsp := &dto.GetDemoConfigRsp{}
 	view, err := h.getConfig.Handle(ctx, port.GetDemoConfigQuery{})
@@ -140,14 +107,6 @@ func (h *demoHandler) HandleGetConfig(ctx context.Context, _ *dto.EmptyReq) (*dt
 }
 
 // HandleUpdateConfig 更新 Demo 配置（admin）
-//
-//	@receiver h *demoHandler
-//	@param ctx context.Context
-//	@param req *dto.UpdateDemoConfigReq
-//	@return *dto.HTTPResponse[*dto.GetDemoConfigRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-16 10:00:00
 func (h *demoHandler) HandleUpdateConfig(ctx context.Context, req *dto.UpdateDemoConfigReq) (*dto.HTTPResponse[*dto.GetDemoConfigRsp], error) {
 	rsp := &dto.GetDemoConfigRsp{}
 	body := req.Body.Config

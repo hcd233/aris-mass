@@ -38,10 +38,7 @@ var commonMIME = map[string]string{
 // /web 与 /web/ 一律直接返回门户首页，不再 301 补尾斜杠：静态导出的资源引用都是
 // /web 绝对路径，补斜杠只会让首屏多一跳空屏。
 //
-//	@param app fiber.App
-//	@param webFS fs.FS 嵌入的前端静态文件系统
-//	@author centonhuang
-//	@update 2026-08-05 01:20:00
+//   - webFS：嵌入的前端静态文件系统
 func RegisterWebRouter(app *fiber.App, webFS fs.FS) {
 	subFS, err := fs.Sub(webFS, "dist")
 	if err != nil {

@@ -237,6 +237,30 @@
     ]
   },
   {
+    "name": "comment template tags are rejected",
+    "files": [
+      {
+        "path": "internal/application/demo/tagged.go",
+        "content": "package demo\n\n// Run 执行\n//\n//\t@param n int\n//\t@author someone\n//\t@update 2026-01-01 00:00:00\nfunc Run(n int) int {\n\treturn n\n}\n"
+      }
+    ],
+    "want": [
+      {"rule": "style.doc_tag", "severity": "error"}
+    ]
+  },
+  {
+    "name": "prose starting with return is not a template tag",
+    "files": [
+      {
+        "path": "internal/application/demo/prose.go",
+        "content": "package demo\n\n// Run 执行\n// return early when n is zero\nfunc Run(n int) int {\n\treturn n\n}\n"
+      }
+    ],
+    "notWant": [
+      {"rule": "style.doc_tag", "severity": "error"}
+    ]
+  },
+  {
     "name": "commented out code warns",
     "files": [
       {

@@ -16,18 +16,11 @@ import (
 // BlobDAO 消息图片 blobs 表数据访问对象
 //
 //	blobs 不软删，不复用 baseDAO（其查询恒带 deleted_at = 0）。
-//
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 type BlobDAO struct{}
 
 var blobDAOSingleton = &BlobDAO{}
 
 // GetBlobDAO 获取 Blob DAO
-//
-//	@return *BlobDAO
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 func GetBlobDAO() *BlobDAO {
 	return blobDAOSingleton
 }
@@ -152,9 +145,6 @@ func (dao *BlobDAO) ListDueRetryIDs(db *gorm.DB, now time.Time, limit int) ([]ui
 }
 
 // BlobUploadedMeta 上传成功时写回的存储版本元数据
-//
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 type BlobUploadedMeta struct {
 	StorageKey, Mime string
 	Size             int64
@@ -174,9 +164,6 @@ func (dao *BlobDAO) SavePendingVersion(db *gorm.DB, id uint, meta BlobUploadedMe
 }
 
 // MarkUploaded 上传成功：状态改为 uploaded、清空 data 并写回存储版本元数据（只作用于 pending/failed）
-//
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 func (dao *BlobDAO) MarkUploaded(db *gorm.DB, id uint, meta BlobUploadedMeta) error {
 	return retryableRow(db, id).Updates(map[string]any{
 		constant.FieldStatus:     enum.BlobStatusUploaded,
@@ -191,9 +178,6 @@ func (dao *BlobDAO) MarkUploaded(db *gorm.DB, id uint, meta BlobUploadedMeta) er
 }
 
 // MarkUnprocessable 补传时发现无法压缩到上限内：转 unprocessable，data 保留，不再重试
-//
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 func (dao *BlobDAO) MarkUnprocessable(db *gorm.DB, id uint) error {
 	return retryableRow(db, id).Updates(map[string]any{
 		constant.FieldStatus:    enum.BlobStatusUnprocessable,
@@ -202,9 +186,6 @@ func (dao *BlobDAO) MarkUnprocessable(db *gorm.DB, id uint) error {
 }
 
 // DeleteByIDs 硬删除指定行
-//
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 func (dao *BlobDAO) DeleteByIDs(db *gorm.DB, ids []uint) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil

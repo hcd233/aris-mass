@@ -37,12 +37,9 @@ type failureAuditDeferral struct {
 // 503 + Retry-After 的降级响应。
 // 仅适用于流式请求在流开始前即失败的场景；流开始后的中断仍走 WriteUpstreamSSEError。
 //
-//	@param err error 上游/容错错误
-//	@param protocol enum.ProtocolKind 入口协议（决定错误体格式）
-//	@param fallbackBody []byte 未知错误的兜底错误体
-//	@return *port.ProxyError
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
+//   - err：上游/容错错误
+//   - protocol：入口协议（决定错误体格式）
+//   - fallbackBody：未知错误的兜底错误体
 func ProxyErrorFromUpstream(err error, protocol enum.ProtocolKind, fallbackBody []byte) *port.ProxyError {
 	var upstreamErr *model.UpstreamError
 	if errors.As(err, &upstreamErr) {

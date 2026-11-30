@@ -1,7 +1,4 @@
 // Package filter 提供 filter 表达式解析能力
-//
-//	@author centonhuang
-//	@update 2026-06-09 10:00:00
 package filter
 
 import (

@@ -89,25 +89,18 @@ type modelsDevTierBound struct {
 
 // NewClient 构造 models.dev 定价客户端
 //
-//	@param hc *http.Client 通用 HTTP 客户端
-//	@param rdb redis.UniversalClient 缓存客户端（nil=不缓存）
-//	@return *Client
-//	@author centonhuang
-//	@update 2026-10-05 10:00:00
+//   - hc：通用 HTTP 客户端
+//   - rdb：缓存客户端（nil=不缓存）
 func NewClient(hc *http.Client, rdb redis.UniversalClient) *Client {
 	return &Client{http: hc, redis: rdb}
 }
 
 // Describe 按模型 ID 精确匹配公开规格 + 定价（跨 provider 收集，官方 provider 优先）
 //
-//	@receiver c *Client
-//	@param ctx context.Context
-//	@param modelID string 上游模型名（精确匹配，区分大小写）
-//	@return port.ModelSpec 规格 + 分档报价（Tiers 按 ContextMin 升序，首档 0）
-//	@return bool 是否命中
-//	@return error 拉取/解析失败
-//	@author centonhuang
-//	@update 2026-10-07 16:00:00
+//   - modelID：上游模型名（精确匹配，区分大小写）
+//   - 返回 port.ModelSpec：规格 + 分档报价（Tiers 按 ContextMin 升序，首档 0）
+//   - 返回 bool：是否命中
+//   - 返回 error：拉取/解析失败
 func (c *Client) Describe(ctx context.Context, modelID string) (port.ModelSpec, bool, error) {
 	doc, err := c.loadCatalog(ctx)
 	if err != nil {

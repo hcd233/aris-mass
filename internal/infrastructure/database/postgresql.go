@@ -1,6 +1,4 @@
 // Package database 存储中间件
-//
-//	update 2024-06-22 09:04:46
 package database
 
 import (
@@ -23,11 +21,6 @@ import (
 )
 
 // CloseDatabase 关闭数据库连接池，用于优雅关闭
-//
-//	@param db *gorm.DB
-//	@return error
-//	@author centonhuang
-//	@update 2026-03-20 10:00:00
 func CloseDatabase(db *gorm.DB) error {
 	if db == nil {
 		return nil
@@ -43,12 +36,6 @@ func CloseDatabase(db *gorm.DB) error {
 //
 // 由调用方传入连接，使迁移与其后的数据回填共用同一连接池。
 // AutoMigrate 之后再补齐它表达不了的表达式索引（keyword 搜索依赖）。
-//
-//	@param ctx context.Context
-//	@param db *gorm.DB
-//	@return error
-//	@author centonhuang
-//	@update 2026-09-27 10:00:00
 func AutoMigrate(ctx context.Context, db *gorm.DB) error {
 	if err := db.WithContext(ctx).AutoMigrate(model.Models...); err != nil {
 		return err
@@ -101,10 +88,6 @@ func ensureKeywordSearchIndex(ctx context.Context, db *gorm.DB) error {
 }
 
 // InitDatabase 初始化数据库
-//
-//	@return *gorm.DB
-//	@author centonhuang
-//	@update 2026-06-15 21:52:09
 func InitDatabase() *gorm.DB {
 	var dialector gorm.Dialector
 	var dbHost, dbPort, dbName string
@@ -145,20 +128,11 @@ func InitDatabase() *gorm.DB {
 }
 
 // GormLoggerAdapter 实现gorm的logger接口,使用zap输出SQL日志
-//
-//	author centonhuang
-//	update 2025-01-05 21:10:18
 type GormLoggerAdapter struct {
 	LogLevel gormlogger.LogLevel
 }
 
 // LogMode 设置日志级别
-//
-//	receiver l *GormLogger
-//	param level gormlogger.LogLevel
-//	return gormlogger.Interface
-//	author centonhuang
-//	update 2025-01-05 21:10:15
 func (l *GormLoggerAdapter) LogMode(level gormlogger.LogLevel) gormlogger.Interface {
 	newLogger := *l
 	newLogger.LogLevel = level
@@ -166,38 +140,17 @@ func (l *GormLoggerAdapter) LogMode(level gormlogger.LogLevel) gormlogger.Interf
 }
 
 // Info 打印info级别的日志
-//
-//	receiver l *GormLogger
-//	param _ context.Context
-//	param msg string
-//	param data ...any
-//	author centonhuang
-//	update 2025-01-05 21:11:07
 func (l *GormLoggerAdapter) Info(ctx context.Context, msg string, data ...any) {
 	logger.WithCtx(ctx).Info("[GORM] Info", zap.String("msg", fmt.Sprintf(msg, data...)))
 }
 
 // Warn 打印warn级别的日志
-//
-//	receiver l *GormLogger
-//	param _ context.Context
-//	param msg string
-//	param data ...any
-//	author centonhuang
-//	update 2025-01-05 21:11:08
 func (l *GormLoggerAdapter) Warn(ctx context.Context, msg string, data ...any) {
 	logger.WithCtx(ctx).Warn("[GORM] Warn", zap.String("msg", fmt.Sprintf(msg, data...)))
 }
 
 // Error 打印error级别的日志
 // π
-//
-//	receiver l *GormLogger
-//	param _ context.Context
-//	param msg string
-//	param data ...any
-//	author centonhuang
-//	update 2025-01-05 21:11:10
 func (l *GormLoggerAdapter) Error(ctx context.Context, msg string, data ...any) {
 	logger.WithCtx(ctx).Error("[GORM] Error", zap.String("msg", fmt.Sprintf(msg, data...)))
 }
@@ -208,14 +161,6 @@ func (l *GormLoggerAdapter) ParamsFilter(_ context.Context, sql string, _ ...any
 }
 
 // Trace 打印trace级别的日志
-//
-//	receiver l *GormLogger
-//	param _ context.Context
-//	param begin time.Time
-//	param fc func() (string, int64)
-//	param err error
-//	author centonhuang
-//	update 2025-01-05 21:11:11
 func (l *GormLoggerAdapter) Trace(ctx context.Context, begin time.Time, fc func() (string, int64), err error) {
 	elapsed := time.Since(begin)
 	sql, rows := fc()

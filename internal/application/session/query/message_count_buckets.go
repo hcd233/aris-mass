@@ -11,9 +11,6 @@ import (
 //
 // maxCount 为当前时间范围最大会话消息数：末桶上限被 maxCount 截断（如 max=82 时
 // 桶为 0-10 / 11-50 / 51-82），超出 maxCount 的桶不生成；maxCount <= 0（无会话）返回 nil。
-//
-// @author centonhuang
-// @update 2026-08-12 16:00:00
 func BuildMessageCountBuckets(maxCount int, bucketCounts map[int]int64) []string {
 	if maxCount <= 0 {
 		return nil

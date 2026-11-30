@@ -1,14 +1,9 @@
 // Package model defines the database schema for the model.
-//
-//	update 2024-06-22 09:33:43
 package model
 
 import "time"
 
 // Session 会话数据库模型
-//
-//	@author centonhuang
-//	@update 2024-06-22 09:33:43
 type Session struct {
 	BaseModel
 	ID uint `json:"id" gorm:"column:id;primary_key;auto_increment;comment:会话ID"`

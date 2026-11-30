@@ -19,9 +19,6 @@ type listSessionMessagesHandler struct {
 }
 
 // NewListSessionMessagesHandler 构造
-//
-//	@author centonhuang
-//	@update 2026-05-29 14:00:00
 func NewListSessionMessagesHandler(readRepo session.SessionReadRepository, metaQuery sessionport.GetSessionMetaByUserHandler, detailCache sessionport.SessionDetailCache) sessionport.ListSessionMessagesHandler {
 	return &listSessionMessagesHandler{
 		readRepo:  readRepo,

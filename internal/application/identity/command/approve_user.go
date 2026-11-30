@@ -20,11 +20,7 @@ type approveUserHandler struct {
 
 // NewApproveUserHandler 构造
 //
-//	@param repo identity.UserRepository
-//	@param invalidateUserCache 用户权限变更后清理 Redis JWT 用户缓存（可为 nil）
-//	@return ApproveUserHandler
-//	@author centonhuang
-//	@update 2026-08-07 10:00:00
+//   - invalidateUserCache：用户权限变更后清理 Redis JWT 用户缓存（可为 nil）
 func NewApproveUserHandler(repo identity.UserRepository, invalidateUserCache func(ctx context.Context, userID uint)) port.ApproveUserHandler {
 	return &approveUserHandler{repo: repo, invalidateUserCache: invalidateUserCache}
 }
@@ -36,13 +32,6 @@ func NewApproveUserHandler(repo identity.UserRepository, invalidateUserCache fun
 //   - 用户不存在 → ErrDataNotExists
 //   - 目标权限非 pending（重复批准/操作 user/admin）→ ErrValidation
 //   - 变更通过领域方法 ChangePermission + Save 持久化
-//
-// @receiver h *approveUserHandler
-// @param ctx context.Context
-// @param cmd ApproveUserCommand
-// @return error
-// @author centonhuang
-// @update 2026-08-07 10:00:00
 func (h *approveUserHandler) Handle(ctx context.Context, cmd port.ApproveUserCommand) error {
 	log := logger.WithCtx(ctx)
 

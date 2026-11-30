@@ -19,11 +19,6 @@ import (
 //
 // 返回 *port.ProxyError 由 adapter 映射为 HTTP JSON 响应；
 // application 不构造 Huma response，也不设置 HTTP status/header。
-//
-//	@param model string
-//	@return *port.ProxyError
-//	@author centonhuang
-//	@update 2026-07-25 10:00:00
 func SendAnthropicModelNotFoundError(model string) *port.ProxyError {
 	body := lo.Must1(sonic.Marshal(&dto.AnthropicErrorResponse{
 		Type: constant.AnthropicInternalErrorBodyType,
@@ -45,10 +40,7 @@ func SendAnthropicModelNotFoundError(model string) *port.ProxyError {
 // 用于 DB 故障等基础设施错误：返回 503 + overloaded_error，让 SDK 进入重试分支，
 // 而不是把基础设施故障伪装成 404 not_found_error。
 //
-//	@param cause error 底层错误（保留给日志与 errors.Is/As 穿透）
-//	@return *port.ProxyError
-//	@author centonhuang
-//	@update 2026-10-23 01:30:00
+//   - cause：底层错误（保留给日志与 errors.Is/As 穿透）
 func SendAnthropicUnavailableError(cause error) *port.ProxyError {
 	body := lo.Must1(sonic.Marshal(&dto.AnthropicErrorResponse{
 		Type: constant.AnthropicInternalErrorBodyType,
@@ -134,12 +126,6 @@ func (a *AnthropicSSEStreamAggregator) Message() (*dto.AnthropicMessage, error) 
 //   - message_stop: 消息结束
 //
 //   - ping: 心跳
-//
-//     @param events []dto.AnthropicSSEEvent
-//     @return *dto.AnthropicMessage
-//     @return error
-//     @author centonhuang
-//     @update 2026-03-18 10:00:00
 func ConcatAnthropicSSEEvents(events []dto.AnthropicSSEEvent) (*dto.AnthropicMessage, error) {
 	agg := NewAnthropicSSEStreamAggregator()
 	for _, event := range events {
@@ -257,11 +243,6 @@ func buildAnthropicContentBlocks(blocks map[int]*blockState, blockOrder []int) (
 }
 
 // ExtractAnthropicMetadata 将 Anthropic 元数据转换为通用 map
-//
-//	@param meta *dto.AnthropicMetadata
-//	@return map[string]string
-//	@author centonhuang
-//	@update 2026-03-29 10:00:00
 func ExtractAnthropicMetadata(meta *dto.AnthropicMetadata) map[string]string {
 	if meta == nil {
 		return nil

@@ -30,18 +30,11 @@ import (
 // image_generation_call, code_interpreter_call, apply_patch_call, ...)
 // are not storable via the unified schema today; skip them silently so we
 // never break a store path because of a new item type upstream.
-//
-//	@author centonhuang
-//	@update 2026-04-18 15:00:00
 
 // FromResponseAPIInputItems 将 Response API 请求 input 数组转换为 UnifiedMessage 列表
 //
 // Top-level `instructions` should be prepended by the caller as a system
 // message — this function only handles the `input` array.
-//
-//	@param items []*ResponseInputItem
-//	@return []*UnifiedMessage
-//	@return error
 func FromResponseAPIInputItems(items []*ResponseInputItem) ([]*vo.UnifiedMessage, error) {
 	var msgs []*vo.UnifiedMessage
 	for i, item := range items {
@@ -60,10 +53,6 @@ func FromResponseAPIInputItems(items []*ResponseInputItem) ([]*vo.UnifiedMessage
 }
 
 // FromResponseAPIOutputItems 将 Response API 响应 output 数组转换为 UnifiedMessage 列表
-//
-//	@param items []*ResponseInputItem
-//	@return []*UnifiedMessage
-//	@return error
 func FromResponseAPIOutputItems(items []*ResponseInputItem) ([]*vo.UnifiedMessage, error) {
 	var msgs []*vo.UnifiedMessage
 	var pendingReasoning strings.Builder
@@ -363,9 +352,6 @@ func resolveRole(role string) enum.Role {
 //
 // namespace 工具承载了 MCP 子工具，铺平后才能完整落到 tools 表，
 // 否则这些子工具会被 FromResponseAPITool 当作未知类型静默丢弃。
-//
-//	@param tools []*ResponseTool
-//	@return []*vo.UnifiedTool
 func FromResponseAPITools(tools []*ResponseTool) []*vo.UnifiedTool {
 	var result []*vo.UnifiedTool
 	for _, tool := range tools {
@@ -409,9 +395,6 @@ func fromResponseAPINamespaceTools(ns *ResponseToolNamespace) []*vo.UnifiedTool 
 // 可映射的工具类型：function / custom / mcp。
 // 其他类型（file_search/web_search/computer/namespace/...）返回 nil，调用方应跳过。
 // namespace 工具的铺平由 FromResponseAPITools 统一处理。
-//
-//	@param tool *ResponseTool
-//	@return *UnifiedTool
 func FromResponseAPITool(tool *ResponseTool) *vo.UnifiedTool {
 	if tool == nil {
 		return nil

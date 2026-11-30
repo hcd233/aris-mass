@@ -37,23 +37,12 @@ type initiateLoginHandler struct {
 
 // NewInitiateLoginHandler 构造发起登录处理器
 //
-//	@param platforms map[string]oauthsvc.Platform 按平台名索引的策略实例（github / google）
-//	@return InitiateLoginHandler
-//	@author centonhuang
-//	@update 2026-04-22 20:30:00
+//   - platforms：按平台名索引的策略实例（github / google）
 func NewInitiateLoginHandler(platforms map[string]oauthsvc.Platform, stateManager oauthsvc.StateManager) port.InitiateLoginHandler {
 	return &initiateLoginHandler{platforms: platforms, stateManager: stateManager}
 }
 
 // Handle 执行登录发起
-//
-//	@receiver h *initiateLoginHandler
-//	@param ctx context.Context
-//	@param cmd InitiateLoginCommand
-//	@return *InitiateLoginResult
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 20:30:00
 func (h *initiateLoginHandler) Handle(ctx context.Context, cmd port.InitiateLoginCommand) (*port.InitiateLoginResult, error) {
 	log := logger.WithCtx(ctx)
 
@@ -90,15 +79,6 @@ type handleCallbackHandler struct {
 }
 
 // NewHandleCallbackHandler 构造回调处理器
-//
-//	@param platforms map[string]oauthsvc.Platform
-//	@param userRepo identity.UserRepository
-//	@param accessSigner identityservice.TokenSigner
-//	@param refreshSigner identityservice.TokenSigner
-//	@param stateManager oauthsvc.StateManager
-//	@return HandleCallbackHandler
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 func NewHandleCallbackHandler(
 	platforms map[string]oauthsvc.Platform,
 	userRepo identity.UserRepository,
@@ -115,14 +95,6 @@ func NewHandleCallbackHandler(
 }
 
 // Handle 执行回调（严格对齐原 service.oauth2Service.Callback 行为）
-//
-//	@receiver h *handleCallbackHandler
-//	@param ctx context.Context
-//	@param cmd HandleCallbackCommand
-//	@return *HandleCallbackResult
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 20:30:00
 func (h *handleCallbackHandler) Handle(ctx context.Context, cmd port.HandleCallbackCommand) (*port.HandleCallbackResult, error) {
 	log := logger.WithCtx(ctx)
 
@@ -160,15 +132,6 @@ func (h *handleCallbackHandler) Handle(ctx context.Context, cmd port.HandleCallb
 }
 
 // validateStateAndPlatform 验证 OAuth state 并获取平台策略实例
-//
-//	@receiver h *handleCallbackHandler
-//	@param ctx context.Context
-//	@param state string
-//	@param platform string
-//	@return oauthsvc.Platform
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-26 12:00:00
 func (h *handleCallbackHandler) validateStateAndPlatform(ctx context.Context, state, platform string) (oauthsvc.Platform, error) {
 	log := logger.WithCtx(ctx)
 
@@ -188,15 +151,6 @@ func (h *handleCallbackHandler) validateStateAndPlatform(ctx context.Context, st
 }
 
 // exchangeAndFetchUser 交换授权码获取 token 并拉取用户信息
-//
-//	@receiver h *handleCallbackHandler
-//	@param ctx context.Context
-//	@param platform oauthsvc.Platform
-//	@param code string
-//	@return oauthvo.OAuthUserInfo
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-26 12:00:00
 func (h *handleCallbackHandler) exchangeAndFetchUser(ctx context.Context, platform oauthsvc.Platform, code string) (oauthvo.OAuthUserInfo, error) {
 	log := logger.WithCtx(ctx)
 
@@ -218,16 +172,6 @@ func (h *handleCallbackHandler) exchangeAndFetchUser(ctx context.Context, platfo
 }
 
 // resolveUser 查找或注册用户
-//
-//	@receiver h *handleCallbackHandler
-//	@param ctx context.Context
-//	@param platformName string
-//	@param userInfo oauthvo.OAuthUserInfo
-//	@return uint userID
-//	@return bool isNewUser
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-26 12:00:00
 func (h *handleCallbackHandler) resolveUser(ctx context.Context, platformName string, userInfo oauthvo.OAuthUserInfo) (uid uint, isNew bool, err error) {
 	log := logger.WithCtx(ctx)
 	thirdPartyID := userInfo.ID()
@@ -276,15 +220,6 @@ func (h *handleCallbackHandler) resolveUser(ctx context.Context, platformName st
 }
 
 // signTokenPair 签发 JWT token 对
-//
-//	@receiver h *handleCallbackHandler
-//	@param ctx context.Context
-//	@param userID uint
-//	@return string accessToken
-//	@return string refreshToken
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-26 12:00:00
 func (h *handleCallbackHandler) signTokenPair(ctx context.Context, userID uint) (accessToken, refreshToken string, err error) {
 	log := logger.WithCtx(ctx)
 
@@ -304,14 +239,7 @@ func (h *handleCallbackHandler) signTokenPair(ctx context.Context, userID uint) 
 
 // findByBindID 按平台查找已绑定的用户（跨平台的分发逻辑）
 //
-//	@receiver h *handleCallbackHandler
-//	@param ctx context.Context
-//	@param platform string
-//	@param bindID string
-//	@return *identityaggregate.User 未找到返回 nil
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-22 20:30:00
+//   - 返回 *identityaggregate.User：未找到返回 nil
 func (h *handleCallbackHandler) findByBindID(ctx context.Context, platform, bindID string) (*identityaggregate.User, error) {
 	switch platform {
 	case enum.Oauth2PlatformGithub:
@@ -324,12 +252,6 @@ func (h *handleCallbackHandler) findByBindID(ctx context.Context, platform, bind
 }
 
 // logTokenReceived 打印 token 元信息（不暴露 access token 原值）
-//
-//	@receiver h *handleCallbackHandler
-//	@param ctx context.Context
-//	@param token *oauth2.Token
-//	@author centonhuang
-//	@update 2026-04-26 12:00:00
 func (h *handleCallbackHandler) logTokenReceived(ctx context.Context, token *oauth2.Token) {
 	logger.WithCtx(ctx).Info("[OAuth2Command] Token exchange successful",
 		zap.String("tokenType", token.TokenType),

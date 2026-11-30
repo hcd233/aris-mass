@@ -34,6 +34,7 @@
 - Handler 从 error 中提取业务错误：`rsp.Error = ierr.ToBizError(err, ierr.ErrXxx.BizError())`，然后 `return response.WrapHTTPResponse(rsp, nil)`。
 - Handler 保持薄封装：`return response.WrapHTTPResponse(h.uc.Method(ctx, req))` 或流式直接透传 `*huma.StreamResponse`。
 - 日志使用 `logger.WithCtx(ctx)` 或 `logger.WithFCtx(c)`；消息前缀为 `[PascalCaseModule]`；既有必须展示的 key/token/secret/password 使用 `util.MaskSecret()`。请求链路事件按白名单采集调用参数，字段与脱敏约定见[后端日志规范](../superpowers/specs/2026-11-21-backend-logging-design.md)。
+- 文档注释首句写行为与约束，不写 `@author` / `@update` / `@param` / `@return` / `@receiver` 模板（`lint conv` 的 `style.doc_tag` 拒绝）；作者与时间看 git，参数的非显然语义（如「可为 nil」）用 `//   - name：说明` 列表补充。
 - 业务包禁止建 `common.go` 工具堆场；导出公共 helper 放 `internal/util/` 或 `internal/common/`。
 - Redis key、存储路径、ID 格式、Data URL 模板等字符串模板放 `internal/common/constant/string.go`。
 - 业务包禁止定义导出 `const`（`lint conv` 的 `style.local_const` 强制）；跨包共享常量放 `internal/common/constant/`、`internal/common/enum/`，只在本包使用的常量写成未导出常量放本包 `consts.go`。字面量仍须命名为常量，`magic_*` 规则不变。

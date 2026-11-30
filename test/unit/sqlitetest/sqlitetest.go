@@ -13,11 +13,6 @@ import (
 //
 // cache=private 的内存库按连接隔离：database/sql 连接池一旦开出第二条连接就会读写到另一个空库
 // （全量并行下表现为偶发读到空表），故限单连接保证读写共库。
-//
-//	@param t *testing.T
-//	@return *gorm.DB
-//	@author centonhuang
-//	@update 2026-10-08 10:00:00
 func OpenPrivateMemoryDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=private"),

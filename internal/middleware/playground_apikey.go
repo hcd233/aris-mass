@@ -28,11 +28,6 @@ type PlaygroundAPIKeyFinder interface {
 // Playground 走 JWT 鉴权没有 API Key，而审计/用量统计按 api_key_id 归属。
 // 由调用方通过 query apiKeyID 选择自己名下的一把 Key：校验归属后注入与
 // APIKeyMiddleware 相同的 ctx（APIKeyID/APIKeyName/Client），使审计、限流与代理链路同口径。
-//
-//	@param keys PlaygroundAPIKeyFinder
-//	@return func(ctx huma.Context, next func(huma.Context))
-//	@author centonhuang
-//	@update 2026-10-09 10:00:00
 func PlaygroundAPIKeyMiddleware(keys PlaygroundAPIKeyFinder) func(ctx huma.Context, next func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
 		log := logger.WithCtx(ctx.Context())

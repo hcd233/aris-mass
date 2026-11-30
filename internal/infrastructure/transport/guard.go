@@ -27,11 +27,6 @@ import (
 //
 // OAuth 端点（StableKey 非空）改用稳定身份：access token 每次刷新都会轮换，
 // 以 token 摘要做键会让熔断状态随刷新归零、指标 label 序列无限增长。
-//
-//	@param ep vo.UpstreamEndpoint
-//	@return string
-//	@author centonhuang
-//	@update 2026-10-18 20:00:00
 func EndpointKey(ep vo.UpstreamEndpoint) string {
 	if ep.StableKey != "" {
 		return ep.BaseURL + "|" + ep.StableKey
@@ -44,11 +39,6 @@ func EndpointKey(ep vo.UpstreamEndpoint) string {
 //
 // 计入：网络层错误（*model.UpstreamConnectionError）、5xx（*model.UpstreamError StatusCode >= 500）。
 // 不计入：429（上游存活仅限流）、其他 4xx、本地构建错误。
-//
-//	@param err error
-//	@return bool
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
 func IsCircuitError(err error) bool {
 	var connErr *model.UpstreamConnectionError
 	if errors.As(err, &connErr) {
@@ -103,11 +93,6 @@ func (l *GuardLease) Done(success bool) {
 
 // NewEndpointGuard 从 config 全局变量组装通用 Guard，并把指标注册到 registry。
 // registry 为 nil 时跳过指标注册（测试/无指标环境）。
-//
-//	@param registry *prometheus.Registry
-//	@return *EndpointGuard
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
 func NewEndpointGuard(registry *prometheus.Registry) *EndpointGuard {
 	var m resilience.Metrics
 	if registry != nil {
@@ -130,12 +115,7 @@ func NewEndpointGuard(registry *prometheus.Registry) *EndpointGuard {
 // Allow 获取容错租约：先过熔断再取信号量；放行返回租约，拒绝返回熔断/满载错误。
 // 租约须在请求生命周期结束时经 lease.Done(success) 结束（见 BindLease）。
 //
-//	@param ctx context.Context
-//	@param key string
-//	@return *GuardLease 容错租约（拒绝时为 nil）
-//	@return err error
-//	@author centonhuang
-//	@update 2026-08-21 10:00:00
+//   - 返回 *GuardLease：容错租约（拒绝时为 nil）
 func (g *EndpointGuard) Allow(ctx context.Context, key string) (*GuardLease, error) {
 	release, err := g.guard.Allow(ctx, key)
 	if err != nil {
@@ -145,11 +125,6 @@ func (g *EndpointGuard) Allow(ctx context.Context, key string) (*GuardLease, err
 }
 
 // Report 上报一次调用结果。
-//
-//	@param key string
-//	@param success bool
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
 func (g *EndpointGuard) Report(key string, success bool) {
 	g.guard.Report(key, success)
 }
@@ -162,12 +137,10 @@ func (g *EndpointGuard) Report(key string, success bool) {
 // 下游消费方出错（onChunk 回调失败、客户端断开）不会经过 Read 的错误分支，
 // 不影响租约的 success 判定。非流式调用方读完 body 后 Close 即可。
 //
-//	@param body io.ReadCloser 上游响应 body（可为 nil，此时立即结束租约）
-//	@param lease Allow 返回的租约（可为 nil，原样返回 body）
-//	@param success bool 调用是否成功（由调用方按业务判定）
-//	@return io.ReadCloser 绑定租约的 body
-//	@author centonhuang
-//	@update 2026-08-26 10:00:00
+//   - body：上游响应 body（可为 nil，此时立即结束租约）
+//   - lease：返回的租约（可为 nil，原样返回 body）
+//   - success：调用是否成功（由调用方按业务判定）
+//   - 返回 io.ReadCloser：绑定租约的 body
 func (g *EndpointGuard) BindLease(body io.ReadCloser, lease *GuardLease, success bool) io.ReadCloser {
 	if lease == nil {
 		return body

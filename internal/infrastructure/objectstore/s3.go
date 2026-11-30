@@ -29,18 +29,11 @@ type s3Store struct {
 // Default 进程内共享的对象存储客户端（fx 装配、cron、CLI 共用同一实例）
 //
 //	首次调用时按配置构造；未配置或配置无效时恒为 nil，调用方按"未配置"处理。
-//
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 var Default = sync.OnceValue(NewFromConfig)
 
 // NewFromConfig 按配置构造对象存储（每次调用新建客户端，业务代码应使用 Default）
 //
 //	未配置 endpoint 或配置无效时返回 nil（不 panic，不发起网络请求），调用方按"未配置"处理。
-//
-//	@return blob.ObjectStore
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 func NewFromConfig() blob.ObjectStore {
 	if config.ObjectStorageEndpoint == "" {
 		return nil

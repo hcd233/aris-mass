@@ -2,9 +2,6 @@
 //
 // 定义 OAuth2 平台策略接口 + State 管理器接口。具体实现在 internal/oauth2，
 // Step 6 会搬迁到 internal/infrastructure/oauth2。
-//
-//	@author centonhuang
-//	@update 2026-04-22 17:00:00
 package service
 
 import (
@@ -19,9 +16,6 @@ import (
 //
 // 具体实现：GithubPlatform / GooglePlatform（internal/infrastructure/oauth2/*.go）
 // 安全约束：必须通过 GetAuthURLWithState 携带一次性 state，防止 CSRF。
-//
-//	@author centonhuang
-//	@update 2026-04-24 14:00:00
 type Platform interface {
 	// GetAuthURLWithState 获取携带一次性 state 的授权 URL
 	GetAuthURLWithState(state string) string
@@ -32,9 +26,6 @@ type Platform interface {
 }
 
 // StateManager OAuth2 State 管理器接口（防 CSRF）
-//
-//	@author centonhuang
-//	@update 2026-04-26 14:00:00
 type StateManager interface {
 	// GenerateState 生成一个携带平台前缀的一次性 state（如 "provider:github:<hex>"）
 	GenerateState(platform string) (string, error)

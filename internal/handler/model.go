@@ -218,14 +218,6 @@ func toModelListItem(v *port.ListModelView) *dto.ModelListItem {
 }
 
 // HandlePrefillSpec models.dev 模型规格导入（仅填充表单，未命中/失败降级为 found=false）
-//
-//	@receiver h *modelHandler
-//	@param ctx context.Context
-//	@param req *dto.ModelSpecPrefillReq
-//	@return *dto.HTTPResponse[*dto.ModelSpecPrefillRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-10-07 18:00:00
 func (h *modelHandler) HandlePrefillSpec(ctx context.Context, req *dto.ModelSpecPrefillReq) (*dto.HTTPResponse[*dto.ModelSpecPrefillRsp], error) {
 	rsp := &dto.ModelSpecPrefillRsp{}
 	res, err := h.prefill.Handle(ctx, port.PrefillSpecQuery{UpstreamModel: req.UpstreamModel})

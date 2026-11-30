@@ -62,15 +62,6 @@ func (u *openAIUseCase) storeOpenAIChatMessages(ctx context.Context, req *dto.Op
 }
 
 // convertRequestMessages 将 OpenAI 请求消息和工具转换为统一格式
-//
-//	@receiver u *openAIUseCase
-//	@param req *dto.OpenAIChatCompletionRequest
-//
-// @return vo.UnifiedMessage list
-// @return vo.UnifiedTool list
-// @return error
-// @author centonhuang
-// @update 2026-04-26 12:00:00
 func (u *openAIUseCase) convertRequestMessages(ctx context.Context, req *dto.OpenAIChatCompletionRequest) ([]*vo.UnifiedMessage, []*vo.UnifiedTool, error) {
 	log := logger.WithCtx(ctx)
 	unifiedMessages := make([]*vo.UnifiedMessage, 0, len(req.Body.Messages))
@@ -148,11 +139,8 @@ func (u *openAIUseCase) storeResponseFromRsp(ctx context.Context, req *dto.OpenA
 
 // convertResponseOutput 将 Response API 响应输出项转换为统一消息格式
 //
-//	@param rsp *dto.OpenAICreateResponseRsp
-//	@return []*vo.UnifiedMessage 转换后的统一消息列表
-//	@return bool 是否转换成功
-//	@author centonhuang
-//	@update 2026-04-26 12:00:00
+//   - 返回 []*vo.UnifiedMessage：转换后的统一消息列表
+//   - 返回 bool：是否转换成功
 func convertResponseOutput(rsp *dto.OpenAICreateResponseRsp) ([]*vo.UnifiedMessage, bool) {
 	log := logger.Logger()
 	outputMsgs, err := dto.FromResponseAPIOutputItems(rsp.Output)

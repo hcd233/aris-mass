@@ -38,41 +38,21 @@ type googleUserInfoAPIData struct {
 }
 
 // GetID 获取Google用户ID
-//
-//	@receiver u *GoogleUserInfo
-//	@return string
-//	@author centonhuang
-//	@update 2025-10-31 14:48:46
 func (u *GoogleUserInfo) GetID() string {
 	return u.ID
 }
 
 // GetName 获取Google用户名
-//
-//	@receiver u *GoogleUserInfo
-//	@return string
-//	@author centonhuang
-//	@update 2025-10-31 14:48:48
 func (u *GoogleUserInfo) GetName() string {
 	return u.Name
 }
 
 // GetEmail 获取Google用户邮箱
-//
-//	@receiver u *GoogleUserInfo
-//	@return string
-//	@author centonhuang
-//	@update 2025-10-31 14:48:50
 func (u *GoogleUserInfo) GetEmail() string {
 	return u.Email
 }
 
 // GetAvatar 获取Google用户头像
-//
-//	@receiver u *GoogleUserInfo
-//	@return string
-//	@author centonhuang
-//	@update 2025-10-31 14:48:52
 func (u *GoogleUserInfo) GetAvatar() string {
 	return u.PhotoURL
 }
@@ -83,10 +63,6 @@ type googlePlatform struct {
 }
 
 // NewGooglePlatform Google提供商
-//
-//	@return Platform
-//	@author centonhuang
-//	@update 2025-10-31 14:57:11
 func NewGooglePlatform() Platform {
 	return &googlePlatform{
 		oauth2Config: &oauth2.Config{

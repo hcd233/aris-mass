@@ -17,11 +17,6 @@ import (
 //     demo 登录与状态 / 分享公开读）必须且只能注册到这里
 //
 // 模块级自有限流（如 userManage/modelManage）仍留在各自 init 函数内。
-//
-//	@param webRoot huma.API
-//	@param deps APIRouterDependencies
-//	@author centonhuang
-//	@update 2026-08-27
 func RegisterWebAPIRoutes(webRoot huma.API, deps APIRouterDependencies) {
 	jwtGroup := huma.NewGroup(webRoot)
 	jwtGroup.UseMiddleware(

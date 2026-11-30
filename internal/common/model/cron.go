@@ -3,9 +3,6 @@ package model
 // CronCallAuditMetadata 定时任务执行审计元数据
 //
 // 每个字段对应一种定时任务产出的统计指标，未执行的统计项保持 0。
-//
-//	@author centonhuang
-//	@update 2026-06-24 10:00:00
 type CronCallAuditMetadata struct {
 	CheckedSessions   int64 `json:"checked_sessions_count" doc:"Session去重：检查的Session数"`
 	DedupedSessions   int64 `json:"deduped_sessions_count" doc:"Session去重：去重的Session数"`

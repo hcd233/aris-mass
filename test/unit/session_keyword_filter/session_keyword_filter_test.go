@@ -32,9 +32,6 @@ import (
 // messages 的 ILIKE 扫描对外层每行重复执行（生产实测 10s~60s+）；
 // IN 子查询形态（2026-08-02）的去相关成败依赖 trigram 统计信息，统计漂移后退化。
 // 常量数组形态从结构上不可能产生 correlated SubPlan。
-//
-//	@author centonhuang
-//	@update 2026-10-15 16:00:00
 func TestSessionKeywordFilterSQL_UsesAnyArrayShape(t *testing.T) {
 	t.Parallel()
 	fragment := constant.SessionKeywordFilterSQL
@@ -63,9 +60,6 @@ func TestSessionKeywordFilterSQL_UsesAnyArrayShape(t *testing.T) {
 //   - 整段 SQL 必须只有 1 个 '?'（fix #59：裸 '?' 操作符与 gorm 占位符撞车，SQLSTATE 42601）
 //
 //   - 不能出现 jsonb_exists 强相关历史形态（refactor 2026-06-07）
-//
-//     @author centonhuang
-//     @update 2026-10-15 16:00:00
 func TestSessionKeywordFilterSQL_AvoidsLandmines(t *testing.T) {
 	t.Parallel()
 	fragment := constant.SessionKeywordFilterSQL
@@ -96,9 +90,6 @@ func TestSessionKeywordFilterSQL_AvoidsLandmines(t *testing.T) {
 // 条件才能命中索引；搜 ->>'content' 而非 message 全文避免 role/tool 元数据误报。
 // 多模态 content 是 parts 数组，粗筛命中的是 JSON 文本，必须再按 part.text 精筛，
 // 否则搜 "text"/"type" 会命中所有多模态消息。
-//
-//	@author centonhuang
-//	@update 2026-10-15 16:00:00
 func TestSessionKeywordMatchIDsSQL_ScopesToUserContent(t *testing.T) {
 	t.Parallel()
 	fragment := constant.SessionKeywordMatchIDsSQL

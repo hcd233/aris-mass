@@ -1,7 +1,4 @@
 // Package cron 软删除数据清理定时任务
-//
-//	@author centonhuang
-//	@update 2026-03-29 10:00:00
 package cron
 
 import (
@@ -26,9 +23,6 @@ import (
 
 // SoftDeletePurgeCron 软删除数据清理定时任务，每周硬删除所有已软删除的Message、Session、Tool记录，
 // 并删除随之不再被任何 message 引用的图片（blobs 行与对象）
-//
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 type SoftDeletePurgeCron struct {
 	cron       *cron.Cron
 	db         *gorm.DB
@@ -41,10 +35,6 @@ type SoftDeletePurgeCron struct {
 }
 
 // NewSoftDeletePurgeCron 创建软删除数据清理定时任务
-//
-//	@return Cron
-//	@author centonhuang
-//	@update 2026-06-01 10:00:00
 func NewSoftDeletePurgeCron(db *gorm.DB, cache *redis.Client) Cron {
 	return &SoftDeletePurgeCron{
 		cron: cron.New(
@@ -60,10 +50,6 @@ func NewSoftDeletePurgeCron(db *gorm.DB, cache *redis.Client) Cron {
 }
 
 // Stop 停止软删除数据清理定时任务
-//
-//	@receiver c *SoftDeletePurgeCron
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 func (c *SoftDeletePurgeCron) Stop() {
 	if c.cron != nil {
 		ctx := c.cron.Stop()
@@ -72,10 +58,6 @@ func (c *SoftDeletePurgeCron) Stop() {
 }
 
 // StopGracefully 仅停止调度，不等待运行中任务完成
-//
-//	@receiver c *SoftDeletePurgeCron
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 func (c *SoftDeletePurgeCron) StopGracefully() {
 	if c.cron != nil {
 		c.cron.Stop()
@@ -84,11 +66,7 @@ func (c *SoftDeletePurgeCron) StopGracefully() {
 
 // Start 启动软删除数据清理定时任务
 //
-//	@receiver c *SoftDeletePurgeCron
-//	@param spec string cron 表达式
-//	@return error
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
+//   - spec：cron 表达式
 func (c *SoftDeletePurgeCron) Start(spec string) error {
 	c.lockKey = fmt.Sprintf(constant.CronLockKeyTemplate, constant.CronModuleSoftDeletePurge)
 	entryID, err := c.cron.AddFunc(spec, wrapCronFunc(constant.CronModuleSoftDeletePurge, c.locker, c.lockKey, LockOptions{}, c.purge, constant.CronTriggerSourceScheduled))
@@ -105,20 +83,11 @@ func (c *SoftDeletePurgeCron) Start(spec string) error {
 }
 
 // Trigger 手动触发一次软删除清理
-//
-//	@receiver c *SoftDeletePurgeCron
-//	@return bool
-//	@author centonhuang
-//	@update 2026-08-05 10:00:00
 func (c *SoftDeletePurgeCron) Trigger() bool {
 	return TriggerWithLock(constant.CronModuleSoftDeletePurge, c.locker, c.lockKey, LockOptions{}, c.purge)
 }
 
 // purge 执行硬删除逻辑，只删除未被任何活跃 Session 引用的 Message 和 Tool
-//
-//	@receiver c *SoftDeletePurgeCron
-//	@author centonhuang
-//	@update 2026-06-24 10:00:00
 func (c *SoftDeletePurgeCron) purge(ctx context.Context) (*commonmodel.CronCallAuditMetadata, error) {
 	now := time.Now().UTC()
 	stats, softDeleteErr := c.purgeSoftDeleted(ctx, now)

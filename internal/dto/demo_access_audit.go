@@ -8,9 +8,6 @@ import (
 )
 
 // ListDemoAccessAuditsReq 列出 Demo 访问审计请求（admin only）
-//
-//	@author centonhuang
-//	@update 2026-08-23 10:00:00
 type ListDemoAccessAuditsReq struct {
 	Page      int       `query:"page" required:"true" minimum:"1"`
 	PageSize  int       `query:"pageSize" required:"true" minimum:"1" maximum:"500"`
@@ -23,9 +20,6 @@ type ListDemoAccessAuditsReq struct {
 }
 
 // ListDemoAccessAuditsRsp 列出 Demo 访问审计响应
-//
-//	@author centonhuang
-//	@update 2026-08-23 10:00:00
 type ListDemoAccessAuditsRsp struct {
 	CommonRsp
 	Logs     []*DemoAccessAuditItem `json:"logs,omitempty" doc:"Demo 访问审计列表"`
@@ -33,9 +27,6 @@ type ListDemoAccessAuditsRsp struct {
 }
 
 // DemoAccessAuditItem Demo 访问审计条目
-//
-//	@author centonhuang
-//	@update 2026-08-23 10:00:00
 type DemoAccessAuditItem struct {
 	ID        uint      `json:"id" doc:"记录ID"`
 	Action    string    `json:"action" doc:"动作:login/login_denied/module_access/module_denied"`
@@ -48,9 +39,6 @@ type DemoAccessAuditItem struct {
 }
 
 // DemoAccessAuditOptionListReq Demo 访问审计筛选项请求
-//
-//	@author centonhuang
-//	@update 2026-08-23 10:00:00
 type DemoAccessAuditOptionListReq struct {
 	Field     string    `query:"field" required:"true" enum:"action,module" doc:"筛选字段"`
 	Keyword   string    `query:"keyword" maxLength:"100" doc:"关键词"`
@@ -59,9 +47,6 @@ type DemoAccessAuditOptionListReq struct {
 }
 
 // DemoAccessAuditOptionListRsp Demo 访问审计筛选项响应
-//
-//	@author centonhuang
-//	@update 2026-08-23 10:00:00
 type DemoAccessAuditOptionListRsp struct {
 	CommonRsp
 	Items []string `json:"items,omitempty" doc:"选项列表"`

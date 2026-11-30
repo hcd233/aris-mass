@@ -1,6 +1,4 @@
 // Package middleware 中间件
-//
-//	update 2024-06-22 11:05:33
 package middleware
 
 import (
@@ -43,14 +41,6 @@ func jwtUserCacheKey(userID uint) string {
 // JwtMiddleware JWT 中间件
 //
 // 优先从 Redis 缓存读取用户信息，未命中时查询数据库并写入缓存，缓存 TTL 与 AccessToken 过期时间一致。
-//
-//	@param db *gorm.DB
-//	@param cache
-//	@return ctx
-//	@return next
-//	@return func(ctx huma.Context, next func(huma.Context))
-//	@author centonhuang
-//	@update 2026-05-13 11:44:46
 func JwtMiddleware(db *gorm.DB, cache *redis.Client, accessTokenSvc jwt.TokenSigner) func(ctx huma.Context, next func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
 		log := logger.WithCtx(ctx.Context())

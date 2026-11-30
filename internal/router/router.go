@@ -9,9 +9,6 @@
 //   - Proxy: /api/openai/v1、/api/anthropic/v1      API Key（前缀对外契约不变）
 //
 //   - Ops:   根路径健康检查/文档/pprof 等             无鉴权（见 RegisterOpsRouter）
-//
-//     @author centonhuang
-//     @update 2026-09-15
 package router
 
 import (
@@ -26,9 +23,6 @@ import (
 )
 
 // APIRouterDependencies API 路由依赖
-//
-//	@author centonhuang
-//	@update 2026-08-16 10:00:00
 type APIRouterDependencies struct {
 	DB                 *gorm.DB
 	Cache              *redis.Client
@@ -61,9 +55,6 @@ type APIRouterDependencies struct {
 //
 // 各分区的具体路由见 webapi.go / cli.go 与 proxy 两个 init 函数；
 // 运维分区（根路径无鉴权）在 bootstrap 中经 RegisterOpsRouter 单独注册。
-//
-//	@author centonhuang
-//	@update 2025-11-10 17:26:08
 func RegisterAPIRouter(humaAPI huma.API, deps APIRouterDependencies) {
 	// ── Web 分区 ──
 	webRoot := huma.NewGroup(humaAPI, constant.WebAPIPrefix)

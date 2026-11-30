@@ -100,9 +100,6 @@ func doListSessions(t *testing.T, client *http.Client, baseURL, jwtToken, keywor
 
 // TestSessionListKeyword_NoCrash 验证任意 keyword 都不应触发 500。
 // 修复前 keyword="依赖注入" 会直接 SQLSTATE 42809。
-//
-//	@author centonhuang
-//	@update 2026-06-07 00:45:00
 func TestSessionListKeyword_NoCrash(t *testing.T) {
 	t.Parallel()
 	baseURL, jwtToken := mustEnv(t)
@@ -142,9 +139,6 @@ func TestSessionListKeyword_NoCrash(t *testing.T) {
 }
 
 // TestSessionListKeyword_Consistency 验证两次相同 keyword 调用结果稳定。
-//
-//	@author centonhuang
-//	@update 2026-06-07 00:45:00
 func TestSessionListKeyword_Consistency(t *testing.T) {
 	t.Parallel()
 	baseURL, jwtToken := mustEnv(t)

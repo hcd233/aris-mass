@@ -22,11 +22,6 @@ import (
 // 两条转发路径（forwardNative / forwardViaOpenAI）都通过此函数发送结束帧，
 // 保证 event 类型和 data payload 一致（参见提交 184dcf9 的回归修复）。
 // 返回 flush 错误而不 panic，调用方可按需处理（通常忽略即可）。
-//
-//	@param sink port.EventSink
-//	@return error
-//	@author centonhuang
-//	@update 2026-07-25 10:00:00
 func WriteAnthropicMessageStop(sink port.EventSink) error {
 	return sink.WriteEvent(enum.AnthropicSSEEventTypeMessageStop, []byte(constant.AnthropicMessageStopData))
 }
@@ -37,12 +32,7 @@ func WriteAnthropicMessageStop(sink port.EventSink) error {
 // context.Canceled 表示优雅退出 soft deadline 广播取消了上游连接（或客户端断开），
 // 按 protocol 写入协议原生形态的 server_shutting_down 帧，客户端可识别为服务发布并自动重试。
 //
-//	@param ctx context.Context
-//	@param sink port.EventSink
-//	@param err error
-//	@param protocol enum.ProtocolKind 客户端侧 API 协议（决定错误帧形态）
-//	@author centonhuang
-//	@update 2026-07-25 10:00:00
+//   - protocol：客户端侧 API 协议（决定错误帧形态）
 func WriteUpstreamSSEError(ctx context.Context, sink port.EventSink, err error, protocol enum.ProtocolKind) {
 	log := logger.WithCtx(ctx)
 	if errors.Is(err, context.Canceled) {
@@ -83,11 +73,6 @@ func WriteUpstreamSSEError(ctx context.Context, sink port.EventSink, err error, 
 // 返回 *port.ProxyError 由 adapter 映射为 HTTP JSON 响应；
 // application 不构造 Huma response，也不设置 HTTP status/header。
 // body 按 OpenAI 官方错误格式包装为 {"error": {message, type, param, code}}。
-//
-//	@param modelName string
-//	@return *port.ProxyError
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
 func SendOpenAIModelNotFoundError(modelName string) *port.ProxyError {
 	body := lo.Must1(sonic.Marshal(&dto.OpenAIErrorResponse{
 		Error: &dto.OpenAIError{
@@ -109,10 +94,7 @@ func SendOpenAIModelNotFoundError(modelName string) *port.ProxyError {
 // 用于 DB 故障等基础设施错误：返回 503 + server_error，让 SDK 进入重试分支，
 // 而不是把基础设施故障伪装成 404 model_not_found / 401。
 //
-//	@param cause error 底层错误（保留给日志与 errors.Is/As 穿透）
-//	@return *port.ProxyError
-//	@author centonhuang
-//	@update 2026-10-23 01:30:00
+//   - cause：底层错误（保留给日志与 errors.Is/As 穿透）
 func SendOpenAIUnavailableError(cause error) *port.ProxyError {
 	body := lo.Must1(sonic.Marshal(&dto.OpenAIErrorResponse{
 		Error: &dto.OpenAIError{

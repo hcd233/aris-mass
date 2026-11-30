@@ -19,11 +19,6 @@ type updateDemoConfigHandler struct {
 }
 
 // NewUpdateDemoConfigHandler 构造
-//
-//	@param repo port.DemoConfigRepository
-//	@return port.UpdateDemoConfigHandler
-//	@author centonhuang
-//	@update 2026-08-16 10:00:00
 func NewUpdateDemoConfigHandler(repo port.DemoConfigRepository) port.UpdateDemoConfigHandler {
 	return &updateDemoConfigHandler{repo: repo}
 }
@@ -33,14 +28,6 @@ func NewUpdateDemoConfigHandler(repo port.DemoConfigRepository) port.UpdateDemoC
 // 规则：
 //
 //   - Modules 每项必须是合法 DemoModule 枚举
-//
-//     @receiver h *updateDemoConfigHandler
-//     @param ctx context.Context
-//     @param cmd port.UpdateDemoConfigCommand
-//     @return *port.DemoConfigView
-//     @return error
-//     @author centonhuang
-//     @update 2026-08-16 10:00:00
 func (h *updateDemoConfigHandler) Handle(ctx context.Context, cmd port.UpdateDemoConfigCommand) (*port.DemoConfigView, error) {
 	log := logger.WithCtx(ctx)
 

@@ -20,9 +20,6 @@ type listSessionToolsHandler struct {
 }
 
 // NewListSessionToolsHandler 构造
-//
-//	@author centonhuang
-//	@update 2026-05-29 14:00:00
 func NewListSessionToolsHandler(readRepo session.SessionReadRepository, metaQuery sessionport.GetSessionMetaByUserHandler, detailCache sessionport.SessionDetailCache) sessionport.ListSessionToolsHandler {
 	return &listSessionToolsHandler{
 		readRepo:  readRepo,

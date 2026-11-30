@@ -1,7 +1,4 @@
 // Package pool 协程池管理器
-//
-//	author centonhuang
-//	update 2026-04-05 10:00:00
 package pool
 
 import (
@@ -24,9 +21,6 @@ import (
 )
 
 // PoolManager 全局协程池管理器
-//
-//	@author centonhuang
-//	@update 2026-04-05 10:00:00
 type PoolManager struct {
 	db                  *gorm.DB
 	auditRepo           modelcall.AuditRepository
@@ -39,14 +33,10 @@ type PoolManager struct {
 
 // NewPoolManager 创建协程池管理器。
 //
-//	@param db *gorm.DB
-//	@param auditRepo modelcall.AuditRepository 审计写聚合仓储（审计落库统一经此聚合）
-//	@param demoAccessAuditRepo demoaccessauditport.DemoAccessAuditRepository Demo 访问审计仓储
-//	@param sessionCache sessionport.SessionDetailCache 会话详情缓存（续写后失效，可为 nil）
-//	@param externalizer *blobstore.Externalizer 消息图片外置器（为 nil 时图片以 base64 落库）
-//	@return *PoolManager
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
+//   - auditRepo：审计写聚合仓储（审计落库统一经此聚合）
+//   - demoAccessAuditRepo：Demo 访问审计仓储
+//   - sessionCache：会话详情缓存（续写后失效，可为 nil）
+//   - externalizer：消息图片外置器（为 nil 时图片以 base64 落库）
 func NewPoolManager(
 	db *gorm.DB,
 	auditRepo modelcall.AuditRepository,
@@ -81,14 +71,6 @@ func (pm *PoolManager) StopWithContext(ctx context.Context) error {
 }
 
 // loadMessageIDsByChecksum 按 checksum 批量查询消息，返回 checksum → ID 映射
-//
-//	@param tx *gorm.DB
-//	@param messageDAO *dao.MessageDAO
-//	@param checksums []string
-//	@return map[string]uint
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-10 10:00:00
 func loadMessageIDsByChecksum(tx *gorm.DB, messageDAO *dao.MessageDAO, checksums []string) (map[string]uint, error) {
 	rows, err := messageDAO.BatchGetByField(tx, constant.WhereFieldCheckSum, checksums, constant.MessageRepoFieldsChecksum)
 	if err != nil {
@@ -98,14 +80,6 @@ func loadMessageIDsByChecksum(tx *gorm.DB, messageDAO *dao.MessageDAO, checksums
 }
 
 // loadToolIDsByChecksum 按 checksum 批量查询工具，返回 checksum → ID 映射
-//
-//	@param tx *gorm.DB
-//	@param toolDAO *dao.ToolDAO
-//	@param checksums []string
-//	@return map[string]uint
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-10 10:00:00
 func loadToolIDsByChecksum(tx *gorm.DB, toolDAO *dao.ToolDAO, checksums []string) (map[string]uint, error) {
 	rows, err := toolDAO.BatchGetByField(tx, constant.WhereFieldCheckSum, checksums, constant.ToolRepoFieldsChecksum)
 	if err != nil {
@@ -118,13 +92,6 @@ func loadToolIDsByChecksum(tx *gorm.DB, toolDAO *dao.ToolDAO, checksums []string
 //
 //	任一 checksum 未能映射到有效 ID 即返回错误，使事务回滚。
 //	绝不能返回零值 ID——那会让 session 的 message_ids / tool_ids 写入 0 这类悬空引用。
-//
-//	@param checksums []string
-//	@param idByChecksum map[string]uint
-//	@return []uint
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-10 10:00:00
 func checksumIDsInOrder(checksums []string, idByChecksum map[string]uint) ([]uint, error) {
 	ids := make([]uint, len(checksums))
 	for i, checksum := range checksums {
@@ -141,14 +108,6 @@ func checksumIDsInOrder(checksums []string, idByChecksum map[string]uint) ([]uin
 //
 //	使用 IN 查询一次性获取已存在的消息，批量创建不存在的消息，保持原始顺序返回 ID 列表。
 //	插入挂 ON CONFLICT DO NOTHING：并发下冲突行被跳过（ID 保持 0），随后对这部分补查补齐映射。
-//
-//	@receiver pm *PoolManager
-//	@param tx *gorm.DB
-//	@param messages []*dbmodel.Message
-//	@return []uint
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-10 10:00:00
 func (pm *PoolManager) deduplicateAndStoreMessages(tx *gorm.DB, messages []*dbmodel.Message) ([]uint, error) {
 	if len(messages) == 0 {
 		return []uint{}, nil
@@ -183,14 +142,6 @@ func (pm *PoolManager) deduplicateAndStoreMessages(tx *gorm.DB, messages []*dbmo
 //
 //	成功插入的行由 GORM 回填 ID；被 ON CONFLICT 跳过的行 ID 仍为 0，
 //	说明并发写入抢先插入了同 checksum 记录，对这部分补查一次即可。
-//
-//	@param tx *gorm.DB
-//	@param messageDAO *dao.MessageDAO
-//	@param idByChecksum map[string]uint
-//	@param created []*dbmodel.Message
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-10 10:00:00
 func mergeCreatedMessageIDs(tx *gorm.DB, messageDAO *dao.MessageDAO, idByChecksum map[string]uint, created []*dbmodel.Message) error {
 	var skipped []string
 	for _, m := range created {
@@ -216,14 +167,6 @@ func mergeCreatedMessageIDs(tx *gorm.DB, messageDAO *dao.MessageDAO, idByChecksu
 //
 //	使用 IN 查询一次性获取已存在的工具，批量创建不存在的工具，保持原始顺序返回 ID 列表。
 //	插入挂 ON CONFLICT DO NOTHING：并发下冲突行被跳过（ID 保持 0），随后对这部分补查补齐映射。
-//
-//	@receiver pm *PoolManager
-//	@param tx *gorm.DB
-//	@param tools []*dbmodel.Tool
-//	@return []uint
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-10 10:00:00
 func (pm *PoolManager) deduplicateAndStoreTools(tx *gorm.DB, tools []*dbmodel.Tool) ([]uint, error) {
 	if len(tools) == 0 {
 		return []uint{}, nil
@@ -257,14 +200,6 @@ func (pm *PoolManager) deduplicateAndStoreTools(tx *gorm.DB, tools []*dbmodel.To
 // mergeCreatedToolIDs 把新插入工具的 ID 合并进映射
 //
 //	语义与 mergeCreatedMessageIDs 一致，见其说明。
-//
-//	@param tx *gorm.DB
-//	@param toolDAO *dao.ToolDAO
-//	@param idByChecksum map[string]uint
-//	@param created []*dbmodel.Tool
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-10 10:00:00
 func mergeCreatedToolIDs(tx *gorm.DB, toolDAO *dao.ToolDAO, idByChecksum map[string]uint, created []*dbmodel.Tool) error {
 	var skipped []string
 	for _, t := range created {
@@ -290,9 +225,6 @@ func mergeCreatedToolIDs(tx *gorm.DB, toolDAO *dao.ToolDAO, idByChecksum map[str
 //
 //	先排空 store 池（落库任务会向图片上传池提交新图），再停图片上传池：
 //	上传池剩余的图片不再压缩上传，直接写成 pending 行由重试任务补传。
-//
-//	@author centonhuang
-//	@update 2026-11-06 10:00:00
 func (pm *PoolManager) Stop() {
 	if pm.storePool != nil {
 		pm.storePool.StopAndWait()

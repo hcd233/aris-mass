@@ -7,9 +7,6 @@ package vo
 // 仅作展示字段保留在聚合的 ownerName 中，不参与鉴权）。
 // 0 表示归属未知（2026-07 前后的存量会话）；自增主键从 1 起，故 0
 // 天然不匹配任何真实 Key，此类会话仅 admin 可见。
-//
-//	@author centonhuang
-//	@update 2026-09-27 10:00:00
 type APIKeyOwnerID uint
 
 // Uint 返回底层 ID

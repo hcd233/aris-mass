@@ -23,9 +23,6 @@ import (
 )
 
 // SessionHandler Session处理器
-//
-//	@author centonhuang
-//	@update 2026-06-03 10:00:00
 type SessionHandler interface {
 	HandleListSessionsByUser(ctx context.Context, req *dto.ListSessionsByUserReq) (*dto.HTTPResponse[*dto.ListSessionsRsp], error)
 	HandleGetSessionByUser(ctx context.Context, req *dto.GetSessionByUserReq) (*dto.HTTPResponse[*dto.GetSessionRsp], error)
@@ -47,9 +44,6 @@ type SessionHandler interface {
 }
 
 // SessionDependencies SessionHandler 依赖项（用于依赖注入）
-//
-//	@author centonhuang
-//	@update 2026-06-03 10:00:00
 type SessionDependencies struct {
 	ListByUser         port.ListSessionsByUserHandler
 	GetByUser          port.GetSessionByUserHandler
@@ -86,10 +80,7 @@ type sessionHandler struct {
 
 // NewSessionHandler 创建Session处理器
 //
-//	@param deps SessionDependencies 依赖项（由调用方注入，避免 handler 直接实例化 infrastructure）
-//	@return SessionHandler
-//	@author centonhuang
-//	@update 2026-06-03 10:00:00
+//   - deps：依赖项（由调用方注入，避免 handler 直接实例化 infrastructure）
 func NewSessionHandler(deps SessionDependencies) SessionHandler {
 	return &sessionHandler{
 		listByUser:         deps.ListByUser,
@@ -110,15 +101,6 @@ func NewSessionHandler(deps SessionDependencies) SessionHandler {
 }
 
 // resolveDemoAccess 解析 demo 白名单视角；非 demo 用户零开销返回 (false, nil, nil)
-//
-//	@receiver h *sessionHandler
-//	@param ctx context.Context
-//	@param permission enum.Permission
-//	@return bool isDemo
-//	@return []uint allowedIDs
-//	@return error
-//	@author centonhuang
-//	@update 2026-08-20 10:00:00
 func (h *sessionHandler) resolveDemoAccess(ctx context.Context, permission enum.Permission) (isDemo bool, allowedIDs []uint, err error) {
 	if permission != enum.PermissionDemo {
 		return false, nil, nil
@@ -131,14 +113,6 @@ func (h *sessionHandler) resolveDemoAccess(ctx context.Context, permission enum.
 }
 
 // HandleListSessionsByUser 分页获取当前用户的Session列表（JWT认证）
-//
-//	@receiver h *sessionHandler
-//	@param ctx context.Context
-//	@param req *dto.ListSessionsByUserReq
-//	@return *dto.HTTPResponse[*dto.ListSessionsRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-05-24 10:00:00
 func (h *sessionHandler) HandleListSessionsByUser(ctx context.Context, req *dto.ListSessionsByUserReq) (*dto.HTTPResponse[*dto.ListSessionsRsp], error) {
 	rsp := &dto.ListSessionsRsp{}
 	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
@@ -196,14 +170,6 @@ func (h *sessionHandler) HandleListSessionsByUser(ctx context.Context, req *dto.
 }
 
 // HandleGetSessionByUser 获取当前用户的Session详情（JWT认证）
-//
-//	@receiver h *sessionHandler
-//	@param ctx context.Context
-//	@param req *dto.GetSessionByUserReq
-//	@return *dto.HTTPResponse[*dto.GetSessionRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-05-24 10:00:00
 func (h *sessionHandler) HandleGetSessionByUser(ctx context.Context, req *dto.GetSessionByUserReq) (*dto.HTTPResponse[*dto.GetSessionRsp], error) {
 	rsp := &dto.GetSessionRsp{}
 	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
@@ -276,14 +242,6 @@ func (h *sessionHandler) HandleGetSessionByUser(ctx context.Context, req *dto.Ge
 }
 
 // HandleCreateShare 创建分享链接（JWT认证）
-//
-//	@receiver h *sessionHandler
-//	@param ctx context.Context
-//	@param req *dto.CreateShareReq
-//	@return *dto.HTTPResponse[*dto.CreateShareRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-05-28 10:00:00
 func (h *sessionHandler) HandleCreateShare(ctx context.Context, req *dto.CreateShareReq) (*dto.HTTPResponse[*dto.CreateShareRsp], error) {
 	rsp := &dto.CreateShareRsp{}
 
@@ -304,14 +262,6 @@ func (h *sessionHandler) HandleCreateShare(ctx context.Context, req *dto.CreateS
 }
 
 // HandleListShares 获取当前用户的分享列表（JWT认证）
-//
-//	@receiver h *sessionHandler
-//	@param ctx context.Context
-//	@param req *dto.ListSharesReq
-//	@return *dto.HTTPResponse[*dto.ListSharesRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-05-28 10:00:00
 func (h *sessionHandler) HandleListShares(ctx context.Context, req *dto.ListSharesReq) (*dto.HTTPResponse[*dto.ListSharesRsp], error) {
 	rsp := &dto.ListSharesRsp{}
 	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
@@ -328,14 +278,6 @@ func (h *sessionHandler) HandleListShares(ctx context.Context, req *dto.ListShar
 }
 
 // HandleDeleteShare 取消分享（JWT认证）
-//
-//	@receiver h *sessionHandler
-//	@param ctx context.Context
-//	@param req *dto.DeleteShareReq
-//	@return *dto.HTTPResponse[*dto.CommonRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-05-28 10:00:00
 func (h *sessionHandler) HandleDeleteShare(ctx context.Context, req *dto.DeleteShareReq) (*dto.HTTPResponse[*dto.CommonRsp], error) {
 	rsp := &dto.CommonRsp{}
 	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
@@ -354,14 +296,6 @@ func (h *sessionHandler) HandleDeleteShare(ctx context.Context, req *dto.DeleteS
 }
 
 // HandleDeleteSession 删除 Session（支持逗号分隔批量删除）
-//
-//	@receiver h *sessionHandler
-//	@param ctx context.Context
-//	@param req *dto.DeleteSessionReq
-//	@return *dto.HTTPResponse[*dto.DeleteSessionRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-06-06 10:00:00
 func (h *sessionHandler) HandleDeleteSession(ctx context.Context, req *dto.DeleteSessionReq) (*dto.HTTPResponse[*dto.DeleteSessionRsp], error) {
 	rsp := &dto.DeleteSessionRsp{}
 	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
@@ -396,9 +330,6 @@ func (h *sessionHandler) HandleDeleteSession(ctx context.Context, req *dto.Delet
 }
 
 // HandleGetSessionMetadata 获取 Session 元数据（不含 messages/tools 内容）
-//
-//	@author centonhuang
-//	@update 2026-05-29 14:00:00
 func (h *sessionHandler) HandleGetSessionMetadata(ctx context.Context, req *dto.GetSessionMetadataReq) (*dto.HTTPResponse[*dto.GetSessionMetadataRsp], error) {
 	rsp := &dto.GetSessionMetadataRsp{}
 	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
@@ -456,9 +387,6 @@ func (h *sessionHandler) HandleGetSessionMetadata(ctx context.Context, req *dto.
 }
 
 // HandleListSessionMessages 分页获取 Session 消息
-//
-//	@author centonhuang
-//	@update 2026-05-29 14:00:00
 func (h *sessionHandler) HandleListSessionMessages(ctx context.Context, req *dto.ListSessionMessagesReq) (*dto.HTTPResponse[*dto.ListSessionMessagesRsp], error) {
 	rsp := &dto.ListSessionMessagesRsp{}
 	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
@@ -506,9 +434,6 @@ func (h *sessionHandler) HandleListSessionMessages(ctx context.Context, req *dto
 // HandleGetSessionImage 按需获取会话中一张已外置图片的读取方式
 //
 //	权限与消息列表接口一致（owner / admin / demo 白名单）。
-//
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 func (h *sessionHandler) HandleGetSessionImage(ctx context.Context, req *dto.GetSessionImageReq) (*dto.HTTPResponse[*dto.GetSessionImageRsp], error) {
 	rsp := &dto.GetSessionImageRsp{}
 	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
@@ -548,9 +473,6 @@ func (h *sessionHandler) HandleGetSessionImage(ctx context.Context, req *dto.Get
 }
 
 // HandleListSessionTools 分页获取 Session 工具
-//
-//	@author centonhuang
-//	@update 2026-05-29 14:00:00
 func (h *sessionHandler) HandleListSessionTools(ctx context.Context, req *dto.ListSessionToolsReq) (*dto.HTTPResponse[*dto.ListSessionToolsRsp], error) {
 	rsp := &dto.ListSessionToolsRsp{}
 	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
@@ -596,9 +518,6 @@ func (h *sessionHandler) HandleListSessionTools(ctx context.Context, req *dto.Li
 }
 
 // HandleGetShareMetadata 获取分享 Session 元数据（公开，IP 限流）
-//
-//	@author centonhuang
-//	@update 2026-05-29 16:00:00
 func (h *sessionHandler) HandleGetShareMetadata(ctx context.Context, req *dto.GetShareMetadataReq) (*dto.HTTPResponse[*dto.GetShareMetadataRsp], error) {
 	rsp := &dto.GetShareMetadataRsp{}
 
@@ -633,9 +552,6 @@ func (h *sessionHandler) HandleGetShareMetadata(ctx context.Context, req *dto.Ge
 }
 
 // HandleListShareMessages 分页获取分享 Session 消息（公开，IP 限流）
-//
-//	@author centonhuang
-//	@update 2026-05-29 16:00:00
 func (h *sessionHandler) HandleListShareMessages(ctx context.Context, req *dto.ListShareMessagesReq) (*dto.HTTPResponse[*dto.ListShareMessagesRsp], error) {
 	rsp := &dto.ListShareMessagesRsp{}
 
@@ -677,9 +593,6 @@ func (h *sessionHandler) HandleListShareMessages(ctx context.Context, req *dto.L
 }
 
 // HandleListShareTools 分页获取分享 Session 工具（公开，IP 限流）
-//
-//	@author centonhuang
-//	@update 2026-05-29 16:00:00
 func (h *sessionHandler) HandleListShareTools(ctx context.Context, req *dto.ListShareToolsReq) (*dto.HTTPResponse[*dto.ListShareToolsRsp], error) {
 	rsp := &dto.ListShareToolsRsp{}
 
@@ -813,14 +726,6 @@ func (h *sessionHandler) HandleDeleteScoreSession(ctx context.Context, req *dto.
 }
 
 // HandleListSessionOption 获取会话筛选选项
-//
-//	@receiver h *sessionHandler
-//	@param ctx context.Context
-//	@param req *dto.SessionOptionListReq
-//	@return *dto.HTTPResponse[*dto.SessionOptionListRsp]
-//	@return error
-//	@author centonhuang
-//	@update 2026-06-09 10:00:00
 func (h *sessionHandler) HandleListSessionOption(ctx context.Context, req *dto.SessionOptionListReq) (*dto.HTTPResponse[*dto.SessionOptionListRsp], error) {
 	rsp := &dto.SessionOptionListRsp{}
 

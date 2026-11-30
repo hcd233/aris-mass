@@ -15,9 +15,6 @@ import (
 // 参考 docs/openai/create_response.md 第 77-2896 行 InputItemList 定义。
 // 28 种 input item 全部通过 `type` 字段区分，采用扁平结构体 + 按需子结构体方式。
 // 相关 type 字面量常量见 internal/enum/openai_response.go。
-//
-//	@author centonhuang
-//	@update 2026-04-17 17:00:00
 
 // ==================== Content / Annotation / Logprob ====================
 

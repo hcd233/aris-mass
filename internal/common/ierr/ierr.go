@@ -1,7 +1,4 @@
 // Package ierr 内部错误定义，用于统一项目内部的 Go error 管理
-//
-//	@author centonhuang
-//	@update 2026-03-29 10:00:00
 package ierr
 
 import (
@@ -12,9 +9,6 @@ import (
 )
 
 // InternalError 内部错误，携带哨兵错误 + 可选上下文信息 + 可选原始错误
-//
-//	@author centonhuang
-//	@update 2026-03-29 10:00:00
 type InternalError struct {
 	sentinel *sentinel
 	message  string
@@ -73,12 +67,9 @@ func newFromSentinel(s *sentinel) *InternalError {
 
 // Wrap 包装一个原始错误，附加上下文描述
 //
-//	@param sentinel *InternalError 哨兵错误实例
-//	@param cause error 原始错误
-//	@param message string 上下文描述
-//	@return error
-//	@author centonhuang
-//	@update 2026-03-29 10:00:00
+//   - sentinel：哨兵错误实例
+//   - cause：原始错误
+//   - message：上下文描述
 func Wrap(sentinel *InternalError, cause error, message string) error {
 	return &InternalError{
 		sentinel: sentinel.sentinel,
@@ -89,13 +80,10 @@ func Wrap(sentinel *InternalError, cause error, message string) error {
 
 // Wrapf 包装一个原始错误，附加格式化的上下文描述
 //
-//	@param sentinel *InternalError 哨兵错误实例
-//	@param cause error 原始错误
-//	@param format string 格式化字符串
-//	@param args ...any 格式化参数
-//	@return error
-//	@author centonhuang
-//	@update 2026-03-29 10:00:00
+//   - sentinel：哨兵错误实例
+//   - cause：原始错误
+//   - format：格式化字符串
+//   - args：格式化参数
 func Wrapf(sentinel *InternalError, cause error, format string, args ...any) error {
 	return &InternalError{
 		sentinel: sentinel.sentinel,
@@ -106,11 +94,8 @@ func Wrapf(sentinel *InternalError, cause error, format string, args ...any) err
 
 // New 创建一个不包装原始错误的内部错误，仅携带上下文描述
 //
-//	@param sentinel *InternalError 哨兵错误实例
-//	@param message string 上下文描述
-//	@return error
-//	@author centonhuang
-//	@update 2026-03-29 10:00:00
+//   - sentinel：哨兵错误实例
+//   - message：上下文描述
 func New(sentinel *InternalError, message string) error {
 	return &InternalError{
 		sentinel: sentinel.sentinel,
@@ -120,12 +105,9 @@ func New(sentinel *InternalError, message string) error {
 
 // Newf 创建一个不包装原始错误的内部错误，携带格式化的上下文描述
 //
-//	@param sentinel *InternalError 哨兵错误实例
-//	@param format string 格式化字符串
-//	@param args ...any 格式化参数
-//	@return error
-//	@author centonhuang
-//	@update 2026-03-29 10:00:00
+//   - sentinel：哨兵错误实例
+//   - format：格式化字符串
+//   - args：格式化参数
 func Newf(sentinel *InternalError, format string, args ...any) error {
 	return &InternalError{
 		sentinel: sentinel.sentinel,

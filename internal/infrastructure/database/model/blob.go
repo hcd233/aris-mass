@@ -6,9 +6,6 @@ import "time"
 //
 //	uploaded 行的 data 为 NULL；其他可引用状态保留图片字节。
 //	purge_at 记录 GC 候选，deleting 行等待对象删除后硬删。
-//
-//	@author centonhuang
-//	@update 2026-11-05 10:00:00
 type Blob struct {
 	ID             uint       `json:"id" gorm:"column:id;primaryKey;autoIncrement;comment:Blob ID"`
 	SHA256         string     `json:"sha256" gorm:"column:sha256;type:char(64);not null;uniqueIndex:idx_blob_sha256;comment:原始字节SHA256"`

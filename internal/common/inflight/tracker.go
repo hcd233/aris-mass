@@ -45,11 +45,9 @@ func (t *Tracker) Untrack() {
 // （CancelOnDrain 派生的 ctx 被取消，使阻塞的上游读返回 context canceled），
 // 再等 hard 窗口让被截断的请求写完错误帧、计量并 Untrack。
 //
-//	@param soft time.Duration 自然等待窗口
-//	@param hard time.Duration 广播后的收尾窗口
-//	@return bool 所有请求是否已释放（hard 超时返回 false，由 HTTP shutdown 兜底）
-//	@author centonhuang
-//	@update 2026-08-15 10:00:00
+//   - soft：自然等待窗口
+//   - hard：广播后的收尾窗口
+//   - 返回 bool：所有请求是否已释放（hard 超时返回 false，由 HTTP shutdown 兜底）
 func (t *Tracker) Drain(soft, hard time.Duration) bool {
 	t.state.Store(constant.InflightStateDraining)
 
@@ -87,11 +85,8 @@ func (t *Tracker) Drain(soft, hard time.Duration) bool {
 // 派生 ctx 不会自然结束，守护 goroutine 与 ctx 若无人显式 cancel 会随请求累积泄漏
 // （生产实测每个上游请求泄漏一个 goroutine，24h 内 goroutine 随 LLM 代理流量阶梯上涨）。
 //
-//	@param ctx context.Context
-//	@return context.Context 派生 ctx
-//	@return context.CancelFunc 结束函数，幂等，body Close 时必须调用
-//	@author centonhuang
-//	@update 2026-09-02 10:00:00
+//   - 返回 context.Context：派生 ctx
+//   - 返回 context.CancelFunc：结束函数，幂等，body Close 时必须调用
 func (t *Tracker) CancelOnDrain(ctx context.Context) (context.Context, context.CancelFunc) {
 	derived, cancel := context.WithCancel(ctx)
 	go func() {

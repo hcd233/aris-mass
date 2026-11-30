@@ -28,13 +28,9 @@ type dashboardService struct {
 
 // NewDashboardService 构造 dashboard 查询服务
 //
-//	@param repo modelcall.DashboardRepository
-//	@param apiKeyIDs port.APIKeyIDLookup user 视角解析名下 Key
-//	@param relations port.DashboardRelationLookup Key → 名称/归属用户
-//	@param rules port.HarnessFingerprinter 可为 nil（不带指纹，缓存仍按 TTL 过期）
-//	@return port.DashboardService
-//	@author centonhuang
-//	@update 2026-10-28 10:00:00
+//   - apiKeyIDs：user 视角解析名下 Key
+//   - relations：Key → 名称/归属用户
+//   - rules：可为 nil（不带指纹，缓存仍按 TTL 过期）
 func NewDashboardService(
 	repo modelcall.DashboardRepository,
 	apiKeyIDs port.APIKeyIDLookup,

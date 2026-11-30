@@ -26,10 +26,8 @@ var LookupIPFn = net.LookupIP
 // DNS rebinding / TOCTOU（校验解析与实际请求之间解析记录被换）属残留风险，
 // 生产侧由 K8s egress 策略兜底。
 //
-//	@param raw string 待校验的 baseURL
-//	@return error 非法时返回 ierr.ErrValidation（文案不含解析结果等敏感细节）
-//	@author centonhuang
-//	@update 2026-09-26 10:00:00
+//   - raw：待校验的 baseURL
+//   - 返回 error：非法时返回 ierr.ErrValidation（文案不含解析结果等敏感细节）
 func ValidateEndpointBaseURL(raw string) error {
 	parsed, err := url.Parse(raw)
 	if err != nil {

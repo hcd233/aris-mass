@@ -8,42 +8,27 @@ import (
 )
 
 // CreateAPIKeyReq 创建 API Key 请求
-//
-//	@author centonhuang
-//	@update 2026-04-08 10:00:00
 type CreateAPIKeyReq struct {
 	Body *CreateAPIKeyReqBody `json:"body" doc:"Request body containing API key name"`
 }
 
 // CreateAPIKeyReqBody 创建 API Key 请求体
-//
-//	@author centonhuang
-//	@update 2026-04-08 10:00:00
 type CreateAPIKeyReqBody struct {
 	Name string `json:"name" required:"true" minLength:"1" maxLength:"64" doc:"API Key 名称"`
 }
 
 // CreateAPIKeyRsp 创建 API Key 响应
-//
-//	@author centonhuang
-//	@update 2026-04-08 10:00:00
 type CreateAPIKeyRsp struct {
 	CommonRsp
 	Key *APIKeyDetail `json:"key,omitempty" doc:"创建的 API Key 详情"`
 }
 
 // ListAPIKeysReq 列出 API Key 请求
-//
-//	@author centonhuang
-//	@update 2026-05-27 10:00:00
 type ListAPIKeysReq struct {
 	model.CommonParam
 }
 
 // ListAPIKeysRsp 列出 API Key 响应
-//
-//	@author centonhuang
-//	@update 2026-05-27 10:00:00
 type ListAPIKeysRsp struct {
 	CommonRsp
 	Keys     []*APIKeyItem   `json:"keys,omitempty" doc:"API Key 列表"`
@@ -51,9 +36,6 @@ type ListAPIKeysRsp struct {
 }
 
 // APIKeyItem API Key 列表项（masked key）
-//
-//	@author centonhuang
-//	@update 2026-08-25 10:00:00
 type APIKeyItem struct {
 	ID        uint        `json:"id" doc:"API Key ID"`
 	Name      string      `json:"name" doc:"API Key 名称"`
@@ -63,9 +45,6 @@ type APIKeyItem struct {
 }
 
 // APIKeyUser API Key 所属用户信息（列表嵌套展示）
-//
-//	@author centonhuang
-//	@update 2026-08-25 10:00:00
 type APIKeyUser struct {
 	ID     uint   `json:"id" doc:"用户 ID"`
 	Name   string `json:"name" doc:"用户名"`
@@ -73,9 +52,6 @@ type APIKeyUser struct {
 }
 
 // APIKeyDetail API Key 详情（完整 key，仅创建时返回）
-//
-//	@author centonhuang
-//	@update 2026-04-08 10:00:00
 type APIKeyDetail struct {
 	ID        uint      `json:"id" doc:"API Key ID"`
 	Name      string    `json:"name" doc:"API Key 名称"`
@@ -84,9 +60,6 @@ type APIKeyDetail struct {
 }
 
 // DeleteAPIKeyReq 删除 API Key 请求
-//
-//	@author centonhuang
-//	@update 2026-04-08 10:00:00
 type DeleteAPIKeyReq struct {
 	ID uint `query:"id" required:"true" minimum:"1" doc:"API Key ID"`
 }

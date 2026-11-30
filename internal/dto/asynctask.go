@@ -13,9 +13,6 @@ import (
 )
 
 // MessageStoreTask 消息存储任务
-//
-//	@author centonhuang
-//	@update 2026-04-09 10:00:00
 type MessageStoreTask struct {
 	Ctx        context.Context
 	APIKeyName string
@@ -30,9 +27,6 @@ type MessageStoreTask struct {
 }
 
 // ModelCallAuditTask 模型调用审计任务
-//
-//	@author centonhuang
-//	@update 2026-04-29 10:00:00
 type ModelCallAuditTask struct {
 	Ctx                        context.Context
 	ModelID                    string
@@ -62,11 +56,6 @@ type ModelCallAuditTask struct {
 // OpenAI 语义下 prompt_tokens 为含 cached_tokens 的输入总量（cached 是它的子集），
 // 而审计与计费按「输入/输出/缓存创建/缓存读取」互斥四维口径，
 // 故 InputTokens 落净输入（prompt_tokens − cached）。
-//
-//	@receiver t *ModelCallAuditTask
-//	@param usage *OpenAICompletionUsage
-//	@author centonhuang
-//	@update 2026-10-08 10:00:00
 func (t *ModelCallAuditTask) SetTokensFromOpenAIUsage(usage *OpenAICompletionUsage) {
 	if usage == nil {
 		return
@@ -87,11 +76,6 @@ func (t *ModelCallAuditTask) SetTokensFromOpenAIUsage(usage *OpenAICompletionUsa
 // Anthropic 官方语义 input_tokens 不含缓存两维，四维天然互斥、无需归一化；
 // DeepSeek 风格 usage（prompt_cache_hit_tokens 与 prompt_cache_miss_tokens 成对出现、
 // input_tokens 含命中部分）才需落净输入。
-//
-//	@receiver t *ModelCallAuditTask
-//	@param msg *AnthropicMessage
-//	@author centonhuang
-//	@update 2026-10-08 10:00:00
 func (t *ModelCallAuditTask) SetTokensFromAnthropicUsage(msg *AnthropicMessage) {
 	if msg == nil || msg.Usage == nil {
 		return
@@ -124,11 +108,6 @@ func (t *ModelCallAuditTask) SetTokensFromAnthropicUsage(msg *AnthropicMessage) 
 // SetTokensFromResponseUsage 从 Response API 响应设置 token 计数。
 //
 // 同 OpenAI Chat：input_tokens 含 cached_tokens，InputTokens 落净输入。
-//
-//	@receiver t *ModelCallAuditTask
-//	@param rsp *OpenAICreateResponseRsp
-//	@author centonhuang
-//	@update 2026-10-08 10:00:00
 func (t *ModelCallAuditTask) SetTokensFromResponseUsage(rsp *OpenAICreateResponseRsp) {
 	if rsp == nil || rsp.Usage == nil {
 		return
@@ -149,9 +128,6 @@ func (t *ModelCallAuditTask) SetTokensFromResponseUsage(rsp *OpenAICreateRespons
 // input_tokens_details 下的 cached_tokens / cache_write_tokens 按「input_tokens 的子集」口径处理
 // （与字段自身归属一致），故 InputTokens 落净输入（input − cached − cache_write），
 // 保证「净输入 + 缓存创建 + 缓存读取 = 上游输入总量」的四维互斥不变量。
-//
-//	@receiver t *ModelCallAuditTask
-//	@param rsp *OpenAIDecisionRsp
 func (t *ModelCallAuditTask) SetTokensFromDecisionUsage(rsp *OpenAIDecisionRsp) {
 	if rsp == nil || rsp.Usage == nil {
 		return
@@ -173,11 +149,6 @@ func (t *ModelCallAuditTask) SetTokensFromDecisionUsage(rsp *OpenAIDecisionRsp) 
 // 层，拿到的是成功；网关需要从响应对象本身抽取失败/未完成原因（error.message
 // 或 incomplete_details.reason），审计仪表盘才能区分"业务失败"和"成功"。
 // 若 t.ErrorMessage 已非空（传输层已经报错），则不覆盖。
-//
-//	@receiver t *ModelCallAuditTask
-//	@param rsp *OpenAICreateResponseRsp
-//	@author centonhuang
-//	@update 2026-04-18 17:00:00
 func (t *ModelCallAuditTask) SetErrorFromResponseStatus(rsp *OpenAICreateResponseRsp) {
 	if rsp == nil || t.ErrorMessage != "" {
 		return
@@ -199,9 +170,6 @@ func (t *ModelCallAuditTask) SetErrorFromResponseStatus(rsp *OpenAICreateRespons
 }
 
 // DemoAccessAuditTask Demo 访问审计异步落库任务
-//
-//	@author centonhuang
-//	@update 2026-08-23 10:00:00
 type DemoAccessAuditTask struct {
 	Ctx       context.Context
 	Action    string // login / login_denied / module_access / module_denied

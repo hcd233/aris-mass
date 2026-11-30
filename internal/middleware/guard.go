@@ -50,9 +50,6 @@ return {strikes, 0}
 `)
 
 // GuardConfig 路由扫描防护配置
-//
-//	@author centonhuang
-//	@update 2026-04-10 10:00:00
 type GuardConfig struct {
 	StrikeThreshold int           // 在观察窗口内触发封禁的违规次数阈值
 	StrikeWindow    time.Duration // 违规计数的观察窗口时长
@@ -86,11 +83,8 @@ type BanCleanCache struct {
 
 // NewBanCleanCache 创建负缓存
 //
-//	@param ttl 结论有效期
-//	@param limit 条目上限，超限淘汰最早过期的条目
-//	@return *BanCleanCache
-//	@author centonhuang
-//	@update 2026-10-22 20:00:00
+//   - ttl：结论有效期
+//   - limit：条目上限，超限淘汰最早过期的条目
 func NewBanCleanCache(ttl time.Duration, limit int) *BanCleanCache {
 	return &BanCleanCache{
 		entries: make(map[string]time.Time),
@@ -104,11 +98,8 @@ func NewBanCleanCache(ttl time.Duration, limit int) *BanCleanCache {
 // 过期条目不在这里删除：读路径持读锁，删 map 需要写锁。过期条目由 MarkClean 的
 // 淘汰逻辑回收，内存上限由 limit 保证。
 //
-//	@receiver c *BanCleanCache
-//	@param ip string 客户端 IP
-//	@return bool 是否处于「未封禁」结论有效期内
-//	@author centonhuang
-//	@update 2026-10-22 20:00:00
+//   - ip：客户端 IP
+//   - 返回 bool：是否处于「未封禁」结论有效期内
 func (c *BanCleanCache) IsClean(ip string) bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -119,10 +110,7 @@ func (c *BanCleanCache) IsClean(ip string) bool {
 
 // MarkClean 记录该 IP 未被封禁
 //
-//	@receiver c *BanCleanCache
-//	@param ip string 客户端 IP
-//	@author centonhuang
-//	@update 2026-10-22 20:00:00
+//   - ip：客户端 IP
 func (c *BanCleanCache) MarkClean(ip string) {
 	now := time.Now()
 
@@ -142,10 +130,7 @@ func (c *BanCleanCache) MarkClean(ip string) {
 //
 // ponytail: 仅在超限时 O(n) 扫一遍, 上限若需上万条再换 LRU。
 //
-//	@receiver c *BanCleanCache
-//	@param now time.Time 当前时间
-//	@author centonhuang
-//	@update 2026-10-22 20:00:00
+//   - now：当前时间
 func (c *BanCleanCache) evictLocked(now time.Time) {
 	for ip, expiry := range c.entries {
 		if now.After(expiry) {
@@ -171,10 +156,7 @@ func (c *BanCleanCache) evictLocked(now time.Time) {
 
 // Invalidate 丢弃该 IP 的缓存结论（本进程触发封禁时调用）
 //
-//	@receiver c *BanCleanCache
-//	@param ip string 客户端 IP
-//	@author centonhuang
-//	@update 2026-10-22 20:00:00
+//   - ip：客户端 IP
 func (c *BanCleanCache) Invalidate(ip string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -190,11 +172,6 @@ func (c *BanCleanCache) Invalidate(ip string) {
 //
 //   - 请求处理后，若 Fiber 返回路由未命中错误（Cannot GET/POST/...），
 //     则通过 Lua 脚本原子地记录违规并在达到阈值时自动封禁
-//
-//     @param cfg GuardConfig
-//     @return fiber.Handler
-//     @author centonhuang
-//     @update 2026-04-10 10:00:00
 func GuardMiddleware(cache *redis.Client, cfg GuardConfig) fiber.Handler {
 	thresholdStr := strconv.Itoa(cfg.StrikeThreshold)
 	windowTTLStr := strconv.FormatInt(int64(cfg.StrikeWindow.Seconds()), 10)

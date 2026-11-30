@@ -20,11 +20,7 @@ type demoteUserHandler struct {
 
 // NewDemoteUserHandler 构造
 //
-//	@param repo identity.UserRepository
-//	@param invalidateUserCache 用户权限变更后清理 Redis JWT 用户缓存（可为 nil）
-//	@return DemoteUserHandler
-//	@author centonhuang
-//	@update 2026-08-08 10:00:00
+//   - invalidateUserCache：用户权限变更后清理 Redis JWT 用户缓存（可为 nil）
 func NewDemoteUserHandler(repo identity.UserRepository, invalidateUserCache func(ctx context.Context, userID uint)) port.DemoteUserHandler {
 	return &demoteUserHandler{repo: repo, invalidateUserCache: invalidateUserCache}
 }
@@ -36,13 +32,6 @@ func NewDemoteUserHandler(repo identity.UserRepository, invalidateUserCache func
 //   - 操作者即目标（禁止自降级）→ ErrValidation
 //   - 目标权限非 user（admin/pending 均拒绝）→ ErrValidation
 //   - 变更通过领域方法 ChangePermission + Save 持久化
-//
-// @receiver h *demoteUserHandler
-// @param ctx context.Context
-// @param cmd DemoteUserCommand
-// @return error
-// @author centonhuang
-// @update 2026-08-08 10:00:00
 func (h *demoteUserHandler) Handle(ctx context.Context, cmd port.DemoteUserCommand) error {
 	log := logger.WithCtx(ctx)
 

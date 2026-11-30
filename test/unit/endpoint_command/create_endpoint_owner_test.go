@@ -97,9 +97,6 @@ func TestCreateEndpoint_PassesOwnerToRepo(t *testing.T) {
 
 // TestCreateEndpoint_RejectsSSRFBaseURL 验证创建命令在应用层拒绝内网/元数据 baseURL，
 // 且拒绝路径不触达仓储（两个 baseURL 字段都覆盖）。
-//
-//	@author centonhuang
-//	@update 2026-09-26 10:00:00
 func TestCreateEndpoint_RejectsSSRFBaseURL(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -141,9 +138,6 @@ func TestCreateEndpoint_RejectsSSRFBaseURL(t *testing.T) {
 
 // TestUpdateEndpoint_RejectsSSRFBaseURL 验证更新命令在应用层拒绝内网/元数据 baseURL，
 // 校验先于仓储查询（不触达 repo，避免报错差异探测端点存在性）。
-//
-//	@author centonhuang
-//	@update 2026-09-26 10:00:00
 func TestUpdateEndpoint_RejectsSSRFBaseURL(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

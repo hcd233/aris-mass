@@ -18,17 +18,11 @@ import (
 )
 
 // UpstreamHandler Upstream 分组视图 HTTP 处理器
-//
-//	@author centonhuang
-//	@update 2026-08-27 10:00:00
 type UpstreamHandler interface {
 	HandleListUpstream(ctx context.Context, req *dto.ListUpstreamReq) (*dto.HTTPResponse[*dto.ListUpstreamRsp], error)
 }
 
 // UpstreamDependencies Upstream 处理器依赖
-//
-//	@author centonhuang
-//	@update 2026-08-27 10:00:00
 type UpstreamDependencies struct {
 	List upstreamport.ListUpstreamHandler
 }
@@ -43,9 +37,6 @@ func NewUpstreamHandler(deps UpstreamDependencies) UpstreamHandler {
 }
 
 // HandleListUpstream 处理分组列表查询
-//
-//	@author centonhuang
-//	@update 2026-08-27 10:00:00
 func (h *upstreamHandler) HandleListUpstream(ctx context.Context, req *dto.ListUpstreamReq) (*dto.HTTPResponse[*dto.ListUpstreamRsp], error) {
 	rsp := &dto.ListUpstreamRsp{}
 

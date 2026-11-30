@@ -1,6 +1,4 @@
 // Package cache Redis缓存模块
-//
-//	update 2024-12-09 15:56:25
 package cache
 
 import (
@@ -16,11 +14,6 @@ import (
 )
 
 // CloseCache 关闭Redis客户端连接，用于优雅关闭
-//
-//	@param cache
-//	@return error
-//	@author centonhuang
-//	@update 2026-05-13 11:44:13
 func CloseCache(cache *redis.Client) error {
 	if cache == nil {
 		return nil
@@ -29,10 +22,6 @@ func CloseCache(cache *redis.Client) error {
 }
 
 // InitCache 初始化Redis客户端
-//
-//	return *redis.Client
-//	author centonhuang
-//	update 2024-12-09 15:56:36
 func InitCache() *redis.Client {
 	cache := redis.NewClient(&redis.Options{
 		Addr:     fmt.Sprintf(constant.HostPortTemplate, config.RedisHost, config.RedisPort),

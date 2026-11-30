@@ -23,11 +23,6 @@ func init() {
 }
 
 // NewHumaAPI 创建 Huma API 实例
-//
-//	@param app *fiber.App
-//	@return huma.API
-//	@author centonhuang
-//	@update 2026-04-28 10:00:00
 func NewHumaAPI(app *fiber.App) huma.API {
 	return humafiber.New(app, huma.Config{
 		OpenAPI: &huma.OpenAPI{

@@ -8,9 +8,6 @@ import (
 )
 
 // ListCronJobsReq 列出 CronJob 请求
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type ListCronJobsReq struct {
 	Page      int       `query:"page" required:"true" minimum:"1"`
 	PageSize  int       `query:"pageSize" required:"true" minimum:"1" maximum:"500"`
@@ -20,9 +17,6 @@ type ListCronJobsReq struct {
 }
 
 // ListCronJobsRsp 列出 CronJob 响应
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type ListCronJobsRsp struct {
 	CommonRsp
 	Jobs     []*CronJobItem  `json:"jobs,omitempty" doc:"CronJob 列表"`
@@ -30,9 +24,6 @@ type ListCronJobsRsp struct {
 }
 
 // CronJobItem CronJob 条目
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type CronJobItem struct {
 	Name        string    `json:"name" doc:"任务名"`
 	Type        string    `json:"type" doc:"任务类型: functional/core"`
@@ -44,51 +35,33 @@ type CronJobItem struct {
 }
 
 // UpdateCronJobReq 更新 CronJob 请求
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type UpdateCronJobReq struct {
 	Name string                `query:"name" required:"true" maxLength:"100" doc:"任务名"`
 	Body *UpdateCronJobReqBody `json:"body" required:"true" doc:"请求体"`
 }
 
 // UpdateCronJobReqBody 更新 CronJob 请求体
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type UpdateCronJobReqBody struct {
 	Enabled *bool   `json:"enabled,omitempty" doc:"是否启用"`
 	Spec    *string `json:"spec,omitempty" doc:"cron 表达式，如 */5 * * * *"`
 }
 
 // UpdateCronJobRsp 更新 CronJob 响应
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type UpdateCronJobRsp struct {
 	CommonRsp
 }
 
 // TriggerCronJobReq 手动触发 CronJob 请求
-//
-//	@author centonhuang
-//	@update 2026-08-05 10:00:00
 type TriggerCronJobReq struct {
 	Name string `query:"name" required:"true" maxLength:"100" doc:"任务名"`
 }
 
 // TriggerCronJobRsp 手动触发 CronJob 响应
-//
-//	@author centonhuang
-//	@update 2026-08-05 10:00:00
 type TriggerCronJobRsp struct {
 	CommonRsp
 }
 
 // ListCronCallAuditsReq 列出 CronCallAudit 请求
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type ListCronCallAuditsReq struct {
 	Page      int       `query:"page" required:"true" minimum:"1"`
 	PageSize  int       `query:"pageSize" required:"true" minimum:"1" maximum:"500"`
@@ -101,9 +74,6 @@ type ListCronCallAuditsReq struct {
 }
 
 // ListCronCallAuditsRsp 列出 CronCallAudit 响应
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type ListCronCallAuditsRsp struct {
 	CommonRsp
 	Logs     []*CronCallAuditItem `json:"logs,omitempty" doc:"CronCallAudit 列表"`
@@ -111,9 +81,6 @@ type ListCronCallAuditsRsp struct {
 }
 
 // CronCallAuditItem CronCallAudit 条目
-//
-//	@author centonhuang
-//	@update 2026-06-24 10:00:00
 type CronCallAuditItem struct {
 	ID            uint                         `json:"id" doc:"记录ID"`
 	CronName      string                       `json:"cronName" doc:"任务名"`
@@ -129,9 +96,6 @@ type CronCallAuditItem struct {
 }
 
 // CronCallAuditOptionListReq CronCallAudit 筛选项请求
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type CronCallAuditOptionListReq struct {
 	Field     string    `query:"field" required:"true" enum:"type,status" doc:"筛选字段"`
 	Keyword   string    `query:"keyword" maxLength:"100" doc:"关键词"`
@@ -140,9 +104,6 @@ type CronCallAuditOptionListReq struct {
 }
 
 // CronCallAuditOptionListRsp CronCallAudit 筛选项响应
-//
-//	@author centonhuang
-//	@update 2026-06-17 10:00:00
 type CronCallAuditOptionListRsp struct {
 	CommonRsp
 	Items []string `json:"items,omitempty" doc:"选项列表"`

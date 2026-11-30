@@ -74,9 +74,6 @@ type getShareMetadataResp struct {
 }
 
 // TestSessionShare_CreateAndAccess_SessionIDConsistency 验证创建与访问的 sessionID 一致。
-//
-//	@author centonhuang
-//	@update 2026-05-28 14:35:00
 func TestSessionShare_CreateAndAccess_SessionIDConsistency(t *testing.T) {
 	t.Parallel()
 	baseURL, jwtToken, sessionID := mustE2EEnv(t)
@@ -175,9 +172,6 @@ func TestSessionShare_CreateAndAccess_SessionIDConsistency(t *testing.T) {
 }
 
 // TestSessionShare_Create_RejectsZeroSessionID 验证 sessionId=0 被拒绝。
-//
-//	@author centonhuang
-//	@update 2026-05-28 14:35:00
 func TestSessionShare_Create_RejectsZeroSessionID(t *testing.T) {
 	t.Parallel()
 	baseURL := os.Getenv("BASE_URL")

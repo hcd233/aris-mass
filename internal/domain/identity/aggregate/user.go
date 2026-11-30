@@ -14,9 +14,6 @@ import (
 //
 // 封装用户档案（Name/Email/Avatar）、权限和第三方绑定 ID。
 // 行为：Register（新用户）、UpdateProfile、ChangePermission、RecordLogin。
-//
-//	@author centonhuang
-//	@update 2026-04-23 10:45:00
 type User struct {
 	aggregate.Base
 
@@ -32,15 +29,8 @@ type User struct {
 
 // RegisterUser 创建新用户聚合
 //
-//	@param name vo.UserName
-//	@param email vo.Email
-//	@param avatar vo.Avatar
-//	@param authProvider string OAuth 平台（github/google）
-//	@param bindID string 第三方绑定 ID
-//	@return *User
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-23 10:45:00
+//   - authProvider：OAuth 平台（github/google）
+//   - bindID：第三方绑定 ID
 func RegisterUser(name vo.UserName, email vo.Email, avatar vo.Avatar, authProvider, bindID string, now time.Time) (*User, error) {
 	if name.IsEmpty() {
 		return nil, ierr.New(ierr.ErrValidation, "user name is empty")
@@ -63,19 +53,6 @@ func RegisterUser(name vo.UserName, email vo.Email, avatar vo.Avatar, authProvid
 }
 
 // RestoreUser 从仓储重建聚合
-//
-//	@param id uint
-//	@param name vo.UserName
-//	@param email vo.Email
-//	@param avatar vo.Avatar
-//	@param permission enum.Permission
-//	@param lastLogin time.Time
-//	@param createdAt time.Time
-//	@param githubBindID string
-//	@param googleBindID string
-//	@return *User
-//	@author centonhuang
-//	@update 2026-04-23 10:45:00
 func RestoreUser(id uint, name vo.UserName, email vo.Email, avatar vo.Avatar,
 	permission enum.Permission, lastLogin, createdAt time.Time,
 	githubBindID, googleBindID string) *User {
@@ -96,14 +73,6 @@ func RestoreUser(id uint, name vo.UserName, email vo.Email, avatar vo.Avatar,
 // UpdateProfile 更新用户档案
 //
 // 与 RegisterUser 对齐：Name 不允许为空（返回 ErrValidation）。
-//
-//	@receiver u *User
-//	@param name vo.UserName
-//	@param email vo.Email
-//	@param avatar vo.Avatar
-//	@return error
-//	@author centonhuang
-//	@update 2026-04-23 10:45:00
 func (u *User) UpdateProfile(name vo.UserName, email vo.Email, avatar vo.Avatar) error {
 	if name.IsEmpty() {
 		return ierr.New(ierr.ErrValidation, "user name is empty")
@@ -115,20 +84,11 @@ func (u *User) UpdateProfile(name vo.UserName, email vo.Email, avatar vo.Avatar)
 }
 
 // RecordLogin 记录最新登录时间
-//
-//	@receiver u *User
-//	@author centonhuang
-//	@update 2026-04-23 10:45:00
 func (u *User) RecordLogin(now time.Time) {
 	u.lastLogin = now
 }
 
 // ChangePermission 变更权限
-//
-//	@receiver u *User
-//	@param newPerm enum.Permission
-//	@author centonhuang
-//	@update 2026-04-23 10:45:00
 func (u *User) ChangePermission(newPerm enum.Permission) {
 	if u.permission == newPerm {
 		return

@@ -9,9 +9,6 @@ import (
 )
 
 // TestGenerateShareID_Length 验证生成结果的长度等于入参 length。
-//
-//	@author centonhuang
-//	@update 2026-05-28 20:10:00
 func TestGenerateShareID_Length(t *testing.T) {
 	t.Parallel()
 	for length := constant.ShareIDMinLen; length <= constant.ShareIDMaxLen; length++ {
@@ -26,9 +23,6 @@ func TestGenerateShareID_Length(t *testing.T) {
 }
 
 // TestGenerateShareID_Charset 验证生成结果只包含 [0-9A-Za-z]。
-//
-//	@author centonhuang
-//	@update 2026-05-28 20:10:00
 func TestGenerateShareID_Charset(t *testing.T) {
 	t.Parallel()
 	const samples = 1000
@@ -46,9 +40,6 @@ func TestGenerateShareID_Charset(t *testing.T) {
 }
 
 // TestGenerateShareID_OutOfRange 验证非法 length 会返回错误。
-//
-//	@author centonhuang
-//	@update 2026-05-28 20:10:00
 func TestGenerateShareID_OutOfRange(t *testing.T) {
 	t.Parallel()
 	cases := []int{0, 1, constant.ShareIDMinLen - 1, constant.ShareIDMaxLen + 1, 32}
@@ -62,9 +53,6 @@ func TestGenerateShareID_OutOfRange(t *testing.T) {
 
 // TestGenerateShareID_DivergentForSameSession 验证同一 sessionID 多次生成会产生不同短码
 // （随机熵保证发散，避免与 UUID 不可重复的语义出现回归）。
-//
-//	@author centonhuang
-//	@update 2026-05-28 20:10:00
 func TestGenerateShareID_DivergentForSameSession(t *testing.T) {
 	t.Parallel()
 	const samples = 200
@@ -83,9 +71,6 @@ func TestGenerateShareID_DivergentForSameSession(t *testing.T) {
 }
 
 // TestGenerateShareID_DistributionAcrossSessions 验证不同 sessionID 之间不会出现可观测的偏置。
-//
-//	@author centonhuang
-//	@update 2026-05-28 20:10:00
 func TestGenerateShareID_DistributionAcrossSessions(t *testing.T) {
 	t.Parallel()
 	const samples = 500
@@ -103,9 +88,6 @@ func TestGenerateShareID_DistributionAcrossSessions(t *testing.T) {
 }
 
 // TestIsValidShareIDChar 验证 shareID 字符集判定函数对边界字符的覆盖。
-//
-//	@author centonhuang
-//	@update 2026-05-28 20:10:00
 func TestIsValidShareIDChar(t *testing.T) {
 	t.Parallel()
 	for _, c := range []byte(constant.ShareIDAlphabet) {

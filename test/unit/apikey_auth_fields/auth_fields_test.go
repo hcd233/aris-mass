@@ -8,9 +8,6 @@
 //
 // 对照：UserRepoFieldsAuth 含 FieldName，所以 CtxKeyUserName 一直正常；
 // model_call_audits 的 api_key_id 零行为 0，因为 FieldID 在白名单内。
-//
-//	@author centonhuang
-//	@update 2026-09-27
 package apikey_auth_fields
 
 import (

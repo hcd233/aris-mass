@@ -229,11 +229,6 @@ func NewDemoLoginHandler(params demoLoginParams) demoport.DemoLoginHandler {
 // NewDemoAccessAuditSubmitter 把 PoolManager 适配为 DemoSubmitter 窄接口
 //
 // PoolManager 已实现 SubmitDemoAccessAuditTask 方法，天然满足接口。
-//
-//	@param pm *pool.PoolManager
-//	@return demoport.DemoSubmitter
-//	@author centonhuang
-//	@update 2026-08-23 10:00:00
 func NewDemoAccessAuditSubmitter(pm *pool.PoolManager) demoport.DemoSubmitter {
 	return pm
 }
