@@ -3,6 +3,8 @@ package usecase
 import (
 	"context"
 
+	"github.com/hcd233/aris-mass/internal/application/llmproxy/converter"
+
 	"github.com/samber/lo"
 	"go.uber.org/zap"
 
@@ -33,7 +35,7 @@ func (u *openAIUseCase) storeOpenAIChatMessages(ctx context.Context, req *dto.Op
 		return
 	}
 
-	aiMsg, err := dto.FromOpenAIMessage(assistantMsg)
+	aiMsg, err := converter.FromOpenAIMessage(assistantMsg)
 	if err != nil {
 		log.Error("[OpenAIUseCase] Failed to convert ai response message", logger.ErrorFields(err)...)
 		return
@@ -66,7 +68,7 @@ func (u *openAIUseCase) convertRequestMessages(ctx context.Context, req *dto.Ope
 	log := logger.WithCtx(ctx)
 	unifiedMessages := make([]*vo.UnifiedMessage, 0, len(req.Body.Messages))
 	for _, msg := range req.Body.Messages {
-		um, err := dto.FromOpenAIMessage(msg)
+		um, err := converter.FromOpenAIMessage(msg)
 		if err != nil {
 			log.Error("[OpenAIUseCase] Failed to convert openai message", logger.ErrorFields(err)...)
 			return nil, nil, err
@@ -74,7 +76,7 @@ func (u *openAIUseCase) convertRequestMessages(ctx context.Context, req *dto.Ope
 		unifiedMessages = append(unifiedMessages, um)
 	}
 	unifiedTools := lo.Map(req.Body.Tools, func(tool dto.OpenAIChatCompletionTool, _ int) *vo.UnifiedTool {
-		return dto.FromOpenAITool(&tool)
+		return converter.FromOpenAITool(&tool)
 	})
 	return unifiedMessages, unifiedTools, nil
 }
@@ -143,7 +145,7 @@ func (u *openAIUseCase) storeResponseFromRsp(ctx context.Context, req *dto.OpenA
 //   - 返回 bool：是否转换成功
 func convertResponseOutput(rsp *dto.OpenAICreateResponseRsp) ([]*vo.UnifiedMessage, bool) {
 	log := logger.Logger()
-	outputMsgs, err := dto.FromResponseAPIOutputItems(rsp.Output)
+	outputMsgs, err := converter.FromResponseAPIOutputItems(rsp.Output)
 	if err != nil {
 		log.Error("[OpenAIUseCase] Failed to convert response output items", logger.ErrorFields(err)...)
 		return nil, false
@@ -179,7 +181,7 @@ func buildResponseRequestUnifiedMessages(ctx context.Context, req *dto.OpenAICre
 
 	if req.Body.Input != nil {
 		if len(req.Body.Input.Items) > 0 {
-			inputMsgs, err := dto.FromResponseAPIInputItems(req.Body.Input.Items)
+			inputMsgs, err := converter.FromResponseAPIInputItems(req.Body.Input.Items)
 			if err != nil {
 				log.Error("[OpenAIUseCase] Failed to convert response input items", logger.ErrorFields(err)...)
 				return nil, false
@@ -205,7 +207,7 @@ func submitResponseMessageStoreTask(ctx context.Context, submitter TaskSubmitter
 		APIKeyID:     util.CtxValueUint(ctx, constant.CtxKeyAPIKeyID),
 		ModelID:      modelID,
 		Messages:     messages,
-		Tools:        dto.FromResponseAPITools(req.Body.Tools),
+		Tools:        converter.FromResponseAPITools(req.Body.Tools),
 		InputTokens:  inputTokens,
 		OutputTokens: outputTokens,
 		Metadata:     req.Body.Metadata,

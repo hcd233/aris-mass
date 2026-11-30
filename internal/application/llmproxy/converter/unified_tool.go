@@ -1,11 +1,12 @@
-package dto
+package converter
 
 import (
 	"github.com/hcd233/aris-mass/internal/common/vo"
+	"github.com/hcd233/aris-mass/internal/dto"
 )
 
 // FromOpenAITool 从 OpenAI ChatCompletionTool 转换为 UnifiedTool
-func FromOpenAITool(tool *OpenAIChatCompletionTool) *vo.UnifiedTool {
+func FromOpenAITool(tool *dto.OpenAIChatCompletionTool) *vo.UnifiedTool {
 	unified := &vo.UnifiedTool{}
 	if tool.Function != nil {
 		unified.Name = tool.Function.Name
@@ -18,7 +19,7 @@ func FromOpenAITool(tool *OpenAIChatCompletionTool) *vo.UnifiedTool {
 }
 
 // FromAnthropicTool 从 Anthropic AnthropicTool 转换为 UnifiedTool
-func FromAnthropicTool(tool *AnthropicTool) *vo.UnifiedTool {
+func FromAnthropicTool(tool *dto.AnthropicTool) *vo.UnifiedTool {
 	unified := &vo.UnifiedTool{}
 	if tool.Name != nil {
 		unified.Name = *tool.Name

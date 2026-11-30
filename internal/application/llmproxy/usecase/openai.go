@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/hcd233/aris-mass/internal/application/llmproxy/converter"
+
 	"github.com/bytedance/sonic"
 	"github.com/samber/lo"
 	"go.uber.org/zap"
@@ -314,7 +316,7 @@ func (u *openAIUseCase) CreateResponse(ctx context.Context, req *dto.OpenAICreat
 		if hit := u.omitAndCaptureResponseHit(matched, req); hit != nil {
 			submitCaptureAudit(ctx, u.taskSubmitter, m, ep.Name(), openAIResponseRouteUpstreamProtocol(compatRoute), enum.ProtocolOpenAIResponse, hit.words)
 			unified := captureResponseHistory(ctx, req, hit.lastIdx)
-			tools := dto.FromResponseAPITools(req.Body.Tools)
+			tools := converter.FromResponseAPITools(req.Body.Tools)
 			submitCaptureStore(ctx, u.taskSubmitter, m.ModelID(), unified, tools, req.Body.Metadata)
 		}
 

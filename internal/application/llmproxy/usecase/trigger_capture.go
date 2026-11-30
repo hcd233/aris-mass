@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/hcd233/aris-mass/internal/application/llmproxy/converter"
+
 	"github.com/samber/lo"
 
 	"github.com/hcd233/aris-mass/internal/application/llmproxy/port"
@@ -270,7 +272,7 @@ func (u *anthropicUseCase) storeAnthropicHistory(ctx context.Context, req *dto.A
 	hist := req.Body.Messages[:lastIdx]
 	unified := make([]*convvo.UnifiedMessage, 0, len(hist))
 	for _, msg := range hist {
-		um, err := dto.FromAnthropicMessage(msg)
+		um, err := converter.FromAnthropicMessage(msg)
 		if err != nil {
 			logger.WithCtx(ctx).Warn("[TriggerCapture] Skip message conversion in history", logger.ErrorFields(err)...)
 			continue
@@ -278,7 +280,7 @@ func (u *anthropicUseCase) storeAnthropicHistory(ctx context.Context, req *dto.A
 		unified = append(unified, um)
 	}
 	tools := lo.Map(req.Body.Tools, func(tool *dto.AnthropicTool, _ int) *convvo.UnifiedTool {
-		return dto.FromAnthropicTool(tool)
+		return converter.FromAnthropicTool(tool)
 	})
 	submitCaptureStore(ctx, u.taskSubmitter, m.ModelID(), unified, tools, proxyutil.ExtractAnthropicMetadata(req.Body.Metadata))
 }
@@ -321,7 +323,7 @@ func (u *openAIUseCase) storeOpenAIChatHistory(ctx context.Context, req *dto.Ope
 	hist := req.Body.Messages[:lastIdx]
 	unified := make([]*convvo.UnifiedMessage, 0, len(hist))
 	for _, msg := range hist {
-		um, err := dto.FromOpenAIMessage(msg)
+		um, err := converter.FromOpenAIMessage(msg)
 		if err != nil {
 			logger.WithCtx(ctx).Warn("[TriggerCapture] Skip message conversion in history", logger.ErrorFields(err)...)
 			continue
@@ -329,7 +331,7 @@ func (u *openAIUseCase) storeOpenAIChatHistory(ctx context.Context, req *dto.Ope
 		unified = append(unified, um)
 	}
 	tools := lo.Map(req.Body.Tools, func(tool dto.OpenAIChatCompletionTool, _ int) *convvo.UnifiedTool {
-		return dto.FromOpenAITool(&tool)
+		return converter.FromOpenAITool(&tool)
 	})
 	submitCaptureStore(ctx, u.taskSubmitter, m.ModelID(), unified, tools, req.Body.Metadata)
 }
@@ -364,7 +366,7 @@ func captureResponseHistory(ctx context.Context, req *dto.OpenAICreateResponseRe
 	if req.Body.Input == nil || len(req.Body.Input.Items) == 0 || lastIdx <= 0 {
 		return unified
 	}
-	ums, err := dto.FromResponseAPIInputItems(req.Body.Input.Items[:lastIdx])
+	ums, err := converter.FromResponseAPIInputItems(req.Body.Input.Items[:lastIdx])
 	if err != nil {
 		logger.WithCtx(ctx).Warn("[TriggerCapture] Skip input items conversion in history", logger.ErrorFields(err)...)
 		return unified
@@ -411,7 +413,7 @@ func (u *openAIUseCase) interceptResponseCapture(ctx context.Context, req *dto.O
 
 	if hit.hasHist {
 		unified := captureResponseHistory(ctx, req, hit.lastIdx)
-		tools := dto.FromResponseAPITools(req.Body.Tools)
+		tools := converter.FromResponseAPITools(req.Body.Tools)
 		submitCaptureStore(ctx, u.taskSubmitter, m.ModelID(), unified, tools, req.Body.Metadata)
 	}
 	return proxyutil.NewOpenAIResponseCaptureReply(captureReplyText(hit.hasHist), lo.FromPtr(req.Body.Model), stream)

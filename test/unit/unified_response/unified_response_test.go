@@ -10,6 +10,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/hcd233/aris-mass/internal/application/llmproxy/converter"
+
 	"github.com/bytedance/sonic"
 
 	proxyutil "github.com/hcd233/aris-mass/internal/application/llmproxy/util"
@@ -84,7 +86,7 @@ func buildConversation(t *testing.T, req *dto.OpenAICreateResponseReq, rsp *dto.
 
 	if req.Input != nil {
 		if len(req.Input.Items) > 0 {
-			inputMsgs, err := dto.FromResponseAPIInputItems(req.Input.Items)
+			inputMsgs, err := converter.FromResponseAPIInputItems(req.Input.Items)
 			if err != nil {
 				t.Fatalf("convert input items: %v", err)
 			}
@@ -97,7 +99,7 @@ func buildConversation(t *testing.T, req *dto.OpenAICreateResponseReq, rsp *dto.
 		}
 	}
 
-	outputMsgs, err := dto.FromResponseAPIOutputItems(rsp.Output)
+	outputMsgs, err := converter.FromResponseAPIOutputItems(rsp.Output)
 	if err != nil {
 		t.Fatalf("convert output items: %v", err)
 	}
@@ -193,7 +195,7 @@ func TestFromResponseAPI_FunctionCallAndOutput(t *testing.T) {
 	}
 
 	// Tool conversion
-	tool := dto.FromResponseAPITool(req.Tools[0])
+	tool := converter.FromResponseAPITool(req.Tools[0])
 	if tool == nil || tool.Name != "get_weather" {
 		t.Errorf("tool conversion mismatch: %+v", tool)
 	}
@@ -210,7 +212,7 @@ func TestFromResponseAPITool_Mcp(t *testing.T) {
 			ServerLabel: "my-mcp-server",
 		},
 	}
-	tool := dto.FromResponseAPITool(mcpTool)
+	tool := converter.FromResponseAPITool(mcpTool)
 	if tool == nil {
 		t.Fatal("expected non-nil UnifiedTool for MCP tool, got nil")
 	}
@@ -240,7 +242,7 @@ func TestFromResponseAPITools_NamespaceFlatten(t *testing.T) {
 			},
 		},
 	}}
-	got := dto.FromResponseAPITools(tools)
+	got := converter.FromResponseAPITools(tools)
 	if len(got) != 2 {
 		t.Fatalf("expected 2 flattened tools, got %d", len(got))
 	}
