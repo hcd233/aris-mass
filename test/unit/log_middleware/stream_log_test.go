@@ -10,7 +10,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humafiber"
 	"github.com/gofiber/fiber/v3"
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/application/llmproxy/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/middleware"
@@ -34,7 +34,7 @@ func TestRequestLogCorrelatesStreamFailureAfterResponse(t *testing.T) {
 	app.Use(middleware.TraceMiddleware(), middleware.LogMiddleware(middleware.LogMiddlewareConfig{}))
 	api := humafiber.New(app, huma.DefaultConfig("Stream test", "1"))
 	huma.Get(api, "/api/test/stream", func(ctx context.Context, _ *struct{}) (*huma.StreamResponse, error) {
-		return apiutil.AdaptProxyResult(ctx, &port.StreamResult{
+		return response.AdaptProxyResult(ctx, &port.StreamResult{
 			Open: func() (port.Stream, error) { return interruptedStream{}, nil },
 		}, nil, nil)
 	})

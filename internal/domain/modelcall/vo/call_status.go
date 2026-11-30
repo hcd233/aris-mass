@@ -9,7 +9,7 @@ import (
 
 // CallStatus 模型调用状态值对象
 //
-// UpstreamStatusCode 语义（与原 apiutil.ExtractUpstreamStatusAndError 一致）：
+// UpstreamStatusCode 语义（与原 response.ExtractUpstreamStatusAndError 一致）：
 //
 //   - 200   ：成功
 //

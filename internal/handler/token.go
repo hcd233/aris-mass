@@ -7,7 +7,7 @@ import (
 
 	"go.uber.org/zap"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/application/identity/port"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 	commonutil "github.com/hcd233/aris-mass/internal/common/util"
@@ -60,7 +60,7 @@ func (h *tokenHandler) HandleRefreshToken(ctx context.Context, req *dto.RefreshT
 	rsp := &dto.RefreshTokenRsp{}
 
 	if strings.TrimSpace(req.Body.RefreshToken) == "" {
-		return nil, apiutil.NewHumaBizErrorFromModel(ctx, ierr.ErrValidation.BizError())
+		return nil, response.NewHumaBizErrorFromModel(ctx, ierr.ErrValidation.BizError())
 	}
 
 	pair, err := h.refresh.Handle(ctx, port.RefreshTokensCommand{
@@ -70,10 +70,10 @@ func (h *tokenHandler) HandleRefreshToken(ctx context.Context, req *dto.RefreshT
 		logger.WithCtx(ctx).Warn("[TokenHandler] Refresh token failed",
 			zap.String("refreshToken", commonutil.MaskSecret(req.Body.RefreshToken)),
 			zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 
 	rsp.AccessToken = pair.AccessToken()
 	rsp.RefreshToken = pair.RefreshToken()
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }

@@ -67,7 +67,7 @@ func TestProtocolUtilitiesMovedOutOfInternalUtil(t *testing.T) {
 	}
 }
 
-func TestHTTPResponseUtilitiesMovedToAPIUtil(t *testing.T) {
+func TestHTTPResponseUtilitiesMovedToAPIResponse(t *testing.T) {
 	t.Parallel()
 	root := repoRoot(t)
 	if _, err := os.Stat(filepath.Join(root, "internal", "util", "http.go")); err == nil {
@@ -75,8 +75,8 @@ func TestHTTPResponseUtilitiesMovedToAPIUtil(t *testing.T) {
 	} else if !os.IsNotExist(err) {
 		t.Fatalf("stat old HTTP util: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, "internal", "api", "util", "http.go")); err != nil {
-		t.Fatalf("HTTP response util should exist in internal/api/util/http.go: %v", err)
+	if _, err := os.Stat(filepath.Join(root, "internal", "api", "response", "http.go")); err != nil {
+		t.Fatalf("HTTP response util should exist in internal/api/response/http.go: %v", err)
 	}
 }
 

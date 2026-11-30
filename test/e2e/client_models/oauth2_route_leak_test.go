@@ -18,7 +18,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humafiber"
 	"github.com/gofiber/fiber/v3"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/dto"
 	"github.com/hcd233/aris-mass/internal/handler"
@@ -29,11 +29,11 @@ import (
 type fakeOauth2Handler struct{}
 
 func (f *fakeOauth2Handler) HandleLogin(_ context.Context, _ *dto.LoginReq) (*dto.HTTPResponse[*dto.LoginResp], error) {
-	return apiutil.WrapHTTPResponse(&dto.LoginResp{RedirectURL: "https://github.com/login/oauth/authorize"}, nil)
+	return response.WrapHTTPResponse(&dto.LoginResp{RedirectURL: "https://github.com/login/oauth/authorize"}, nil)
 }
 
 func (f *fakeOauth2Handler) HandleCallback(_ context.Context, _ *dto.CallbackReq) (*dto.HTTPResponse[*dto.CallbackRsp], error) {
-	return apiutil.WrapHTTPResponse(&dto.CallbackRsp{}, nil)
+	return response.WrapHTTPResponse(&dto.CallbackRsp{}, nil)
 }
 
 var _ handler.Oauth2Handler = (*fakeOauth2Handler)(nil)

@@ -8,7 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/samber/lo"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/application/llmproxy/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/dto"
@@ -69,7 +69,7 @@ func NewAnthropicHandler(deps AnthropicDependencies) AnthropicHandler {
 //	@author centonhuang
 //	@update 2026-04-22 21:00:00
 func (h *anthropicHandler) HandleListModels(ctx context.Context, _ *dto.EmptyReq) (*dto.HTTPResponse[*dto.AnthropicListModelsRsp], error) {
-	return apiutil.WrapHTTPResponse(h.uc.ListModels(ctx))
+	return response.WrapHTTPResponse(h.uc.ListModels(ctx))
 }
 
 // HandleCreateMessage 处理创建消息请求
@@ -82,12 +82,12 @@ func (h *anthropicHandler) HandleListModels(ctx context.Context, _ *dto.EmptyReq
 //	@author centonhuang
 //	@update 2026-07-25 10:00:00
 func (h *anthropicHandler) HandleCreateMessage(ctx context.Context, req *dto.AnthropicCreateMessageRequest) (*huma.StreamResponse, error) {
-	ctx = apiutil.WithStreamLifecycle(ctx,
+	ctx = response.WithStreamLifecycle(ctx,
 		func() { h.sseGauge.Inc(constant.SSEProviderAnthropic) },
 		func() { h.sseGauge.Dec(constant.SSEProviderAnthropic) },
 	)
 	result, err := h.uc.CreateMessage(ctx, req)
-	return apiutil.AdaptProxyResult(ctx, result, err, anthropicInternalFallbackBody)
+	return response.AdaptProxyResult(ctx, result, err, anthropicInternalFallbackBody)
 }
 
 // HandleCountTokens 处理Token计数请求
@@ -100,5 +100,5 @@ func (h *anthropicHandler) HandleCreateMessage(ctx context.Context, req *dto.Ant
 //	@author centonhuang
 //	@update 2026-04-22 21:00:00
 func (h *anthropicHandler) HandleCountTokens(ctx context.Context, req *dto.AnthropicCountTokensRequest) (*dto.HTTPResponse[*dto.AnthropicTokensCount], error) {
-	return apiutil.WrapHTTPResponse(h.uc.CountTokens(ctx, req))
+	return response.WrapHTTPResponse(h.uc.CountTokens(ctx, req))
 }

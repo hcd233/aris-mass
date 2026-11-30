@@ -1,4 +1,4 @@
-package apiutil
+package response
 
 import (
 	"context"
@@ -17,7 +17,7 @@ import (
 // 实现 huma.StatusError：handler 返回该 error 时，huma 直接序列化本结构，
 // 输出顶层 {"error": {code, message}}。除 proxy 透传路径外，管理 API 一律
 // 返回 HTTP 200，错误语义完全由 error 体承载，前端只判断 body.error。
-// 与中间件层 apiutil.WriteErrorResponse / WriteErrorHTTPResponse 的输出结构一致。
+// 与中间件层 response.WriteErrorResponse / WriteErrorHTTPResponse 的输出结构一致。
 type bizHTTPError struct {
 	ErrorBody *model.Error `json:"error" doc:"业务错误体"`
 	status    int

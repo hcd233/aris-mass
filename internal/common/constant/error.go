@@ -6,7 +6,7 @@ package constant
 //   - 10000-10099: 通用业务错误
 //   - 10001-10099 分段与 internal/common/ierr/sentinels.go 一一对应
 //
-// 新增长度说明：model.Error.StatusCode() 与 apiutil.statusToBizCode 依赖本组常量做
+// 新增长度说明：model.Error.StatusCode() 与 response.statusToBizCode 依赖本组常量做
 // 业务码 ↔ HTTP 状态码双向映射，修改任何业务码时必须同步两处。
 
 const (

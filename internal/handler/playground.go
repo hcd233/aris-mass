@@ -5,7 +5,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/application/llmproxy/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/dto"
@@ -60,10 +60,10 @@ func NewPlaygroundHandler(deps PlaygroundDependencies) PlaygroundHandler {
 //	@update 2026-10-09 10:00:00
 func (h *playgroundHandler) HandleChatCompletion(ctx context.Context, req *dto.PlaygroundChatReq) (*huma.StreamResponse, error) {
 	ctx = context.WithValue(ctx, constant.CtxKeySkipStore, true)
-	ctx = apiutil.WithStreamLifecycle(ctx,
+	ctx = response.WithStreamLifecycle(ctx,
 		func() { h.sseGauge.Inc(constant.SSEProviderOpenAI) }, // ponytail: label 复用 OpenAI，升级路径：SSEProviderPlayground 独立计量
 		func() { h.sseGauge.Dec(constant.SSEProviderOpenAI) },
 	)
 	result, err := h.uc.CreateChatCompletion(ctx, &dto.OpenAIChatCompletionRequest{Body: req.Body})
-	return apiutil.AdaptProxyResult(ctx, result, err, openAIInternalFallbackBody)
+	return response.AdaptProxyResult(ctx, result, err, openAIInternalFallbackBody)
 }

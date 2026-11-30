@@ -7,7 +7,7 @@ import (
 	"github.com/samber/lo"
 	"go.uber.org/zap"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/application/demo/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
@@ -91,11 +91,11 @@ func (h *demoHandler) HandleLogin(ctx context.Context, _ *dto.EmptyReq) (*dto.HT
 	result, err := h.login.Handle(ctx, cmd)
 	if err != nil {
 		logger.WithCtx(ctx).Error("[DemoHandler] Demo login failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 	rsp.AccessToken = result.AccessToken
 	rsp.RefreshToken = result.RefreshToken
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 // HandleStatus Demo 登录入口状态（无需鉴权）
@@ -112,11 +112,11 @@ func (h *demoHandler) HandleStatus(ctx context.Context, _ *dto.EmptyReq) (*dto.H
 	result, err := h.status.Handle(ctx, port.DemoStatusQuery{})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[DemoHandler] Demo status failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 	rsp.LoginEnabled = result.LoginEnabled
 	rsp.DemoUserExists = result.DemoUserExists
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 // HandleGetConfig 读取 Demo 配置（登录用户均可）
@@ -133,10 +133,10 @@ func (h *demoHandler) HandleGetConfig(ctx context.Context, _ *dto.EmptyReq) (*dt
 	view, err := h.getConfig.Handle(ctx, port.GetDemoConfigQuery{})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[DemoHandler] Get demo config failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 	rsp.Config = toDemoConfigDTO(view)
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 // HandleUpdateConfig 更新 Demo 配置（admin）
@@ -157,10 +157,10 @@ func (h *demoHandler) HandleUpdateConfig(ctx context.Context, req *dto.UpdateDem
 	})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[DemoHandler] Update demo config failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 	rsp.Config = toDemoConfigDTO(view)
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 func toDemoConfigDTO(view *port.DemoConfigView) *dto.DemoConfig {
@@ -184,7 +184,7 @@ func (h *demoHandler) HandleListDemoSessions(ctx context.Context, req *dto.ListD
 	rsp := &dto.ListDemoSessionsRsp{}
 	views, pageInfo, err := h.listDemoSessions.Handle(ctx, port.ListDemoSessionsQuery{Page: req.Page, PageSize: req.PageSize})
 	if err != nil {
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 	rsp.Sessions = lo.Map(views, func(v *port.DemoSessionView, _ int) *dto.DemoSession {
 		return &dto.DemoSession{
@@ -198,17 +198,17 @@ func (h *demoHandler) HandleListDemoSessions(ctx context.Context, req *dto.ListD
 		}
 	})
 	rsp.PageInfo = pageInfo
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 // HandleAddDemoSessions 批量添加白名单会话（admin）
 func (h *demoHandler) HandleAddDemoSessions(ctx context.Context, req *dto.AddDemoSessionsReq) (*dto.HTTPResponse[*dto.ListDemoSessionsRsp], error) {
 	if req.Body == nil {
-		return nil, apiutil.NewHumaBizError(ctx, ierr.New(ierr.ErrValidation, "body is required"), ierr.ErrValidation.BizError())
+		return nil, response.NewHumaBizError(ctx, ierr.New(ierr.ErrValidation, "body is required"), ierr.ErrValidation.BizError())
 	}
 	_, err := h.addDemoSessions.Handle(ctx, port.AddDemoSessionsCommand{SessionIDs: req.Body.SessionIDs})
 	if err != nil {
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 	return h.HandleListDemoSessions(ctx, &dto.ListDemoSessionsReq{Page: 1, PageSize: constant.DemoSessionMaxPageSize})
 }
@@ -217,7 +217,7 @@ func (h *demoHandler) HandleAddDemoSessions(ctx context.Context, req *dto.AddDem
 func (h *demoHandler) HandleRemoveDemoSessions(ctx context.Context, req *dto.RemoveDemoSessionsReq) (*dto.HTTPResponse[*dto.RemoveDemoSessionsRsp], error) {
 	err := h.removeDemoSessions.Handle(ctx, port.RemoveDemoSessionsCommand{SessionIDs: req.IDs})
 	if err != nil {
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(&dto.RemoveDemoSessionsRsp{}, nil)
+	return response.WrapHTTPResponse(&dto.RemoveDemoSessionsRsp{}, nil)
 }

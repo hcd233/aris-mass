@@ -15,7 +15,7 @@ import (
 	humago "github.com/danielgtaylor/huma/v2/adapters/humago"
 	"github.com/gofiber/fiber/v3"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/application/llmproxy/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
@@ -204,7 +204,7 @@ func TestStreamResult_AppliesPassthroughResponseHeaders(t *testing.T) {
 				return &passthroughSSEStream{}, nil
 			},
 		}
-		return apiutil.AdaptProxyResult(ctx, result, nil, nil)
+		return response.AdaptProxyResult(ctx, result, nil, nil)
 	})
 
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/stream", http.NoBody)

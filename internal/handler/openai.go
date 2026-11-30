@@ -8,7 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/samber/lo"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/application/llmproxy/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/dto"
@@ -69,7 +69,7 @@ func NewOpenAIHandler(deps OpenAIDependencies) OpenAIHandler {
 //	@author centonhuang
 //	@update 2026-04-22 21:00:00
 func (h *openAIHandler) HandleListModels(ctx context.Context, _ *dto.EmptyReq) (*dto.HTTPResponse[*dto.OpenAIListModelsRsp], error) {
-	return apiutil.WrapHTTPResponse(h.uc.ListModels(ctx))
+	return response.WrapHTTPResponse(h.uc.ListModels(ctx))
 }
 
 // HandleChatCompletion 处理聊天补全请求
@@ -82,12 +82,12 @@ func (h *openAIHandler) HandleListModels(ctx context.Context, _ *dto.EmptyReq) (
 //	@author centonhuang
 //	@update 2026-07-25 10:00:00
 func (h *openAIHandler) HandleChatCompletion(ctx context.Context, req *dto.OpenAIChatCompletionRequest) (*huma.StreamResponse, error) {
-	ctx = apiutil.WithStreamLifecycle(ctx,
+	ctx = response.WithStreamLifecycle(ctx,
 		func() { h.sseGauge.Inc(constant.SSEProviderOpenAI) },
 		func() { h.sseGauge.Dec(constant.SSEProviderOpenAI) },
 	)
 	result, err := h.uc.CreateChatCompletion(ctx, req)
-	return apiutil.AdaptProxyResult(ctx, result, err, openAIInternalFallbackBody)
+	return response.AdaptProxyResult(ctx, result, err, openAIInternalFallbackBody)
 }
 
 // HandleCreateResponse 处理 Response API 请求
@@ -100,12 +100,12 @@ func (h *openAIHandler) HandleChatCompletion(ctx context.Context, req *dto.OpenA
 //	@author centonhuang
 //	@update 2026-07-25 10:00:00
 func (h *openAIHandler) HandleCreateResponse(ctx context.Context, req *dto.OpenAICreateResponseRequest) (*huma.StreamResponse, error) {
-	ctx = apiutil.WithStreamLifecycle(ctx,
+	ctx = response.WithStreamLifecycle(ctx,
 		func() { h.sseGauge.Inc(constant.SSEProviderOpenAI) },
 		func() { h.sseGauge.Dec(constant.SSEProviderOpenAI) },
 	)
 	result, err := h.uc.CreateResponse(ctx, req)
-	return apiutil.AdaptProxyResult(ctx, result, err, openAIInternalFallbackBody)
+	return response.AdaptProxyResult(ctx, result, err, openAIInternalFallbackBody)
 }
 
 // HandleCreateDecision 处理 Decision API 请求。
@@ -119,5 +119,5 @@ func (h *openAIHandler) HandleCreateResponse(ctx context.Context, req *dto.OpenA
 //	@return error
 func (h *openAIHandler) HandleCreateDecision(ctx context.Context, req *dto.OpenAICreateDecisionRequest) (*huma.StreamResponse, error) {
 	result, err := h.uc.CreateDecision(ctx, req)
-	return apiutil.AdaptProxyResult(ctx, result, err, openAIInternalFallbackBody)
+	return response.AdaptProxyResult(ctx, result, err, openAIInternalFallbackBody)
 }

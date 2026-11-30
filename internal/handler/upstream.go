@@ -6,7 +6,7 @@ import (
 	"github.com/samber/lo"
 	"go.uber.org/zap"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	modelport "github.com/hcd233/aris-mass/internal/application/model/port"
 	upstreamport "github.com/hcd233/aris-mass/internal/application/upstream/port"
 	"github.com/hcd233/aris-mass/internal/common/enum"
@@ -52,7 +52,7 @@ func (h *upstreamHandler) HandleListUpstream(ctx context.Context, req *dto.ListU
 	perm := util.CtxValuePermission(ctx)
 	scope, err := scopeFor(ctx, perm)
 	if err != nil {
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
 	}
 	groups, modelTotal, pageInfo, err := h.list.Handle(ctx, upstreamport.ListUpstreamQuery{
 		CommonParam: commonmodel.CommonParam{
@@ -66,7 +66,7 @@ func (h *upstreamHandler) HandleListUpstream(ctx context.Context, req *dto.ListU
 	})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[UpstreamHandler] List upstream failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 
 	rsp.Groups = lo.Map(groups, func(g *upstreamport.UpstreamGroupView, _ int) *dto.UpstreamGroupItem {
@@ -80,7 +80,7 @@ func (h *upstreamHandler) HandleListUpstream(ctx context.Context, req *dto.ListU
 	})
 	rsp.ModelTotal = modelTotal
 	rsp.PageInfo = pageInfo
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 func toUpstreamUserItem(u *upstreamport.UpstreamUserView) *dto.UpstreamUserItem {

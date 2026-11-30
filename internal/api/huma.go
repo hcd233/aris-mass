@@ -5,7 +5,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humafiber"
 	"github.com/gofiber/fiber/v3"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/config"
@@ -15,11 +15,11 @@ import (
 // init 替换 huma 框架错误模型，统一错误响应结构为顶层 {"error": {code, message}}。
 //
 // 覆盖 huma 内置校验（422）、路由未匹配（404）等框架错误路径，使其与
-// handler 业务错误（apiutil.NewHumaBizError）及中间件错误（WriteErrorResponse）
+// handler 业务错误（response.NewHumaBizError）及中间件错误（WriteErrorResponse）
 // 输出完全一致的结构。
 func init() {
 	// FrameworkError 签名与 huma.NewError 完全一致，直接赋值替换。
-	huma.NewError = apiutil.FrameworkError
+	huma.NewError = response.FrameworkError
 }
 
 // NewHumaAPI 创建 Huma API 实例

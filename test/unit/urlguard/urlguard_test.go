@@ -1,11 +1,11 @@
-// Package urlguard 验证 endpoint baseURL 的 SSRF 校验（util.ValidateEndpointBaseURL）。
+// Package urlguard 验证 endpoint baseURL 的 SSRF 校验（urlguard.ValidateEndpointBaseURL）。
 package urlguard
 
 import (
 	"net"
 	"testing"
 
-	"github.com/hcd233/aris-mass/internal/util"
+	"github.com/hcd233/aris-mass/internal/util/urlguard"
 )
 
 // fakeLookupIP 按主机名返回预设解析结果，避免真实 DNS（CI 无网 / 解析抖动）。
@@ -26,7 +26,7 @@ func fakeLookupIP(host string) ([]net.IP, error) {
 }
 
 func init() {
-	util.LookupIPFn = fakeLookupIP
+	urlguard.LookupIPFn = fakeLookupIP
 }
 
 // TestValidateEndpointBaseURL_Reject 表驱动覆盖全部拒绝分支：
@@ -89,7 +89,7 @@ func TestValidateEndpointBaseURL_Reject(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if err := util.ValidateEndpointBaseURL(tc.raw); err == nil {
+			if err := urlguard.ValidateEndpointBaseURL(tc.raw); err == nil {
 				t.Fatalf("ValidateEndpointBaseURL(%q) = nil, want error", tc.raw)
 			}
 		})
@@ -117,7 +117,7 @@ func TestValidateEndpointBaseURL_Allow(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if err := util.ValidateEndpointBaseURL(tc.raw); err != nil {
+			if err := urlguard.ValidateEndpointBaseURL(tc.raw); err != nil {
 				t.Fatalf("ValidateEndpointBaseURL(%q) = %v, want nil", tc.raw, err)
 			}
 		})

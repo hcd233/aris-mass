@@ -1,4 +1,5 @@
-package apiutil
+// Package response 把 handler / middleware 的结果写成统一 HTTP 响应：业务错误映射、JSON 包装与代理结果适配。
+package response
 
 import (
 	"context"

@@ -5,7 +5,7 @@ import (
 
 	"go.uber.org/zap"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	metricsport "github.com/hcd233/aris-mass/internal/application/metrics/port"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 	"github.com/hcd233/aris-mass/internal/dto"
@@ -56,9 +56,9 @@ func (h *metricsHandler) HandleGetRuntimeMetrics(ctx context.Context, req *dto.R
 	series, latest, err := h.runtime.RuntimeMetrics(ctx, req.Range, req.Since)
 	if err != nil {
 		logger.WithCtx(ctx).Error("[MetricsHandler] Query runtime metrics failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 	rsp.Series = series
 	rsp.LatestTime = latest
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }

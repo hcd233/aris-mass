@@ -9,7 +9,7 @@ import (
 	"github.com/bytedance/sonic"
 	"github.com/danielgtaylor/huma/v2"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 	"github.com/hcd233/aris-mass/internal/common/model"
 
@@ -58,7 +58,7 @@ func TestErrorStatusCode(t *testing.T) {
 //	@update 2026-08-16 15:00:00
 func TestNewHumaBizError_JSONStructure(t *testing.T) {
 	t.Parallel()
-	err := apiutil.NewHumaBizError(context.Background(), ierr.New(ierr.ErrDataNotExists, "session missing"), ierr.ErrInternal.BizError())
+	err := response.NewHumaBizError(context.Background(), ierr.New(ierr.ErrDataNotExists, "session missing"), ierr.ErrInternal.BizError())
 
 	var statusErr huma.StatusError
 	if !errors.As(err, &statusErr) {
@@ -86,7 +86,7 @@ func TestNewHumaBizError_JSONStructure(t *testing.T) {
 //	@update 2026-08-16 15:00:00
 func TestNewHumaBizError_Fallback(t *testing.T) {
 	t.Parallel()
-	err := apiutil.NewHumaBizError(context.Background(), context.DeadlineExceeded, ierr.ErrInternal.BizError())
+	err := response.NewHumaBizError(context.Background(), context.DeadlineExceeded, ierr.ErrInternal.BizError())
 
 	var statusErr huma.StatusError
 	if !errors.As(err, &statusErr) {
@@ -103,7 +103,7 @@ func TestNewHumaBizError_Fallback(t *testing.T) {
 //	@update 2026-08-16 15:00:00
 func TestNewHumaBizError_Unauthorized(t *testing.T) {
 	t.Parallel()
-	err := apiutil.NewHumaBizError(context.Background(), ierr.New(ierr.ErrUnauthorized, "token invalid"), ierr.ErrInternal.BizError())
+	err := response.NewHumaBizError(context.Background(), ierr.New(ierr.ErrUnauthorized, "token invalid"), ierr.ErrInternal.BizError())
 	var statusErr huma.StatusError
 	if !errors.As(err, &statusErr) {
 		t.Fatalf("result does not implement huma.StatusError")
@@ -140,7 +140,7 @@ func TestHumaNewErrorReplaced(t *testing.T) {
 //	@update 2026-08-16 15:00:00
 func TestFrameworkError(t *testing.T) {
 	t.Parallel()
-	err := apiutil.FrameworkError(http.StatusUnprocessableEntity, "validation failed")
+	err := response.FrameworkError(http.StatusUnprocessableEntity, "validation failed")
 
 	var statusErr huma.StatusError
 	if !errors.As(err, &statusErr) {
@@ -169,7 +169,7 @@ func TestFrameworkError(t *testing.T) {
 func TestUnifiedHTTP200Contract(t *testing.T) {
 	t.Parallel()
 	// 业务错误：数据不存在 → 200 + error 体
-	err := apiutil.NewHumaBizError(context.Background(), ierr.New(ierr.ErrDataNotExists, "missing"), ierr.ErrInternal.BizError())
+	err := response.NewHumaBizError(context.Background(), ierr.New(ierr.ErrDataNotExists, "missing"), ierr.ErrInternal.BizError())
 	var statusErr huma.StatusError
 	if !errors.As(err, &statusErr) {
 		t.Fatalf("result does not implement huma.StatusError")

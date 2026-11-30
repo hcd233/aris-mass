@@ -13,7 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humafiber"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
@@ -56,26 +56,26 @@ func JwtMiddleware(db *gorm.DB, cache *redis.Client, accessTokenSvc jwt.TokenSig
 		log := logger.WithCtx(ctx.Context())
 		if db == nil {
 			log.Error("[JwtMiddleware] DB dependency is nil")
-			lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrInternal.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrInternal.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 
 		tokenString := ctx.Header(constant.HTTPHeaderAuthorization)
 		tokenString = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(tokenString), constant.HTTPAuthBearerPrefix))
 		if tokenString == "" {
-			lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrUnauthorized.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrUnauthorized.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 		userID, err := accessTokenSvc.DecodeToken(tokenString)
 		if err != nil {
-			lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrJWTDecode.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrJWTDecode.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 
 		name, permission, err := resolveJWTUser(ctx.Context(), db, cache, userID)
 		if err != nil {
 			// 保留业务错误码：userID 缺失/用户不存在均为 unauthorized，仅未知 DB 错误兜底 ErrDBQuery
-			lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ToBizError(err, ierr.ErrDBQuery.BizError()).Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ToBizError(err, ierr.ErrDBQuery.BizError()).Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 

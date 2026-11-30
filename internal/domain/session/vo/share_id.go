@@ -1,5 +1,4 @@
-// Package util shareID 短码生成工具
-package util
+package vo
 
 import (
 	"crypto/rand"

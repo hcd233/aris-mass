@@ -14,7 +14,7 @@ import (
 	"github.com/samber/lo"
 	"go.uber.org/zap"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
@@ -159,7 +159,7 @@ func TokenBucketTokenRateLimiterMiddleware(
 		logger := logger.WithCtx(ctx.Context())
 		if cache == nil {
 			logger.Error("[TokenBucketTokenRateLimiter] Redis dependency is nil")
-			lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrInternal.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrInternal.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 
@@ -177,7 +177,7 @@ func TokenBucketTokenRateLimiterMiddleware(
 					zap.String("serviceName", serviceName),
 					zap.String("key", string(key)),
 				)
-				lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrUnauthorized.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+				lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrUnauthorized.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 				return
 			}
 		}
@@ -193,7 +193,7 @@ func TokenBucketTokenRateLimiterMiddleware(
 		).StringSlice()
 		if err != nil {
 			logger.Error("[TokenBucketTokenRateLimiter] Failed to peek rate limit bucket", zap.Error(err))
-			lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrInternal.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrInternal.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 
@@ -213,7 +213,7 @@ func TokenBucketTokenRateLimiterMiddleware(
 			ctx.SetHeader(constant.HTTPHeaderXRateLimitRemaining, constant.ZeroString)
 			ctx.SetHeader(constant.HTTPHeaderRetryAfter, strconv.Itoa(retryAfterSeconds))
 			ctx.SetStatus(fiber.StatusTooManyRequests)
-			lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrTooManyRequests.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrTooManyRequests.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 

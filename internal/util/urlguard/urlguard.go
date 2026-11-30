@@ -1,4 +1,5 @@
-package util
+// Package urlguard 校验用户配置的上游 Base URL，拦截指向内网与云元数据地址的 SSRF。
+package urlguard
 
 import (
 	"net"

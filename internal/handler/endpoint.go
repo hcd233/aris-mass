@@ -6,7 +6,7 @@ import (
 	"github.com/samber/lo"
 	"go.uber.org/zap"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/application/endpoint/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
@@ -71,11 +71,11 @@ func (h *endpointHandler) HandleCreateEndpoint(ctx context.Context, req *dto.Cre
 	visibility := enum.EndpointVisibilityPrivate
 	if req.Body.Visibility != nil {
 		if !isAdmin {
-			return nil, apiutil.NewHumaBizError(ctx, ierr.ErrUnauthorized, ierr.ErrUnauthorized.BizError())
+			return nil, response.NewHumaBizError(ctx, ierr.ErrUnauthorized, ierr.ErrUnauthorized.BizError())
 		}
 		visibility = req.Body.Visibility.Normalize()
 		if !visibility.IsValid() {
-			return nil, apiutil.NewHumaBizError(ctx, ierr.ErrValidation, ierr.ErrValidation.BizError())
+			return nil, response.NewHumaBizError(ctx, ierr.ErrValidation, ierr.ErrValidation.BizError())
 		}
 	}
 	// 公开端点归属强制为操作者本人：不允许代建公开端点给普通用户。
@@ -94,12 +94,12 @@ func (h *endpointHandler) HandleCreateEndpoint(ctx context.Context, req *dto.Cre
 	})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[EndpointHandler] Create endpoint failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 
 	logger.WithCtx(ctx).Info("[EndpointHandler] Create endpoint success",
 		zap.Uint("userID", userID), zap.String("name", req.Body.Name))
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 func (h *endpointHandler) HandleUpdateEndpoint(ctx context.Context, req *dto.UpdateEndpointReq) (*dto.HTTPResponse[*dto.EmptyRsp], error) {
@@ -108,15 +108,15 @@ func (h *endpointHandler) HandleUpdateEndpoint(ctx context.Context, req *dto.Upd
 	isAdmin := perm == enum.PermissionAdmin
 	if req.Body.Visibility != nil {
 		if !isAdmin {
-			return nil, apiutil.NewHumaBizError(ctx, ierr.ErrUnauthorized, ierr.ErrUnauthorized.BizError())
+			return nil, response.NewHumaBizError(ctx, ierr.ErrUnauthorized, ierr.ErrUnauthorized.BizError())
 		}
 		if !req.Body.Visibility.IsValid() {
-			return nil, apiutil.NewHumaBizError(ctx, ierr.ErrValidation, ierr.ErrValidation.BizError())
+			return nil, response.NewHumaBizError(ctx, ierr.ErrValidation, ierr.ErrValidation.BizError())
 		}
 	}
 	scope, err := scopeFor(ctx, perm)
 	if err != nil {
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
 	}
 
 	err = h.update.Handle(ctx, port.UpdateEndpointCommand{
@@ -136,16 +136,16 @@ func (h *endpointHandler) HandleUpdateEndpoint(ctx context.Context, req *dto.Upd
 	})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[EndpointHandler] Update endpoint failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 func (h *endpointHandler) HandleDeleteEndpoint(ctx context.Context, req *dto.DeleteEndpointReq) (*dto.HTTPResponse[*dto.EmptyRsp], error) {
 	rsp := &dto.EmptyRsp{}
 	scope, err := scopeFor(ctx, util.CtxValuePermission(ctx))
 	if err != nil {
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
 	}
 
 	err = h.delete.Handle(ctx, port.DeleteEndpointCommand{
@@ -155,9 +155,9 @@ func (h *endpointHandler) HandleDeleteEndpoint(ctx context.Context, req *dto.Del
 	})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[EndpointHandler] Delete endpoint failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 // HandleAuthorizeOAuth 发起订阅账号授权（生成授权链接与一次性 state）
@@ -165,15 +165,15 @@ func (h *endpointHandler) HandleAuthorizeOAuth(ctx context.Context, req *dto.Aut
 	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
 	provider := enum.OAuthProvider(req.Body.Provider)
 	if !provider.IsValid() {
-		return nil, apiutil.NewHumaBizError(ctx, ierr.Newf(ierr.ErrValidation, "unsupported oauth provider %q", req.Body.Provider), ierr.ErrValidation.BizError())
+		return nil, response.NewHumaBizError(ctx, ierr.Newf(ierr.ErrValidation, "unsupported oauth provider %q", req.Body.Provider), ierr.ErrValidation.BizError())
 	}
 
 	result, err := h.oauth.Handle(ctx, port.AuthorizeOAuthCommand{UserID: userID, Provider: provider})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[EndpointHandler] Authorize oauth failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(&dto.AuthorizeOAuthRspBody{AuthorizeURL: result.AuthorizeURL, State: result.State}, nil)
+	return response.WrapHTTPResponse(&dto.AuthorizeOAuthRspBody{AuthorizeURL: result.AuthorizeURL, State: result.State}, nil)
 }
 
 // HandleExchangeOAuth 用授权码完成订阅账号绑定
@@ -181,7 +181,7 @@ func (h *endpointHandler) HandleExchangeOAuth(ctx context.Context, req *dto.Exch
 	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
 	provider := enum.OAuthProvider(req.Body.Provider)
 	if !provider.IsValid() {
-		return nil, apiutil.NewHumaBizError(ctx, ierr.Newf(ierr.ErrValidation, "unsupported oauth provider %q", req.Body.Provider), ierr.ErrValidation.BizError())
+		return nil, response.NewHumaBizError(ctx, ierr.Newf(ierr.ErrValidation, "unsupported oauth provider %q", req.Body.Provider), ierr.ErrValidation.BizError())
 	}
 
 	isAdmin := util.CtxValuePermission(ctx) == enum.PermissionAdmin
@@ -196,17 +196,17 @@ func (h *endpointHandler) HandleExchangeOAuth(ctx context.Context, req *dto.Exch
 	})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[EndpointHandler] Exchange oauth failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 	logger.WithCtx(ctx).Info("[EndpointHandler] OAuth endpoint bound", zap.Uint("endpointID", result.EndpointID), zap.Uint("ownerUserID", ownerUserID))
-	return apiutil.WrapHTTPResponse(&dto.ExchangeOAuthRspBody{EndpointID: result.EndpointID}, nil)
+	return response.WrapHTTPResponse(&dto.ExchangeOAuthRspBody{EndpointID: result.EndpointID}, nil)
 }
 
 // HandleReauthOAuth 重新授权既有订阅端点
 func (h *endpointHandler) HandleReauthOAuth(ctx context.Context, req *dto.ReauthOAuthReq) (*dto.HTTPResponse[*dto.EmptyRsp], error) {
 	scope, err := scopeFor(ctx, util.CtxValuePermission(ctx))
 	if err != nil {
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
 	}
 
 	err = h.reauth.Handle(ctx, port.ReauthOAuthCommand{
@@ -219,23 +219,23 @@ func (h *endpointHandler) HandleReauthOAuth(ctx context.Context, req *dto.Reauth
 	})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[EndpointHandler] Reauth oauth failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(&dto.EmptyRsp{}, nil)
+	return response.WrapHTTPResponse(&dto.EmptyRsp{}, nil)
 }
 
 // HandleGetOAuthQuota 查询订阅端点凭据状态与额度快照
 func (h *endpointHandler) HandleGetOAuthQuota(ctx context.Context, req *dto.GetOAuthQuotaReq) (*dto.HTTPResponse[*dto.GetOAuthQuotaRspBody], error) {
 	scope, err := scopeFor(ctx, util.CtxValuePermission(ctx))
 	if err != nil {
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
 	}
 
 	view, err := h.quota.Handle(ctx, port.GetOAuthQuotaQuery{ScopeUserID: scope, EndpointID: req.ID})
 	if err != nil {
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(&dto.GetOAuthQuotaRspBody{
+	return response.WrapHTTPResponse(&dto.GetOAuthQuotaRspBody{
 		Status:         view.Status,
 		PlanType:       view.PlanType,
 		LastError:      view.LastError,
@@ -262,16 +262,16 @@ func toOAuthQuotaDTO(view *port.OAuthQuotaSnapshotView) *dto.OAuthQuotaSnapshot 
 func (h *endpointHandler) HandleProbeOAuthQuota(ctx context.Context, req *dto.ProbeOAuthQuotaReq) (*dto.HTTPResponse[*dto.GetOAuthQuotaRspBody], error) {
 	scope, err := scopeFor(ctx, util.CtxValuePermission(ctx))
 	if err != nil {
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, constant.OAuthProbeTimeout)
 	defer cancel()
 
 	view, err := h.probe.Handle(probeCtx, port.ProbeOAuthQuotaCommand{ScopeUserID: scope, EndpointID: req.ID})
 	if err != nil {
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(&dto.GetOAuthQuotaRspBody{
+	return response.WrapHTTPResponse(&dto.GetOAuthQuotaRspBody{
 		Status:         view.Status,
 		PlanType:       view.PlanType,
 		LastError:      view.LastError,

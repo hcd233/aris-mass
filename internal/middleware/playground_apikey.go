@@ -9,7 +9,7 @@ import (
 	"github.com/samber/lo"
 	"go.uber.org/zap"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 	apikeyagg "github.com/hcd233/aris-mass/internal/domain/apikey/aggregate"
@@ -42,20 +42,20 @@ func PlaygroundAPIKeyMiddleware(keys PlaygroundAPIKeyFinder) func(ctx huma.Conte
 		// keyID 必须非零：仓储 FindByID 走 GORM struct 条件，零值主键会被忽略而退化成「取第一条」
 		if err != nil || keyID == 0 {
 			log.Info("[PlaygroundAPIKeyMiddleware] Invalid apiKeyID", zap.Int("idParamBytes", len(raw)))
-			lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrValidation.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrValidation.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 
 		apiKey, err := keys.FindByID(ctx.Context(), uint(keyID))
 		if err != nil {
 			log.Error("[PlaygroundAPIKeyMiddleware] Find api key failed", zap.Error(err))
-			lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrDBQuery.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrDBQuery.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 		// 不区分「不存在」与「不属于你」，避免探测他人 Key ID；IsOwnedBy 对 userID=0 恒 false
 		if apiKey == nil || !apiKey.IsOwnedBy(userID) {
 			log.Info("[PlaygroundAPIKeyMiddleware] API key not owned by user", zap.Uint64("id", keyID), zap.Uint("userID", userID))
-			lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrNoPermission.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrNoPermission.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 

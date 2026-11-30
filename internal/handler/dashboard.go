@@ -5,7 +5,7 @@ import (
 
 	"go.uber.org/zap"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	auditport "github.com/hcd233/aris-mass/internal/application/audit/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
@@ -27,9 +27,9 @@ func (h *auditHandler) HandleDashboardOverview(ctx context.Context, req *dto.Das
 	ov, err := h.dashboard.Overview(ctx, dashboardScope(ctx), req.StartTime, req.EndTime, req.Granularity, req.UptimeBuckets)
 	if err != nil {
 		logger.WithCtx(ctx).Error("[AuditHandler] Dashboard overview failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(&dto.DashboardOverviewRsp{Data: auditport.ToDashboardOverviewDTO(ov)}, nil)
+	return response.WrapHTTPResponse(&dto.DashboardOverviewRsp{Data: auditport.ToDashboardOverviewDTO(ov)}, nil)
 }
 
 // HandleDashboardModelSeries dashboard 模型 × 时间桶用量
@@ -37,9 +37,9 @@ func (h *auditHandler) HandleDashboardModelSeries(ctx context.Context, req *dto.
 	points, err := h.dashboard.ModelSeries(ctx, dashboardScope(ctx), req.StartTime, req.EndTime, req.Granularity)
 	if err != nil {
 		logger.WithCtx(ctx).Error("[AuditHandler] Dashboard model series failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(&dto.DashboardModelSeriesRsp{Data: auditport.ToDashboardModelSeriesDTO(points)}, nil)
+	return response.WrapHTTPResponse(&dto.DashboardModelSeriesRsp{Data: auditport.ToDashboardModelSeriesDTO(points)}, nil)
 }
 
 // HandleDashboardErrors dashboard 热门错误
@@ -47,9 +47,9 @@ func (h *auditHandler) HandleDashboardErrors(ctx context.Context, req *dto.Dashb
 	rows, err := h.dashboard.TopErrors(ctx, dashboardScope(ctx), req.StartTime, req.EndTime, req.Limit)
 	if err != nil {
 		logger.WithCtx(ctx).Error("[AuditHandler] Dashboard errors failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(&dto.DashboardErrorListRsp{Data: auditport.ToDashboardErrorsDTO(rows)}, nil)
+	return response.WrapHTTPResponse(&dto.DashboardErrorListRsp{Data: auditport.ToDashboardErrorsDTO(rows)}, nil)
 }
 
 // HandleDashboardEndpoints dashboard Endpoint 健康度
@@ -57,9 +57,9 @@ func (h *auditHandler) HandleDashboardEndpoints(ctx context.Context, req *dto.Da
 	rows, err := h.dashboard.EndpointHealth(ctx, dashboardScope(ctx), req.StartTime, req.EndTime, req.Limit)
 	if err != nil {
 		logger.WithCtx(ctx).Error("[AuditHandler] Dashboard endpoints failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(&dto.DashboardEndpointListRsp{Data: auditport.ToDashboardEndpointsDTO(rows)}, nil)
+	return response.WrapHTTPResponse(&dto.DashboardEndpointListRsp{Data: auditport.ToDashboardEndpointsDTO(rows)}, nil)
 }
 
 // HandleDashboardTop dashboard Top 排行
@@ -75,9 +75,9 @@ func (h *auditHandler) HandleDashboardTop(ctx context.Context, req *dto.Dashboar
 	)
 	if err != nil {
 		logger.WithCtx(ctx).Error("[AuditHandler] Dashboard top failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(&dto.DashboardTopListRsp{Data: auditport.ToDashboardTopDTO(top)}, nil)
+	return response.WrapHTTPResponse(&dto.DashboardTopListRsp{Data: auditport.ToDashboardTopDTO(top)}, nil)
 }
 
 // HandleDashboardHeatmap dashboard 活跃时段热力图
@@ -85,7 +85,7 @@ func (h *auditHandler) HandleDashboardHeatmap(ctx context.Context, req *dto.Dash
 	cells, err := h.dashboard.Heatmap(ctx, dashboardScope(ctx), req.StartTime, req.EndTime, req.TZ)
 	if err != nil {
 		logger.WithCtx(ctx).Error("[AuditHandler] Dashboard heatmap failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(&dto.DashboardHeatmapRsp{Data: auditport.ToDashboardHeatmapDTO(cells)}, nil)
+	return response.WrapHTTPResponse(&dto.DashboardHeatmapRsp{Data: auditport.ToDashboardHeatmapDTO(cells)}, nil)
 }

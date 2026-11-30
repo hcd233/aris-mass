@@ -6,6 +6,8 @@ import (
 	"net"
 	"testing"
 
+	"github.com/hcd233/aris-mass/internal/util/urlguard"
+
 	"github.com/samber/lo"
 
 	"github.com/hcd233/aris-mass/internal/application/endpoint/command"
@@ -13,13 +15,12 @@ import (
 	"github.com/hcd233/aris-mass/internal/common/model"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/aggregate"
-	"github.com/hcd233/aris-mass/internal/util"
 )
 
 // 命令层 baseURL 校验会做 DNS 解析；注入固定公网解析结果，
 // 禁用真实 DNS（防 NXDOMAIN / CI 无网抖动），SSRF 目标走 IP 字面量与黑名单分支。
 func init() {
-	util.LookupIPFn = func(string) ([]net.IP, error) {
+	urlguard.LookupIPFn = func(string) ([]net.IP, error) {
 		return []net.IP{net.ParseIP("203.0.113.10")}, nil
 	}
 }

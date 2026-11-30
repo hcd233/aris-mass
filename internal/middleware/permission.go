@@ -6,7 +6,7 @@ import (
 	"github.com/samber/lo"
 	"go.uber.org/zap"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	demoport "github.com/hcd233/aris-mass/internal/application/demo/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
@@ -77,7 +77,7 @@ func limitUserPermission(serviceName string, requiredPermission enum.Permission,
 	return func(ctx huma.Context, next func(huma.Context)) {
 		permission := util.CtxValuePermission(ctx.Context())
 		if permission == "" {
-			lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrNoPermission.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrNoPermission.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 
@@ -101,7 +101,7 @@ func limitUserPermission(serviceName string, requiredPermission enum.Permission,
 				logger.WithCtx(ctx.Context()).Info("[LimitUserPermissionMiddleware] Demo module denied",
 					zap.String("serviceName", serviceName),
 					zap.String("demoModule", demoModule))
-				lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrNoPermission.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+				lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrNoPermission.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 				return
 			}
 			next(ctx)
@@ -113,7 +113,7 @@ func limitUserPermission(serviceName string, requiredPermission enum.Permission,
 				zap.String("serviceName", serviceName),
 				zap.String("requiredPermission", string(requiredPermission)),
 				zap.String("permission", string(permission)))
-			lo.Must0(apiutil.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrNoPermission.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrNoPermission.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 

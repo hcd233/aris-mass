@@ -17,7 +17,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"golang.org/x/sync/singleflight"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
@@ -175,13 +175,13 @@ func APIKeyMiddleware(db *gorm.DB, cache *redis.Client) func(ctx huma.Context, n
 
 		if tokenString == "" {
 			logger.WithCtx(ctx.Context()).Info("[APIKeyMiddleware] API key is empty")
-			lo.Must0(apiutil.WriteErrorHTTPResponse(ctx, fiber.StatusUnauthorized, ierr.ErrUnauthorized.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorHTTPResponse(ctx, fiber.StatusUnauthorized, ierr.ErrUnauthorized.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 
 		if db == nil {
 			logger.WithCtx(ctx.Context()).Error("[APIKeyMiddleware] DB dependency is nil")
-			lo.Must0(apiutil.WriteErrorHTTPResponse(ctx, fiber.StatusInternalServerError, ierr.ErrInternal.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorHTTPResponse(ctx, fiber.StatusInternalServerError, ierr.ErrInternal.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 
@@ -190,11 +190,11 @@ func APIKeyMiddleware(db *gorm.DB, cache *redis.Client) func(ctx huma.Context, n
 			status := APIKeyAuthFailureStatus(err)
 			if status == fiber.StatusUnauthorized {
 				logger.WithCtx(ctx.Context()).Info("[APIKeyMiddleware] API key not found", logger.ErrorFields(err)...)
-				lo.Must0(apiutil.WriteErrorHTTPResponse(ctx, status, ierr.ErrUnauthorized.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+				lo.Must0(response.WriteErrorHTTPResponse(ctx, status, ierr.ErrUnauthorized.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 				return
 			}
 			logger.WithCtx(ctx.Context()).Error("[APIKeyMiddleware] Failed to load API key auth", logger.ErrorFields(err)...)
-			lo.Must0(apiutil.WriteErrorHTTPResponse(ctx, status, ierr.ErrInternal.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorHTTPResponse(ctx, status, ierr.ErrInternal.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 
@@ -203,7 +203,7 @@ func APIKeyMiddleware(db *gorm.DB, cache *redis.Client) func(ctx huma.Context, n
 		if auth.UserID == 0 {
 			logger.WithCtx(ctx.Context()).Info("[APIKeyMiddleware] Orphan API key rejected (user_id=0)",
 				zap.Uint("apiKeyID", auth.APIKeyID))
-			lo.Must0(apiutil.WriteErrorHTTPResponse(ctx, fiber.StatusUnauthorized, ierr.ErrUnauthorized.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorHTTPResponse(ctx, fiber.StatusUnauthorized, ierr.ErrUnauthorized.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 
@@ -212,13 +212,13 @@ func APIKeyMiddleware(db *gorm.DB, cache *redis.Client) func(ctx huma.Context, n
 			// 用户已被删除：语义是未授权，与 JwtMiddleware 的映射保持一致，不能落成 500
 			logger.WithCtx(ctx.Context()).Info("[APIKeyMiddleware] API key owner no longer exists",
 				zap.Uint("userID", auth.UserID), zap.Uint("apiKeyID", auth.APIKeyID))
-			lo.Must0(apiutil.WriteErrorHTTPResponse(ctx, fiber.StatusUnauthorized, ierr.ErrUnauthorized.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorHTTPResponse(ctx, fiber.StatusUnauthorized, ierr.ErrUnauthorized.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 		if userErr != nil {
 			logger.WithCtx(ctx.Context()).Error("[APIKeyMiddleware] Failed to resolve user",
 				append(logger.ErrorFields(userErr), zap.Uint("userID", auth.UserID))...)
-			lo.Must0(apiutil.WriteErrorHTTPResponse(ctx, fiber.StatusInternalServerError, ierr.ErrInternal.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorHTTPResponse(ctx, fiber.StatusInternalServerError, ierr.ErrInternal.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 
@@ -226,7 +226,7 @@ func APIKeyMiddleware(db *gorm.DB, cache *redis.Client) func(ctx huma.Context, n
 		if permission == enum.PermissionDemo {
 			logger.WithCtx(ctx.Context()).Info("[APIKeyMiddleware] Demo user API key rejected",
 				zap.Uint("userID", auth.UserID), zap.Uint("apiKeyID", auth.APIKeyID))
-			lo.Must0(apiutil.WriteErrorHTTPResponse(ctx, fiber.StatusUnauthorized, ierr.ErrUnauthorized.BizError().Localize(i18n.FromCtx(ctx.Context()))))
+			lo.Must0(response.WriteErrorHTTPResponse(ctx, fiber.StatusUnauthorized, ierr.ErrUnauthorized.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
 

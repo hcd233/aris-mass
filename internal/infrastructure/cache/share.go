@@ -8,12 +8,13 @@ import (
 	"strconv"
 	"time"
 
+	sessionvo "github.com/hcd233/aris-mass/internal/domain/session/vo"
+
 	"github.com/bytedance/sonic"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 	"github.com/hcd233/aris-mass/internal/common/model"
 	"github.com/hcd233/aris-mass/internal/dto"
-	"github.com/hcd233/aris-mass/internal/util"
 	"github.com/redis/go-redis/v9"
 	"github.com/samber/lo"
 )
@@ -138,7 +139,7 @@ func (s *shareCache) CreateShare(ctx context.Context, userID, sessionID uint, tt
 func (s *shareCache) reserveShareID(ctx context.Context, sessionID uint, ttl time.Duration) (shareID, key string, err error) {
 	for length := constant.ShareIDMinLen; length <= constant.ShareIDMaxLen; length++ {
 		for range constant.ShareIDMaxAttemptsPerLen {
-			shareID, genErr := util.GenerateShareID(sessionID, length)
+			shareID, genErr := sessionvo.GenerateShareID(sessionID, length)
 			if genErr != nil {
 				return "", "", genErr
 			}

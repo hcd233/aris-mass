@@ -7,7 +7,7 @@ import (
 	"github.com/samber/lo"
 	"go.uber.org/zap"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/application/identity/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
@@ -93,7 +93,7 @@ func (h *userHandler) HandleGetCurUser(ctx context.Context, _ *dto.EmptyReq) (*d
 	view, err := h.getCurrentUser.Handle(ctx, port.GetCurrentUserQuery{UserID: userID})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[UserHandler] Get current user failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 
 	rsp.User = &dto.DetailedUser{
@@ -115,7 +115,7 @@ func (h *userHandler) HandleGetCurUser(ctx context.Context, _ *dto.EmptyReq) (*d
 		zap.Time("lastLogin", view.LastLogin),
 		zap.String("permission", string(view.Permission)))
 
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 // HandleUpdateUser 更新当前用户资料
@@ -139,9 +139,9 @@ func (h *userHandler) HandleUpdateUser(ctx context.Context, req *dto.UpdateUserR
 	})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[UserHandler] Update user failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 // HandleListUsers 用户列表（admin）
@@ -161,7 +161,7 @@ func (h *userHandler) HandleListUsers(ctx context.Context, req *dto.ListUsersReq
 	})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[UserHandler] List users failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 	rsp.Items = lo.Map(views, func(v *port.UserView, _ int) *dto.UserItem {
 		return &dto.UserItem{
@@ -175,7 +175,7 @@ func (h *userHandler) HandleListUsers(ctx context.Context, req *dto.ListUsersReq
 		}
 	})
 	rsp.PageInfo = pageInfo
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 // HandleApproveUser 审核用户：pending → user（admin）
@@ -194,9 +194,9 @@ func (h *userHandler) HandleApproveUser(ctx context.Context, req *dto.ApproveUse
 		UserID:     req.ID,
 	}); err != nil {
 		logger.WithCtx(ctx).Error("[UserHandler] Approve user failed", zap.Error(err), zap.Uint("targetID", req.ID))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(&dto.EmptyRsp{}, nil)
+	return response.WrapHTTPResponse(&dto.EmptyRsp{}, nil)
 }
 
 // HandleDemoteUser 降级用户：user → pending（admin）
@@ -215,9 +215,9 @@ func (h *userHandler) HandleDemoteUser(ctx context.Context, req *dto.DemoteUserR
 		UserID:     req.ID,
 	}); err != nil {
 		logger.WithCtx(ctx).Error("[UserHandler] Demote user failed", zap.Error(err), zap.Uint("targetID", req.ID))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(&dto.EmptyRsp{}, nil)
+	return response.WrapHTTPResponse(&dto.EmptyRsp{}, nil)
 }
 
 // HandleDeleteUser 删除用户（admin）
@@ -236,9 +236,9 @@ func (h *userHandler) HandleDeleteUser(ctx context.Context, req *dto.DeleteUserR
 		UserID:     req.ID,
 	}); err != nil {
 		logger.WithCtx(ctx).Error("[UserHandler] Delete user failed", zap.Error(err), zap.Uint("targetID", req.ID))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(&dto.EmptyRsp{}, nil)
+	return response.WrapHTTPResponse(&dto.EmptyRsp{}, nil)
 }
 
 // HandleSetDemoUser 设置 Demo 账户：pending/user → demo（admin）
@@ -257,9 +257,9 @@ func (h *userHandler) HandleSetDemoUser(ctx context.Context, req *dto.SetDemoUse
 		UserID:     req.ID,
 	}); err != nil {
 		logger.WithCtx(ctx).Error("[UserHandler] Set demo user failed", zap.Error(err), zap.Uint("targetID", req.ID))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(&dto.EmptyRsp{}, nil)
+	return response.WrapHTTPResponse(&dto.EmptyRsp{}, nil)
 }
 
 // HandleRestoreDemoUser 恢复 Demo 账户：demo → user（admin）
@@ -278,7 +278,7 @@ func (h *userHandler) HandleRestoreDemoUser(ctx context.Context, req *dto.Restor
 		UserID:     req.ID,
 	}); err != nil {
 		logger.WithCtx(ctx).Error("[UserHandler] Restore demo user failed", zap.Error(err), zap.Uint("targetID", req.ID))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(&dto.EmptyRsp{}, nil)
+	return response.WrapHTTPResponse(&dto.EmptyRsp{}, nil)
 }

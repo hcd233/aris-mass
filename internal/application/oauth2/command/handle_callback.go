@@ -24,7 +24,6 @@ import (
 	oauthsvc "github.com/hcd233/aris-mass/internal/domain/oauth2/service"
 	oauthvo "github.com/hcd233/aris-mass/internal/domain/oauth2/vo"
 	"github.com/hcd233/aris-mass/internal/logger"
-	"github.com/hcd233/aris-mass/internal/util"
 )
 
 // ============================================================
@@ -250,7 +249,7 @@ func (h *handleCallbackHandler) resolveUser(ctx context.Context, platformName st
 		return existing.AggregateID(), false, nil
 	}
 
-	if validateErr := util.ValidateUserName(userName); validateErr != nil {
+	if validateErr := identityvo.ValidateUserName(userName); validateErr != nil {
 		userName = constant.DefaultUserNamePrefix + strconv.FormatInt(time.Now().UTC().Unix(), 10)
 	}
 

@@ -6,7 +6,7 @@ import (
 	"github.com/samber/lo"
 	"go.uber.org/zap"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	cronauditport "github.com/hcd233/aris-mass/internal/application/cronaudit/port"
 	cronmgmtport "github.com/hcd233/aris-mass/internal/application/cronmgmt/port"
 	demoauditport "github.com/hcd233/aris-mass/internal/application/demoaccessaudit/port"
@@ -79,7 +79,7 @@ func (h *cronHandler) HandleListCronJobs(ctx context.Context, req *dto.ListCronJ
 	})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[CronHandler] List cron jobs failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 
 	rsp.Jobs = lo.Map(jobs, func(job *cronmgmtport.CronJobView, _ int) *dto.CronJobItem {
@@ -94,7 +94,7 @@ func (h *cronHandler) HandleListCronJobs(ctx context.Context, req *dto.ListCronJ
 		}
 	})
 	rsp.PageInfo = pageInfo
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 func (h *cronHandler) HandleUpdateCronJob(ctx context.Context, req *dto.UpdateCronJobReq) (*dto.HTTPResponse[*dto.UpdateCronJobRsp], error) {
@@ -102,7 +102,7 @@ func (h *cronHandler) HandleUpdateCronJob(ctx context.Context, req *dto.UpdateCr
 
 	// 至少传一个字段
 	if req.Body.Enabled == nil && req.Body.Spec == nil {
-		return nil, apiutil.NewHumaBizErrorFromModel(ctx, ierr.ErrValidation.BizError())
+		return nil, response.NewHumaBizErrorFromModel(ctx, ierr.ErrValidation.BizError())
 	}
 
 	params := cronmgmtport.UpdateCronJobParams{
@@ -111,9 +111,9 @@ func (h *cronHandler) HandleUpdateCronJob(ctx context.Context, req *dto.UpdateCr
 	}
 	if err := h.updateCronJob.Handle(ctx, req.Name, params); err != nil {
 		logger.WithCtx(ctx).Error("[CronHandler] Update cron job failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 func (h *cronHandler) HandleTriggerCronJob(ctx context.Context, req *dto.TriggerCronJobReq) (*dto.HTTPResponse[*dto.TriggerCronJobRsp], error) {
@@ -121,9 +121,9 @@ func (h *cronHandler) HandleTriggerCronJob(ctx context.Context, req *dto.Trigger
 	if err := h.triggerCronJob.Handle(ctx, req.Name); err != nil {
 		logger.WithCtx(ctx).Error("[CronHandler] Trigger cron job failed",
 			zap.String("name", req.Name), zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 func (h *cronHandler) HandleListCronCallAudits(ctx context.Context, req *dto.ListCronCallAuditsReq) (*dto.HTTPResponse[*dto.ListCronCallAuditsRsp], error) {
@@ -138,7 +138,7 @@ func (h *cronHandler) HandleListCronCallAudits(ctx context.Context, req *dto.Lis
 	)
 	if err != nil {
 		logger.WithCtx(ctx).Error("[CronHandler] List cron call audits failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 
 	rsp.Logs = lo.Map(logs, func(log *cronauditport.CronCallAuditView, _ int) *dto.CronCallAuditItem {
@@ -157,7 +157,7 @@ func (h *cronHandler) HandleListCronCallAudits(ctx context.Context, req *dto.Lis
 		}
 	})
 	rsp.PageInfo = pageInfo
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 func (h *cronHandler) HandleListCronCallAuditOptions(ctx context.Context, req *dto.CronCallAuditOptionListReq) (*dto.HTTPResponse[*dto.CronCallAuditOptionListRsp], error) {
@@ -165,11 +165,11 @@ func (h *cronHandler) HandleListCronCallAuditOptions(ctx context.Context, req *d
 	items, err := h.listCronCallAuditOpts.Handle(ctx, req.Field, req.Keyword, req.StartTime, req.EndTime)
 	if err != nil {
 		logger.WithCtx(ctx).Error("[CronHandler] List cron call audit options failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 
 	rsp.Items = items
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 func (h *cronHandler) HandleListDemoAccessAudits(ctx context.Context, req *dto.ListDemoAccessAuditsReq) (*dto.HTTPResponse[*dto.ListDemoAccessAuditsRsp], error) {
@@ -184,7 +184,7 @@ func (h *cronHandler) HandleListDemoAccessAudits(ctx context.Context, req *dto.L
 	)
 	if err != nil {
 		logger.WithCtx(ctx).Error("[CronHandler] List demo access audits failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 
 	rsp.Logs = lo.Map(logs, func(log *demoauditport.DemoAccessAuditView, _ int) *dto.DemoAccessAuditItem {
@@ -200,7 +200,7 @@ func (h *cronHandler) HandleListDemoAccessAudits(ctx context.Context, req *dto.L
 		}
 	})
 	rsp.PageInfo = pageInfo
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 func (h *cronHandler) HandleListDemoAccessAuditOptions(ctx context.Context, req *dto.DemoAccessAuditOptionListReq) (*dto.HTTPResponse[*dto.DemoAccessAuditOptionListRsp], error) {
@@ -208,8 +208,8 @@ func (h *cronHandler) HandleListDemoAccessAuditOptions(ctx context.Context, req 
 	items, err := h.listDemoAccessOpts.Handle(ctx, req.Field, req.Keyword, req.StartTime, req.EndTime)
 	if err != nil {
 		logger.WithCtx(ctx).Error("[CronHandler] List demo access audit options failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 	rsp.Items = items
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }

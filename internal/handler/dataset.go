@@ -10,7 +10,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humafiber"
 	"go.uber.org/zap"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	datasetport "github.com/hcd233/aris-mass/internal/application/dataset/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
@@ -71,7 +71,7 @@ func (h *datasetHandler) HandlePreview(ctx context.Context, req *dto.DatasetPrev
 	})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[DatasetHandler] Preview failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 
 	rsp.TotalSessions = result.TotalSessions
@@ -79,7 +79,7 @@ func (h *datasetHandler) HandlePreview(ctx context.Context, req *dto.DatasetPrev
 	rsp.ToolSessions = result.ToolSessions
 	rsp.ScoreHistogram = result.ScoreHistogram
 	rsp.ModelFacets = result.ModelFacets
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 func (h *datasetHandler) HandleExport(ctx context.Context, req *dto.DatasetExportReq) (*huma.StreamResponse, error) {
@@ -98,7 +98,7 @@ func (h *datasetHandler) HandleExport(ctx context.Context, req *dto.DatasetExpor
 	stream, err := h.export.Handle(ctx, params)
 	if err != nil {
 		logger.WithCtx(ctx).Warn("[DatasetHandler] Export rejected", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 
 	return &huma.StreamResponse{
@@ -135,7 +135,7 @@ func (h *datasetHandler) HandlePreviewFormat(ctx context.Context, req *dto.Datas
 	}, req.Offset)
 	if err != nil {
 		logger.WithCtx(ctx).Error("[DatasetHandler] PreviewFormat failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 
 	rsp.SessionID = result.SessionID
@@ -145,5 +145,5 @@ func (h *datasetHandler) HandlePreviewFormat(ctx context.Context, req *dto.Datas
 	rsp.Offset = result.Offset
 	rsp.TotalCount = result.TotalCount
 	rsp.ShareGPTJSON = result.ShareGPTJSON
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }

@@ -8,7 +8,7 @@ import (
 	"github.com/samber/lo"
 	"go.uber.org/zap"
 
-	apiutil "github.com/hcd233/aris-mass/internal/api/util"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/application/apikey/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
@@ -73,7 +73,7 @@ func (h *apiKeyHandler) HandleCreateAPIKey(ctx context.Context, req *dto.CreateA
 	// DTO 级别输入校验
 	if strings.TrimSpace(req.Body.Name) == "" {
 		logger.WithCtx(ctx).Warn("[APIKeyHandler] Validation failed: empty api key name")
-		return nil, apiutil.NewHumaBizErrorFromModel(ctx, ierr.ErrValidation.BizError())
+		return nil, response.NewHumaBizErrorFromModel(ctx, ierr.ErrValidation.BizError())
 	}
 
 	result, err := h.issue.Handle(ctx, port.IssueAPIKeyCommand{
@@ -82,7 +82,7 @@ func (h *apiKeyHandler) HandleCreateAPIKey(ctx context.Context, req *dto.CreateA
 	})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[APIKeyHandler] Create api key failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 
 	rsp.Key = &dto.APIKeyDetail{
@@ -91,7 +91,7 @@ func (h *apiKeyHandler) HandleCreateAPIKey(ctx context.Context, req *dto.CreateA
 		Key:       result.Secret,
 		CreatedAt: result.CreatedAt,
 	}
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 // HandleListAPIKeys 列出当前用户的 API Keys（admin 可见全量）
@@ -115,7 +115,7 @@ func (h *apiKeyHandler) HandleListAPIKeys(ctx context.Context, req *dto.ListAPIK
 	})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[APIKeyHandler] List api keys failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 
 	rsp.Keys = lo.Map(views, func(v *port.APIKeyView, _ int) *dto.APIKeyItem {
@@ -135,7 +135,7 @@ func (h *apiKeyHandler) HandleListAPIKeys(ctx context.Context, req *dto.ListAPIK
 		return item
 	})
 	rsp.PageInfo = pageInfo
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
 
 // HandleDeleteAPIKey 删除指定 API Key
@@ -155,7 +155,7 @@ func (h *apiKeyHandler) HandleDeleteAPIKey(ctx context.Context, req *dto.DeleteA
 	// DTO 级别输入校验
 	if req.ID == 0 {
 		logger.WithCtx(ctx).Warn("[APIKeyHandler] Validation failed: invalid api key id")
-		return nil, apiutil.NewHumaBizErrorFromModel(ctx, ierr.ErrValidation.BizError())
+		return nil, response.NewHumaBizErrorFromModel(ctx, ierr.ErrValidation.BizError())
 	}
 
 	err := h.revoke.Handle(ctx, port.RevokeAPIKeyCommand{
@@ -165,7 +165,7 @@ func (h *apiKeyHandler) HandleDeleteAPIKey(ctx context.Context, req *dto.DeleteA
 	})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[APIKeyHandler] Delete api key failed", zap.Error(err))
-		return nil, apiutil.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return apiutil.WrapHTTPResponse(rsp, nil)
+	return response.WrapHTTPResponse(rsp, nil)
 }
