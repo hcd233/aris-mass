@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useOptimisticUpdate } from "@/hooks/use-optimistic-update";
 import { usePaginatedList } from "@/hooks/use-paginated-list";
@@ -40,20 +40,16 @@ import {
   REASONING_EFFORTS,
   emptyEndpointForm,
   emptyModelForm,
-  emptyPricing,
 } from "./shared";
 import type { EndpointForm, ModelForm } from "./shared";
 import type { ModelCapability, PricingDTO, ReasoningEffort } from "@/lib/types";
 import type { EndpointAuthType } from "@/lib/types";
 import { EndpointDialog } from "./endpoint-dialog";
-import {
-  authSelectionForDialog,
-  emptyOAuthAuthorizeForm,
-  normalizeOAuthCodeInput,
-  type OAuthAuthorizeForm,
-} from "./oauth-form";
+import { authSelectionForDialog, normalizeOAuthCodeInput } from "./oauth-form";
 import { ModelDialog } from "./model-dialog";
 import { PricingDialog } from "./pricing-dialog";
+import { usePricingDialog } from "./use-pricing-dialog";
+import { useOAuthFlow } from "./use-oauth-flow";
 import { GroupedView } from "./grouped-view";
 import { FlatView } from "./flat-view";
 import { useModelList } from "./use-model-list";
@@ -63,13 +59,6 @@ const DEFAULT_PAGE_SIZE = 10;
 const VALID_PAGE_SIZES = [10, 20, 50];
 // admin 代建下拉的用户列表一次性拉取上限
 const USER_FETCH_LIMIT = 500;
-
-/** 定价弹窗目标：分组行与平铺行都满足的最小形状（导入用上游真名） */
-interface PricingTarget {
-  id: number;
-  alias: string;
-  upstreamModel: string;
-}
 
 export default function UpstreamPage() {
   const { t, locale } = useI18n();
@@ -100,16 +89,7 @@ export default function UpstreamPage() {
 
   // 端点弹窗状态
   const [endpointDialogOpen, setEndpointDialogOpen] = useState(false);
-  // ── 订阅账号 OAuth 流程状态（与 API Key 表单并存：null 表示走原表单） ──
-  const [oauthMode, setOauthMode] = useState<"create" | "reauth" | null>(null);
-  const [oauthForm, setOauthForm] = useState<OAuthAuthorizeForm>(emptyOAuthAuthorizeForm);
-  const [oauthAuthorizeURL, setOauthAuthorizeURL] = useState<string | null>(null);
-  const [oauthBusy, setOauthBusy] = useState(false);
-  // 每次发起授权自增；旧流程的响应回来时据此丢弃，避免把上一个 provider 的
-  // state 写进当前表单（provider 与 state 错配会让兑换必然失败）。
-  const oauthFlowRef = useRef(0);
-  const authWindowRef = useRef<Window | null>(null);
-  const [reauthTarget, setReauthTarget] = useState<UpstreamEndpointItem | null>(null);
+  const oauth = useOAuthFlow();
   // 编辑中的端点认证类型：OAuth 端点的连接字段是服务端固定值，保存时仅提交 name
   const [editingEndpointAuthType, setEditingEndpointAuthType] = useState<EndpointAuthType | null>(
     null,
@@ -136,12 +116,6 @@ export default function UpstreamPage() {
   const trimmedModelId = modelForm.modelId.trim();
   const showSyncHistory =
     editingModel !== null && trimmedModelId !== "" && trimmedModelId !== originalModelId.trim();
-
-  // 定价弹窗状态：定价是模型行的平级操作，只作用于已保存模型（新建弹窗不再含定价）
-  const [pricingDialogOpen, setPricingDialogOpen] = useState(false);
-  const [pricingTarget, setPricingTarget] = useState<PricingTarget | null>(null);
-  const [pricingForm, setPricingForm] = useState<PricingDTO>(emptyPricing);
-  const [savingPricing, setSavingPricing] = useState(false);
 
   // 当前视图：分组（端点为组）/ 平铺（模型为行）
   const [view, setView] = usePersistentState<"grouped" | "flat">(
@@ -297,6 +271,9 @@ export default function UpstreamPage() {
     flat.reload();
   };
 
+  // 定价弹窗：定价是模型行的平级操作，只作用于已保存模型（新建弹窗不再含定价）
+  const pricing = usePricingDialog(refreshAll);
+
   const groupByEndpointID = useMemo(() => {
     const map = new Map<number, UpstreamGroupItem>();
     for (const g of groups) map.set(g.endpoint.id, g);
@@ -398,74 +375,18 @@ export default function UpstreamPage() {
     }
   };
 
-  /** 关闭上一次授权打开的标签页（若有） */
-  const closeAuthWindow = () => {
-    authWindowRef.current?.close();
-    authWindowRef.current = null;
-  };
-
-  const resetOAuthFlow = () => {
-    // 作废在途请求并关掉可能已打开的授权页，避免关掉弹窗后后台仍在写 state / 导航
-    oauthFlowRef.current += 1;
-    closeAuthWindow();
-    setOauthBusy(false);
-    setOauthMode(null);
-    setOauthForm(emptyOAuthAuthorizeForm);
-    setOauthAuthorizeURL(null);
-    setReauthTarget(null);
-  };
-
-  /** 发起授权：取链接、新窗口打开、记录 state（flow 由服务端保存） */
-  const startOAuthAuthorize = async (provider: "anthropic" | "openai") => {
-    const flow = ++oauthFlowRef.current;
-    closeAuthWindow();
-    setOauthBusy(true);
-    // 弹窗必须在用户手势内同步打开：await 之后 window.open 会被浏览器拦截。
-    // 先开空白页再导航；noopener 会让 open 返回 null，所以改为事后清 opener。
-    const authWindow = window.open("about:blank", "_blank");
-    authWindowRef.current = authWindow;
-    if (authWindow) authWindow.opener = null;
-    try {
-      const rsp = await api.authorizeOAuthEndpoint(provider);
-      // 期间切换了 provider / 关闭了弹窗：丢弃本次结果，避免 state 与 provider 错配
-      if (flow !== oauthFlowRef.current) {
-        authWindow?.close();
-        return;
-      }
-      setOauthAuthorizeURL(rsp.authorizeURL);
-      setOauthForm((f) => ({ ...f, provider, state: rsp.state, code: "" }));
-      if (authWindow) {
-        authWindow.location.href = rsp.authorizeURL;
-      }
-    } catch (err) {
-      if (flow !== oauthFlowRef.current) {
-        authWindow?.close();
-        return;
-      }
-      authWindow?.close();
-      showErrorToast(err, { title: t("oauth.authorize_error") });
-    } finally {
-      if (flow === oauthFlowRef.current) setOauthBusy(false);
-    }
-  };
-
   /** 新建弹窗的认证类型切换：api_key 回退原表单；订阅账号立即发起授权 */
   const handleSelectAuth = (v: EndpointAuthType) => {
     if (v === "api_key") {
-      setOauthMode(null);
-      setOauthAuthorizeURL(null);
+      oauth.switchToAPIKey();
       return;
     }
-    const provider: "anthropic" | "openai" = v === "oauth_openai" ? "openai" : "anthropic";
-    setOauthForm({ ...emptyOAuthAuthorizeForm, provider });
-    setOauthMode("create");
-    setOauthAuthorizeURL(null);
-    void startOAuthAuthorize(provider);
+    oauth.beginCreate(v === "oauth_openai" ? "openai" : "anthropic");
   };
 
   /** 提交授权码：create=绑定新端点；reauth=复活既有端点 */
   const handleSubmitOAuth = async () => {
-    const code = normalizeOAuthCodeInput(oauthForm.code);
+    const code = normalizeOAuthCodeInput(oauth.form.code);
     if (!code) {
       showErrorToast(new Error(t("oauth.code_invalid")), { title: t("oauth.submit_error") });
       return;
@@ -474,21 +395,21 @@ export default function UpstreamPage() {
     try {
       // 授权码形态（回调 URL / code#state / 纯 code）由服务端统一解析；
       // 前端只提交原文与本次授权流 state（若粘贴内容内嵌 state，服务端以其为准）
-      const state = oauthForm.state;
-      if (oauthMode === "reauth" && reauthTarget) {
-        await api.reauthOAuthEndpoint(reauthTarget.id, { code, state });
+      const state = oauth.form.state;
+      if (oauth.mode === "reauth" && oauth.reauthTarget) {
+        await api.reauthOAuthEndpoint(oauth.reauthTarget.id, { code, state });
         toast.success(t("oauth.reauth_success"));
       } else {
         await api.exchangeOAuthEndpoint({
           name: endpointForm.name,
-          provider: oauthForm.provider,
+          provider: oauth.form.provider,
           code,
           state,
           ownerUserID: isAdmin() && endpointForm.ownerUserID ? endpointForm.ownerUserID : undefined,
         });
         toast.success(t("oauth.created_success"));
       }
-      resetOAuthFlow();
+      oauth.reset();
       setEndpointDialogOpen(false);
       refreshAll();
     } catch (err) {
@@ -500,15 +421,9 @@ export default function UpstreamPage() {
 
   /** 打开重新授权弹窗（凭据失效恢复入口） */
   const handleOpenReauth = (ep: UpstreamEndpointItem) => {
-    const provider: "anthropic" | "openai" =
-      ep.authType === "oauth_openai" ? "openai" : "anthropic";
     setEndpointForm((f) => ({ ...f, name: ep.name }));
-    setReauthTarget(ep);
-    setOauthMode("reauth");
-    setOauthForm({ ...emptyOAuthAuthorizeForm, provider });
-    setOauthAuthorizeURL(null);
     setEndpointDialogOpen(true);
-    void startOAuthAuthorize(provider);
+    oauth.beginReauth(ep);
   };
 
   /** 手动刷新订阅额度快照 */
@@ -684,35 +599,6 @@ export default function UpstreamPage() {
     onError: (err) => showErrorToast(err, { title: t("models.toggle_error") }),
   });
 
-  /* ─── 定价 ──────────────────────────────────────────────────── */
-
-  // 打开定价弹窗：两个视图的行形状不同，这里收窄为导入/展示所需字段
-  const openPricing = (m: PricingTarget & { pricing?: PricingDTO }) => {
-    setPricingTarget({
-      id: m.id,
-      alias: m.alias,
-      upstreamModel: m.upstreamModel,
-    });
-    setPricingForm(m.pricing ?? emptyPricing);
-    setPricingDialogOpen(true);
-  };
-
-  const handleSavePricing = async () => {
-    if (!pricingTarget) return;
-    setSavingPricing(true);
-    try {
-      // 只发 pricing 字段：其余字段缺省=不修改，避免用行内旧快照覆盖并发的规格编辑
-      await api.updateModel(pricingTarget.id, { pricing: pricingForm });
-      toast.success(t("upstream.pricing.saved"));
-      setPricingDialogOpen(false);
-      refreshAll();
-    } catch (err) {
-      showErrorToast(err, { title: t("upstream.pricing.save_error") });
-    } finally {
-      setSavingPricing(false);
-    }
-  };
-
   /* ─── 平铺视图专用操作 ──────────────────────────────────────── */
 
   // 平铺行的开关：没有分组结构可乐观回填，直接改后端后整页重载
@@ -852,7 +738,7 @@ export default function UpstreamPage() {
                       onProbeOAuthQuota={handleProbeOAuthQuota}
                       onAddModel={openCreateModel}
                       onEditModel={openEditModel}
-                      onPricingModel={openPricing}
+                      onPricingModel={pricing.openFor}
                       onDeleteModel={(m) => deleteModelConfirm.openDelete({ model: m })}
                       onCopyAlias={handleCopyAlias}
                       deletingEndpointID={
@@ -889,7 +775,7 @@ export default function UpstreamPage() {
                     onSort={flat.toggleSort}
                     onToggleEnabled={handleFlatToggle}
                     onEditModel={handleFlatEdit}
-                    onPricingModel={openPricing}
+                    onPricingModel={pricing.openFor}
                     onDeleteModel={(m) => deleteModelConfirm.openDelete({ model: m })}
                     onCopyAlias={handleCopyAlias}
                     deletingModelID={
@@ -940,7 +826,7 @@ export default function UpstreamPage() {
             onOpenChange={(v) => {
               setEndpointDialogOpen(v);
               if (!v) {
-                resetOAuthFlow();
+                oauth.reset();
               }
             }}
             editingId={editingEndpointId}
@@ -953,17 +839,17 @@ export default function UpstreamPage() {
             onSave={handleSaveEndpoint}
             editingOAuth={editingEndpointAuthType !== null && editingEndpointAuthType !== "api_key"}
             authSelection={authSelectionForDialog(
-              oauthMode,
-              oauthForm.provider,
-              reauthTarget?.authType ?? null,
+              oauth.mode,
+              oauth.form.provider,
+              oauth.reauthTarget?.authType ?? null,
             )}
             onSelectAuth={handleSelectAuth}
-            oauthMode={oauthMode}
-            oauthForm={oauthForm}
-            setOAuthForm={setOauthForm}
-            oauthAuthorizeURL={oauthAuthorizeURL}
-            oauthBusy={oauthBusy}
-            onStartOAuth={() => void startOAuthAuthorize(oauthForm.provider)}
+            oauthMode={oauth.mode}
+            oauthForm={oauth.form}
+            setOAuthForm={oauth.setForm}
+            oauthAuthorizeURL={oauth.authorizeURL}
+            oauthBusy={oauth.busy}
+            onStartOAuth={() => void oauth.start(oauth.form.provider)}
             onSubmitOAuth={() => void handleSubmitOAuth()}
           />
 
@@ -987,15 +873,15 @@ export default function UpstreamPage() {
 
           {/* 定价弹窗：与「编辑模型配置」平级的独立入口；key 重挂载重置导入提示 */}
           <PricingDialog
-            key={`pricing-${pricingDialogOpen}-${pricingTarget?.id ?? 0}`}
-            open={pricingDialogOpen}
-            onOpenChange={setPricingDialogOpen}
-            alias={pricingTarget?.alias ?? ""}
-            upstreamModel={pricingTarget?.upstreamModel ?? ""}
-            value={pricingForm}
-            onChange={setPricingForm}
-            saving={savingPricing}
-            onSave={handleSavePricing}
+            key={`pricing-${pricing.open}-${pricing.target?.id ?? 0}`}
+            open={pricing.open}
+            onOpenChange={pricing.setOpen}
+            alias={pricing.target?.alias ?? ""}
+            upstreamModel={pricing.target?.upstreamModel ?? ""}
+            value={pricing.form}
+            onChange={pricing.setForm}
+            saving={pricing.saving}
+            onSave={pricing.save}
           />
         </div>
       </TooltipProvider>
