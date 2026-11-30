@@ -29,7 +29,7 @@
 - `src/components/ui/`：shadcn 生成的基础组件，遵循其约定，禁止手改命名/导出方式。
 - `src/components/chat/`、`src/components/session-detail/`、`src/components/share/`：业务组件按页面切分。
 - `src/components/permission-guard.tsx`：基于 `auth-context` 的角色守卫。
-- `src/lib/api-client.ts`：统一 fetch 封装，自动带 `Authorization: Bearer <access_token>` 并处理 401 → `/api/v1/token` 刷新。
+- `src/lib/api-client.ts`：对外唯一入口 `api`，由 `src/lib/api/*.ts` 各资源模块合并而成；请求、鉴权刷新、错误契约与流式鉴权包装 `fetchWithAuth` 在 `src/lib/api/core.ts`。统一 fetch 封装，自动带 `Authorization: Bearer <access_token>` 与 `Accept-Language`（取当前界面语言），未授权时调 `/api/web/v1/token/refresh` 刷新一次后重试。
 - `src/lib/auth-context.tsx`：登录态、`isAdmin/isUser` 判断、`access_token` / `refresh_token` 存储。
 - `src/lib/types.ts`：与后端 huma DTO 对应的 TS 类型；后端 DTO 改动时必须同步。
 - `src/hooks/use-mobile.ts`：响应式断点 hook。
@@ -38,7 +38,7 @@
 ## 开发契约
 
 - 路由别名：使用 `@/components`、`@/lib`、`@/hooks`、`@/components/ui`（见 `components.json`），不要写相对路径回溯。
-- 调用后端：所有 HTTP 调用统一走 `src/lib/api-client.ts` 暴露的 `api.*` 方法，**禁止**业务组件里直接 `fetch`；新增接口时同步在 `types.ts` 增补 `XxxReq` / `XxxRsp`，命名与后端 huma DTO 一致。
+- 调用后端：所有 HTTP 调用统一走 `src/lib/api-client.ts` 暴露的 `api.*` 方法，**禁止**业务组件里直接 `fetch`；新接口写进对应的 `src/lib/api/<资源>.ts`（方法名全局唯一，合并时同名会被后者覆盖）；新增接口时同步在 `types.ts` 增补 `XxxReq` / `XxxRsp`，命名与后端 huma DTO 一致。
 - 后端开发地址：`API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL`。本地联调先 `go run ./cmd/server server start --host localhost --port 8080`，再设置 `NEXT_PUBLIC_API_BASE_URL=http://localhost:8080` 后 `npm run dev`。
 - 鉴权：登录态由 `AuthProvider` 维护；需要管理员能力的页面用 `<PermissionGuard role="admin">` 包裹，不要自行重复判断 token。
 - UI 组件：优先复用 `src/components/ui/` 里的 shadcn 组件；新增基础组件用 `npx shadcn add <name>` 生成，不要手写散件。

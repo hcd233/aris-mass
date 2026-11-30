@@ -58,6 +58,8 @@ const eslintConfig = defineConfig([
       "mobile/min-touch-target": "error",
     },
   },
+  // 失效的 eslint-disable（规则已不再触发）直接报错：避免豁免注释在代码重构后残留、悄悄放过新问题
+  { linterOptions: { reportUnusedDisableDirectives: "error" } },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

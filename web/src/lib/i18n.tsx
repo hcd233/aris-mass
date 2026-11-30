@@ -20,7 +20,8 @@ export type Locale = "en" | "zh" | "ja";
 
 const translations: Record<Locale, Record<string, string>> = { en, zh, ja };
 
-function detectBrowserLocale(): Locale {
+/** 当前界面语言：本地偏好优先，其次浏览器语言；SSR 下恒为 en。界面文案与请求头 Accept-Language 共用此判定 */
+export function detectBrowserLocale(): Locale {
   if (typeof window === "undefined") return "en";
   const stored = localStorage.getItem("locale");
   if (stored === "en" || stored === "zh" || stored === "ja") return stored;
