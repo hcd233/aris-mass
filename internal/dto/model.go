@@ -15,16 +15,17 @@ type CreateModelReq struct {
 
 // CreateModelReqBody 创建 Model 请求体
 type CreateModelReqBody struct {
-	Alias           string               `json:"alias" required:"true" minLength:"1" doc:"模型别名（对外暴露）"`
-	ModelID         *string              `json:"modelId,omitempty" doc:"业务模型ID；缺省时默认等于 alias"`
-	UpstreamModel   string               `json:"upstreamModel" required:"true" minLength:"1" doc:"上游实际模型名"`
-	EndpointID      uint                 `json:"endpointID" required:"true" minimum:"1" doc:"关联 Endpoint ID"`
-	ContextLength   int                  `json:"contextLength,omitempty" minimum:"0" default:"128000" doc:"上下文窗口长度（tokens）"`
-	MaxOutputTokens int                  `json:"maxOutputTokens,omitempty" minimum:"0" default:"64000" doc:"最大输出长度（tokens）"`
-	Capabilities    []enum.InputModality `json:"capabilities,omitempty" doc:"模型能力（输入模态集合；合法值 text/image/pdf/video/audio；必须包含 text；缺省为 [text]）"`
-	Pricing         *PricingDTO          `json:"pricing,omitempty" doc:"定价（缺省=未计价）"`
-	Priority        int                  `json:"priority,omitempty" minimum:"-100" maximum:"100" doc:"调度优先级（数字小=优先级高，缺省 0）"`
-	Weight          int                  `json:"weight,omitempty" minimum:"0" maximum:"1000" doc:"同优先级加权随机权重（缺省 1，0 归 1，负数拒绝）"`
+	Alias            string                 `json:"alias" required:"true" minLength:"1" doc:"模型别名（对外暴露）"`
+	ModelID          *string                `json:"modelId,omitempty" doc:"业务模型ID；缺省时默认等于 alias"`
+	UpstreamModel    string                 `json:"upstreamModel" required:"true" minLength:"1" doc:"上游实际模型名"`
+	EndpointID       uint                   `json:"endpointID" required:"true" minimum:"1" doc:"关联 Endpoint ID"`
+	ContextLength    int                    `json:"contextLength,omitempty" minimum:"0" default:"128000" doc:"上下文窗口长度（tokens）"`
+	MaxOutputTokens  int                    `json:"maxOutputTokens,omitempty" minimum:"0" default:"64000" doc:"最大输出长度（tokens）"`
+	Capabilities     []enum.InputModality   `json:"capabilities,omitempty" doc:"模型能力（输入模态集合；合法值 text/image/pdf/video/audio；必须包含 text；缺省为 [text]）"`
+	ReasoningEfforts []enum.ReasoningEffort `json:"reasoningEfforts,omitempty" doc:"支持的推理强度档位（合法值 none/minimal/low/medium/high/xhigh/max；缺省为未配置）"`
+	Pricing          *PricingDTO            `json:"pricing,omitempty" doc:"定价（缺省=未计价）"`
+	Priority         int                    `json:"priority,omitempty" minimum:"-100" maximum:"100" doc:"调度优先级（数字小=优先级高，缺省 0）"`
+	Weight           int                    `json:"weight,omitempty" minimum:"0" maximum:"1000" doc:"同优先级加权随机权重（缺省 1，0 归 1，负数拒绝）"`
 }
 
 // UpdateModelReq 更新 Model 请求
@@ -35,18 +36,19 @@ type UpdateModelReq struct {
 
 // UpdateModelReqBody 更新 Model 请求体
 type UpdateModelReqBody struct {
-	Alias           *string               `json:"alias,omitempty" doc:"模型别名"`
-	ModelID         *string               `json:"modelId,omitempty" doc:"业务模型ID(非空)"`
-	SyncHistory     *bool                 `json:"syncHistory,omitempty" doc:"modelId 变化时是否同步更新历史记录（audit/session/message）"`
-	UpstreamModel   *string               `json:"upstreamModel,omitempty" doc:"上游实际模型名"`
-	EndpointID      *uint                 `json:"endpointID,omitempty" minimum:"1" doc:"关联 Endpoint ID"`
-	Enabled         *bool                 `json:"enabled,omitempty" doc:"是否启用"`
-	ContextLength   *int                  `json:"contextLength,omitempty" minimum:"0" doc:"上下文窗口长度（tokens）"`
-	MaxOutputTokens *int                  `json:"maxOutputTokens,omitempty" minimum:"0" doc:"最大输出长度（tokens）"`
-	Capabilities    *[]enum.InputModality `json:"capabilities,omitempty" doc:"模型能力（输入模态集合；合法值 text/image/pdf/video/audio；必须包含 text）"`
-	Pricing         *PricingDTO           `json:"pricing,omitempty" doc:"定价（缺省=不修改；currency 与 rules 均置空=清空为未计价）"`
-	Priority        *int                  `json:"priority,omitempty" minimum:"-100" maximum:"100" doc:"调度优先级（数字小=优先级高）"`
-	Weight          *int                  `json:"weight,omitempty" minimum:"0" maximum:"1000" doc:"同优先级加权随机权重（0 归 1，负数拒绝）"`
+	Alias            *string                 `json:"alias,omitempty" doc:"模型别名"`
+	ModelID          *string                 `json:"modelId,omitempty" doc:"业务模型ID(非空)"`
+	SyncHistory      *bool                   `json:"syncHistory,omitempty" doc:"modelId 变化时是否同步更新历史记录（audit/session/message）"`
+	UpstreamModel    *string                 `json:"upstreamModel,omitempty" doc:"上游实际模型名"`
+	EndpointID       *uint                   `json:"endpointID,omitempty" minimum:"1" doc:"关联 Endpoint ID"`
+	Enabled          *bool                   `json:"enabled,omitempty" doc:"是否启用"`
+	ContextLength    *int                    `json:"contextLength,omitempty" minimum:"0" doc:"上下文窗口长度（tokens）"`
+	MaxOutputTokens  *int                    `json:"maxOutputTokens,omitempty" minimum:"0" doc:"最大输出长度（tokens）"`
+	Capabilities     *[]enum.InputModality   `json:"capabilities,omitempty" doc:"模型能力（输入模态集合；合法值 text/image/pdf/video/audio；必须包含 text）"`
+	ReasoningEfforts *[]enum.ReasoningEffort `json:"reasoningEfforts,omitempty" doc:"支持的推理强度档位（合法值 none/minimal/low/medium/high/xhigh/max；空数组=清空为未配置）"`
+	Pricing          *PricingDTO             `json:"pricing,omitempty" doc:"定价（缺省=不修改；currency 与 rules 均置空=清空为未计价）"`
+	Priority         *int                    `json:"priority,omitempty" minimum:"-100" maximum:"100" doc:"调度优先级（数字小=优先级高）"`
+	Weight           *int                    `json:"weight,omitempty" minimum:"0" maximum:"1000" doc:"同优先级加权随机权重（0 归 1，负数拒绝）"`
 }
 
 // ModelUpdateRsp 更新 Model 响应
@@ -114,22 +116,23 @@ type ModelListEndpointItem struct {
 //	@author centonhuang
 //	@update 2026-08-28 10:00:00
 type ModelListItem struct {
-	ID              uint                   `json:"id" doc:"Model ID"`
-	User            *UpstreamUserItem      `json:"user,omitempty" doc:"归属用户信息（用户缺失或已删除时缺省）"`
-	Endpoint        *ModelListEndpointItem `json:"endpoint,omitempty" doc:"所属端点（端点缺失时缺省）"`
-	Alias           string                 `json:"alias" doc:"模型别名"`
-	ModelID         string                 `json:"modelId" doc:"业务模型ID"`
-	UpstreamModel   string                 `json:"upstreamModel" doc:"上游实际模型名（demo 权限下已脱敏）"`
-	Enabled         bool                   `json:"enabled" doc:"是否启用"`
-	Priority        int                    `json:"priority" doc:"调度优先级（数字小=优先级高）"`
-	Weight          int                    `json:"weight" doc:"同优先级加权随机权重"`
-	ContextLength   int                    `json:"contextLength" doc:"上下文窗口长度（tokens）"`
-	MaxOutputTokens int                    `json:"maxOutputTokens" doc:"最大输出长度（tokens）"`
-	Capabilities    []enum.InputModality   `json:"capabilities" doc:"模型能力（输入模态集合）"`
-	Pricing         *PricingDTO            `json:"pricing,omitempty" doc:"定价（未计价缺省）"`
-	ConfigMissing   []enum.ConfigMissing   `json:"configMissing,omitempty" enum:"pricing,spec" doc:"配置缺失项: pricing(未计价)/spec(未填规格)"`
-	CreatedAt       time.Time              `json:"createdAt" doc:"创建时间"`
-	UpdatedAt       time.Time              `json:"updatedAt" doc:"更新时间"`
+	ID               uint                   `json:"id" doc:"Model ID"`
+	User             *UpstreamUserItem      `json:"user,omitempty" doc:"归属用户信息（用户缺失或已删除时缺省）"`
+	Endpoint         *ModelListEndpointItem `json:"endpoint,omitempty" doc:"所属端点（端点缺失时缺省）"`
+	Alias            string                 `json:"alias" doc:"模型别名"`
+	ModelID          string                 `json:"modelId" doc:"业务模型ID"`
+	UpstreamModel    string                 `json:"upstreamModel" doc:"上游实际模型名（demo 权限下已脱敏）"`
+	Enabled          bool                   `json:"enabled" doc:"是否启用"`
+	Priority         int                    `json:"priority" doc:"调度优先级（数字小=优先级高）"`
+	Weight           int                    `json:"weight" doc:"同优先级加权随机权重"`
+	ContextLength    int                    `json:"contextLength" doc:"上下文窗口长度（tokens）"`
+	MaxOutputTokens  int                    `json:"maxOutputTokens" doc:"最大输出长度（tokens）"`
+	Capabilities     []enum.InputModality   `json:"capabilities" doc:"模型能力（输入模态集合）"`
+	ReasoningEfforts []enum.ReasoningEffort `json:"reasoningEfforts" doc:"支持的推理强度档位（枚举序；空=未配置）"`
+	Pricing          *PricingDTO            `json:"pricing,omitempty" doc:"定价（未计价缺省）"`
+	ConfigMissing    []enum.ConfigMissing   `json:"configMissing,omitempty" enum:"pricing,spec" doc:"配置缺失项: pricing(未计价)/spec(未填规格)"`
+	CreatedAt        time.Time              `json:"createdAt" doc:"创建时间"`
+	UpdatedAt        time.Time              `json:"updatedAt" doc:"更新时间"`
 }
 
 // ModelSpecPrefillReq 模型规格导入请求（表单自动填充用）
@@ -141,9 +144,10 @@ type ModelSpecPrefillReq struct {
 // 仅用于填充表单，永不自动改价；pricing 为完整定价（按上下文区间分档的规则数组），币种恒 USD。
 type ModelSpecPrefillRsp struct {
 	CommonRsp
-	Found           bool                 `json:"found" doc:"是否命中 models.dev"`
-	ContextLength   int64                `json:"contextLength,omitempty" minimum:"0" doc:"上下文窗口长度（tokens）"`
-	MaxOutputTokens int64                `json:"maxOutputTokens,omitempty" minimum:"0" doc:"最大输出长度（tokens）"`
-	Capabilities    []enum.InputModality `json:"capabilities,omitempty" doc:"输入模态集合（枚举序）"`
-	Pricing         *PricingDTO          `json:"pricing,omitempty" doc:"导入的定价（含上下文区间规则）"`
+	Found            bool                   `json:"found" doc:"是否命中 models.dev"`
+	ContextLength    int64                  `json:"contextLength,omitempty" minimum:"0" doc:"上下文窗口长度（tokens）"`
+	MaxOutputTokens  int64                  `json:"maxOutputTokens,omitempty" minimum:"0" doc:"最大输出长度（tokens）"`
+	Capabilities     []enum.InputModality   `json:"capabilities,omitempty" doc:"输入模态集合（枚举序）"`
+	ReasoningEfforts []enum.ReasoningEffort `json:"reasoningEfforts,omitempty" doc:"推理强度档位（枚举序）"`
+	Pricing          *PricingDTO            `json:"pricing,omitempty" doc:"导入的定价（含上下文区间规则）"`
 }

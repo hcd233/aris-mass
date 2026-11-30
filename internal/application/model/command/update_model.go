@@ -6,6 +6,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/hcd233/aris-mass/internal/application/model/port"
+	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/aggregate"
@@ -79,11 +80,8 @@ func (h *updateModelHandler) Handle(ctx context.Context, cmd port.UpdateModelCom
 	if uerr := m.Update(aliasPtr, cmd.UpstreamModel, cmd.EndpointID, cmd.Enabled, cmd.ContextLength, cmd.MaxOutputTokens, cmd.Capabilities, cmd.ModelID); uerr != nil {
 		return llmproxy.ModelIDSyncCounts{}, uerr
 	}
-	if cmd.PricingSet {
-		m.UpdatePricing(cmd.Pricing)
-	}
-	if serr := applyScheduling(m, cmd); serr != nil {
-		return llmproxy.ModelIDSyncCounts{}, serr
+	if perr := applyOptionalFields(m, cmd); perr != nil {
+		return llmproxy.ModelIDSyncCounts{}, perr
 	}
 
 	// 改名路径（syncHistory 且 modelId 实际变化）：模型更新与历史替换必须走
@@ -129,6 +127,25 @@ func applyScheduling(m *aggregate.Model, cmd port.UpdateModelCommand) error {
 		weight = *cmd.Weight
 	}
 	return m.SetScheduling(priority, weight)
+}
+
+// applyOptionalFields 应用定价、调度参数与推理强度档位（各自按「是否下发」决定是否修改）
+func applyOptionalFields(m *aggregate.Model, cmd port.UpdateModelCommand) error {
+	if cmd.PricingSet {
+		m.UpdatePricing(cmd.Pricing)
+	}
+	if err := applyScheduling(m, cmd); err != nil {
+		return err
+	}
+	return applyReasoningEfforts(m, cmd.ReasoningEfforts)
+}
+
+// applyReasoningEfforts 应用推理强度档位更新（nil=不修改；空数组=清空）
+func applyReasoningEfforts(m *aggregate.Model, efforts *[]enum.ReasoningEffort) error {
+	if efforts == nil {
+		return nil
+	}
+	return m.SetReasoningEfforts(*efforts)
 }
 
 // guardPublicEndpointModel 公开端点下的模型只允许 admin 维护（降级保护）。

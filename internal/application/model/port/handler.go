@@ -16,17 +16,18 @@ import (
 type CreateModelCommand struct {
 	ScopeUserID *uint
 	// IsAdmin 降级保护：非 admin 不得向公开端点下写入模型。
-	IsAdmin         bool
-	Alias           string
-	ModelID         *string
-	UpstreamModel   string
-	EndpointID      uint
-	ContextLength   int
-	MaxOutputTokens int
-	Capabilities    []enum.InputModality
-	Pricing         vo.Pricing
-	Priority        int // 调度优先级（数字小=优先级高）
-	Weight          int // 同优先级加权随机权重（0=默认 1，负数拒绝）
+	IsAdmin          bool
+	Alias            string
+	ModelID          *string
+	UpstreamModel    string
+	EndpointID       uint
+	ContextLength    int
+	MaxOutputTokens  int
+	Capabilities     []enum.InputModality
+	ReasoningEfforts []enum.ReasoningEffort // 推理强度档位（空=未配置）
+	Pricing          vo.Pricing
+	Priority         int // 调度优先级（数字小=优先级高）
+	Weight           int // 同优先级加权随机权重（0=默认 1，负数拒绝）
 }
 
 // CreateModelResult 创建命令结果
@@ -45,21 +46,22 @@ type CreateModelHandler interface {
 type UpdateModelCommand struct {
 	ScopeUserID *uint
 	// IsAdmin 降级保护：非 admin 不得修改公开端点下的模型。
-	IsAdmin         bool
-	ID              uint
-	Alias           *string
-	UpstreamModel   *string
-	EndpointID      *uint
-	Enabled         *bool
-	ContextLength   *int
-	MaxOutputTokens *int
-	Capabilities    *[]enum.InputModality
-	ModelID         *string
-	SyncHistory     *bool      // 为 true 且 ModelID 实际变化时，同步替换归属 user 的历史数据
-	Pricing         vo.Pricing // 定价（PricingSet 为 true 时生效）
-	PricingSet      bool       // true=本次更新定价
-	Priority        *int       // 调度优先级（nil=不修改）
-	Weight          *int       // 同优先级加权随机权重（nil=不修改；0=归 1；负数拒绝）
+	IsAdmin          bool
+	ID               uint
+	Alias            *string
+	UpstreamModel    *string
+	EndpointID       *uint
+	Enabled          *bool
+	ContextLength    *int
+	MaxOutputTokens  *int
+	Capabilities     *[]enum.InputModality
+	ReasoningEfforts *[]enum.ReasoningEffort // 推理强度档位（nil=不修改；空数组=清空）
+	ModelID          *string
+	SyncHistory      *bool      // 为 true 且 ModelID 实际变化时，同步替换归属 user 的历史数据
+	Pricing          vo.Pricing // 定价（PricingSet 为 true 时生效）
+	PricingSet       bool       // true=本次更新定价
+	Priority         *int       // 调度优先级（nil=不修改）
+	Weight           *int       // 同优先级加权随机权重（nil=不修改；0=归 1；负数拒绝）
 }
 
 // UpdateModelHandler 更新命令处理器
@@ -91,12 +93,13 @@ type PrefillSpecQuery struct {
 // Rules 为按上下文区间分档的定价规则数组（升序，区间平铺 [0, ContextLength)；
 // 单档或无上下文数据时为一条无条件默认规则）。
 type PrefillSpecResult struct {
-	Found           bool
-	ContextLength   int64
-	MaxOutputTokens int64
-	InputModalities []enum.InputModality
-	Currency        enum.Currency
-	Rules           []dto.PricingRuleDTO
+	Found            bool
+	ContextLength    int64
+	MaxOutputTokens  int64
+	InputModalities  []enum.InputModality
+	ReasoningEfforts []enum.ReasoningEffort
+	Currency         enum.Currency
+	Rules            []dto.PricingRuleDTO
 }
 
 // PrefillSpecHandler 模型规格导入处理器

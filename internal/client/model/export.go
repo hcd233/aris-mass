@@ -91,12 +91,13 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 
 	selected := lo.FilterMap(models, func(m api.ClientModel, _ int) (TargetModel, bool) {
 		return TargetModel{
-			Alias:           m.Alias,
-			UpstreamModel:   m.UpstreamModel,
-			ContextLength:   m.ContextLength,
-			MaxOutputTokens: m.MaxOutputTokens,
-			Capabilities:    m.Capabilities,
-			Cost:            toTargetCost(m.Cost),
+			Alias:            m.Alias,
+			UpstreamModel:    m.UpstreamModel,
+			ContextLength:    m.ContextLength,
+			MaxOutputTokens:  m.MaxOutputTokens,
+			Capabilities:     m.Capabilities,
+			ReasoningEfforts: m.ReasoningEfforts,
+			Cost:             toTargetCost(m.Cost),
 		}, selectedIdx[m.Alias]
 	})
 	// 回显选中模型（huh 表单结束会清屏，保留交互上下文到终端输出）

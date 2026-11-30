@@ -230,6 +230,8 @@
   "models.capability_video": "動画入力",
   "models.capability_audio": "音声入力",
   "models.capabilities_require_text": "テキスト入力のサポートは必須です",
+  "models.reasoning_efforts": "推論強度",
+  "models.reasoning_efforts_hint": "モデルが対応する推論強度。OpenCode / Pi / DSH へエクスポートされます。未選択は未設定扱い",
   "models.create": "モデルを作成",
   "models.edit": "モデルを編集",
   "trigger.title": "トリガーワード",

@@ -37,12 +37,13 @@ import {
   DEFAULT_CONTEXT_LENGTH,
   DEFAULT_MAX_OUTPUT,
   MODEL_CAPABILITIES,
+  REASONING_EFFORTS,
   emptyEndpointForm,
   emptyModelForm,
   emptyPricing,
 } from "./shared";
 import type { EndpointForm, ModelForm } from "./shared";
-import type { ModelCapability, PricingDTO } from "@/lib/types";
+import type { ModelCapability, PricingDTO, ReasoningEffort } from "@/lib/types";
 import type { EndpointAuthType } from "@/lib/types";
 import { EndpointDialog } from "./endpoint-dialog";
 import {
@@ -552,6 +553,7 @@ export default function UpstreamPage() {
       contextLength: number;
       maxOutputTokens: number;
       capabilities?: string[];
+      reasoningEfforts?: ReasoningEffort[];
       pricing?: PricingDTO;
       priority?: number;
       weight?: number;
@@ -572,6 +574,7 @@ export default function UpstreamPage() {
       capabilities: (model.capabilities?.length
         ? [...model.capabilities]
         : ["text"]) as ModelCapability[],
+      reasoningEfforts: [...(model.reasoningEfforts ?? [])],
       priority: model.priority ?? 0,
       weight: model.weight ?? 1,
     });
@@ -594,6 +597,9 @@ export default function UpstreamPage() {
       return;
     }
     const capabilities = MODEL_CAPABILITIES.filter((c) => modelForm.capabilities.includes(c));
+    const reasoningEfforts = REASONING_EFFORTS.filter((e) =>
+      modelForm.reasoningEfforts.includes(e),
+    );
     setSaving(true);
     try {
       if (editingModel) {
@@ -605,6 +611,7 @@ export default function UpstreamPage() {
           contextLength: modelForm.contextLength,
           maxOutputTokens: modelForm.maxOutputTokens,
           capabilities,
+          reasoningEfforts,
           priority: modelForm.priority,
           weight: modelForm.weight,
         });
@@ -624,6 +631,7 @@ export default function UpstreamPage() {
           contextLength: modelForm.contextLength,
           maxOutputTokens: modelForm.maxOutputTokens,
           capabilities,
+          reasoningEfforts,
           priority: modelForm.priority,
           weight: modelForm.weight,
         });
@@ -730,6 +738,7 @@ export default function UpstreamPage() {
       contextLength: m.contextLength || DEFAULT_CONTEXT_LENGTH,
       maxOutputTokens: m.maxOutputTokens || DEFAULT_MAX_OUTPUT,
       capabilities: (m.capabilities?.length ? [...m.capabilities] : ["text"]) as ModelCapability[],
+      reasoningEfforts: [...(m.reasoningEfforts ?? [])],
       priority: m.priority ?? 0,
       weight: m.weight ?? 1,
     });

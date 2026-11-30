@@ -149,6 +149,12 @@ const (
 	ClientModelDefaultMemoryModel = ""
 	// ClientModelKeyEnv Claude Code settings.json 的 env 键
 	ClientModelKeyEnv = "env"
+	// ClientModelKeyReasoningEfforts DSH 模型推理强度映射键（思考级别 → 上游 reasoning_effort 值）
+	ClientModelKeyReasoningEfforts = "reasoningEfforts"
+	// ClientModelThinkingLevelOff Pi / DSH 的「关闭思考」级别；对应上游 reasoning_effort=none
+	ClientModelThinkingLevelOff = "off"
+	// ClientModelYAMLNullTag YAML null 标签（DSH reasoningEfforts 的 off: null）
+	ClientModelYAMLNullTag = "!!null"
 )
 
 // ClaudeCodeEnvKeys Claude Code tier → 环境变量名
@@ -165,6 +171,10 @@ var ClaudeTierOrder = []string{"opus", "sonnet", "haiku"}
 
 // ClientModelPiInputModalities Pi models.json 的 input 仅接受 text/image，其余模态导出时丢弃
 var ClientModelPiInputModalities = []string{enum.InputModalityText, enum.InputModalityImage}
+
+// ClientModelOpenCodeBuiltinVariants OpenCode 对 openai-compatible 推理模型自动生成的变体
+// （low/medium/high，alias 含 deepseek-v4 时再加 max）；不在模型档位内的需显式 disabled
+var ClientModelOpenCodeBuiltinVariants = []string{enum.ReasoningEffortLow, enum.ReasoningEffortMedium, enum.ReasoningEffortHigh, enum.ReasoningEffortMax}
 
 // ClientModelAttachmentModalities 任一命中即开启 OpenCode attachment（附件上传入口）
 var ClientModelAttachmentModalities = []string{enum.InputModalityImage, enum.InputModalityPDF}

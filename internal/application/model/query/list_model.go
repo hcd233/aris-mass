@@ -98,20 +98,21 @@ func toListModelView(m *llmagg.Model, epsByID map[uint]*llmagg.Endpoint, usersBy
 		upstreamModel = commonutil.MaskSecret(upstreamModel)
 	}
 	v := &port.ListModelView{
-		ID:              m.AggregateID(),
-		Alias:           m.Alias().String(),
-		ModelID:         m.ModelID(),
-		UpstreamModel:   upstreamModel,
-		Enabled:         m.Enabled(),
-		Priority:        m.Priority(),
-		Weight:          m.Weight(),
-		ContextLength:   m.ContextLength(),
-		MaxOutputTokens: m.MaxOutputTokens(),
-		Capabilities:    m.Capabilities(),
-		Pricing:         m.Pricing(),
-		ConfigMissing:   m.MissingConfig(),
-		CreatedAt:       m.CreatedAt(),
-		UpdatedAt:       m.UpdatedAt(),
+		ID:               m.AggregateID(),
+		Alias:            m.Alias().String(),
+		ModelID:          m.ModelID(),
+		UpstreamModel:    upstreamModel,
+		Enabled:          m.Enabled(),
+		Priority:         m.Priority(),
+		Weight:           m.Weight(),
+		ContextLength:    m.ContextLength(),
+		MaxOutputTokens:  m.MaxOutputTokens(),
+		Capabilities:     m.Capabilities(),
+		ReasoningEfforts: m.ReasoningEfforts(),
+		Pricing:          m.Pricing(),
+		ConfigMissing:    m.MissingConfig(),
+		CreatedAt:        m.CreatedAt(),
+		UpdatedAt:        m.UpdatedAt(),
 	}
 	if ep := epsByID[m.EndpointID()]; ep != nil {
 		v.Endpoint = &port.ListModelEndpointView{ID: ep.AggregateID(), Name: ep.Name(), Visibility: string(ep.Visibility())}

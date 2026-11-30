@@ -72,6 +72,8 @@ const (
 	ModelsDevAPIURL      = "https://models.dev/api.json"
 	ModelsDevDocCacheKey = "pricing:modelsdev:doc"
 	ModelsDevTierTypeCtx = "context"
+	// ModelsDevReasoningTypeEffort models.dev reasoning_options 中「推理强度档位」类型
+	ModelsDevReasoningTypeEffort = "effort"
 
 	// OpenAPI / Huma configuration
 	OpenAPIVersion       = "3.1.0"
@@ -172,6 +174,7 @@ const (
 	FieldModelContextLength             = "context_length"
 	FieldModelMaxOutputTokens           = "max_output_tokens"
 	FieldModelCapabilities              = "capabilities"
+	FieldModelReasoningEfforts          = "reasoning_efforts"
 	FieldModelPricingRules              = "pricing_rules"
 	FieldCostMicro                      = "cost_micro"
 	FieldPricingCurrency                = "pricing_currency"

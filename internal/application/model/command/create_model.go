@@ -73,6 +73,9 @@ func (h *createModelHandler) Handle(ctx context.Context, cmd port.CreateModelCom
 	if err := m.SetScheduling(cmd.Priority, cmd.Weight); err != nil {
 		return nil, err
 	}
+	if err := m.SetReasoningEfforts(cmd.ReasoningEfforts); err != nil {
+		return nil, err
+	}
 
 	id, err := h.modelRepo.Create(ctx, m, ep.UserID())
 	if err != nil {

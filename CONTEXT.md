@@ -95,6 +95,9 @@ _Avoid_: protocol translation, api bridge
 模型支持的输入模态集合，持久化为 `Model` 表 `capabilities` 列（text 列 + serializer:json，如 `["text","image"]`），成员为已知枚举 `InputModality`（`text` / `image` / `pdf` / `video` / `audio`，枚举序即规范输出序）。集合必须非空且包含 `text`。与 Endpoint 的协议能力（端点支持哪些 LLM 接口协议）是不同概念：前者描述模型能接收的输入模态，后者描述端点能讲什么协议。管理页以五枚 chips 多选配置（`text` 锁定不可取消）、徽标展示；ClientConfigExport 据此生成 OpenCode `modalities.input`（含 `image` 时附 `attachment: true`）与 Pi `input` 数组。存量行默认 `["text"]`。
 _Avoid_: model features, model flags
 
+**ModelReasoningEfforts（模型推理强度档位）**:
+模型可接受的推理强度档位集合，持久化为 `Model` 表 `reasoning_efforts` 列（text 列 + serializer:json，默认 `[]`），成员为已知枚举 `ReasoningEffort`（`none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`，枚举序即由弱到强的规范输出序，保存时去重并按此排序）。空集合表示**未配置**（不等于「不支持推理」）。来源：「从 models.dev 获取规格」一并导入 `reasoning_options` 中 `type=effort` 的 `values`（toggle / budget_tokens 不消费），也可在模型弹窗以七枚 chips 手选；不批量回填存量模型。`aris model export` 仅在已配置时写入：OpenCode 写 `reasoning: true` + 每档一个 `variants.<effort>.reasoningEffort`，并把内置变体（low/medium/high/max）中不支持的标 `disabled`；Pi 写 `reasoning: true` + `thinkingLevelMap`（支持档同名透传、其余 `null` 隐藏，`off` 仅在支持 `none` 时映射为 `none`）；DSH 覆盖 `reasoningEfforts`（`off` 恒在首位，支持 `none` 时为 `none`、否则 `null` 即不传参），未配置时保留手写值；Codex / Claude Code 只有全局推理强度，不写。
+
 **ModelPricing（模型定价）**:
 挂在 Model 上的计费配置：币种（固定 USD，空=未计价）+ 定价规则表。价格单位为「每 1M tokens 的微单位」（1e-6 货币单位，int64 入账，禁浮点）。`currency` 为空 ⇔ 规则为空 ⇔ 未计价（审计 cost 记 NULL）；`currency` 非空且四价全 0 ⇔ 免费模型（审计 cost 记 0）。计价只覆盖 LLM 代理成功调用（失败不计费）。
 _Avoid_: price config, billing config, rate card

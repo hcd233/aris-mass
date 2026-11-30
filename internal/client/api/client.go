@@ -58,12 +58,13 @@ type clientModelsList struct {
 
 // ClientModel 服务端返回的启用模型条目
 type ClientModel struct {
-	Alias           string           `json:"alias"`
-	UpstreamModel   string           `json:"upstreamModel"`
-	ContextLength   int              `json:"contextLength"`
-	MaxOutputTokens int              `json:"maxOutputTokens"`
-	Capabilities    []string         `json:"capabilities"`
-	Cost            *ClientModelCost `json:"cost"`
+	Alias            string           `json:"alias"`
+	UpstreamModel    string           `json:"upstreamModel"`
+	ContextLength    int              `json:"contextLength"`
+	MaxOutputTokens  int              `json:"maxOutputTokens"`
+	Capabilities     []string         `json:"capabilities"`
+	ReasoningEfforts []string         `json:"reasoningEfforts"`
+	Cost             *ClientModelCost `json:"cost"`
 }
 
 // ClientModelCost 服务端下发的基础档单价（USD/1M tokens）；未计价时该字段整体缺省

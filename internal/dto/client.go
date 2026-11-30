@@ -16,12 +16,13 @@ type ClientModelsRsp struct {
 
 // ClientModelItem 客户端模型列表项（ModelItem 裁剪版）
 type ClientModelItem struct {
-	Alias           string               `json:"alias" doc:"模型别名"`
-	UpstreamModel   string               `json:"upstreamModel" doc:"上游实际模型名"`
-	ContextLength   int                  `json:"contextLength" doc:"上下文窗口长度（tokens）"`
-	MaxOutputTokens int                  `json:"maxOutputTokens" doc:"最大输出长度（tokens）"`
-	Capabilities    []enum.InputModality `json:"capabilities" doc:"模型能力（输入模态集合）"`
-	Cost            *ClientModelCost     `json:"cost,omitempty" doc:"基础档单价（USD/1M tokens）；未计价缺省"`
+	Alias            string                 `json:"alias" doc:"模型别名"`
+	UpstreamModel    string                 `json:"upstreamModel" doc:"上游实际模型名"`
+	ContextLength    int                    `json:"contextLength" doc:"上下文窗口长度（tokens）"`
+	MaxOutputTokens  int                    `json:"maxOutputTokens" doc:"最大输出长度（tokens）"`
+	Capabilities     []enum.InputModality   `json:"capabilities" doc:"模型能力（输入模态集合）"`
+	ReasoningEfforts []enum.ReasoningEffort `json:"reasoningEfforts,omitempty" doc:"支持的推理强度档位（枚举序）；未配置缺省"`
+	Cost             *ClientModelCost       `json:"cost,omitempty" doc:"基础档单价（USD/1M tokens）；未计价缺省"`
 }
 
 // ClientModelCost 客户端导出用的模型基础档单价（USD/1M tokens）

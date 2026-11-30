@@ -274,21 +274,22 @@ func toModelView(m *llmagg.Model, usersByID map[uint]*identityaggregate.User, is
 		upstreamModel = commonutil.MaskSecret(upstreamModel)
 	}
 	return &port.UpstreamModelView{
-		ID:              m.AggregateID(),
-		User:            toUserView(usersByID[m.UserID()]),
-		Alias:           m.Alias().String(),
-		ModelID:         m.ModelID(),
-		UpstreamModel:   upstreamModel,
-		Enabled:         m.Enabled(),
-		Priority:        m.Priority(),
-		Weight:          m.Weight(),
-		ContextLength:   m.ContextLength(),
-		MaxOutputTokens: m.MaxOutputTokens(),
-		Capabilities:    m.Capabilities(),
-		Pricing:         m.Pricing(),
-		ConfigMissing:   m.MissingConfig(),
-		CreatedAt:       m.CreatedAt(),
-		UpdatedAt:       m.UpdatedAt(),
+		ID:               m.AggregateID(),
+		User:             toUserView(usersByID[m.UserID()]),
+		Alias:            m.Alias().String(),
+		ModelID:          m.ModelID(),
+		UpstreamModel:    upstreamModel,
+		Enabled:          m.Enabled(),
+		Priority:         m.Priority(),
+		Weight:           m.Weight(),
+		ContextLength:    m.ContextLength(),
+		MaxOutputTokens:  m.MaxOutputTokens(),
+		Capabilities:     m.Capabilities(),
+		ReasoningEfforts: m.ReasoningEfforts(),
+		Pricing:          m.Pricing(),
+		ConfigMissing:    m.MissingConfig(),
+		CreatedAt:        m.CreatedAt(),
+		UpdatedAt:        m.UpdatedAt(),
 	}
 }
 

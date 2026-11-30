@@ -36,22 +36,23 @@ type ListModelEndpointView struct {
 //	@author centonhuang
 //	@update 2026-08-28 10:00:00
 type ListModelView struct {
-	ID              uint
-	User            *ListModelUserView     // 归属用户；用户缺失或已删除时为 nil
-	Endpoint        *ListModelEndpointView // 所属端点；端点缺失时为 nil
-	Alias           string
-	ModelID         string
-	UpstreamModel   string // demo 权限下已脱敏
-	Enabled         bool
-	Priority        int
-	Weight          int
-	ContextLength   int
-	MaxOutputTokens int
-	Capabilities    []enum.InputModality
-	Pricing         vo.Pricing
-	ConfigMissing   []enum.ConfigMissing // 配置缺失项：pricing（未计价）/spec（未填规格）
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	ID               uint
+	User             *ListModelUserView     // 归属用户；用户缺失或已删除时为 nil
+	Endpoint         *ListModelEndpointView // 所属端点；端点缺失时为 nil
+	Alias            string
+	ModelID          string
+	UpstreamModel    string // demo 权限下已脱敏
+	Enabled          bool
+	Priority         int
+	Weight           int
+	ContextLength    int
+	MaxOutputTokens  int
+	Capabilities     []enum.InputModality
+	ReasoningEfforts []enum.ReasoningEffort
+	Pricing          vo.Pricing
+	ConfigMissing    []enum.ConfigMissing // 配置缺失项：pricing（未计价）/spec（未填规格）
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // ListModelQuery 平铺模型列表查询命令

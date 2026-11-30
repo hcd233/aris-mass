@@ -86,25 +86,29 @@ func toModelAggregate(m *dbmodel.Model) (*aggregate.Model, error) {
 	if serr := model.SetScheduling(m.Priority, m.Weight); serr != nil {
 		return nil, serr
 	}
+	if rerr := model.SetReasoningEfforts(m.ReasoningEfforts); rerr != nil {
+		return nil, rerr
+	}
 	model.SetTimestamps(m.CreatedAt, m.UpdatedAt)
 	return model, nil
 }
 
 func toModelDBModel(m *aggregate.Model) *dbmodel.Model {
 	return &dbmodel.Model{
-		ID:              m.AggregateID(),
-		Alias:           m.Alias().String(),
-		ModelID:         m.ModelID(),
-		UpstreamModel:   m.UpstreamModel(),
-		EndpointID:      m.EndpointID(),
-		Enabled:         m.Enabled(),
-		ContextLength:   m.ContextLength(),
-		MaxOutputTokens: m.MaxOutputTokens(),
-		Capabilities:    m.Capabilities(),
-		Priority:        m.Priority(),
-		Weight:          m.Weight(),
-		PricingRules:    pricingToDB(m.Pricing()),
-		PricingCurrency: string(m.Pricing().Currency()),
+		ID:               m.AggregateID(),
+		Alias:            m.Alias().String(),
+		ModelID:          m.ModelID(),
+		UpstreamModel:    m.UpstreamModel(),
+		EndpointID:       m.EndpointID(),
+		Enabled:          m.Enabled(),
+		ContextLength:    m.ContextLength(),
+		MaxOutputTokens:  m.MaxOutputTokens(),
+		Capabilities:     m.Capabilities(),
+		ReasoningEfforts: m.ReasoningEfforts(),
+		Priority:         m.Priority(),
+		Weight:           m.Weight(),
+		PricingRules:     pricingToDB(m.Pricing()),
+		PricingCurrency:  string(m.Pricing().Currency()),
 	}
 }
 
@@ -197,24 +201,26 @@ func (r *modelRepository) Update(ctx context.Context, m *aggregate.Model) error 
 //
 // user_id 一并写入：model 归属始终跟随其 endpoint（命令层已校验 owner 一致），
 // 换绑 endpoint 后同步归属，避免出现"endpoint 在 A 名下、model 记在 B 名下"的悬挂状态。
-// GORM 的 Updates(map) 不经过 field serializer，capabilities 需手动序列化为 JSON 字符串。
+// GORM 的 Updates(map) 不经过 field serializer，capabilities / reasoning_efforts 需手动序列化为 JSON 字符串。
 func updateModelTx(tx *gorm.DB, m *aggregate.Model, expectedModelID string) (int64, error) {
 	capJSON, _ := sonic.Marshal(m.Capabilities())             //nolint:errcheck // []string 序列化不会失败，且值已经聚合校验
+	effortJSON, _ := sonic.Marshal(m.ReasoningEfforts())      //nolint:errcheck // []string 序列化不会失败，且值已经聚合校验
 	pricingJSON, _ := sonic.Marshal(pricingToDB(m.Pricing())) //nolint:errcheck // 结构体序列化不会失败，值已经聚合校验
 	updates := map[string]any{
-		constant.FieldUserID:               m.UserID(),
-		constant.FieldModelAlias:           m.Alias().String(),
-		constant.FieldModelID:              m.ModelID(),
-		constant.FieldModelUpstreamModel:   m.UpstreamModel(),
-		constant.FieldModelEndpointID:      m.EndpointID(),
-		constant.FieldModelEnabled:         m.Enabled(),
-		constant.FieldModelPriority:        m.Priority(),
-		constant.FieldModelWeight:          m.Weight(),
-		constant.FieldModelContextLength:   m.ContextLength(),
-		constant.FieldModelMaxOutputTokens: m.MaxOutputTokens(),
-		constant.FieldModelCapabilities:    string(capJSON),
-		constant.FieldModelPricingRules:    string(pricingJSON),
-		constant.FieldPricingCurrency:      string(m.Pricing().Currency()),
+		constant.FieldUserID:                m.UserID(),
+		constant.FieldModelAlias:            m.Alias().String(),
+		constant.FieldModelID:               m.ModelID(),
+		constant.FieldModelUpstreamModel:    m.UpstreamModel(),
+		constant.FieldModelEndpointID:       m.EndpointID(),
+		constant.FieldModelEnabled:          m.Enabled(),
+		constant.FieldModelPriority:         m.Priority(),
+		constant.FieldModelWeight:           m.Weight(),
+		constant.FieldModelContextLength:    m.ContextLength(),
+		constant.FieldModelMaxOutputTokens:  m.MaxOutputTokens(),
+		constant.FieldModelCapabilities:     string(capJSON),
+		constant.FieldModelReasoningEfforts: string(effortJSON),
+		constant.FieldModelPricingRules:     string(pricingJSON),
+		constant.FieldPricingCurrency:       string(m.Pricing().Currency()),
 	}
 	query := tx.Model(&dbmodel.Model{}).Where(constant.WhereIDEquals, m.AggregateID())
 	if expectedModelID != "" {

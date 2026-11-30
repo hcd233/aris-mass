@@ -228,6 +228,8 @@
   "models.capability_video": "Video input",
   "models.capability_audio": "Audio input",
   "models.capabilities_require_text": "Text input support is required",
+  "models.reasoning_efforts": "Reasoning effort",
+  "models.reasoning_efforts_hint": "Effort levels the model accepts, exported to OpenCode / Pi / DSH; leave empty if unknown",
   "models.enabled": "Enabled",
   "models.disabled": "Disabled",
   "models.create": "Create Model",

@@ -66,21 +66,22 @@ type UpstreamOAuthView struct {
 
 // UpstreamModelView Model 只读投影（组内行）
 type UpstreamModelView struct {
-	ID              uint
-	User            *UpstreamUserView // 归属用户；用户缺失/软删时为 nil
-	Alias           string
-	ModelID         string
-	UpstreamModel   string
-	Enabled         bool
-	Priority        int
-	Weight          int
-	ContextLength   int
-	MaxOutputTokens int
-	Capabilities    []enum.InputModality
-	Pricing         vo.Pricing
-	ConfigMissing   []enum.ConfigMissing // 配置缺失项：pricing（未计价）/spec（未填规格）
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	ID               uint
+	User             *UpstreamUserView // 归属用户；用户缺失/软删时为 nil
+	Alias            string
+	ModelID          string
+	UpstreamModel    string
+	Enabled          bool
+	Priority         int
+	Weight           int
+	ContextLength    int
+	MaxOutputTokens  int
+	Capabilities     []enum.InputModality
+	ReasoningEfforts []enum.ReasoningEffort
+	Pricing          vo.Pricing
+	ConfigMissing    []enum.ConfigMissing // 配置缺失项：pricing（未计价）/spec（未填规格）
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // UpstreamGroupView 单个 endpoint 及其名下全部模型的分组视图

@@ -19,20 +19,21 @@ import (
 type Model struct {
 	commonagg.Base
 
-	alias           vo.EndpointAlias
-	userID          uint // 归属用户 ID（多租户隔离；由 repository 从 DB 恢复）
-	modelID         string
-	upstreamModel   string
-	endpointID      uint
-	enabled         bool
-	contextLength   int
-	maxOutputTokens int
-	capabilities    []enum.InputModality
-	pricing         vo.Pricing
-	priority        int // 调度优先级（数字小=优先级高）
-	weight          int // 同优先级加权随机权重（>=1）
-	createdAt       time.Time
-	updatedAt       time.Time
+	alias            vo.EndpointAlias
+	userID           uint // 归属用户 ID（多租户隔离；由 repository 从 DB 恢复）
+	modelID          string
+	upstreamModel    string
+	endpointID       uint
+	enabled          bool
+	contextLength    int
+	maxOutputTokens  int
+	capabilities     []enum.InputModality
+	reasoningEfforts []enum.ReasoningEffort // 支持的推理强度档位（枚举序；空=未配置）
+	pricing          vo.Pricing
+	priority         int // 调度优先级（数字小=优先级高）
+	weight           int // 同优先级加权随机权重（>=1）
+	createdAt        time.Time
+	updatedAt        time.Time
 }
 
 // CreateModel 构造 Model 聚合根
@@ -93,6 +94,25 @@ func (m *Model) ContextLength() int      { return m.contextLength }
 func (m *Model) MaxOutputTokens() int    { return m.maxOutputTokens }
 func (m *Model) Capabilities() []enum.InputModality {
 	return m.capabilities
+}
+
+// ReasoningEfforts 支持的推理强度档位（枚举序；未配置为空切片）
+func (m *Model) ReasoningEfforts() []enum.ReasoningEffort {
+	if m.reasoningEfforts == nil {
+		return []enum.ReasoningEffort{}
+	}
+	return m.reasoningEfforts
+}
+
+// SetReasoningEfforts 设置推理强度档位：成员必须是已知档位，去重后按枚举序（由弱到强）保存；空集合=未配置
+func (m *Model) SetReasoningEfforts(efforts []enum.ReasoningEffort) error {
+	if !lo.Every(enum.ReasoningEfforts, efforts) {
+		return ierr.New(ierr.ErrValidation, "model reasoning efforts contain invalid value")
+	}
+	m.reasoningEfforts = lo.Filter(enum.ReasoningEfforts, func(e enum.ReasoningEffort, _ int) bool {
+		return slices.Contains(efforts, e)
+	})
+	return nil
 }
 
 // Pricing 模型定价（币种 + 规则表；未计价时 IsPriced 为 false）

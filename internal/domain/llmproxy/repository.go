@@ -134,12 +134,13 @@ type ModelAliasProjection struct {
 
 // ModelDetailProjection 启用模型的完整只读投影
 type ModelDetailProjection struct {
-	Alias           string
-	UpstreamModel   string
-	ContextLength   int
-	MaxOutputTokens int
-	Capabilities    []string
-	Pricing         vo.Pricing
+	Alias            string
+	UpstreamModel    string
+	ContextLength    int
+	MaxOutputTokens  int
+	Capabilities     []string
+	ReasoningEfforts []string
+	Pricing          vo.Pricing
 }
 
 // EndpointReadRepository CQRS 读模型仓储接口

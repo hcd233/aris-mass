@@ -227,9 +227,33 @@ func mergeDSHModels(existing any, models []TargetModel) []any {
 		spec[constant.ClientModelKeyContextWindow] = contextLen
 		spec[constant.ClientModelKeyMaxTokens] = maxTokens
 		spec[constant.ClientModelKeyInput] = dshInputModalities(m.Capabilities)
+		// 服务端配置了档位才覆盖；未配置时保留手写的 reasoningEfforts
+		if len(m.ReasoningEfforts) > 0 {
+			spec[constant.ClientModelKeyReasoningEfforts] = dshReasoningEfforts(m.ReasoningEfforts)
+		}
 		merged = append(merged, spec)
 	}
 	return merged
+}
+
+// dshReasoningEfforts 推理强度档位 → DSH reasoningEfforts 映射（有序 YAML 节点，保持由弱到强的展示顺序）：
+// off 恒在首位，模型支持 none 时值为 none，否则为 null（不传推理参数）；其余档位同名透传。
+func dshReasoningEfforts(efforts []string) *yaml.Node {
+	node := &yaml.Node{Kind: yaml.MappingNode}
+	off := &yaml.Node{Kind: yaml.ScalarNode, Tag: constant.ClientModelYAMLNullTag, Value: constant.NullJSONLiteral}
+	if slices.Contains(efforts, enum.ReasoningEffortNone) {
+		off = &yaml.Node{Kind: yaml.ScalarNode, Value: enum.ReasoningEffortNone}
+	}
+	node.Content = append(node.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: constant.ClientModelThinkingLevelOff}, off)
+	for _, e := range efforts {
+		if e == enum.ReasoningEffortNone {
+			continue
+		}
+		node.Content = append(node.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Value: e},
+			&yaml.Node{Kind: yaml.ScalarNode, Value: e})
+	}
+	return node
 }
 
 // dshModelDisplayName 由 alias 派生对外展示名：按 `-` 分词逐词首字母大写，
