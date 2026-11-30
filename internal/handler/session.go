@@ -100,36 +100,75 @@ func NewSessionHandler(deps SessionDependencies) SessionHandler {
 	}
 }
 
-// resolveDemoAccess 解析 demo 白名单视角；非 demo 用户零开销返回 (false, nil, nil)
-func (h *sessionHandler) resolveDemoAccess(ctx context.Context, permission enum.Permission) (isDemo bool, allowedIDs []uint, err error) {
+// sessionAccess 当前请求读取会话的访问视角。
+//
+// 详情类接口对 demo 用户越过属主校验（bypassOwner），由 allowedIDs 白名单兜底；
+// 列表与选项接口不越过，按 isDemo + allowedIDs 过滤。
+type sessionAccess struct {
+	userID     uint
+	isAdmin    bool
+	isDemo     bool
+	allowedIDs []uint
+}
+
+// bypassOwner 详情类接口是否越过属主校验：管理员，或受白名单约束的 demo 用户。
+func (a sessionAccess) bypassOwner() bool {
+	return a.isAdmin || a.isDemo
+}
+
+// resolveAccess 从请求上下文解析访问视角；只有 demo 用户才加载会话白名单。
+func (h *sessionHandler) resolveAccess(ctx context.Context) (sessionAccess, error) {
+	permission := util.CtxValuePermission(ctx)
+	access := sessionAccess{
+		userID:  util.CtxValueUint(ctx, constant.CtxKeyUserID),
+		isAdmin: permission.Level() >= enum.PermissionAdmin.Level(),
+	}
 	if permission != enum.PermissionDemo {
-		return false, nil, nil
+		return access, nil
 	}
 	ids, err := h.demoAccess.AllowedIDs(ctx)
 	if err != nil {
-		return false, nil, err
+		logger.WithCtx(ctx).Error("[SessionHandler] Resolve demo access failed", zap.Error(err))
+		return sessionAccess{}, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
-	return true, ids, nil
+	access.isDemo, access.allowedIDs = true, ids
+	return access, nil
+}
+
+func toMessageItems(views []*port.MessageView) []*dto.MessageItem {
+	return lo.Map(views, func(m *port.MessageView, _ int) *dto.MessageItem {
+		return &dto.MessageItem{
+			ID:        m.ID,
+			ModelID:   m.ModelID,
+			Message:   m.Message,
+			CreatedAt: m.CreatedAt,
+		}
+	})
+}
+
+func toToolItems(views []*port.ToolView) []*dto.ToolItem {
+	return lo.Map(views, func(t *port.ToolView, _ int) *dto.ToolItem {
+		return &dto.ToolItem{
+			ID:        t.ID,
+			Tool:      t.Tool,
+			CreatedAt: t.CreatedAt,
+		}
+	})
 }
 
 // HandleListSessionsByUser 分页获取当前用户的Session列表（JWT认证）
 func (h *sessionHandler) HandleListSessionsByUser(ctx context.Context, req *dto.ListSessionsByUserReq) (*dto.HTTPResponse[*dto.ListSessionsRsp], error) {
 	rsp := &dto.ListSessionsRsp{}
-	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
-	permission := util.CtxValuePermission(ctx)
-	isAdmin := permission.Level() >= enum.PermissionAdmin.Level()
-
-	isDemo, allowedIDs, scopeErr := h.resolveDemoAccess(ctx, permission)
-	if scopeErr != nil {
-		logger.WithCtx(ctx).Error("[SessionHandler] Resolve demo access failed", zap.Error(scopeErr))
-		return nil, response.NewHumaBizError(ctx, scopeErr, ierr.ErrInternal.BizError())
+	access, err := h.resolveAccess(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	views, pageInfo, err := h.listByUser.Handle(ctx, port.ListSessionsByUserQuery{
-		UserID:     userID,
-		IsAdmin:    isAdmin,
-		IsDemo:     isDemo,
-		SessionIDs: allowedIDs,
+		UserID:     access.userID,
+		IsAdmin:    access.isAdmin,
+		IsDemo:     access.isDemo,
+		SessionIDs: access.allowedIDs,
 		Page:       req.Page,
 		PageSize:   req.PageSize,
 		Sort:       req.Sort,
@@ -172,21 +211,16 @@ func (h *sessionHandler) HandleListSessionsByUser(ctx context.Context, req *dto.
 // HandleGetSessionByUser 获取当前用户的Session详情（JWT认证）
 func (h *sessionHandler) HandleGetSessionByUser(ctx context.Context, req *dto.GetSessionByUserReq) (*dto.HTTPResponse[*dto.GetSessionRsp], error) {
 	rsp := &dto.GetSessionRsp{}
-	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
-	permission := util.CtxValuePermission(ctx)
-	isAdmin := permission.Level() >= enum.PermissionAdmin.Level()
-
-	isDemo, allowedIDs, scopeErr := h.resolveDemoAccess(ctx, permission)
-	if scopeErr != nil {
-		logger.WithCtx(ctx).Error("[SessionHandler] Resolve demo access failed", zap.Error(scopeErr))
-		return nil, response.NewHumaBizError(ctx, scopeErr, ierr.ErrInternal.BizError())
+	access, err := h.resolveAccess(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	view, err := h.getByUser.Handle(ctx, port.GetSessionByUserQuery{
-		UserID:            userID,
-		IsAdmin:           isAdmin || isDemo,
-		IsDemo:            isDemo,
-		AllowedSessionIDs: allowedIDs,
+		UserID:            access.userID,
+		IsAdmin:           access.bypassOwner(),
+		IsDemo:            access.isDemo,
+		AllowedSessionIDs: access.allowedIDs,
 		SessionID:         req.SessionID,
 	})
 	if err != nil {
@@ -195,21 +229,8 @@ func (h *sessionHandler) HandleGetSessionByUser(ctx context.Context, req *dto.Ge
 		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 
-	messageItems := lo.Map(view.Messages, func(m *port.MessageView, _ int) *dto.MessageItem {
-		return &dto.MessageItem{
-			ID:        m.ID,
-			ModelID:   m.ModelID,
-			Message:   m.Message,
-			CreatedAt: m.CreatedAt,
-		}
-	})
-	toolItems := lo.Map(view.Tools, func(t *port.ToolView, _ int) *dto.ToolItem {
-		return &dto.ToolItem{
-			ID:        t.ID,
-			Tool:      t.Tool,
-			CreatedAt: t.CreatedAt,
-		}
-	})
+	messageItems := toMessageItems(view.Messages)
+	toolItems := toToolItems(view.Tools)
 
 	shareID, sharedErr := h.shareCache.GetSessionShareID(ctx, req.SessionID)
 	if sharedErr != nil {
@@ -234,7 +255,7 @@ func (h *sessionHandler) HandleGetSessionByUser(ctx context.Context, req *dto.Ge
 
 	logger.WithCtx(ctx).Info("[SessionHandler] Get session detail by user",
 		zap.Uint("sessionID", req.SessionID),
-		zap.Uint("userID", userID),
+		zap.Uint("userID", access.userID),
 		zap.Int("messageCount", len(messageItems)),
 		zap.Int("toolCount", len(toolItems)))
 
@@ -332,21 +353,16 @@ func (h *sessionHandler) HandleDeleteSession(ctx context.Context, req *dto.Delet
 // HandleGetSessionMetadata 获取 Session 元数据（不含 messages/tools 内容）
 func (h *sessionHandler) HandleGetSessionMetadata(ctx context.Context, req *dto.GetSessionMetadataReq) (*dto.HTTPResponse[*dto.GetSessionMetadataRsp], error) {
 	rsp := &dto.GetSessionMetadataRsp{}
-	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
-	permission := util.CtxValuePermission(ctx)
-	isAdmin := permission.Level() >= enum.PermissionAdmin.Level()
-
-	isDemo, allowedIDs, scopeErr := h.resolveDemoAccess(ctx, permission)
-	if scopeErr != nil {
-		logger.WithCtx(ctx).Error("[SessionHandler] Resolve demo access failed", zap.Error(scopeErr))
-		return nil, response.NewHumaBizError(ctx, scopeErr, ierr.ErrInternal.BizError())
+	access, err := h.resolveAccess(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	view, err := h.getMetaByUser.Handle(ctx, port.GetSessionMetaByUserQuery{
-		UserID:            userID,
-		IsAdmin:           isAdmin || isDemo,
-		IsDemo:            isDemo,
-		AllowedSessionIDs: allowedIDs,
+		UserID:            access.userID,
+		IsAdmin:           access.bypassOwner(),
+		IsDemo:            access.isDemo,
+		AllowedSessionIDs: access.allowedIDs,
 		SessionID:         req.SessionID,
 	})
 	if err != nil {
@@ -379,7 +395,7 @@ func (h *sessionHandler) HandleGetSessionMetadata(ctx context.Context, req *dto.
 
 	logger.WithCtx(ctx).Info("[SessionHandler] Get session metadata",
 		zap.Uint("sessionID", req.SessionID),
-		zap.Uint("userID", userID),
+		zap.Uint("userID", access.userID),
 		zap.Int("messageCount", view.MessageCount),
 		zap.Int("toolCount", view.ToolCount))
 
@@ -389,21 +405,16 @@ func (h *sessionHandler) HandleGetSessionMetadata(ctx context.Context, req *dto.
 // HandleListSessionMessages 分页获取 Session 消息
 func (h *sessionHandler) HandleListSessionMessages(ctx context.Context, req *dto.ListSessionMessagesReq) (*dto.HTTPResponse[*dto.ListSessionMessagesRsp], error) {
 	rsp := &dto.ListSessionMessagesRsp{}
-	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
-	permission := util.CtxValuePermission(ctx)
-	isAdmin := permission.Level() >= enum.PermissionAdmin.Level()
-
-	isDemo, allowedIDs, scopeErr := h.resolveDemoAccess(ctx, permission)
-	if scopeErr != nil {
-		logger.WithCtx(ctx).Error("[SessionHandler] Resolve demo access failed", zap.Error(scopeErr))
-		return nil, response.NewHumaBizError(ctx, scopeErr, ierr.ErrInternal.BizError())
+	access, err := h.resolveAccess(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	result, err := h.listMessages.Handle(ctx, port.ListSessionMessagesQuery{
-		UserID:            userID,
-		IsAdmin:           isAdmin || isDemo,
-		IsDemo:            isDemo,
-		AllowedSessionIDs: allowedIDs,
+		UserID:            access.userID,
+		IsAdmin:           access.bypassOwner(),
+		IsDemo:            access.isDemo,
+		AllowedSessionIDs: access.allowedIDs,
 		SessionID:         req.SessionID,
 		Page:              req.Page,
 		PageSize:          req.PageSize,
@@ -415,14 +426,7 @@ func (h *sessionHandler) HandleListSessionMessages(ctx context.Context, req *dto
 		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 
-	rsp.Messages = lo.Map(result.Messages, func(m *port.MessageView, _ int) *dto.MessageItem {
-		return &dto.MessageItem{
-			ID:        m.ID,
-			ModelID:   m.ModelID,
-			Message:   m.Message,
-			CreatedAt: m.CreatedAt,
-		}
-	})
+	rsp.Messages = toMessageItems(result.Messages)
 	rsp.PageInfo = &model.PageInfo{
 		Page:     req.Page,
 		PageSize: req.PageSize,
@@ -436,21 +440,16 @@ func (h *sessionHandler) HandleListSessionMessages(ctx context.Context, req *dto
 //	权限与消息列表接口一致（owner / admin / demo 白名单）。
 func (h *sessionHandler) HandleGetSessionImage(ctx context.Context, req *dto.GetSessionImageReq) (*dto.HTTPResponse[*dto.GetSessionImageRsp], error) {
 	rsp := &dto.GetSessionImageRsp{}
-	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
-	permission := util.CtxValuePermission(ctx)
-	isAdmin := permission.Level() >= enum.PermissionAdmin.Level()
-
-	isDemo, allowedIDs, scopeErr := h.resolveDemoAccess(ctx, permission)
-	if scopeErr != nil {
-		logger.WithCtx(ctx).Error("[SessionHandler] Resolve demo access failed", zap.Error(scopeErr))
-		return nil, response.NewHumaBizError(ctx, scopeErr, ierr.ErrInternal.BizError())
+	access, err := h.resolveAccess(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	view, err := h.getImage.Handle(ctx, port.GetSessionImageQuery{
-		UserID:            userID,
-		IsAdmin:           isAdmin || isDemo,
-		IsDemo:            isDemo,
-		AllowedSessionIDs: allowedIDs,
+		UserID:            access.userID,
+		IsAdmin:           access.bypassOwner(),
+		IsDemo:            access.isDemo,
+		AllowedSessionIDs: access.allowedIDs,
 		SessionID:         req.SessionID,
 		SHA256:            req.SHA256,
 	})
@@ -475,21 +474,16 @@ func (h *sessionHandler) HandleGetSessionImage(ctx context.Context, req *dto.Get
 // HandleListSessionTools 分页获取 Session 工具
 func (h *sessionHandler) HandleListSessionTools(ctx context.Context, req *dto.ListSessionToolsReq) (*dto.HTTPResponse[*dto.ListSessionToolsRsp], error) {
 	rsp := &dto.ListSessionToolsRsp{}
-	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
-	permission := util.CtxValuePermission(ctx)
-	isAdmin := permission.Level() >= enum.PermissionAdmin.Level()
-
-	isDemo, allowedIDs, scopeErr := h.resolveDemoAccess(ctx, permission)
-	if scopeErr != nil {
-		logger.WithCtx(ctx).Error("[SessionHandler] Resolve demo access failed", zap.Error(scopeErr))
-		return nil, response.NewHumaBizError(ctx, scopeErr, ierr.ErrInternal.BizError())
+	access, err := h.resolveAccess(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	result, err := h.listTools.Handle(ctx, port.ListSessionToolsQuery{
-		UserID:            userID,
-		IsAdmin:           isAdmin || isDemo,
-		IsDemo:            isDemo,
-		AllowedSessionIDs: allowedIDs,
+		UserID:            access.userID,
+		IsAdmin:           access.bypassOwner(),
+		IsDemo:            access.isDemo,
+		AllowedSessionIDs: access.allowedIDs,
 		SessionID:         req.SessionID,
 		Page:              req.Page,
 		PageSize:          req.PageSize,
@@ -502,13 +496,7 @@ func (h *sessionHandler) HandleListSessionTools(ctx context.Context, req *dto.Li
 		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 
-	rsp.Tools = lo.Map(result.Tools, func(t *port.ToolView, _ int) *dto.ToolItem {
-		return &dto.ToolItem{
-			ID:        t.ID,
-			Tool:      t.Tool,
-			CreatedAt: t.CreatedAt,
-		}
-	})
+	rsp.Tools = toToolItems(result.Tools)
 	rsp.PageInfo = &model.PageInfo{
 		Page:     req.Page,
 		PageSize: req.PageSize,
@@ -576,14 +564,7 @@ func (h *sessionHandler) HandleListShareMessages(ctx context.Context, req *dto.L
 		return nil, response.NewHumaBizError(ctx, resultErr, ierr.ErrInternal.BizError())
 	}
 
-	rsp.Messages = lo.Map(result.Messages, func(m *port.MessageView, _ int) *dto.MessageItem {
-		return &dto.MessageItem{
-			ID:        m.ID,
-			ModelID:   m.ModelID,
-			Message:   m.Message,
-			CreatedAt: m.CreatedAt,
-		}
-	})
+	rsp.Messages = toMessageItems(result.Messages)
 	rsp.PageInfo = &model.PageInfo{
 		Page:     req.Page,
 		PageSize: req.PageSize,
@@ -618,13 +599,7 @@ func (h *sessionHandler) HandleListShareTools(ctx context.Context, req *dto.List
 		return nil, response.NewHumaBizError(ctx, resultErr, ierr.ErrInternal.BizError())
 	}
 
-	rsp.Tools = lo.Map(result.Tools, func(t *port.ToolView, _ int) *dto.ToolItem {
-		return &dto.ToolItem{
-			ID:        t.ID,
-			Tool:      t.Tool,
-			CreatedAt: t.CreatedAt,
-		}
-	})
+	rsp.Tools = toToolItems(result.Tools)
 	rsp.PageInfo = &model.PageInfo{
 		Page:     req.Page,
 		PageSize: req.PageSize,
@@ -729,13 +704,12 @@ func (h *sessionHandler) HandleDeleteScoreSession(ctx context.Context, req *dto.
 func (h *sessionHandler) HandleListSessionOption(ctx context.Context, req *dto.SessionOptionListReq) (*dto.HTTPResponse[*dto.SessionOptionListRsp], error) {
 	rsp := &dto.SessionOptionListRsp{}
 
-	isDemo, allowedIDs, scopeErr := h.resolveDemoAccess(ctx, util.CtxValuePermission(ctx))
-	if scopeErr != nil {
-		logger.WithCtx(ctx).Error("[SessionHandler] Resolve demo access failed", zap.Error(scopeErr))
-		return nil, response.NewHumaBizError(ctx, scopeErr, ierr.ErrInternal.BizError())
+	access, err := h.resolveAccess(ctx)
+	if err != nil {
+		return nil, err
 	}
 
-	if isDemo && len(allowedIDs) == 0 {
+	if access.isDemo && len(access.allowedIDs) == 0 {
 		rsp.Items = []string{}
 		return response.WrapHTTPResponse(rsp, nil)
 	}
@@ -745,9 +719,9 @@ func (h *sessionHandler) HandleListSessionOption(ctx context.Context, req *dto.S
 		Keyword:    req.Keyword,
 		StartTime:  req.StartTime,
 		EndTime:    req.EndTime,
-		SessionIDs: allowedIDs,
-		IsAdmin:    util.CtxValuePermission(ctx).Level() >= enum.PermissionAdmin.Level(),
-		UserID:     util.CtxValueUint(ctx, constant.CtxKeyUserID),
+		SessionIDs: access.allowedIDs,
+		IsAdmin:    access.isAdmin,
+		UserID:     access.userID,
 	})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[SessionHandler] List session options failed", zap.Error(err))
