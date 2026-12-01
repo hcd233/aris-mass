@@ -5,6 +5,7 @@
 ## 核心规则
 - 永远使用中文回复 ALWAYS USING CHINESE
 - 编写或修改 Go 代码前，必须按 [docs/agents/workflow.md](docs/agents/workflow.md) 的「Go 后端 Skill 加载清单」加载对应 skill，并先跑 `use-modern-go` 的 `list`；项目硬约束（[docs/agents/go-backend.md](docs/agents/go-backend.md)）优先级高于任何 skill 的通用建议。
+- 开发、排障或重构前读工程记忆 `mem:core`（本地 `.serena/memories/`，按域索引下钻）；记忆的写法、命名与失效维护见 [docs/agents/code-tools.md](docs/agents/code-tools.md) 的「工程记忆」一节。
 
 ## 文件索引
 
