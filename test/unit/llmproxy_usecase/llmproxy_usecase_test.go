@@ -234,7 +234,7 @@ func TestCountTokensFollowsOwnEndpointPriority(t *testing.T) {
 		}
 	}
 	proxy := &mockAnthropicProxy{forwardCountTokensResult: &dto.AnthropicTokensCount{InputTokens: 10}}
-	resolver := service.NewEndpointResolver(repository.NewEndpointRepository(db), repository.NewModelRepository(db), false, nil)
+	resolver := service.NewEndpointResolver(repository.NewEndpointRepository(db), repository.NewModelRepository(db), false, nil, service.SchedulingSignals{})
 	query := usecase.NewCountTokens(resolver, proxy, nil)
 	ctx := context.WithValue(t.Context(), constant.CtxKeyUserID, userID)
 	req := &dto.AnthropicCountTokensRequest{Body: &dto.AnthropicCountTokensReq{Model: alias}}

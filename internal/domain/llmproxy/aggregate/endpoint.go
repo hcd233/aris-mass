@@ -6,6 +6,7 @@ import (
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 	commonagg "github.com/hcd233/aris-mass/internal/domain/common/aggregate"
+	"github.com/hcd233/aris-mass/internal/domain/llmproxy/vo"
 )
 
 // Endpoint 上游端点聚合根
@@ -29,8 +30,10 @@ type Endpoint struct {
 	// oauthStatus 凭据状态只读投影：repository 读路径填充（零值 = 非 OAuth 或未加载）。
 	// OAuth 端点凭据失效时解析层据此 fail-closed 剔除候选。
 	oauthStatus enum.OAuthCredentialStatus
-	createdAt   time.Time
-	updatedAt   time.Time
+	// oauthQuota 订阅额度快照只读投影：repository 读路径随凭据状态一并填充，供调度按额度排序
+	oauthQuota vo.QuotaSnapshot
+	createdAt  time.Time
+	updatedAt  time.Time
 }
 
 // CreateEndpoint 构造 Endpoint 聚合根
@@ -161,6 +164,12 @@ func (e *Endpoint) SetOAuthStatus(status enum.OAuthCredentialStatus) { e.oauthSt
 
 // OAuthStatus 返回凭据状态投影；零值表示非 OAuth 端点或状态未加载
 func (e *Endpoint) OAuthStatus() enum.OAuthCredentialStatus { return e.oauthStatus }
+
+// SetOAuthQuota 设置订阅额度快照投影（repository 读路径填充）
+func (e *Endpoint) SetOAuthQuota(quota vo.QuotaSnapshot) { e.oauthQuota = quota }
+
+// OAuthQuota 返回订阅额度快照投影；零值表示非 OAuth 端点或从未探测
+func (e *Endpoint) OAuthQuota() vo.QuotaSnapshot { return e.oauthQuota }
 
 // SetUserID 设置归属用户 ID（repository 从 DB 恢复时使用）
 func (e *Endpoint) SetUserID(userID uint) { e.userID = userID }

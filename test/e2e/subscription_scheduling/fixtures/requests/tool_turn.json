@@ -1,0 +1,11 @@
+{
+  "model": "{{MODEL}}",
+  "max_tokens": 16,
+  "stream": false,
+  "tools": [{"name": "noop", "description": "does nothing", "input_schema": {"type": "object", "properties": {}}}],
+  "messages": [
+    {"role": "user", "content": "Reply with the single word OK. marker={{MARKER}}"},
+    {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_e2e_sched", "name": "noop", "input": {}}]},
+    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_e2e_sched", "content": "done"}]}
+  ]
+}

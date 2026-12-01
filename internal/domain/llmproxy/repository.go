@@ -98,6 +98,9 @@ type OAuthCredentialRepository interface {
 	ListDisplayByEndpointIDs(ctx context.Context, endpointIDs []uint) (map[uint]vo.OAuthCredentialDisplay, error)
 	// UpdateQuota 只更新额度快照与采集时间（不触碰 token/状态列）。
 	UpdateQuota(ctx context.Context, endpointID uint, snapshot vo.QuotaSnapshot, at time.Time) error
+	// MergeQuotaWindows 把一批窗口按 key 合并进额度快照（行锁内读-改-写），只更新快照两列。
+	// 用于响应头被动额度：响应头只带部分窗口，整体覆盖会抹掉定时探测得到的其它窗口。
+	MergeQuotaWindows(ctx context.Context, endpointID uint, windows []vo.QuotaWindow, at time.Time) error
 	// UpdateLastError 只更新最近错误摘要（不触碰 token/状态列）。
 	UpdateLastError(ctx context.Context, endpointID uint, lastError string) error
 }

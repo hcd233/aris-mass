@@ -49,6 +49,9 @@ const (
 	// CtxKeyEndpointAttempt 关联同一请求内依次尝试的候选端点。
 	CtxKeyEndpointAttempt enum.CtxKey = "endpointAttempt"
 
+	// CtxKeyAttemptTicket 单次候选尝试的收尾票据（亲和提交、额度回写），由 runWithFallback 注入
+	CtxKeyAttemptTicket enum.CtxKey = "attemptTicket"
+
 	// CtxKeyClientIP 客户端 IP（由 InjectRequestMetaMiddleware 注入，用于 demo 访问审计）
 	CtxKeyClientIP enum.CtxKey = "clientIP"
 

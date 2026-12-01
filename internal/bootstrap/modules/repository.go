@@ -1,6 +1,7 @@
 package modules
 
 import (
+	"github.com/hcd233/aris-mass/internal/application/llmproxy/oauthquota"
 	"github.com/hcd233/aris-mass/internal/application/llmproxy/usecase"
 	sessionport "github.com/hcd233/aris-mass/internal/application/session/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
@@ -56,6 +57,8 @@ var RepositoryModule = fx.Module(constant.DigNameRepositoryModule,
 		NewStateManager,
 		NewTaskSubmitter,
 		cache.NewEndpointAffinityCache,
+		cache.NewEndpointSinkCache,
+		NewQuotaRecorder,
 		NewEndpointResolver,
 		repository.NewTriggerRepository,
 		cache.NewTriggerHitCache,
@@ -105,12 +108,22 @@ func NewTaskSubmitter(pm *pool.PoolManager) usecase.TaskSubmitter {
 	return pm
 }
 
+// NewEndpointResolver 装配端点解析器：订阅调度信号来自沉底缓存、EndpointGuard 的在途计数与被动额度落库器。
 func NewEndpointResolver(
 	endpointRepo llmproxy.EndpointRepository,
 	modelRepo llmproxy.ModelRepository,
 	affinity llmproxyservice.EndpointAffinity,
+	sink llmproxyservice.EndpointSink,
+	guard *transport.EndpointGuard,
+	quotaRecorder *oauthquota.Recorder,
 ) llmproxyservice.EndpointResolver {
-	return llmproxyservice.NewEndpointResolver(endpointRepo, modelRepo, config.GatewaySharedPoolFallback, affinity)
+	signals := llmproxyservice.SchedulingSignals{Sink: sink, Load: guard, Quota: quotaRecorder}
+	return llmproxyservice.NewEndpointResolver(endpointRepo, modelRepo, config.GatewaySharedPoolFallback, affinity, signals)
+}
+
+// NewQuotaRecorder 装配响应头被动额度落库器（写入 OAuth 凭据的额度快照）。
+func NewQuotaRecorder(credRepo llmproxy.OAuthCredentialRepository) *oauthquota.Recorder {
+	return oauthquota.NewRecorder(credRepo)
 }
 
 func NewAccessTokenSignerImpl() identityservice.TokenSigner {

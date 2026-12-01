@@ -2,6 +2,7 @@ package affinity
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/hcd233/aris-mass/internal/application/llmproxy/usecase"
 	"github.com/hcd233/aris-mass/internal/common/constant"
+	"github.com/hcd233/aris-mass/internal/domain/llmproxy/service"
 	"github.com/hcd233/aris-mass/internal/infrastructure/cache"
 )
 
@@ -89,10 +91,10 @@ func TestAffinityStoreGetPut(t *testing.T) {
 	if _, ok := store.Get(ctx, 1, "gpt-4", "k1"); ok {
 		t.Fatal("未写入应 miss")
 	}
-	store.Put(ctx, 1, "gpt-4", "k1", 42)
+	store.Put(ctx, 1, "gpt-4", "k1", service.AffinityRecord{EndpointID: 42, Worth: 2048}, constant.AffinityHourTTL)
 	got, ok := store.Get(ctx, 1, "gpt-4", "k1")
-	if !ok || got != 42 {
-		t.Fatalf("Get = %d,%v want 42,true", got, ok)
+	if !ok || got.EndpointID != 42 || got.Worth != 2048 {
+		t.Fatalf("Get = %+v,%v want {42 2048},true", got, ok)
 	}
 	// 隔离：不同用户/alias/key 不串
 	if _, ok := store.Get(ctx, 2, "gpt-4", "k1"); ok {
@@ -101,9 +103,51 @@ func TestAffinityStoreGetPut(t *testing.T) {
 	if _, ok := store.Get(ctx, 1, "gpt-4", "k2"); ok {
 		t.Fatal("不同 key 不应命中")
 	}
-	// TTL 到期失效
+	// TTL 由写入方给出：1h 缓存的对话 5 分钟后仍在
 	mr.FastForward(constant.AffinityTTL + time.Second)
+	if _, ok := store.Get(ctx, 1, "gpt-4", "k1"); !ok {
+		t.Fatal("1h TTL 的亲和在 5 分钟后应仍命中")
+	}
+	mr.FastForward(constant.AffinityHourTTL)
 	if _, ok := store.Get(ctx, 1, "gpt-4", "k1"); ok {
 		t.Fatal("TTL 过期后应 miss")
+	}
+}
+
+// TestAffinityStoreCorruptValueMisses 值无法解析（含一期遗留的纯端点 ID 格式）时按未命中处理。
+func TestAffinityStoreCorruptValueMisses(t *testing.T) {
+	t.Parallel()
+	mr := miniredis.RunT(t)
+	store := cache.NewEndpointAffinityCache(redis.NewClient(&redis.Options{Addr: mr.Addr()}))
+	for _, v := range []string{"42", "x|1", "42|y"} {
+		if err := mr.Set(fmt.Sprintf(constant.AffinityKeyV2Template, 1, "gpt-4", "k1"), v); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+		if got, ok := store.Get(context.Background(), 1, "gpt-4", "k1"); ok {
+			t.Fatalf("value %q: Get = %+v, want miss", v, got)
+		}
+	}
+}
+
+// TestEndpointSinkMarkAndRead 沉底标记可批量读取；Redis 不可用时返回空（fail-open）。
+func TestEndpointSinkMarkAndRead(t *testing.T) {
+	t.Parallel()
+	mr := miniredis.RunT(t)
+	sink := cache.NewEndpointSinkCache(redis.NewClient(&redis.Options{Addr: mr.Addr()}))
+	ctx := context.Background()
+
+	sink.Mark(ctx, 7)
+	got := sink.SunkAt(ctx, []uint{7, 8})
+	if _, ok := got[7]; !ok || len(got) != 1 {
+		t.Fatalf("SunkAt = %v, want only 7", got)
+	}
+	mr.FastForward(constant.EndpointSinkTTL + time.Second)
+	if got := sink.SunkAt(ctx, []uint{7}); len(got) != 0 {
+		t.Fatalf("过期后 SunkAt = %v, want empty", got)
+	}
+	sink.Mark(ctx, 7)
+	mr.Close()
+	if got := sink.SunkAt(ctx, []uint{7}); len(got) != 0 {
+		t.Fatalf("Redis 不可用时 SunkAt = %v, want empty", got)
 	}
 }

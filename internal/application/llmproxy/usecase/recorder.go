@@ -2,12 +2,16 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
+	"github.com/hcd233/aris-mass/internal/application/llmproxy/oauthquota"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
+	"github.com/hcd233/aris-mass/internal/common/model"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/aggregate"
+	"github.com/hcd233/aris-mass/internal/domain/llmproxy/service"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/vo"
 	"github.com/hcd233/aris-mass/internal/dto"
 	"github.com/hcd233/aris-mass/internal/infrastructure/metrics"
@@ -140,6 +144,8 @@ func recordModelCall(ctx context.Context, submitter TaskSubmitter, tokenMetrics 
 		CreatedAt:           time.Now(),
 	}
 
+	noteAttemptQuota(ctx, out.err)
+
 	if out.usage != nil {
 		out.usage.apply(task)
 		reportTokenUsage(ctx, out.usage.reportable())
@@ -201,6 +207,9 @@ func finishModelCall(ctx context.Context, submitter TaskSubmitter, task *dto.Mod
 		zap.Int("cacheReadInputTokens", task.CacheReadInputTokens),
 	}
 	log.Log(level, "[LLMProxy] Model call finished", append(fields, logger.ErrorFields(out.err)...)...)
+	if outcome == constant.LogOutcomeSuccess {
+		commitAffinity(ctx, task)
+	}
 
 	// 审计是 best-effort：队列满/池已停会让任务丢失，至少留下一条可检索的告警日志
 	if submitErr := submitter.SubmitModelCallAuditTask(task); submitErr != nil {
@@ -250,4 +259,42 @@ func PriceModelCall(task *dto.ModelCallAuditTask, pricing vo.Pricing) {
 	task.CacheCreateCostMicro = &breakdown.CacheCreateMicro
 	task.CacheReadCostMicro = &breakdown.CacheReadMicro
 	task.PricingCurrency = string(pricing.Currency())
+}
+
+// noteAttemptQuota 订阅端点的调用收尾：把上游响应头里的额度窗口回写给调度（成功与失败都读）。
+//
+// 失败且错误携带上游响应（UpstreamError）时读它的响应头；否则读本次请求透传的响应头
+// （成功响应，或流建立后中途断开的那次响应）。
+func noteAttemptQuota(ctx context.Context, callErr error) {
+	ticket, ok := ctx.Value(constant.CtxKeyAttemptTicket).(*attemptTicket)
+	if !ok || ticket.route.resolver == nil || !ticket.endpoint.AuthType().IsOAuth() {
+		return
+	}
+	source := util.GetPassthroughResponseHeaders(ctx)
+	var upstreamErr *model.UpstreamError
+	if errors.As(callErr, &upstreamErr) {
+		source = upstreamErr.Headers
+	}
+	if len(source) == 0 {
+		return
+	}
+	header := make(http.Header, len(source))
+	for name, value := range source {
+		header.Set(name, value)
+	}
+	if windows := oauthquota.ParseQuotaHeaders(ticket.endpoint.AuthType(), header, time.Now()); len(windows) > 0 {
+		ticket.route.resolver.NoteQuota(ctx, ticket.endpoint.AggregateID(), windows)
+	}
+}
+
+// commitAffinity 成功收尾时把对话亲和到本次回答的端点，价值与保持时长见 AffinityStay。
+// fallback 换端点后成功的那次尝试会覆盖之前的记录。
+func commitAffinity(ctx context.Context, task *dto.ModelCallAuditTask) {
+	ticket, ok := ctx.Value(constant.CtxKeyAttemptTicket).(*attemptTicket)
+	if !ok || ticket.route.affinity == nil || ticket.route.hint.Key == "" {
+		return
+	}
+	worth, ttl := AffinityStay(task, ticket.endpoint)
+	ticket.route.affinity.Put(ctx, ticket.route.userID, ticket.route.alias, ticket.route.hint.Key,
+		service.AffinityRecord{EndpointID: ticket.endpoint.AggregateID(), Worth: worth}, ttl)
 }

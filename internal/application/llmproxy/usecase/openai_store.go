@@ -57,7 +57,7 @@ func (u *openAIUseCase) storeOpenAIChatMessages(ctx context.Context, req *dto.Op
 		Tools:        unifiedTools,
 		InputTokens:  inputTokens,
 		OutputTokens: outputTokens,
-		Metadata:     req.Body.Metadata,
+		Metadata:     withClientSession(ctx, req.Body.Metadata),
 	}); err != nil {
 		log.Error("[OpenAIUseCase] Failed to submit message store task", logger.ErrorFields(err)...)
 	}
@@ -210,7 +210,7 @@ func submitResponseMessageStoreTask(ctx context.Context, submitter TaskSubmitter
 		Tools:        converter.FromResponseAPITools(req.Body.Tools),
 		InputTokens:  inputTokens,
 		OutputTokens: outputTokens,
-		Metadata:     req.Body.Metadata,
+		Metadata:     withClientSession(ctx, req.Body.Metadata),
 	}); err != nil {
 		log.Error("[OpenAIUseCase] Failed to submit response message store task", logger.ErrorFields(err)...)
 	}

@@ -56,7 +56,7 @@ func modelForEndpoint(t *testing.T, id, endpointID uint, alias string) *aggregat
 // newOAuthFilterResolver 组装 resolver（用户 ID 7，静态模型集合）。
 func newOAuthFilterResolver(endpoints map[uint]*aggregate.Endpoint, models []*aggregate.Model) service.EndpointResolver {
 	repo := &oauthFilterEndpointRepo{stubEndpointRepo: &stubEndpointRepo{}, endpoints: endpoints}
-	return service.NewEndpointResolver(repo, &staticModelRepo{models: models}, false, nil)
+	return service.NewEndpointResolver(repo, &staticModelRepo{models: models}, false, nil, service.SchedulingSignals{})
 }
 
 // TestResolveCandidatesSkipsReauthRequiredOAuthEndpoint reauth_required 的 OAuth 端点必须从候选中剔除（Review Focus 1）。

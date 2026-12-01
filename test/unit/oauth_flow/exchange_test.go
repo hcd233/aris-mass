@@ -158,6 +158,10 @@ func (f *fakeOAuthCredRepo) ListDisplayByEndpointIDs(context.Context, []uint) (m
 	return nil, nil
 }
 
+func (f *fakeOAuthCredRepo) MergeQuotaWindows(context.Context, uint, []vo.QuotaWindow, time.Time) error {
+	return nil
+}
+
 func (f *fakeOAuthCredRepo) UpdateQuota(context.Context, uint, vo.QuotaSnapshot, time.Time) error {
 	return nil
 }

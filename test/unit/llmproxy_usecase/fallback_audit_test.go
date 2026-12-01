@@ -49,9 +49,14 @@ func (r *multiCandidateResolver) ResolveCandidates(_ context.Context, _ uint, _ 
 	return candidates, nil
 }
 
-func (r *multiCandidateResolver) ResolveCandidatesWithAffinity(ctx context.Context, userID uint, alias vo.EndpointAlias, _ string, matcher func(*aggregate.Endpoint) bool) ([]service.Candidate, error) {
-	return r.ResolveCandidates(ctx, userID, alias, matcher)
+func (r *multiCandidateResolver) ResolveCandidatesWithAffinity(ctx context.Context, userID uint, alias vo.EndpointAlias, _ service.AffinityHint, matcher func(*aggregate.Endpoint) bool) ([]service.Candidate, enum.AffinityOutcome, error) {
+	cands, err := r.ResolveCandidates(ctx, userID, alias, matcher)
+	return cands, enum.AffinityOutcomeNone, err
 }
+
+func (r *multiCandidateResolver) NoteRateLimited(context.Context, uint) {}
+
+func (r *multiCandidateResolver) NoteQuota(context.Context, uint, []vo.QuotaWindow) {}
 
 // sequencedDecisionProxy 第 i 次 Decision 转发返回 errs[i]（nil=成功）。
 type sequencedDecisionProxy struct {

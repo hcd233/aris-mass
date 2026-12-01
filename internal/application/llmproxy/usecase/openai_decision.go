@@ -43,6 +43,7 @@ func (u *openAIUseCase) storeDecisionSession(ctx context.Context, req *dto.OpenA
 		},
 		InputTokens:  inputTokens,
 		OutputTokens: outputTokens,
+		Metadata:     withClientSession(ctx, nil),
 	}); err != nil {
 		log.Error("[OpenAIUseCase] Failed to submit decision message store task", logger.ErrorFields(err)...)
 	}

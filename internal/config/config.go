@@ -197,6 +197,12 @@ var (
 	// UpstreamBulkheadAcquireTimeout time.Duration 获取信号量等待超时
 	UpstreamBulkheadAcquireTimeout time.Duration
 
+	// UpstreamOAuthMaxConcurrent int 每个订阅账号在单个 Pod 上的最大在途请求数
+	UpstreamOAuthMaxConcurrent int
+
+	// UpstreamOAuthQueueTimeout time.Duration 订阅账号满载时的最长排队时间
+	UpstreamOAuthQueueTimeout time.Duration
+
 	// HTTPClientTimeout time.Duration 上游 HTTP 客户端总超时时间（含响应 body 读取）
 	HTTPClientTimeout time.Duration
 
@@ -295,6 +301,8 @@ func InitEnvironment() {
 	config.SetDefault("upstream.bulkhead.enabled", true)
 	config.SetDefault("upstream.bulkhead.max_concurrent", 32)
 	config.SetDefault("upstream.bulkhead.acquire_timeout", time.Second)
+	config.SetDefault("upstream.oauth.max_concurrent", 2)
+	config.SetDefault("upstream.oauth.queue_timeout", 30*time.Second)
 
 	config.SetDefault("gateway.shared_pool_fallback", false)
 
@@ -388,6 +396,8 @@ func InitEnvironment() {
 	UpstreamBulkheadEnabled = config.GetBool("upstream.bulkhead.enabled")
 	UpstreamBulkheadMaxConcurrent = max(config.GetInt("upstream.bulkhead.max_concurrent"), constant.ResilienceMinMaxConcurrent)
 	UpstreamBulkheadAcquireTimeout = max(config.GetDuration("upstream.bulkhead.acquire_timeout"), constant.ResilienceMinAcquireTimeout)
+	UpstreamOAuthMaxConcurrent = max(config.GetInt("upstream.oauth.max_concurrent"), constant.ResilienceMinMaxConcurrent)
+	UpstreamOAuthQueueTimeout = max(config.GetDuration("upstream.oauth.queue_timeout"), constant.ResilienceMinAcquireTimeout)
 
 	GatewaySharedPoolFallback = config.GetBool("gateway.shared_pool_fallback")
 

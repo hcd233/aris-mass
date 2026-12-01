@@ -182,7 +182,7 @@ func newFixture(t *testing.T) *fixture {
 	tracker := inflight.NewTracker()
 	guard := transport.NewEndpointGuard(registry)
 	submitter := &recordingSubmitter{}
-	resolver := llmproxyservice.NewEndpointResolver(repository.NewEndpointRepository(db), repository.NewModelRepository(db), false, nil)
+	resolver := llmproxyservice.NewEndpointResolver(repository.NewEndpointRepository(db), repository.NewModelRepository(db), false, nil, llmproxyservice.SchedulingSignals{})
 	openAIUC := usecase.NewOpenAIUseCase(resolver, usecase.NewListOpenAIModels(repository.NewEndpointReadRepository(db)),
 		transport.NewOpenAIProxy(tracker, guard), transport.NewAnthropicProxy(tracker, guard),
 		submitter, noopTriggerChecker{}, metrics.NewTokenUsageCounter(registry), nil, nil)

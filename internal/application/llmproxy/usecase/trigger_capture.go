@@ -212,7 +212,7 @@ func submitCaptureStore(ctx context.Context, submitter TaskSubmitter, modelID st
 		ModelID:    modelID,
 		Messages:   messages,
 		Tools:      tools,
-		Metadata:   metadata,
+		Metadata:   withClientSession(ctx, metadata),
 	}); err != nil {
 		logger.WithCtx(ctx).Error("[TriggerCapture] Failed to submit capture store task", logger.ErrorFields(err)...)
 	}

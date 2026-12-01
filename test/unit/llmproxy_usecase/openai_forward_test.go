@@ -142,9 +142,14 @@ type mockResolver struct {
 	resolveErr      error
 }
 
-func (r *mockResolver) ResolveCandidatesWithAffinity(ctx context.Context, userID uint, alias vo.EndpointAlias, _ string, matcher func(*aggregate.Endpoint) bool) ([]service.Candidate, error) {
-	return r.ResolveCandidates(ctx, userID, alias, matcher)
+func (r *mockResolver) ResolveCandidatesWithAffinity(ctx context.Context, userID uint, alias vo.EndpointAlias, _ service.AffinityHint, matcher func(*aggregate.Endpoint) bool) ([]service.Candidate, enum.AffinityOutcome, error) {
+	cands, err := r.ResolveCandidates(ctx, userID, alias, matcher)
+	return cands, enum.AffinityOutcomeNone, err
 }
+
+func (r *mockResolver) NoteRateLimited(context.Context, uint) {}
+
+func (r *mockResolver) NoteQuota(context.Context, uint, []vo.QuotaWindow) {}
 
 func (r *mockResolver) ResolveCandidates(_ context.Context, _ uint, _ vo.EndpointAlias, matcher func(*aggregate.Endpoint) bool) ([]service.Candidate, error) {
 	if r.resolveErr != nil {

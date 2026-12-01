@@ -103,7 +103,7 @@ const (
 	ModuleOpenAIUseCase = "OpenAIUseCase"
 	// ModuleAnthropicUseCase Anthropic 用例模块名（用于日志前缀）
 	ModuleAnthropicUseCase = "AnthropicUseCase"
-	// AffinityTTL 端点亲和映射 TTL（同亲和键的后续请求在此窗口内优先命中上次成功的端点）
+	// AffinityTTL 端点亲和映射的默认变冷时间（Anthropic 等 5 分钟前缀缓存；1h 情形见 AffinityHourTTL）
 	AffinityTTL = 5 * time.Minute
 
 	ResponseFailedAuditReason             = "response.failed"

@@ -115,7 +115,7 @@ func newTestResolverWithAffinity(t *testing.T, affinity service.EndpointAffinity
 		}
 		modelRepo.byAlias[c.alias] = append(modelRepo.byAlias[c.alias], m)
 	}
-	return service.NewEndpointResolver(epRepo, modelRepo, false, affinity)
+	return service.NewEndpointResolver(epRepo, modelRepo, false, affinity, service.SchedulingSignals{})
 }
 
 func TestResolveCandidatesPriorityOrder(t *testing.T) {

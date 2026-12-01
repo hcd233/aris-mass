@@ -181,7 +181,7 @@ func newFixture(t *testing.T, supportChat bool, upstreamHandler http.HandlerFunc
 
 	endpointRepo := repository.NewEndpointRepository(db)
 	modelRepo := repository.NewModelRepository(db)
-	resolver := llmproxyservice.NewEndpointResolver(endpointRepo, modelRepo, false, nil)
+	resolver := llmproxyservice.NewEndpointResolver(endpointRepo, modelRepo, false, nil, llmproxyservice.SchedulingSignals{})
 	listModels := usecase.NewListOpenAIModels(repository.NewEndpointReadRepository(db))
 
 	submitter := &capturingSubmitter{}
