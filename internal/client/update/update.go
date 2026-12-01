@@ -107,7 +107,7 @@ func Run(ctx context.Context, opts Options) error {
 	return err
 }
 
-// Latest 解析最新 release tag：HEAD 资产地址，从第一跳重定向地址中取出版本号。
+// Latest 解析最新 release tag：HEAD 资产地址，逐跳查找包含版本号的重定向地址。
 // 超时由调用方通过 ctx 控制（使用中检查 1.5s，aris update 30s）。
 func Latest(ctx context.Context, base string, hc *http.Client) (string, error) {
 	asset, err := assetName()
@@ -118,15 +118,37 @@ func Latest(ctx context.Context, base string, hc *http.Client) (string, error) {
 	if err != nil {
 		return "", ierr.Wrap(ierr.ErrBadRequest, err, "create latest release request")
 	}
-	var redirectURL *url.URL
+	var tag string
 	client := *hc
-	client.CheckRedirect = func(next *http.Request, _ []*http.Request) error {
-		// 覆盖 hc 的逐跳校验后必须自己补上：否则探测可被重定向到任意明文源
-		if err := validateBaseURL(next.URL.Scheme + "://" + next.URL.Host); err != nil {
+	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if len(via) >= arisClientUpdateMaxRedirects {
+			return ierr.New(ierr.ErrValidation, arisClientUpdateTooManyRedirectsMessage)
+		}
+		validateRedirect := func() error {
+			if via[len(via)-1].URL.Scheme == constant.ArisClientSchemeHTTPS && next.URL.Scheme != constant.ArisClientSchemeHTTPS {
+				return ierr.Newf(ierr.ErrValidation, constant.ArisClientUpdateInsecureSourceFormat, next.URL.Scheme+"://"+next.URL.Host)
+			}
+			return validateBaseURL(next.URL.Scheme + "://" + next.URL.Host)
+		}
+		if err := validateRedirect(); err != nil {
 			return err
 		}
-		redirectURL = next.URL
-		return http.ErrUseLastResponse
+		var redirectErr error
+		if hc.CheckRedirect != nil {
+			redirectErr = hc.CheckRedirect(next, via)
+			if redirectErr != nil && !errors.Is(redirectErr, http.ErrUseLastResponse) {
+				return redirectErr
+			}
+			if err := validateRedirect(); err != nil {
+				return err
+			}
+		}
+		candidate := tagFromURL(next.URL)
+		if _, ok := parseVersion(candidate); ok {
+			tag = candidate
+			return http.ErrUseLastResponse
+		}
+		return redirectErr
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -134,8 +156,7 @@ func Latest(ctx context.Context, base string, hc *http.Client) (string, error) {
 	}
 	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // best-effort close
 
-	tag := tagFromURL(redirectURL)
-	if _, ok := parseVersion(tag); !ok {
+	if tag == "" {
 		return "", ierr.New(ierr.ErrValidation, arisClientUpdateVersionUnknownMessage)
 	}
 	return tag, nil

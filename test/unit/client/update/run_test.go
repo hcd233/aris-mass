@@ -222,6 +222,173 @@ func TestLatestReadsTagFromRedirect(t *testing.T) {
 	}
 }
 
+func TestLatestReadsTagAfterRepositoryRedirect(t *testing.T) {
+	t.Parallel()
+	var assetRequests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		switch {
+		case strings.HasPrefix(request.URL.Path, "/old/"):
+			target := strings.Replace(request.URL.Path, "/old/", "/new/", 1)
+			http.Redirect(writer, request, target, http.StatusMovedPermanently)
+		case strings.HasPrefix(request.URL.Path, "/new/releases/latest/download/"):
+			target := strings.Replace(request.URL.Path, "/latest/download/", "/download/v0.2.12/", 1)
+			http.Redirect(writer, request, target, http.StatusFound)
+		default:
+			assetRequests.Add(1)
+			http.Error(writer, "unexpected asset request", http.StatusInternalServerError)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	latest, err := update.Latest(t.Context(), server.URL+"/old/releases/latest/download", server.Client())
+	if err != nil {
+		t.Fatalf("Latest() error = %v", err)
+	}
+	if latest != "v0.2.12" {
+		t.Fatalf("Latest() = %q, want v0.2.12", latest)
+	}
+	if got := assetRequests.Load(); got != 0 {
+		t.Fatalf("versioned asset requests = %d, want 0", got)
+	}
+}
+
+func TestLatestRejectsInsecureRedirectAfterRepositoryMove(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if strings.HasPrefix(request.URL.Path, "/old/") {
+			target := strings.Replace(request.URL.Path, "/old/", "/new/", 1)
+			http.Redirect(writer, request, target, http.StatusMovedPermanently)
+			return
+		}
+		http.Redirect(writer, request, "http://mirror.example.invalid/releases/download/v0.2.12/aris.tar.gz", http.StatusFound)
+	}))
+	t.Cleanup(server.Close)
+
+	_, err := update.Latest(t.Context(), server.URL+"/old/releases/latest/download", server.Client())
+	if err == nil || !strings.Contains(err.Error(), "Refusing insecure update source") {
+		t.Fatalf("Latest() error = %v, want insecure source rejection", err)
+	}
+}
+
+func TestLatestRejectsPublicRedirectToLocalHTTP(t *testing.T) {
+	t.Parallel()
+	var localRequests atomic.Int32
+	local := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		localRequests.Add(1)
+		writer.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(local.Close)
+	client := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if request.URL.Hostname() == "releases.example.com" {
+			return &http.Response{
+				StatusCode: http.StatusMovedPermanently,
+				Header:     http.Header{"Location": []string{local.URL + "/releases/latest/download/asset"}},
+				Body:       http.NoBody,
+				Request:    request,
+			}, nil
+		}
+		return http.DefaultTransport.RoundTrip(request)
+	})}
+
+	_, err := update.Latest(t.Context(), "https://releases.example.com", client)
+	if err == nil || !strings.Contains(err.Error(), "Refusing insecure update source") {
+		t.Fatalf("Latest() error = %v, want insecure source rejection", err)
+	}
+	if got := localRequests.Load(); got != 0 {
+		t.Fatalf("requests to local service = %d, want 0", got)
+	}
+}
+
+func TestLatestRejectsInsecureURLRewrittenByClient(t *testing.T) {
+	t.Parallel()
+	var localRequests atomic.Int32
+	local := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		localRequests.Add(1)
+		writer.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(local.Close)
+	client := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if request.URL.Hostname() == "releases.example.com" {
+			return &http.Response{
+				StatusCode: http.StatusMovedPermanently,
+				Header:     http.Header{"Location": []string{"https://mirror.example.com/releases/latest/download/asset"}},
+				Body:       http.NoBody,
+				Request:    request,
+			}, nil
+		}
+		return http.DefaultTransport.RoundTrip(request)
+	})}
+	client.CheckRedirect = func(next *http.Request, _ []*http.Request) error {
+		next.URL.Scheme = "http"
+		next.URL.Host = strings.TrimPrefix(local.URL, "http://")
+		return nil
+	}
+
+	_, err := update.Latest(t.Context(), "https://releases.example.com", client)
+	if err == nil || !strings.Contains(err.Error(), "Refusing insecure update source") {
+		t.Fatalf("Latest() error = %v, want insecure source rejection", err)
+	}
+	if got := localRequests.Load(); got != 0 {
+		t.Fatalf("requests to local service = %d, want 0", got)
+	}
+}
+
+func TestLatestReadsTagWhenClientStopsRedirect(t *testing.T) {
+	t.Parallel()
+	server, _ := newReleaseServer(t, "v9.9.9", nil, "")
+	client := server.Client()
+	client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+
+	latest, err := update.Latest(t.Context(), server.URL, client)
+	if err != nil {
+		t.Fatalf("Latest() error = %v", err)
+	}
+	if latest != "v9.9.9" {
+		t.Fatalf("Latest() = %q, want v9.9.9", latest)
+	}
+}
+
+func TestLatestHonorsClientRedirectPolicy(t *testing.T) {
+	t.Parallel()
+	var destinationRequests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if strings.HasPrefix(request.URL.Path, "/old/") {
+			http.Redirect(writer, request, "/new/releases/latest/download/asset", http.StatusMovedPermanently)
+			return
+		}
+		destinationRequests.Add(1)
+		writer.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+	client := server.Client()
+	client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+
+	_, err := update.Latest(t.Context(), server.URL+"/old/releases/latest/download", client)
+	if err == nil {
+		t.Fatal("Latest() error = nil, want version resolution failure")
+	}
+	if got := destinationRequests.Load(); got != 0 {
+		t.Fatalf("requests to forbidden redirect = %d, want 0", got)
+	}
+}
+
+func TestLatestRejectsRedirectLoop(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		http.Redirect(writer, request, request.URL.Path, http.StatusMovedPermanently)
+	}))
+	t.Cleanup(server.Close)
+
+	_, err := update.Latest(t.Context(), server.URL+"/releases/latest/download", server.Client())
+	if err == nil || !strings.Contains(err.Error(), "Too many redirects") {
+		t.Fatalf("Latest() error = %v, want redirect limit rejection", err)
+	}
+}
+
 // zeroReader 生成无限零字节：用于构造解包后超大、但 gzip 后极小的归档。
 type zeroReader struct{}
 
