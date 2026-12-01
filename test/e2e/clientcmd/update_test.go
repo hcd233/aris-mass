@@ -87,8 +87,13 @@ func TestUpdateCommand_InstallsLatestRelease(t *testing.T) {
 	// 按真实格式回放，避免再次退化成只认裸文件名。
 	asset := fmt.Sprintf(constant.ArisClientReleaseAssetFormat, runtime.GOOS, runtime.GOARCH)
 	server := newReleaseServer(t, "v9.9.9", archive, checksum+"  build/client/"+asset)
+	movedRepository := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		// 旧仓库迁移时，GitHub 先重定向到新仓库的 latest/download 地址。
+		http.Redirect(writer, request, server.URL+"/releases/latest/download/"+strings.TrimPrefix(request.URL.Path, "/"), http.StatusMovedPermanently)
+	}))
+	t.Cleanup(movedRepository.Close)
 
-	output, err := runClient(t, binary, server.URL, constant.ArisClientCommandUpdate)
+	output, err := runClient(t, binary, movedRepository.URL, constant.ArisClientCommandUpdate)
 	if err != nil {
 		t.Fatalf("aris update: %v\n%s", err, output)
 	}
