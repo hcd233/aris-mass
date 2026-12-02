@@ -160,13 +160,14 @@ func (p *openAIProxy) sendUpstreamRequestOnce(ctx context.Context, ep vo.Upstrea
 	upstreamURL := strings.TrimRight(ep.BaseURL, "/") + pathSuffix
 
 	// OAuth 订阅端点：强制 store=false/stream=true 并清理上游不接受的字段（构造请求前改写）
+	var codexCacheKey string
 	if ep.AuthType == enum.EndpointAuthOAuthOpenAI {
-		transformed, terr := transformCodexOAuthBody(body)
+		transformed, cacheKey, terr := transformCodexOAuthBody(body, ep)
 		if terr != nil {
 			log.Error("[OpenAIProxy] OAuth body transform error", logger.ErrorFields(terr)...)
 			return nil, terr
 		}
-		body = transformed
+		body, codexCacheKey = transformed, cacheKey
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, upstreamURL, bytes.NewReader(body))
@@ -181,7 +182,7 @@ func (p *openAIProxy) sendUpstreamRequestOnce(ctx context.Context, ep vo.Upstrea
 	req.Header.Set(constant.HTTPHeaderContentType, constant.HTTPContentTypeJSON)
 	if ep.AuthType == enum.EndpointAuthOAuthOpenAI {
 		// OAuth 分支：Authorization 覆盖 + chatgpt-account-id/originator/UA/accept
-		applyOpenAIOAuthUpstream(req.Header, ep)
+		applyOpenAIOAuthUpstream(req.Header, ep, codexCacheKey)
 	} else {
 		req.Header.Set(constant.HTTPHeaderAuthorization, constant.HTTPAuthBearerPrefix+ep.APIKey)
 	}

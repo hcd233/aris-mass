@@ -186,3 +186,60 @@ func TestCodexOAuthUpstreamBodyStable(t *testing.T) {
 		}
 	}
 }
+
+// TestCodexOAuthPromptCacheKey 回归：Chat 兼容路由的客户端不带 prompt_cache_key / session_id，
+// ChatGPT 后端无法做缓存路由，cached_tokens 基本为 0。缺失时按「账号 + 首条 user 文本」
+// 派生稳定值并补 session_id 头；客户端已带则原样保留。
+func TestCodexOAuthPromptCacheKey(t *testing.T) {
+	t.Parallel()
+
+	turn1 := []byte(`{"model":"gpt-5-codex","instructions":"sys","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"fix the bug"}]}]}`)
+	turn2 := []byte(`{"model":"gpt-5-codex","instructions":"sys","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"fix the bug"}]},{"type":"function_call","call_id":"c1","name":"f","arguments":"{}"},{"type":"function_call_output","call_id":"c1","output":"ok"}]}`)
+	other := []byte(`{"model":"gpt-5-codex","input":"another session"}`)
+	client := []byte(`{"model":"gpt-5-codex","input":"hi","prompt_cache_key":"client-key"}`)
+
+	key1, header1 := captureCodexCacheKey(t, turn1)
+	key2, header2 := captureCodexCacheKey(t, turn2)
+	keyOther, _ := captureCodexCacheKey(t, other)
+	keyClient, headerClient := captureCodexCacheKey(t, client)
+
+	if key1 == "" || key1 != key2 {
+		t.Fatalf("prompt_cache_key must be derived and stable across turns: %q vs %q", key1, key2)
+	}
+	if header1 != key1 || header2 != key2 {
+		t.Fatalf("session_id header must mirror prompt_cache_key: header=%q/%q key=%q", header1, header2, key1)
+	}
+	if keyOther == key1 {
+		t.Fatalf("different sessions must not share prompt_cache_key: %q", keyOther)
+	}
+	if keyClient != "client-key" || headerClient != "client-key" {
+		t.Fatalf("client prompt_cache_key must be preserved: key=%q header=%q", keyClient, headerClient)
+	}
+}
+
+// captureCodexCacheKey 经 Codex OAuth 端点转发 body，返回上游收到的 prompt_cache_key 与 session_id 头。
+func captureCodexCacheKey(t *testing.T, body []byte) (key, header string) {
+	t.Helper()
+
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body) //nolint:errcheck // 测试辅助读取
+		var got struct {
+			PromptCacheKey string `json:"prompt_cache_key"`
+		}
+		_ = sonic.Unmarshal(raw, &got)
+		key, header = got.PromptCacheKey, r.Header.Get(constant.HTTPHeaderCodexSessionID)
+		w.Header().Set("Content-Type", constant.HTTPContentTypeEventStream)
+		_, _ = w.Write([]byte("data: {\"type\":\"response.completed\"}\n\n"))
+	}))
+	defer mock.Close()
+
+	proxy := transport.NewOpenAIProxy(inflight.NewTracker(), transport.NewEndpointGuard(nil))
+	ep := vo.NewUpstreamEndpointFromCredential("gpt-5-codex", "codex-token-3", mock.URL, enum.EndpointAuthOAuthOpenAI, "acc-1", "oauth:11")
+	stream, err := proxy.OpenCreateResponseStream(t.Context(), ep, body)
+	if err != nil {
+		t.Fatalf("open response stream: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, stream) //nolint:errcheck // 读尽以便服务端记录完成
+	_ = stream.Close()                 //nolint:errcheck // 测试辅助关闭
+	return key, header
+}
