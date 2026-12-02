@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/bytedance/sonic"
+	"github.com/google/uuid"
 	"github.com/samber/lo"
 
 	"github.com/hcd233/aris-mass/internal/common/constant"
@@ -175,8 +176,15 @@ func stableHexDigest(input string) string {
 // Authorization 覆盖为 Bearer <access token>；补 chatgpt-account-id（账号路由）、
 // originator/UA（客户端身份协议事实）、accept: text/event-stream（Codex 仅支持流式）。
 // Del x-api-key 与 Claude 分支同理：黑名单式透传会把 aris 侧密钥带给上游（安全项）。
-func applyOpenAIOAuthUpstream(header http.Header, ep vo.UpstreamEndpoint) {
+//
+// cacheKey 非空且客户端未带 session_id 时补 session_id 头：ChatGPT 后端按它（及 body 的
+// prompt_cache_key）做缓存路由，Codex CLI 两者恒发送；Chat 兼容路由的客户端都不带，
+// 缺失时请求随机落到不同后端，前缀缓存基本不命中。
+func applyOpenAIOAuthUpstream(header http.Header, ep vo.UpstreamEndpoint, cacheKey string) {
 	header.Del(constant.HTTPHeaderAPIKey)
+	if cacheKey != "" && header.Get(constant.HTTPHeaderCodexSessionID) == "" {
+		header.Set(constant.HTTPHeaderCodexSessionID, cacheKey)
+	}
 	header.Set(constant.HTTPHeaderAuthorization, constant.HTTPAuthBearerPrefix+ep.APIKey)
 	header.Set(constant.HTTPHeaderChatGPTAccountID, ep.OAuthAccountID)
 	header.Set(constant.HTTPHeaderOriginator, constant.OAuthCodexOriginator)
@@ -194,14 +202,16 @@ func applyOpenAIOAuthUpstream(header http.Header, ep vo.UpstreamEndpoint) {
 //     不在本 DTO 内，往返序列化时自然消失，所以下面只置 DTO 覆盖的 9 项
 //     （评审发现：仅清 3 项会漏掉 metadata/truncation 等客户端可能携带的字段）；
 //  3. reasoning 恒发送并补 summary（见 ensureCodexReasoningSummary），
-//     include 恒含 "reasoning.encrypted_content"——与 Codex CLI 请求形态一致。
+//     include 恒含 "reasoning.encrypted_content"——与 Codex CLI 请求形态一致；
+//  4. 客户端未带 prompt_cache_key 时按「账号 + 首条 user 文本」派生稳定值（同会话多轮不变），
+//     返回最终的 cache key 供请求头 session_id 复用。
 //
 // instructions 保持客户端原值（未带则不填）：不引入来源不明的默认文本，
 // 若实测上游拒绝空 instructions，再从 Apache-2.0 许可的 openai/codex 取文案补充。
-func transformCodexOAuthBody(body []byte) ([]byte, error) {
+func transformCodexOAuthBody(body []byte, ep vo.UpstreamEndpoint) (out []byte, cacheKey string, err error) {
 	var req dto.OpenAICreateResponseReq
 	if err := sonic.Unmarshal(body, &req); err != nil {
-		return nil, ierr.Wrap(ierr.ErrProxyRequest, err, "decode codex body for oauth transform")
+		return nil, "", ierr.Wrap(ierr.ErrProxyRequest, err, "decode codex body for oauth transform")
 	}
 	storeFalse := false
 	streamTrue := true
@@ -223,7 +233,39 @@ func transformCodexOAuthBody(body []byte) ([]byte, error) {
 	if !slices.Contains(req.Include, constant.OAuthCodexReasoningEncryptedInclude) {
 		req.Include = append(req.Include, constant.OAuthCodexReasoningEncryptedInclude)
 	}
-	return commonutil.MarshalSortedJSON(&req)
+	if lo.FromPtr(req.PromptCacheKey) == "" {
+		if seed := firstUserTextResponse(req.Input); seed != "" {
+			req.PromptCacheKey = lo.ToPtr(uuid.NewSHA1(uuid.NameSpaceOID, []byte(ep.OAuthAccountID+constant.AffinityKeySeparator+seed)).String())
+		}
+	}
+	out, err = commonutil.MarshalSortedJSON(&req)
+	return out, lo.FromPtr(req.PromptCacheKey), err
+}
+
+// firstUserTextResponse 提取 Responses 请求首条 user 消息文本（多模态取 text parts 拼接）。
+func firstUserTextResponse(input *dto.ResponseInput) string {
+	if input == nil {
+		return ""
+	}
+	if input.Text != "" {
+		return input.Text
+	}
+	for _, item := range input.Items {
+		if item == nil || lo.FromPtr(item.Role) != enum.RoleUser || item.Content == nil {
+			continue
+		}
+		if item.Content.Text != "" {
+			return item.Content.Text
+		}
+		var b strings.Builder
+		for _, part := range item.Content.Parts {
+			if part != nil && part.Text != nil {
+				b.WriteString(*part.Text)
+			}
+		}
+		return b.String()
+	}
+	return ""
 }
 
 // ensureCodexReasoningSummary 补 reasoning.summary=auto（客户端已指定则保留）。
