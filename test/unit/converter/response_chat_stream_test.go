@@ -57,6 +57,35 @@ func TestResponseToChatStream_TextAndReasoning(t *testing.T) {
 	}
 }
 
+// TestResponseToChatStream_ReasoningPartsSeparated 多段摘要 / 多个 reasoning item 之间补空行，
+// 同一段内的增量原样拼接。
+func TestResponseToChatStream_ReasoningPartsSeparated(t *testing.T) {
+	t.Parallel()
+	c := converter.NewResponseToChatStreamConverter("alias")
+	chunks := feedEvents(t, c, [][2]string{
+		{enum.ResponseStreamEventReasoningSummaryTextDelta, `{"item_id":"rs_1","summary_index":0,"delta":"**A**"}`},
+		{enum.ResponseStreamEventReasoningSummaryTextDelta, `{"item_id":"rs_1","summary_index":0,"delta":" a"}`},
+		{enum.ResponseStreamEventReasoningSummaryTextDelta, `{"item_id":"rs_1","summary_index":1,"delta":"**B**"}`},
+		{enum.ResponseStreamEventOutputItemAdded, `{"output_index":1,"item":{"id":"fc_1","type":"function_call","call_id":"call_1","name":"f"}}`},
+		{enum.ResponseStreamEventReasoningSummaryTextDelta, `{"item_id":"rs_2","summary_index":0,"delta":"**C**"}`},
+	})
+	var reasoning []string
+	for _, chunk := range chunks {
+		if v := chunk.Choices[0].Delta.ReasoningContent; v != nil {
+			reasoning = append(reasoning, *v)
+		}
+	}
+	want := []string{"**A**", " a", "\n\n**B**", "\n\n**C**"}
+	if len(reasoning) != len(want) {
+		t.Fatalf("reasoning deltas = %q, want %q", reasoning, want)
+	}
+	for i := range want {
+		if reasoning[i] != want[i] {
+			t.Fatalf("reasoning deltas = %q, want %q", reasoning, want)
+		}
+	}
+}
+
 func TestResponseToChatStream_ResponsesHaveDistinctIDs(t *testing.T) {
 	t.Parallel()
 	events := [][2]string{{enum.ResponseStreamEventOutputTextDelta, `{"item_id":"msg_1","delta":"ok"}`}}

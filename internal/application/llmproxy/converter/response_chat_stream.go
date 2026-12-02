@@ -34,6 +34,8 @@ type ResponseToChatStreamConverter struct {
 	hasToolCall   bool
 	roleWritten   bool
 
+	lastReasoningPart *reasoningPart
+
 	accumulatedOutput []*dto.ResponseInputItem
 	finalResponse     *dto.OpenAICreateResponseRsp
 }
@@ -48,10 +50,19 @@ func NewResponseToChatStreamConverter(exposedModel string) *ResponseToChatStream
 	}
 }
 
-// responseStreamDeltaEvent Responses 增量事件的公共载荷（delta + item_id）。
+// responseStreamDeltaEvent Responses 增量事件的公共载荷（delta + item_id；推理事件另带分段下标）。
 type responseStreamDeltaEvent struct {
-	ItemID string `json:"item_id"`
-	Delta  string `json:"delta"`
+	ItemID       string `json:"item_id"`
+	Delta        string `json:"delta"`
+	SummaryIndex int    `json:"summary_index"`
+	ContentIndex int    `json:"content_index"`
+}
+
+// reasoningPart 推理分段标识：上游按 reasoning item × summary/content 下标分段输出。
+type reasoningPart struct {
+	itemID       string
+	summaryIndex int
+	contentIndex int
 }
 
 // HandleEvent 消费一个上游 SSE 事件，产出 0..n 个 Chat chunk。
@@ -118,10 +129,22 @@ func (c *ResponseToChatStreamConverter) handleTextDelta(event string, data []byt
 	if event == enum.ResponseStreamEventOutputTextDelta {
 		chunk.Choices[0].Delta.Content = lo.ToPtr(ev.Delta)
 	} else {
-		chunk.Choices[0].Delta.ReasoningContent = lo.ToPtr(ev.Delta)
+		chunk.Choices[0].Delta.ReasoningContent = lo.ToPtr(c.reasoningDelta(ev))
 	}
 	c.markRole(chunk)
 	return []*dto.OpenAIChatCompletionChunk{chunk}, nil
+}
+
+// reasoningDelta 推理换段（新 summary part 或新 reasoning item）时前置空行：
+// Chat 的 reasoning_content 是单一连续文本，直接拼接会让上一段结尾与下一段标题粘连。
+func (c *ResponseToChatStreamConverter) reasoningDelta(ev responseStreamDeltaEvent) string {
+	part := reasoningPart{itemID: ev.ItemID, summaryIndex: ev.SummaryIndex, contentIndex: ev.ContentIndex}
+	prev := c.lastReasoningPart
+	c.lastReasoningPart = &part
+	if prev == nil || *prev == part {
+		return ev.Delta
+	}
+	return constant.ReasoningPartJoinSeparator + ev.Delta
 }
 
 // resolveToolIndex 按 item_id 取 Chat tool_call index；未见 added 事件时兜底分配。

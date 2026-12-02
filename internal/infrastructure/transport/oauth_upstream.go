@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/bytedance/sonic"
+	"github.com/samber/lo"
 
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
@@ -192,7 +193,8 @@ func applyOpenAIOAuthUpstream(header http.Header, ep vo.UpstreamEndpoint) {
 //     其中 max_completion_tokens / frequency_penalty / presence_penalty / stop_sequences
 //     不在本 DTO 内，往返序列化时自然消失，所以下面只置 DTO 覆盖的 9 项
 //     （评审发现：仅清 3 项会漏掉 metadata/truncation 等客户端可能携带的字段）；
-//  3. reasoning 存在时补 include=["reasoning.encrypted_content"]。
+//  3. reasoning 恒发送并补 summary（见 ensureCodexReasoningSummary），
+//     include 恒含 "reasoning.encrypted_content"——与 Codex CLI 请求形态一致。
 //
 // instructions 保持客户端原值（未带则不填）：不引入来源不明的默认文本，
 // 若实测上游拒绝空 instructions，再从 Apache-2.0 许可的 openai/codex 取文案补充。
@@ -217,8 +219,23 @@ func transformCodexOAuthBody(body []byte) ([]byte, error) {
 	req.StreamOptions = nil
 	req.Truncation = nil
 
-	if req.Reasoning != nil && !slices.Contains(req.Include, constant.OAuthCodexReasoningEncryptedInclude) {
+	req.Reasoning = ensureCodexReasoningSummary(req.Reasoning)
+	if !slices.Contains(req.Include, constant.OAuthCodexReasoningEncryptedInclude) {
 		req.Include = append(req.Include, constant.OAuthCodexReasoningEncryptedInclude)
 	}
 	return commonutil.MarshalSortedJSON(&req)
+}
+
+// ensureCodexReasoningSummary 补 reasoning.summary=auto（客户端已指定则保留）。
+//
+// Codex 上游只在请求带 summary 时才流式返回推理摘要；不带时 Chat 兼容路由与落库
+// 都拿不到 reasoning_content。effort=none 不产生推理，不补。
+func ensureCodexReasoningSummary(reasoning *dto.ResponseReasoningConfig) *dto.ResponseReasoningConfig {
+	if reasoning == nil {
+		reasoning = &dto.ResponseReasoningConfig{}
+	}
+	if reasoning.Summary == nil && lo.FromPtr(reasoning.Effort) != enum.ReasoningEffortNone {
+		reasoning.Summary = lo.ToPtr(enum.ResponseReasoningSummaryAuto)
+	}
+	return reasoning
 }
