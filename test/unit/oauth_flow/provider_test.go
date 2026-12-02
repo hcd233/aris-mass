@@ -54,7 +54,7 @@ func TestClaudeExchangeAndRefresh(t *testing.T) {
 	var gotBody map[string]string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw := make([]byte, r.ContentLength)
-		_, _ = r.Body.Read(raw) //nolint:errcheck // 测试辅助读取
+		_, _ = r.Body.Read(raw) // 测试辅助读取
 		_ = sonic.Unmarshal(raw, &gotBody)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{
@@ -101,7 +101,7 @@ func TestOpenAIExchangeExtractsAccountIDFromIDToken(t *testing.T) {
 	idToken := "h." + base64.RawURLEncoding.EncodeToString([]byte(claims)) + ".s"
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = r.ParseForm() //nolint:errcheck // 测试辅助
+		_ = r.ParseForm() // 测试辅助
 		if r.Form.Get("grant_type") != "authorization_code" || r.Form.Get("code_verifier") != "verifier-2" {
 			t.Errorf("unexpected form: %v", r.Form)
 		}

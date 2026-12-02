@@ -7,8 +7,8 @@ set -eu
 #
 # Idempotent: safe to run repeatedly (e.g. from .githooks/pre-commit).
 
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+REPO_ROOT=$(CDPATH='' cd -- "$SCRIPT_DIR/.." && pwd)
 SOURCE_FILE="AGENTS.md"
 SOURCE_PATH="$REPO_ROOT/$SOURCE_FILE"
 
@@ -17,7 +17,7 @@ WARN="\033[33m[WARN]\033[0m"
 PASS="\033[32m[PASS]\033[0m"
 
 if [ ! -f "$SOURCE_PATH" ]; then
-    printf "$WARN %s not found — skipping agent instructions symlink sync\n" "$SOURCE_FILE"
+    printf "%b %s not found — skipping agent instructions symlink sync\n" "$WARN" "$SOURCE_FILE"
     exit 0
 fi
 
@@ -42,7 +42,7 @@ for target in $TARGETS; do
         # Symlink exists but points elsewhere — fix it.
         rm "$link_path"
         ln -s "$SOURCE_FILE" "$link_path"
-        printf "$INFO relinked %s -> %s\n" "$target" "$SOURCE_FILE"
+        printf "%b relinked %s -> %s\n" "$INFO" "$target" "$SOURCE_FILE"
         synced=$((synced + 1))
         continue
     fi
@@ -51,16 +51,16 @@ for target in $TARGETS; do
     # can resolve the divergence intentionally. This mirrors the behavior of
     # sync-skills-symlinks.sh.
     if [ -e "$link_path" ]; then
-        printf "$WARN %s exists and is not a symlink — keeping it unchanged\n" "$target"
+        printf "%b %s exists and is not a symlink — keeping it unchanged\n" "$WARN" "$target"
         warned=$((warned + 1))
         continue
     fi
 
     # Nothing exists yet — create the symlink.
     ln -s "$SOURCE_FILE" "$link_path"
-    printf "$INFO linked %s -> %s\n" "$target" "$SOURCE_FILE"
+    printf "%b linked %s -> %s\n" "$INFO" "$target" "$SOURCE_FILE"
     synced=$((synced + 1))
 done
 
-printf "$PASS agent instructions symlink sync complete: linked=%s skipped=%s warnings=%s\n" \
+printf "%b agent instructions symlink sync complete: linked=%s skipped=%s warnings=%s\n" "$PASS" \
     "$synced" "$skipped" "$warned"

@@ -34,7 +34,7 @@ func TestQoderTarget_ConfigPathPrefersExistingVariant(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(cnPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(cnPath, []byte("{}"), 0o600); err != nil { //nolint:gosec // test fixture
+	if err := os.WriteFile(cnPath, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if got := (model.QoderTarget{}).ConfigPath(home); got != cnPath {
@@ -45,7 +45,7 @@ func TestQoderTarget_ConfigPathPrefersExistingVariant(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(intlPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(intlPath, []byte("{}"), 0o600); err != nil { //nolint:gosec // test fixture
+	if err := os.WriteFile(intlPath, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if got := (model.QoderTarget{}).ConfigPath(home); got != intlPath {
@@ -68,7 +68,7 @@ func TestQoderWrite_CreatesProvider(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "settings.json")
 	existing := `{"mcpServers":{"docs":{"type":"http"}},"providers":{"other":{"baseUrl":"https://other.example.com"}}}`
-	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil { //nolint:gosec // test fixture
+	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -173,7 +173,7 @@ func TestQoderWrite_ReusesProviderByBaseURL(t *testing.T) {
 	existing := `{"providers":{"qoder-custom-abc":{"baseUrl":"https://aris.example.com/api/openai/v1/",` +
 		`"apiKey":"old-key","model":"gpt-4o","models":[` +
 		`{"model":"gpt-4o","displayName":"stale"},{"model":"mine","displayName":"Mine"}]}}}`
-	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil { //nolint:gosec // test fixture
+	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	models := []api.ClientModel{
@@ -227,7 +227,7 @@ func TestQoderWrite_DefaultModelFallsBackToSelection(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	existing := `{"providers":{"qoder-custom-abc":{"baseUrl":"https://aris.example.com/api/openai/v1",` +
 		`"model":"gone","models":[{"model":"mine","displayName":"Mine"}]}}}`
-	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil { //nolint:gosec // test fixture
+	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil {
 		t.Fatal(err)
 	}
 

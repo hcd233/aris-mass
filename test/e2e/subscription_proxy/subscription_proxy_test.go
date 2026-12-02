@@ -27,12 +27,12 @@ func TestSubscriptionRequestsUseConfiguredProxy(t *testing.T) { //nolint:paralle
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/token":
-			_, _ = io.WriteString(w, `{"access_token":"access","refresh_token":"refresh","expires_in":3600}`) //nolint:errcheck // test response
+			_, _ = io.WriteString(w, `{"access_token":"access","refresh_token":"refresh","expires_in":3600}`) // test response
 		case "/usage":
-			_, _ = io.WriteString(w, `{}`) //nolint:errcheck // test response
+			_, _ = io.WriteString(w, `{}`) // test response
 		case "/responses", "/v1/messages":
 			w.Header().Set("Content-Type", "text/event-stream")
-			_, _ = io.WriteString(w, "data: {}\n\n") //nolint:errcheck // test response
+			_, _ = io.WriteString(w, "data: {}\n\n") // test response
 		default:
 			http.NotFound(w, r)
 		}

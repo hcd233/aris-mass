@@ -234,7 +234,7 @@ func newLeakFixture(t *testing.T) *leakFixture {
 				return f
 			}
 		}
-		<-time.After(100 * time.Millisecond) //nolint:revive // 就绪轮询间隔
+		<-time.After(100 * time.Millisecond)
 	}
 	t.Fatalf("server not ready in 10s")
 	return nil
@@ -280,7 +280,7 @@ func stableGoroutineCount(wait time.Duration) int {
 			return n
 		}
 		last = n
-		<-time.After(250 * time.Millisecond) //nolint:revive // 采样收敛轮询间隔
+		<-time.After(250 * time.Millisecond)
 	}
 	return last
 }
@@ -310,14 +310,14 @@ func TestGoroutineLeakAfterStreamRequests(t *testing.T) {
 	}
 
 	// 等异步收尾（审计提交、审计落库、连接半关等）
-	<-time.After(2 * time.Second) //nolint:revive // 异步收尾等待
+	<-time.After(2 * time.Second)
 	during := stableGoroutineCount(5 * time.Second)
 	t.Logf("goroutines after %d requests (idle conns kept): %d", requestCount, during)
 
 	// 关闭空闲连接排除池化背景噪声（客户端侧 + 上游侧共用单例 client）
 	f.client.CloseIdleConnections()
 	httpclient.GetHTTPClient().CloseIdleConnections()
-	<-time.After(1 * time.Second) //nolint:revive // 空闲连接关闭等待
+	<-time.After(1 * time.Second)
 
 	final := stableGoroutineCount(5 * time.Second)
 	t.Logf("goroutines after CloseIdleConnections: %d", final)

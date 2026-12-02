@@ -1,18 +1,17 @@
 name: Lint
 
-# lint 独立于构建部署：PR 到 master 只触发本 workflow（不构建镜像）；
-# push master 时与构建部署并行执行，不阻塞上线（直推代码的 lint 兜底）。
-# 不设 paths 过滤：本 workflow 的两个 job 是 branch protection 的 required check，
-# paths 过滤会导致 check 不上报、PR 无法合并。
+# PR 无路径过滤，保留分支保护使用的 go-lint / web-lint 名称。
+# 发布工作流复用同一组门禁，只有检查同一提交成功才允许构建和发布。
 on:
+  workflow_call:
   pull_request:
     branches: [ "master" ]
   push:
     branches: [ "master" ]
 
 concurrency:
-  group: lint-${{ github.ref }}
-  cancel-in-progress: true
+  group: lint-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # 最小权限：lint/测试只需读仓库
 permissions:
@@ -49,6 +48,17 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version: '1.25.1'
+
+      - name: Install pinned infrastructure linters
+        run: |
+          bash script/install-infra-lint.sh "$RUNNER_TEMP/infra-bin"
+          echo "$RUNNER_TEMP/infra-bin" >> "$GITHUB_PATH"
+
+      - name: Validate deployment scripts and manifests (offline from production)
+        run: make lint-infra
+
+      - name: Run project conventions across the repository
+        run: make lint-conv
 
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@v9

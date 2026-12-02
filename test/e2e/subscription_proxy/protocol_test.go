@@ -49,7 +49,7 @@ func TestHysteria2ShutdownCancelsAuthentication(t *testing.T) { //nolint:paralle
 	go func() {
 		resp, requestErr := httpclient.GetEndpointHTTPClient(enum.EndpointAuthOAuthOpenAI).Do(req)
 		if resp != nil {
-			_ = resp.Body.Close() //nolint:errcheck // closure is irrelevant to the assertion.
+			_ = resp.Body.Close() // closure is irrelevant to the assertion.
 		}
 		done <- requestErr
 	}()
@@ -87,7 +87,7 @@ func startHysteriaServer(t *testing.T, auth server.Authenticator, obfuscationPas
 	if obfuscationPassword != "" {
 		tunnel, err = obfs.WrapPacketConnSalamander(listener, []byte(obfuscationPassword))
 		if err != nil {
-			_ = listener.Close() //nolint:errcheck // test setup failed.
+			_ = listener.Close() // test setup failed.
 			t.Fatal(err)
 		}
 	}
@@ -99,13 +99,13 @@ func startHysteriaServer(t *testing.T, auth server.Authenticator, obfuscationPas
 		DisableUDP:    true,
 	})
 	if err != nil {
-		_ = tunnel.Close() //nolint:errcheck // test setup failed.
+		_ = tunnel.Close() // test setup failed.
 		t.Fatal(err)
 	}
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		_ = proxy.Serve() //nolint:errcheck // closing the server exits Serve.
+		_ = proxy.Serve() // closing the server exits Serve.
 	}()
 	t.Cleanup(func() {
 		if err := proxy.Close(); err != nil {
@@ -185,7 +185,7 @@ func TestXrayShutdownClosesProxyHandshake(t *testing.T) { //nolint:paralleltest 
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = listener.Close() }) //nolint:errcheck // test cleanup.
+	t.Cleanup(func() { _ = listener.Close() }) // test cleanup.
 	port := listener.Addr().(*net.TCPAddr).Port
 	app := newProxyApp(t, fmt.Sprintf(`{"protocol":"vless","settings":{"vnext":[{"address":"127.0.0.1","port":%d,"users":[{"id":"10000000-0000-4000-8000-000000000001","encryption":"none"}]}]},"streamSettings":{"security":"tls"}}`, port))
 	if err := app.Start(t.Context()); err != nil {
@@ -201,7 +201,7 @@ func TestXrayShutdownClosesProxyHandshake(t *testing.T) { //nolint:paralleltest 
 	go func() {
 		resp, err := httpclient.GetEndpointHTTPClient(enum.EndpointAuthOAuthOpenAI).Do(req)
 		if resp != nil {
-			_ = resp.Body.Close() //nolint:errcheck // test cleanup.
+			_ = resp.Body.Close() // test cleanup.
 		}
 		requestDone <- err
 	}()
@@ -330,7 +330,7 @@ func checkProxyResponse(t *testing.T) {
 func newProxyTestOrigin(t *testing.T) string {
 	t.Helper()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, "through the configured proxy") //nolint:errcheck // test response.
+		_, _ = io.WriteString(w, "through the configured proxy") // test response.
 	}))
 	t.Cleanup(upstream.Close)
 	return upstream.Listener.Addr().String()

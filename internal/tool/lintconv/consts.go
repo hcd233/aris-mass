@@ -221,6 +221,10 @@ const (
 	convCheckLogPassed    = "All convention checks passed!"
 	convCheckLogSummary   = "convention check summary"
 
+	convCheckAnyIdent        = "any"
+	ruleDTOUntypedField      = "dto.untyped_field"
+	convCheckMsgUntypedField = "DTO fields must not use any or interface{}; use a concrete type or sonic.NoCopyRawMessage"
+
 	ruleMagicNumber                 = "magic.number"
 	ruleMagicString                 = "magic.string"
 	ruleMagicDuration               = "magic.duration"

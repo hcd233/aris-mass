@@ -143,7 +143,7 @@ func TestUpstreamRequestBodyCloseReleasesDrainGoroutine(t *testing.T) {
 		if runtime.NumGoroutine() <= baseline+2 || time.Now().After(deadline) {
 			break
 		}
-		<-time.After(100 * time.Millisecond) //nolint:revive // goroutine 回落轮询间隔
+		<-time.After(100 * time.Millisecond)
 	}
 	after := runtime.NumGoroutine()
 	if after > baseline+2 {
@@ -201,7 +201,7 @@ func TestUpstreamRequestBodyCloseWithoutReadIsIdempotent(t *testing.T) {
 		if runtime.NumGoroutine() <= baseline+2 || time.Now().After(deadline) {
 			break
 		}
-		<-time.After(100 * time.Millisecond) //nolint:revive // goroutine 回落轮询间隔
+		<-time.After(100 * time.Millisecond)
 	}
 	if after := runtime.NumGoroutine(); after > baseline+2 {
 		t.Fatalf("drain guard goroutines leaked on close-without-read: baseline=%d after=%d", baseline, after)

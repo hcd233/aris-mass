@@ -80,7 +80,7 @@ func resolveGolangciLint() string {
 	}
 	if out, err := exec.Command(constant.GoCommand, constant.GoEnvCommand, constant.GoEnvKeyGOPATH).Output(); err == nil { //nolint:gosec,noctx // resolving golangci-lint from GOPATH is safe, CLI tool without context
 		p := filepath.Join(strings.TrimSpace(string(out)), constant.GopathBinSubDir, constant.GolangciLintCommand)
-		if info, err := os.Stat(p); err == nil && info.Mode()&constant.GopathBinFileMode != 0 { //nolint:gosec // path from GOPATH env var
+		if info, err := os.Stat(p); err == nil && info.Mode()&constant.GopathBinFileMode != 0 {
 			return p
 		}
 	}

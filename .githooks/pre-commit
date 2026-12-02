@@ -17,14 +17,14 @@ GO_BIN="${GO_BIN:-go}"
 export GOTOOLCHAIN=auto
 
 # Ensure common Go install locations are in PATH
-export PATH=$PATH:/usr/local/go/bin:$HOME/go/bin:$HOME/sdk/go/bin
+export PATH="$PATH:/usr/local/go/bin:$HOME/go/bin:$HOME/sdk/go/bin"
 
 PASS="\033[32m[PASS]\033[0m"
 FAIL="\033[31m[FAIL]\033[0m"
 INFO="\033[34m[INFO]\033[0m"
 
 fail() {
-    printf "$FAIL %s\n" "$1"
+    printf "%b %s\n" "$FAIL" "$1"
     exit 1
 }
 
@@ -33,7 +33,7 @@ STAGED=$(git diff --cached --name-only)
 UNSTAGED=$(git diff --name-only)
 
 if [ -z "$STAGED" ]; then
-    printf "$INFO nothing staged — skipping all checks\n"
+    printf "%b nothing staged — skipping all checks\n" "$INFO"
     exit 0
 fi
 
@@ -62,31 +62,31 @@ has_go_files() {
 #    只有提交触及输入（AGENTS.md、软链脚本、.agents/skills/**）时才需要重算。
 # --------------------------------------------------------------------------
 if printf '%s\n' "$STAGED" | grep -Eq '^(\.agents/skills/|script/sync-|(AGENTS|CLAUDE|CODEBUDDY)\.md$)'; then
-    printf "$INFO Running agent instructions symlink sync ...\n"
+    printf "%b Running agent instructions symlink sync ...\n" "$INFO"
     if [ -f script/sync-agent-instructions-symlinks.sh ]; then
         if ! sh script/sync-agent-instructions-symlinks.sh; then
             fail "agent instructions symlink sync failed. Please fix the issues above before committing."
         fi
         AGENTS_LINK_CHANGES=$(git status --porcelain -- CODEBUDDY.md CLAUDE.md)
         if [ -n "$AGENTS_LINK_CHANGES" ]; then
-            printf "$INFO agent instructions symlinks changed after sync (auto-staging):\n"
+            printf "%b agent instructions symlinks changed after sync (auto-staging):\n" "$INFO"
             echo "$AGENTS_LINK_CHANGES" | sed 's/^/       /'
             echo ""
             git add CODEBUDDY.md CLAUDE.md || fail "git add failed for agent instruction symlinks"
         fi
     else
-        printf "$INFO script/sync-agent-instructions-symlinks.sh not found — skipping\n"
+        printf "%b script/sync-agent-instructions-symlinks.sh not found — skipping\n" "$INFO"
     fi
-    printf "$PASS agent instructions symlink sync\n"
+    printf "%b agent instructions symlink sync\n" "$PASS"
 
-    printf "$INFO Running skills symlink sync ...\n"
+    printf "%b Running skills symlink sync ...\n" "$INFO"
     if [ -f script/sync-skills-symlinks.sh ]; then
         if ! sh script/sync-skills-symlinks.sh; then
             fail "skills symlink sync failed. Please fix the issues above before committing."
         fi
         SKILLS_CHANGES=$(git status --porcelain -- .claude/skills .codebuddy/skills .workbuddy/skills .zcode/skills .dsh/skills)
         if [ -n "$SKILLS_CHANGES" ]; then
-            printf "$INFO skills symlinks changed after sync (auto-staging):\n"
+            printf "%b skills symlinks changed after sync (auto-staging):\n" "$INFO"
             echo "$SKILLS_CHANGES" | sed 's/^/       /'
             echo ""
             # 只暂存「已跟踪项的变更」+「软链本身」：这 5 个目录同时被各 agent 当作个人
@@ -97,11 +97,11 @@ if printf '%s\n' "$STAGED" | grep -Eq '^(\.agents/skills/|script/sync-|(AGENTS|C
                 | xargs -0 git add -- || fail "git add failed for new skill symlinks"
         fi
     else
-        printf "$INFO script/sync-skills-symlinks.sh not found — skipping\n"
+        printf "%b script/sync-skills-symlinks.sh not found — skipping\n" "$INFO"
     fi
-    printf "$PASS skills symlink sync\n"
+    printf "%b skills symlink sync\n" "$PASS"
 else
-    printf "$INFO symlink sync not needed (no AGENTS.md / skills / sync script staged)\n"
+    printf "%b symlink sync not needed (no AGENTS.md / skills / sync script staged)\n" "$INFO"
 fi
 
 # --------------------------------------------------------------------------
@@ -112,11 +112,11 @@ WEB_FILES=$(printf '%s\n' "$STAGED" \
     | grep -E '^web/.*\.(ts|tsx|js|jsx|mjs|cjs|json|css|scss|less|md|mdx|yml|yaml)$')
 
 if [ -z "$WEB_FILES" ]; then
-    printf "$INFO No web file changes in staging area — skipping prettier\n"
+    printf "%b No web file changes in staging area — skipping prettier\n" "$INFO"
 elif [ ! -x web/node_modules/.bin/prettier ]; then
-    printf "$INFO web/node_modules/.bin/prettier not found — skipping prettier\n"
+    printf "%b web/node_modules/.bin/prettier not found — skipping prettier\n" "$INFO"
 else
-    printf "$INFO Running prettier -w ...\n"
+    printf "%b Running prettier -w ...\n" "$INFO"
 
     # 跳过「部分暂存」的文件（工作区仍有未暂存改动）：prettier 重排的是工作区文件，
     # 若整文件 re-stage 会把未暂存内容一并带入提交，必须留给用户手动处理。
@@ -136,7 +136,7 @@ $WEB_FILES
 EOF
 
     if [ "$#" -eq 0 ]; then
-        printf "$INFO No fully-staged web file to format — skipping prettier\n"
+        printf "%b No fully-staged web file to format — skipping prettier\n" "$INFO"
     else
         # cd 进 web/ 使 prettier 解析 web/ 的配置与本地依赖；路径去掉 web/ 前缀
         if ! ( cd web && ./node_modules/.bin/prettier --write --log-level warn "$@" ); then
@@ -149,15 +149,15 @@ EOF
         FORMATTED=$(git diff --name-only)
         for f in "$@"; do
             if contains_line "$FORMATTED" "web/$f"; then
-                printf "$INFO prettier reformatted (auto-staging): web/%s\n" "$f"
+                printf "%b prettier reformatted (auto-staging): web/%s\n" "$INFO" "$f"
                 git add -- "web/$f"
             fi
         done
     fi
     if [ -n "$SKIP_NOTE" ]; then
-        printf "$INFO Skipped partially-staged web files:\n%b" "$SKIP_NOTE"
+        printf "%b Skipped partially-staged web files:\n%b" "$INFO" "$SKIP_NOTE"
     fi
-    printf "$PASS prettier\n"
+    printf "%b prettier\n" "$PASS"
 fi
 
 # --------------------------------------------------------------------------
@@ -176,14 +176,14 @@ LINT_FILES=$(git diff --cached --name-only --diff-filter=ACMRT -- web/ \
     | grep -E '^web/.*\.(ts|tsx|js|jsx|mjs|cjs)$')
 
 if [ -z "$LINT_FILES" ]; then
-    printf "$INFO No web script changes in staging area — skipping eslint\n"
+    printf "%b No web script changes in staging area — skipping eslint\n" "$INFO"
 elif [ ! -x web/node_modules/.bin/eslint ]; then
-    printf "$INFO web/node_modules/.bin/eslint not found — skipping eslint\n"
+    printf "%b web/node_modules/.bin/eslint not found — skipping eslint\n" "$INFO"
 else
     set --
     while IFS= read -r f; do
         if contains_line "$UNSTAGED" "$f"; then
-            printf "$INFO Running eslint on staged content: %s\n" "$f"
+            printf "%b Running eslint on staged content: %s\n" "$INFO" "$f"
             lint_index_file "$f" || fail "eslint failed (移动端规范见 docs/superpowers/specs/2026-11-07-web-mobile-lint-design.md)."
         else
             set -- "$@" "${f#web/}"
@@ -192,12 +192,12 @@ else
 $LINT_FILES
 EOF
     if [ "$#" -gt 0 ]; then
-        printf "$INFO Running eslint on %s staged web file(s) ...\n" "$#"
+        printf "%b Running eslint on %s staged web file(s) ...\n" "$INFO" "$#"
         if ! ( cd web && ./node_modules/.bin/eslint --no-warn-ignored --no-error-on-unmatched-pattern "$@" ); then
             fail "eslint failed (移动端规范见 docs/superpowers/specs/2026-11-07-web-mobile-lint-design.md)."
         fi
     fi
-    printf "$PASS eslint\n"
+    printf "%b eslint\n" "$PASS"
 fi
 
 # --------------------------------------------------------------------------
@@ -208,12 +208,12 @@ GO_FILES=$(printf '%s\n' "$STAGED" | grep -E '\.go$')
 MOD_FILES=$(printf '%s\n' "$STAGED" | grep -E '(^|/)go\.(mod|sum)$')
 
 if [ -z "$GO_FILES" ] && [ -z "$MOD_FILES" ]; then
-    printf "$INFO No Go file changes in staging area — skipping gofmt, tidy, lint, test\n"
+    printf "%b No Go file changes in staging area — skipping gofmt, tidy, lint, test\n" "$INFO"
 else
     # ----------------------------------------------------------------------
     # 2a. gofmt — 只格式化「完全暂存」的 Go 文件并重新暂存
     # ----------------------------------------------------------------------
-    printf "$INFO Running gofmt -w ...\n"
+    printf "%b Running gofmt -w ...\n" "$INFO"
 
     GOFMT_SKIP_NOTE=""
     set --
@@ -230,7 +230,7 @@ $GO_FILES
 EOF
 
     if [ "$#" -eq 0 ]; then
-        printf "$INFO No fully-staged Go file to format — skipping gofmt\n"
+        printf "%b No fully-staged Go file to format — skipping gofmt\n" "$INFO"
     else
         if ! gofmt -w "$@"; then
             fail "gofmt failed. Please fix the syntax errors above before committing."
@@ -239,33 +239,33 @@ EOF
         GOFMT_CHANGED=$(git diff --name-only)
         for f in "$@"; do
             if contains_line "$GOFMT_CHANGED" "$f"; then
-                printf "$INFO gofmt reformatted (auto-staging): %s\n" "$f"
+                printf "%b gofmt reformatted (auto-staging): %s\n" "$INFO" "$f"
                 git add -- "$f"
             fi
         done
     fi
     if [ -n "$GOFMT_SKIP_NOTE" ]; then
-        printf "$INFO Skipped partially-staged Go files:\n%b" "$GOFMT_SKIP_NOTE"
+        printf "%b Skipped partially-staged Go files:\n%b" "$INFO" "$GOFMT_SKIP_NOTE"
     fi
-    printf "$PASS gofmt\n"
+    printf "%b gofmt\n" "$PASS"
 
     # ----------------------------------------------------------------------
     # 2b. go mod tidy — 只在 go.mod / go.sum 变更时执行
     #     （纯代码提交跑 tidy 要 1.4s，且自动改写会掩盖漏提交的依赖变更）
     # ----------------------------------------------------------------------
     if [ -n "$MOD_FILES" ]; then
-        printf "$INFO Running go mod tidy...\n"
+        printf "%b Running go mod tidy...\n" "$INFO"
         $GO_BIN mod tidy || fail "go mod tidy failed."
 
         if ! git diff --quiet go.mod go.sum; then
-            printf "$INFO go.mod or go.sum changed after 'go mod tidy' (auto-staging):\n"
+            printf "%b go.mod or go.sum changed after 'go mod tidy' (auto-staging):\n" "$INFO"
             git diff --name-only go.mod go.sum | sed 's/^/       /'
             echo ""
             git add go.mod go.sum
         fi
-        printf "$PASS go mod tidy\n"
+        printf "%b go mod tidy\n" "$PASS"
     else
-        printf "$INFO go.mod/go.sum unchanged — skipping go mod tidy\n"
+        printf "%b go.mod/go.sum unchanged — skipping go mod tidy\n" "$INFO"
     fi
 
     # ----------------------------------------------------------------------
@@ -295,7 +295,7 @@ EOF
     #     测试范围 = 变更包 + test/ 下依赖了这些包的测试包
     #     （本仓库测试集中在 test/**，只按变更目录跑 go test 会一个用例都不跑）
     # ----------------------------------------------------------------------
-    printf "$INFO Running lint + go test -count=1 on:%s\n" "$*"
+    printf "%b Running lint + go test -count=1 on:%s\n" "$INFO" "$*"
 
     TMP_DIR=$(mktemp -d)
     trap 'rm -rf "$TMP_DIR"' EXIT INT TERM
@@ -338,15 +338,15 @@ EOF
         cat "$TMP_DIR/lint.log"
         fail "lint failed. Please fix the issues above before committing."
     fi
-    printf "$PASS lint\n"
+    printf "%b lint\n" "$PASS"
 
     if [ "$TEST_STATUS" -ne 0 ]; then
         cat "$TMP_DIR/test.log"
         fail "go test failed. All tests must pass before committing."
     fi
-    printf "$PASS go test\n"
+    printf "%b go test\n" "$PASS"
 fi
 
 # --------------------------------------------------------------------------
 echo ""
-printf "$PASS All checks passed. Proceeding with commit.\n"
+printf "%b All checks passed. Proceeding with commit.\n" "$PASS"

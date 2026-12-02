@@ -73,7 +73,7 @@ func doJSON(t *testing.T, req *http.Request) []byte {
 		t.Fatalf("%s %s: %v", req.Method, req.URL.Path, err)
 	}
 	defer rsp.Body.Close()
-	body, _ := io.ReadAll(rsp.Body) //nolint:errcheck // 读失败时下方状态码断言兜底
+	body, _ := io.ReadAll(rsp.Body) // 读失败时下方状态码断言兜底
 	if rsp.StatusCode != http.StatusOK {
 		t.Fatalf("%s %s status=%d body=%s trace=%s", req.Method, req.URL.Path, rsp.StatusCode, body, rsp.Header.Get(constant.HTTPHeaderTraceID))
 	}

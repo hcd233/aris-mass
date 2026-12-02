@@ -15,8 +15,6 @@
 // 串行约束：子测试共享同一 sqlite 内存库（cache=shared）与同一 fixture 数据，
 // 并发写会触发 `database table is locked`，必须串行执行（沿用
 // cross_tenant_reference 包的实测结论）。
-//
-//nolint:paralleltest // 共享 sqlite 内存库，子测试必须串行，原因见上
 package cross_tenant_session
 
 import (

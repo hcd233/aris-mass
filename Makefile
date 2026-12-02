@@ -143,6 +143,11 @@ test-cover:
 lint:
 	@go run ./cmd/lint ./...
 
+.PHONY: lint-infra
+## lint-infra: 检查自有脚本、Docker 和 Kubernetes 配置（不连接集群）
+lint-infra:
+	@bash script/lint-infra.sh
+
 ## lint-conv: 扫描项目自定义编码规范
 lint-conv:
 	@go run ./cmd/lint conv ./...

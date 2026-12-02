@@ -34,7 +34,7 @@ func TestClaudeOAuthUpstreamTransform(t *testing.T) {
 	var gotBody map[string]any // 测试内局部容器，用于半结构化断言
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotHeader = r.Header.Clone()
-		raw, _ := io.ReadAll(r.Body) //nolint:errcheck // 测试辅助读取
+		raw, _ := io.ReadAll(r.Body) // 测试辅助读取
 		_ = sonic.Unmarshal(raw, &gotBody)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"id":"1","type":"message","role":"assistant","model":"claude","content":[]}`))
@@ -98,7 +98,7 @@ func TestClaudeOAuthUpstreamKeepsExistingSystemArray(t *testing.T) {
 
 	var gotBody map[string]any
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body) //nolint:errcheck // 测试辅助读取
+		raw, _ := io.ReadAll(r.Body) // 测试辅助读取
 		_ = sonic.Unmarshal(raw, &gotBody)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"id":"1","type":"message","role":"assistant","model":"claude","content":[]}`))
@@ -130,7 +130,7 @@ func TestClaudeOAuthUpstreamOmitsDuplicateIdentityBlock(t *testing.T) {
 
 	var gotBody map[string]any
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body) //nolint:errcheck // 测试辅助读取
+		raw, _ := io.ReadAll(r.Body) // 测试辅助读取
 		_ = sonic.Unmarshal(raw, &gotBody)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"id":"1","type":"message","role":"assistant","model":"claude","content":[]}`))

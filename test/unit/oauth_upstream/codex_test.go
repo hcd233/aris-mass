@@ -26,7 +26,7 @@ func TestCodexOAuthUpstreamTransform(t *testing.T) {
 	var gotBody map[string]any // 测试内局部容器
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotHeader = r.Header.Clone()
-		raw, _ := io.ReadAll(r.Body) //nolint:errcheck // 测试辅助读取
+		raw, _ := io.ReadAll(r.Body) // 测试辅助读取
 		_ = sonic.Unmarshal(raw, &gotBody)
 		w.Header().Set("Content-Type", constant.HTTPContentTypeEventStream)
 		_, _ = w.Write([]byte("data: {\"type\":\"response.completed\"}\n\n"))
@@ -46,8 +46,8 @@ func TestCodexOAuthUpstreamTransform(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open response stream: %v", err)
 	}
-	_, _ = io.Copy(io.Discard, stream) //nolint:errcheck // 读尽以便服务端断言完成
-	_ = stream.Close()                 //nolint:errcheck // 测试辅助关闭
+	_, _ = io.Copy(io.Discard, stream) // 读尽以便服务端断言完成
+	_ = stream.Close()                 // 测试辅助关闭
 
 	// headers：Codex 身份与账户头；x-api-key 必须被删除
 	if got := gotHeader.Get(constant.HTTPHeaderAPIKey); got != "" {
@@ -137,7 +137,7 @@ func captureCodexUpstreamBody(t *testing.T, body []byte) map[string]any {
 
 	var gotBody map[string]any // 测试内局部容器
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body) //nolint:errcheck // 测试辅助读取
+		raw, _ := io.ReadAll(r.Body) // 测试辅助读取
 		_ = sonic.Unmarshal(raw, &gotBody)
 		w.Header().Set("Content-Type", constant.HTTPContentTypeEventStream)
 		_, _ = w.Write([]byte("data: {\"type\":\"response.completed\"}\n\n"))
@@ -150,8 +150,8 @@ func captureCodexUpstreamBody(t *testing.T, body []byte) map[string]any {
 	if err != nil {
 		t.Fatalf("open response stream: %v", err)
 	}
-	_, _ = io.Copy(io.Discard, stream) //nolint:errcheck // 读尽以便服务端记录完成
-	_ = stream.Close()                 //nolint:errcheck // 测试辅助关闭
+	_, _ = io.Copy(io.Discard, stream) // 读尽以便服务端记录完成
+	_ = stream.Close()                 // 测试辅助关闭
 	return gotBody
 }
 
@@ -162,7 +162,7 @@ func TestCodexOAuthUpstreamBodyStable(t *testing.T) {
 
 	var bodies []string
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body) //nolint:errcheck // 测试辅助读取
+		raw, _ := io.ReadAll(r.Body) // 测试辅助读取
 		bodies = append(bodies, string(raw))
 		w.Header().Set("Content-Type", constant.HTTPContentTypeEventStream)
 		_, _ = w.Write([]byte("data: {\"type\":\"response.completed\"}\n\n"))
@@ -177,8 +177,8 @@ func TestCodexOAuthUpstreamBodyStable(t *testing.T) {
 		if err != nil {
 			t.Fatalf("open response stream: %v", err)
 		}
-		_, _ = io.Copy(io.Discard, stream) //nolint:errcheck // 读尽以便服务端记录完成
-		_ = stream.Close()                 //nolint:errcheck // 测试辅助关闭
+		_, _ = io.Copy(io.Discard, stream) // 读尽以便服务端记录完成
+		_ = stream.Close()                 // 测试辅助关闭
 	}
 	for i, got := range bodies {
 		if got != bodies[0] {
@@ -222,7 +222,7 @@ func captureCodexCacheKey(t *testing.T, body []byte) (key, header string) {
 	t.Helper()
 
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body) //nolint:errcheck // 测试辅助读取
+		raw, _ := io.ReadAll(r.Body) // 测试辅助读取
 		var got struct {
 			PromptCacheKey string `json:"prompt_cache_key"`
 		}
@@ -239,7 +239,7 @@ func captureCodexCacheKey(t *testing.T, body []byte) (key, header string) {
 	if err != nil {
 		t.Fatalf("open response stream: %v", err)
 	}
-	_, _ = io.Copy(io.Discard, stream) //nolint:errcheck // 读尽以便服务端记录完成
-	_ = stream.Close()                 //nolint:errcheck // 测试辅助关闭
+	_, _ = io.Copy(io.Discard, stream) // 读尽以便服务端记录完成
+	_ = stream.Close()                 // 测试辅助关闭
 	return key, header
 }

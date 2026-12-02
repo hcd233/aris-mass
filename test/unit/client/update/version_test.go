@@ -60,7 +60,6 @@ func TestIsUpToDate(t *testing.T) {
 	}
 }
 
-//nolint:paralleltest // t.Setenv 与 t.Parallel 互斥
 func TestShouldCheck(t *testing.T) {
 	cases := []struct {
 		name        string

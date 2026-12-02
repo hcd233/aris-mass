@@ -10,6 +10,7 @@
 - 构建：`make build`（含前端 + 服务端 + 四平台客户端）；单独构建服务端：`make build-server`；单独构建客户端：`make build-client`；四平台交叉编译：`make build-client-all`
 - 直接构建服务端：`go build ./cmd/server`；直接构建客户端：`go build ./cmd/client`
 - 规范扫描：`make lint`（conv + static 并发执行，底层使用独立入口 `go run ./cmd/lint`，不编译服务端二进制）；单独跑规范扫描：`make lint-conv`，静态检查：`make lint-static`；lint 与 server/client 平行，同属 `cmd/` 三入口之一
+- 基础设施静态检查：`make lint-infra`（ShellCheck、Ruff、Hadolint、Compose 配置、Kustomize 渲染和 kubeconform 严格校验）；Linux x86_64 安装固定版本见 `script/install-infra-lint.sh`。不连接 Docker daemon、数据库或生产集群。
 - 全量测试：`make test`（等价于 `go test -count=1 ./cmd/... ./internal/... ./test/...`，显式排除 `web/node_modules` 中的嵌套 Go 目录）
 - 聚焦测试：`go test -v -count=1 -run TestFunctionName ./test/unit/<topic>/` 或 `./test/e2e/<topic>/`
 - 前端 lint：`cd web && npm run lint`；自动修复：`npm run lint:fix`

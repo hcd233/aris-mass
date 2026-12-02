@@ -55,7 +55,7 @@ func postDecisions(t *testing.T, baseURL, apiKey string, body []byte) (status in
 	if err != nil {
 		t.Fatalf("request failed: %v", err)
 	}
-	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // test cleanup
+	defer func() { _ = resp.Body.Close() }() // test cleanup
 
 	respBody, err = io.ReadAll(resp.Body)
 	if err != nil {

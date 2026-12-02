@@ -54,7 +54,7 @@ func TestClaudeCodeWrite_MergesExistingEnv(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")
 	existing := `{"permissions":{"allow":["Bash"]},"env":{"ANTROPIC_BASE_URL":"https://old"}}`
-	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil { //nolint:gosec // test fixture
+	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	target := model.ClaudeCodeTarget{}
@@ -73,7 +73,7 @@ func TestCodexWrite_RootAndProviderBlocks(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 	stale := "model = \"old-model\"\nmodel_provider = \"old\"\n\n[model_providers.\"aris-mass\"]\nname = \"Old\"\nbase_url = \"https://old\"\n"
-	if err := os.WriteFile(path, []byte(stale), 0o600); err != nil { //nolint:gosec // test fixture
+	if err := os.WriteFile(path, []byte(stale), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	target := model.CodexTarget{}
@@ -136,7 +136,7 @@ func TestCodexWrite_RepairsNestedRootKeysAndDuplicatedMemories(t *testing.T) {
 		`name = "Old"`,
 		"",
 	}, "\n")
-	if err := os.WriteFile(path, []byte(broken), 0o600); err != nil { //nolint:gosec // test fixture
+	if err := os.WriteFile(path, []byte(broken), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -216,7 +216,7 @@ func TestCodexWrite_RepairsRootKeysInForeignTailTable(t *testing.T) {
 		`[model_providers."aris-mass"]`,
 		`name = "Old"`,
 	}, "\n")
-	if err := os.WriteFile(path, []byte(broken), 0o600); err != nil { //nolint:gosec // test fixture
+	if err := os.WriteFile(path, []byte(broken), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -265,7 +265,7 @@ func TestCodexWrite_KeepsProfileModelKeys(t *testing.T) {
 		"[features]",
 		"memories = true",
 	}, "\n")
-	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil { //nolint:gosec // test fixture
+	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -303,7 +303,7 @@ func TestCodexWrite_KeepsRootLikeKeysInsideMultilineString(t *testing.T) {
 		`model_provider = "keep-me-too"`,
 		`"""`,
 	}, "\n")
-	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil { //nolint:gosec // test fixture
+	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -336,7 +336,7 @@ func TestCodexWrite_ReplacesProviderBlockWithTrailingComment(t *testing.T) {
 		`name = "Old"`,
 		`base_url = "https://old"`,
 	}, "\n")
-	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil { //nolint:gosec // test fixture
+	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -362,7 +362,7 @@ func TestCodexWrite_MigratesLegacyProvider(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "config.toml")
 	legacy := "notify = [\"x\"]\n\n[model_providers.\"aris-proxy\"]\nname = \"Old\"\nbase_url = \"https://old\"\n"
-	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil { //nolint:gosec // test fixture
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := (model.CodexTarget{}).Write(path, "https://aris.example.com", "sk-test", fixtureModels[:1]); err != nil {
