@@ -18,6 +18,8 @@ const (
 	ResponseItemIDTemplate     = "msg_%s"
 	// ResponseInstructionsJoinSeparator Chat→Response 转换时多条 system/developer 文本的连接符
 	ResponseInstructionsJoinSeparator = "\n\n"
+	// ReasoningPartJoinSeparator Response→Chat 流转换时推理分段（summary part / reasoning item）之间的连接符
+	ReasoningPartJoinSeparator = "\n\n"
 
 	// Mock 上游（压测用）：upstream_model 为 MockUpstreamModel 时，网关不向上游
 	// 发 HTTP，改由 transport.IsMock 命中的装饰器进程内随机流生成。

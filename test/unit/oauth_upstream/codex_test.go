@@ -18,7 +18,7 @@ import (
 
 // TestCodexOAuthUpstreamTransform 转发到 Codex OAuth 端点时：
 // 补 chatgpt-account-id/originator/UA/accept；body 强制 store=false、stream=true、
-// 清除不接受字段、reasoning 存在时补 include。
+// 清除不接受字段、补 reasoning.summary 与 include。
 func TestCodexOAuthUpstreamTransform(t *testing.T) {
 	t.Parallel()
 
@@ -91,13 +91,51 @@ func TestCodexOAuthUpstreamTransform(t *testing.T) {
 	if !found {
 		t.Fatalf("include must contain %q, got %#v", constant.OAuthCodexReasoningEncryptedInclude, gotBody["include"])
 	}
+	reasoning, _ := gotBody["reasoning"].(map[string]any)
+	if reasoning["effort"] != enum.ReasoningEffortMedium || reasoning["summary"] != enum.ResponseReasoningSummaryAuto {
+		t.Fatalf("reasoning = %#v, want effort 保留 + summary auto", gotBody["reasoning"])
+	}
 }
 
-// TestCodexOAuthWithoutReasoningKeepsIncludeAbsent 无 reasoning 时不注入 include。
-func TestCodexOAuthWithoutReasoningKeepsIncludeAbsent(t *testing.T) {
+// TestCodexOAuthReasoningSummary 回归：Codex 上游只在请求带 reasoning.summary 时才回推理摘要，
+// 缺失会导致 Chat 兼容路由拿不到 reasoning_content。
+func TestCodexOAuthReasoningSummary(t *testing.T) {
 	t.Parallel()
 
-	var gotBody map[string]any
+	cases := []struct {
+		name        string
+		body        string
+		wantSummary any // nil 表示不应出现 summary
+	}{
+		{"无 reasoning 时补齐", `{"model":"gpt-5-codex","input":"hi"}`, enum.ResponseReasoningSummaryAuto},
+		{"仅 effort 时补 summary", `{"model":"gpt-5-codex","input":"hi","reasoning":{"effort":"high"}}`, enum.ResponseReasoningSummaryAuto},
+		{"客户端指定 summary 保留", `{"model":"gpt-5-codex","input":"hi","reasoning":{"summary":"detailed"}}`, enum.ResponseReasoningSummaryDetailed},
+		{"effort=none 不补", `{"model":"gpt-5-codex","input":"hi","reasoning":{"effort":"none"}}`, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gotBody := captureCodexUpstreamBody(t, []byte(tc.body))
+			reasoning, ok := gotBody["reasoning"].(map[string]any)
+			if !ok {
+				t.Fatalf("reasoning must always be sent, got %#v", gotBody["reasoning"])
+			}
+			if got := reasoning["summary"]; got != tc.wantSummary {
+				t.Fatalf("reasoning.summary = %#v, want %#v", got, tc.wantSummary)
+			}
+			includes, _ := gotBody["include"].([]any)
+			if len(includes) != 1 || includes[0] != constant.OAuthCodexReasoningEncryptedInclude {
+				t.Fatalf("include = %#v, want [%q]", gotBody["include"], constant.OAuthCodexReasoningEncryptedInclude)
+			}
+		})
+	}
+}
+
+// captureCodexUpstreamBody 经 Codex OAuth 端点转发 body，返回上游实际收到的请求体。
+func captureCodexUpstreamBody(t *testing.T, body []byte) map[string]any {
+	t.Helper()
+
+	var gotBody map[string]any // 测试内局部容器
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body) //nolint:errcheck // 测试辅助读取
 		_ = sonic.Unmarshal(raw, &gotBody)
@@ -106,20 +144,15 @@ func TestCodexOAuthWithoutReasoningKeepsIncludeAbsent(t *testing.T) {
 	}))
 	defer mock.Close()
 
-	guard := transport.NewEndpointGuard(nil)
-	proxy := transport.NewOpenAIProxy(inflight.NewTracker(), guard)
+	proxy := transport.NewOpenAIProxy(inflight.NewTracker(), transport.NewEndpointGuard(nil))
 	ep := vo.NewUpstreamEndpointFromCredential("gpt-5-codex", "codex-token-2", mock.URL, enum.EndpointAuthOAuthOpenAI, "acc-1", "oauth:10")
-
-	stream, err := proxy.OpenCreateResponseStream(t.Context(), ep, []byte(`{"model":"gpt-5-codex","input":"hi"}`))
+	stream, err := proxy.OpenCreateResponseStream(t.Context(), ep, body)
 	if err != nil {
 		t.Fatalf("open response stream: %v", err)
 	}
-	_, _ = io.Copy(io.Discard, stream) //nolint:errcheck // 读尽
+	_, _ = io.Copy(io.Discard, stream) //nolint:errcheck // 读尽以便服务端记录完成
 	_ = stream.Close()                 //nolint:errcheck // 测试辅助关闭
-
-	if _, ok := gotBody["include"]; ok {
-		t.Fatalf("include must stay absent without reasoning, got %#v", gotBody["include"])
-	}
+	return gotBody
 }
 
 // TestCodexOAuthUpstreamBodyStable 回归：OAuth body 改写后重序列化必须字节稳定，

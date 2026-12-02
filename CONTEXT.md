@@ -104,7 +104,7 @@ _Avoid_: blacklist, cooldown
 _Avoid_: load balancing, quota routing
 
 **Cross-Protocol Conversion（跨协议转换）**:
-网关覆盖 8 条转发路径，包括 3 条原生路径（OpenAI Chat、OpenAI Responses、Anthropic Messages）及 5 条转换路径（Chat→Anthropic、Chat→Responses、Responses→Chat、Responses→Anthropic、Messages→Chat）。Chat→Responses 以 `CompatRouteViaOpenAIResponse` 兜底（native → viaAnthropic → viaResponse）。Chat 的 `n > 1` 仅选择原生端点，所有候选都需转换时返回参数错误。Chat→Responses 合并 system/developer 为 `instructions`，丢弃 assistant 历史的 reasoning，按历史调用的 `call_id` 区分 `function_call_output` 和 `custom_tool_call_output`，并保留 Chat 缺省 `store=false` 的语义。上游统一走 SSE，响应使用每次请求唯一的 Chat completion ID，并行工具调用按 `item_id` 分配 index。流式客户端通过 `stream_options.include_usage` 订阅独立的用量帧，非流式客户端由 ChatCompletionStreamAggregator 聚合完整响应和用量。缺失终态和上游错误均按失败处理，终局审计按实际转发协议记录。
+网关覆盖 8 条转发路径，包括 3 条原生路径（OpenAI Chat、OpenAI Responses、Anthropic Messages）及 5 条转换路径（Chat→Anthropic、Chat→Responses、Responses→Chat、Responses→Anthropic、Messages→Chat）。Chat→Responses 以 `CompatRouteViaOpenAIResponse` 兜底（native → viaAnthropic → viaResponse）。Chat 的 `n > 1` 仅选择原生端点，所有候选都需转换时返回参数错误。Chat→Responses 合并 system/developer 为 `instructions`，丢弃 assistant 历史的 reasoning，按历史调用的 `call_id` 区分 `function_call_output` 和 `custom_tool_call_output`，并保留 Chat 缺省 `store=false` 的语义。上游统一走 SSE，响应使用每次请求唯一的 Chat completion ID，并行工具调用按 `item_id` 分配 index，推理分段（summary part / reasoning item）之间以空行连接为单一 `reasoning_content`。流式客户端通过 `stream_options.include_usage` 订阅独立的用量帧，非流式客户端由 ChatCompletionStreamAggregator 聚合完整响应和用量。缺失终态和上游错误均按失败处理，终局审计按实际转发协议记录。
 _Avoid_: protocol translation, api bridge
 
 **ModelCapabilities（模型能力）**:
@@ -163,7 +163,7 @@ _Avoid_: oauth session, pending auth
 _Avoid_: usage snapshot, quota cache
 
 **SubscriptionUpstream（订阅上游特化）**:
-OAuth 端点的转发特化（transport 层 `oauth_upstream.go`，最小必要集）：Claude 侧删除透传 x-api-key（防 aris 密钥泄漏给上游）、覆盖 Authorization、**合并** anthropic-beta（不丢客户端 beta）、伪装官方 CLI UA，body 前置 Claude Code 身份块并补 metadata.user_id；Codex 侧补 chatgpt-account-id / originator / UA / accept，强制 `store=false`、`stream=true` 并清理上游不接受字段。access token 由 **OAuthTokenProvider** 注入（请求路径按需刷新：3 分钟提前量 + Redis 锁 + 双检），OAuth 端点的熔断/隔离键使用稳定身份 `oauth:{endpointID}`（token 轮换不重置熔断状态）。被上游拒绝时按设计文档 §4.3 差异清单增量补。
+OAuth 端点的转发特化（transport 层 `oauth_upstream.go`，最小必要集）：Claude 侧删除透传 x-api-key（防 aris 密钥泄漏给上游）、覆盖 Authorization、**合并** anthropic-beta（不丢客户端 beta）、伪装官方 CLI UA，body 前置 Claude Code 身份块并补 metadata.user_id；Codex 侧补 chatgpt-account-id / originator / UA / accept，强制 `store=false`、`stream=true` 并清理上游不接受字段，`reasoning` 恒发送且缺省补 `summary=auto`（effort=none 除外；不带 summary 上游不回推理摘要），include 恒含 `reasoning.encrypted_content`。access token 由 **OAuthTokenProvider** 注入（请求路径按需刷新：3 分钟提前量 + Redis 锁 + 双检），OAuth 端点的熔断/隔离键使用稳定身份 `oauth:{endpointID}`（token 轮换不重置熔断状态）。被上游拒绝时按设计文档 §4.3 差异清单增量补。
 _Avoid_: oauth mimic, upstream patch
 
 **SubscriptionProxy（订阅代理出口）**:
