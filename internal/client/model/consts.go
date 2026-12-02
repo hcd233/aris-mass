@@ -136,7 +136,7 @@ const (
 	clientModelExportModelsRequiredMessage = "At least one model must be selected"
 	clientModelExportSelectTargetTitle     = "Select target agent"
 	clientModelExportOptionFormat          = "%s · %s · ctx %d / out %d"
-	clientModelExportWritingFormat         = "Writing %s configuration..."
+	clientModelExportWritingFormat         = "Writing %s configuration (cannot be canceled)..."
 	clientModelExportDoneFormat            = "✓ %s configured with %d model(s)"
 	clientModelExportConfigPathPrefix      = "Config: "
 	clientModelExportBackupHint            = "Previous config backed up as *.bak"

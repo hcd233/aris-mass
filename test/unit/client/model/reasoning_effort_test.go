@@ -118,9 +118,10 @@ func TestDSHWrite_ReasoningEfforts(t *testing.T) {
 		t.Fatal(err)
 	}
 	content := readFileString(t, patchPath)
+	dsOrder := "reasoningEfforts:\n              off: null\n              low: low\n              high: high\n              max: max\n"
 	for _, want := range []string{
 		"reasoningEfforts:\n              off: none\n              low: low\n              high: high\n",
-		"reasoningEfforts:\n              off: null\n              low: low\n              high: high\n              max: max\n",
+		dsOrder,
 	} {
 		if !strings.Contains(content, want) {
 			t.Fatalf("patch missing ordered efforts %q:\n%s", want, content)
@@ -131,7 +132,11 @@ func TestDSHWrite_ReasoningEfforts(t *testing.T) {
 	if err := (model.DSHTarget{}).Write(patchPath, "https://aris.example.com", "sk-test", []api.ClientModel{{Alias: "ds", Capabilities: []string{"text"}}}); err != nil {
 		t.Fatal(err)
 	}
-	spec := dshModelByID(t, dshProvider(t, dshEntries(t, readFileString(t, patchPath)), "aris"), "ds")
+	reexport := readFileString(t, patchPath)
+	if !strings.Contains(reexport, dsOrder) {
+		t.Fatalf("unconfigured re-export reordered existing efforts:\n%s", reexport)
+	}
+	spec := dshModelByID(t, dshProvider(t, dshEntries(t, reexport), "aris"), "ds")
 	efforts, ok := spec["reasoningEfforts"].(map[string]any)
 	if !ok || len(efforts) != 4 || efforts["max"] != "max" {
 		t.Fatalf("unconfigured re-export must keep existing reasoningEfforts, got %v", spec["reasoningEfforts"])

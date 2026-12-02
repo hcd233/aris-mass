@@ -57,11 +57,14 @@ jobs:
 
       # 测试门禁：与 Makefile test 目标同参数（go test -count=1）。
       # 范围 = ./cmd/... ./internal/... + test/unit 全量 + 自装配 e2e
-      #（goroutine_leak；model_id 含自装配的 sync_history 用例，其 BASE_URL/JWT_TOKEN
-      # 用例无 env 时自动 skip）。其余 e2e 依赖外部环境变量或属压测场景；
+      #（含 Chat→Responses 协议、订阅审计匹配、goroutine_leak 与 model_id）。
+      # 订阅实网及 model_id 的外部用例无 env 时自动 skip。其余 e2e 依赖外部环境或属压测场景；
       # cross_tenant_reference 有 flaky，暂不进 CI 门禁（见月度 CR 报告）。
       - name: Run Go tests
-        run: go test -count=1 ./cmd/... ./internal/... ./test/unit/... ./test/e2e/goroutine_leak/... ./test/e2e/model_id/...
+        run: >-
+          go test -count=1 ./cmd/... ./internal/... ./test/unit/...
+          ./test/e2e/goroutine_leak/... ./test/e2e/model_id/...
+          ./test/e2e/chat_to_response/... ./test/e2e/subscription_scheduling/...
 
   web-lint:
     runs-on: ubuntu-latest

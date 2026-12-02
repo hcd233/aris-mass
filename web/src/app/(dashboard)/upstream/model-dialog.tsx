@@ -46,13 +46,9 @@ import { StateSwap } from "@/components/motion/state-swap";
 import { useT } from "@/lib/i18n";
 import { api } from "@/lib/api-client";
 import type { ModelCapability, ReasoningEffort } from "@/lib/types";
+import { applyModelSpec, REASONING_EFFORTS } from "./model-efforts";
 import { formatTokenCount } from "@/lib/utils";
-import {
-  DEFAULT_CONTEXT_LENGTH,
-  DEFAULT_MAX_OUTPUT,
-  REASONING_EFFORTS,
-  type ModelForm,
-} from "./shared";
+import { DEFAULT_CONTEXT_LENGTH, DEFAULT_MAX_OUTPUT, type ModelForm } from "./shared";
 
 // 输入模态 chips：text 必选（保存校验的 UI 呈现），其余点击切换
 const CAPABILITY_CHIPS: { value: ModelCapability; labelKey: string; Icon: LucideIcon }[] = [
@@ -66,11 +62,6 @@ const CAPABILITY_CHIPS: { value: ModelCapability; labelKey: string; Icon: Lucide
 // 常用 token 预设档位：点击即写入表单，替代上下箭头微调
 const CONTEXT_LENGTH_PRESETS = [256_000, 512_000, 1_000_000];
 const MAX_OUTPUT_PRESETS = [4_096, 8_192, 16_384, 32_768, 65_536, 131_072];
-
-// text 为必选模态：models.dev 命中结果缺 text 时补上，避免把表单推进保存校验失败的态
-function ensureText(caps: ModelCapability[]): ModelCapability[] {
-  return caps.includes("text") ? caps : [...caps, "text"];
-}
 
 interface TokenPresetPopoverProps {
   label: string;
@@ -173,28 +164,8 @@ export function ModelDialog({
     setFetching(true);
     try {
       const rsp = await api.prefillModelSpec(name);
-      if (!rsp.found) {
-        setAutofillHint({ kind: "miss", name });
-        return;
-      }
-      // 等待期间用户可能改了 upstreamModel：只在名字仍匹配时写入，
-      // 否则会把旧模型的规格覆盖到新名字上（提示条按名字失效救不了写入）。
-      setForm((f) =>
-        f.upstreamModel.trim() !== name
-          ? f
-          : {
-              ...f,
-              contextLength: rsp.contextLength || f.contextLength,
-              maxOutputTokens: rsp.maxOutputTokens || f.maxOutputTokens,
-              capabilities: rsp.capabilities?.length
-                ? ensureText([...rsp.capabilities])
-                : f.capabilities,
-              reasoningEfforts: rsp.reasoningEfforts?.length
-                ? [...rsp.reasoningEfforts]
-                : f.reasoningEfforts,
-            },
-      );
-      setAutofillHint({ kind: "filled", name });
+      setForm((f) => applyModelSpec(f, name, rsp));
+      setAutofillHint({ kind: rsp.found ? "filled" : "miss", name });
     } catch {
       setAutofillHint({ kind: "miss", name });
     } finally {
@@ -408,7 +379,11 @@ export function ModelDialog({
               className="flex-wrap"
               value={form.reasoningEfforts}
               onValueChange={(next) =>
-                setForm((f) => ({ ...f, reasoningEfforts: next as ReasoningEffort[] }))
+                setForm((f) => ({
+                  ...f,
+                  reasoningEfforts: next as ReasoningEffort[],
+                  reasoningEffortsDirty: true,
+                }))
               }
             >
               {REASONING_EFFORTS.map((effort) => (

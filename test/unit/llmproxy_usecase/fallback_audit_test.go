@@ -54,10 +54,6 @@ func (r *multiCandidateResolver) ResolveCandidatesWithAffinity(ctx context.Conte
 	return cands, enum.AffinityOutcomeNone, err
 }
 
-func (r *multiCandidateResolver) NoteRateLimited(context.Context, uint) {}
-
-func (r *multiCandidateResolver) NoteQuota(context.Context, uint, []vo.QuotaWindow) {}
-
 // sequencedDecisionProxy 第 i 次 Decision 转发返回 errs[i]（nil=成功）。
 type sequencedDecisionProxy struct {
 	mockOpenAIProxy

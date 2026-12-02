@@ -60,7 +60,7 @@ aris 已经把 Claude / Codex 订阅账号接成 `oauth_anthropic` / `oauth_open
 | D3 | 子代理关系写进 Session metadata 的保留键 `aris_client_session_id` / `aris_agent_id` / `aris_parent_agent_id`（我定） | 不加列；数据集侧可据此把子代理会话挂回父对话 |
 | D4 | 亲和改到**调用收尾**、拿到 usage 之后才写入，Redis key 换新前缀 `affinity:v2:` | 只有收尾才知道缓存读写量和是否写了 1h 缓存；换前缀避免新旧 Pod 滚动期间互相读到不兼容的值，代价是上线后约 5 分钟亲和命中率下降 |
 | D5 | 被动额度只解析 5h/7d（Claude）和 primary/secondary（Codex），**合并**进现有快照，不整体覆盖（我定） | 响应头不含 `seven_day_sonnet` 等窗口，整体覆盖会把 cron 探测到的窗口抹掉 |
-| D6 | 额度写库按「每账号每 Pod 30 秒一次」节流，异步写；账号的额度分级（健康 / 偏低 / 用尽，见 §4.4）发生变化时绕过节流立即写一次（我定） | 2 个 Pod 下每账号最多约 4 次/分钟写库；关键状态变化不等节流，到了用尽状态也不会每个请求都写 |
+| D6 | 额度写库按「每账号、每窗口、每 Pod 30 秒一次」节流，同响应内合并获准窗口，异步写；账号的额度分级（健康 / 偏低 / 用尽，见 §4.4）发生变化时绕过节流立即写一次（我定） | 2 个 Pod 下每账号最多约 4 次/分钟写库；关键状态变化不等节流，到了用尽状态也不会每个请求都写 |
 | D7 | Smart 只重排**同一优先级档内的订阅账号**，api_key 端点留在原来的加权位置（我定） | 成栋的既有用法是「订阅优先、API Key 兜底」靠 priority 分档实现；混在同一档时保留权重语义，只决定「先用哪个订阅账号」 |
 | D8 | 已用尽（≥98%）和被 429 沉底的候选移到所在档尾部，亲和不再把它们置顶（我定） | 对应 magpie：亲和只在「上次回答它的账号仍可用」时生效 |
 | D9 | sink 只作用于订阅端点，用 Redis 记录（跨 Pod），TTL 30 分钟；在途数只在 Pod 内统计（我定） | 守住 §2.3：api_key 的 429 行为不变；沉底需要跨 Pod 一致；在途数用于打散同一 Pod 内的突发，跨 Pod 再加一次 Redis 往返不值得 |
@@ -149,9 +149,9 @@ aris 已经把 Claude / Codex 订阅账号接成 `oauth_anthropic` / `oauth_open
 
 **写入**：
 
-- 新仓储方法 `MergeQuotaWindows(ctx, endpointID, windows, at)`：在一个事务里 `SELECT quota_snapshot … FOR UPDATE`，按 key 合并（同 key 替换，其余保留，`plan_type` 保留），然后只更新 `quota_snapshot` 和 `quota_updated_at`。合并逻辑是 `vo.QuotaSnapshot.MergeWindows(ws, at)`，纯函数。
+- 新仓储方法 `MergeQuotaWindows(ctx, endpointID, windows, at)`：在一个事务里 `SELECT quota_snapshot … FOR UPDATE`，按 key 和观测时刻合并（同一窗口只接受不旧于已存数据的观测，未出现的窗口保留；被动更新保留 `plan_type`），然后只更新 `quota_snapshot` 和 `quota_updated_at`。合并逻辑是 `vo.QuotaSnapshot.MergeWindows(ws, at)`，纯函数。
 - 节流与异步按 D6。用 `util.CopyContextValues(ctx)` 加 5 秒超时，不持有请求 ctx。
-- cron 探测保留：长时间没有流量的账号仍靠它更新额度。
+- cron 主动探测是完整快照：用独立的最近探测时刻校准方案与窗口。探测缺席且不比探测新的窗口被移除；迟到的被动观测不能把它复活。长时间没有流量的账号仍靠探测更新额度。
 
 ### 4.4 A4/A5 按额度调度 + sink + 打散
 
@@ -227,7 +227,7 @@ aris 已经把 Claude / Codex 订阅账号接成 `oauth_anthropic` / `oauth_open
 
 每个修复点必须配一条去掉修复后会失败的测试（code-standards 的回归约定）。
 
-**E2E**（`test/e2e/subscription_scheduling/`）：同一个 `x-claude-code-session-id` 连发两轮，两次审计记录应落在同一端点；带 `x-claude-code-agent-id` 的请求，Session metadata 里有三个 aris_* 键。用例从环境变量 `ARIS_E2E_OAUTH_MODEL` 读取一个由订阅端点承载的别名，未设置时 `t.Skip`。用最短 prompt，每次运行只消耗极少额度。
+**E2E**（`test/e2e/subscription_scheduling/`）：同一个 `x-claude-code-session-id` 连发两轮，按两轮各自返回的 `X-Trace-Id` 找到本次请求的审计记录，再比较端点，不能用同模型最近两条代替；带 `x-claude-code-agent-id` 的请求在属主视图有三个 `aris_*` 标识，公开分享不返回这三个内部标识。用例从环境变量 `ARIS_E2E_OAUTH_MODEL` 读取一个由订阅端点承载的别名，未设置时 `t.Skip`。用最短 prompt，每次运行只消耗极少额度。
 
 **上线观察**（CLS）：`llm.route.attempt` 中 `affinity=stick` 的占比，以及订阅端点 `cached_tokens` 的变化；上游页额度快照时间应接近最近一次请求时间。
 

@@ -27,6 +27,13 @@ type dshEntry struct {
 	Config map[string]any `yaml:"config"`
 }
 
+// dshRawEntry 在解码 config 前保留有序的 YAML 节点。
+type dshRawEntry struct {
+	ID     string    `yaml:"id"`
+	Name   string    `yaml:"name"`
+	Config yaml.Node `yaml:"config"`
+}
+
 // dshPlainScalar 可安全作为 YAML 裸标量写出的字符集（凭证值走这里判断是否需要加引号）
 var dshPlainScalar = regexp.MustCompile(`^[A-Za-z0-9._~+/=:-]+$`)
 
@@ -109,14 +116,62 @@ func parseDSHEntry(content string) (dshEntry, bool, error) {
 	if !found {
 		return dshEntry{}, false, nil
 	}
-	var entries []dshEntry
+	var entries []dshRawEntry
 	if err := yaml.Unmarshal([]byte(block), &entries); err != nil {
 		return dshEntry{}, false, ierr.Wrap(ierr.ErrInternal, err, "parse dsh patch entry")
 	}
 	if len(entries) == 0 {
 		return dshEntry{}, false, nil
 	}
-	return entries[0], true, nil
+	raw := entries[0]
+	entry := dshEntry{ID: raw.ID, Name: raw.Name}
+	if err := raw.Config.Decode(&entry.Config); err != nil {
+		return dshEntry{}, false, ierr.Wrap(ierr.ErrInternal, err, "decode dsh patch config")
+	}
+	preserveDSHEffortOrder(&raw.Config, entry.Config)
+	return entry, true, nil
+}
+
+// preserveDSHEffortOrder 保留手写档位的映射顺序，不依赖重新导出时可能消失的锚点。
+func preserveDSHEffortOrder(node *yaml.Node, decoded any) {
+	switch value := decoded.(type) {
+	case map[string]any:
+		if node.Kind != yaml.MappingNode {
+			return
+		}
+		for i := 0; i < len(node.Content); i += 2 {
+			key, child := node.Content[i].Value, node.Content[i+1]
+			if child.Kind == yaml.AliasNode {
+				child = child.Alias
+			}
+			if key == clientModelKeyReasoningEfforts && child.Kind == yaml.MappingNode {
+				value[key] = standaloneDSHEffortNode(child)
+				continue
+			}
+			preserveDSHEffortOrder(child, value[key])
+		}
+	case []any:
+		if node.Kind != yaml.SequenceNode || len(value) != len(node.Content) {
+			return
+		}
+		for i, child := range node.Content {
+			preserveDSHEffortOrder(child, value[i])
+		}
+	}
+}
+
+// standaloneDSHEffortNode 展开档位中的别名，即使原锚点所在的模型被移除也能独立解析。
+func standaloneDSHEffortNode(node *yaml.Node) *yaml.Node {
+	if node.Kind == yaml.AliasNode {
+		node = node.Alias
+	}
+	result := *node
+	result.Anchor = ""
+	result.Content = slices.Clone(node.Content)
+	for i, child := range result.Content {
+		result.Content[i] = standaloneDSHEffortNode(child)
+	}
+	return &result
 }
 
 // splitDSHEntry 按行切出 llm-pi-ai 条目：条目从 `- id: llm-pi-ai` 起，到下一个顶层条目止。

@@ -3,11 +3,13 @@ package oauth_flow
 
 import (
 	"encoding/base64"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/bytedance/sonic"
@@ -194,4 +196,40 @@ func TestProbeQuotaMapping(t *testing.T) {
 			t.Fatalf("window minutes mapping wrong: %+v", snapshot.Windows[1])
 		}
 	})
+}
+
+type usageTransport struct{ body io.ReadCloser }
+
+func (tr usageTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: tr.body}, nil
+}
+
+type delayedUsageBody struct{ io.Reader }
+
+func (b delayedUsageBody) Read(p []byte) (int, error) {
+	// 在 synctest 虚拟时钟内模拟慢 body，没有真实等待。
+	<-time.After(time.Minute)
+	return b.Reader.Read(p)
+}
+
+func TestProbeQuotaCapturesHeaderTime(t *testing.T) { //nolint:paralleltest // replaces local client transport
+	client := httpclient.GetHTTPClient()
+	prior := client.Transport
+	t.Cleanup(func() { client.Transport = prior })
+	for _, provider := range enum.OAuthProviders { //nolint:paralleltest // 子测试逐个替换同一个本地 Transport，不可并行。
+		t.Run(string(provider), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				client.Transport = usageTransport{body: io.NopCloser(delayedUsageBody{Reader: strings.NewReader("{}")})}
+				at := time.Now()
+				probe := oauthprovider.NewClientWithURLs(provider, "", "", "http://usage.test/quota")
+				snapshot, err := probe.ProbeQuota(t.Context(), "local", "local")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !snapshot.CapturedAt.Equal(at) {
+					t.Fatalf("captured at %v, want header time %v", snapshot.CapturedAt, at)
+				}
+			})
+		})
+	}
 }

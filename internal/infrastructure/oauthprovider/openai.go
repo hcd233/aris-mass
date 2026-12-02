@@ -199,6 +199,7 @@ func (c *openaiOAuthClient) ProbeQuota(ctx context.Context, accessToken, account
 	if err != nil {
 		return nil, ierr.Wrap(ierr.ErrProxyRequest, err, "openai oauth usage request")
 	}
+	observedAt := time.Now()
 	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // 只读响应，关闭失败无副作用
 
 	if resp.StatusCode != http.StatusOK {
@@ -226,5 +227,5 @@ func (c *openaiOAuthClient) ProbeQuota(ctx context.Context, accessToken, account
 	}
 	appendWindow(constant.OAuthQuotaWindowPrimary, parsed.RateLimit.PrimaryWindow)
 	appendWindow(constant.OAuthQuotaWindowSecondary, parsed.RateLimit.SecondaryWindow)
-	return &vo.QuotaSnapshot{Windows: windows, CapturedAt: time.Now()}, nil
+	return &vo.QuotaSnapshot{Windows: windows, CapturedAt: observedAt}, nil
 }

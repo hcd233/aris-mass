@@ -99,17 +99,6 @@ export function OwnerCell({ user }: { user?: UpstreamUser }) {
 // 输入模态全集（枚举序，与后端 enum.InputModalities 一致）
 export const MODEL_CAPABILITIES: ModelCapability[] = ["text", "image", "pdf", "video", "audio"];
 
-// 推理强度档位全集（由弱到强，与后端 enum.ReasoningEfforts 一致）
-export const REASONING_EFFORTS: ReasoningEffort[] = [
-  "none",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-];
-
 const CAPABILITY_ICONS: Record<string, LucideIcon> = {
   text: Type,
   image: ImageIcon,
@@ -382,6 +371,7 @@ export interface ModelForm {
   capabilities: ModelCapability[];
   /** 支持的推理强度档位（空=未配置） */
   reasoningEfforts: ReasoningEffort[];
+  reasoningEffortsDirty: boolean;
   /** 调度优先级（数字小=优先级高） */
   priority: number;
   /** 同优先级加权随机权重 */
@@ -396,6 +386,7 @@ export const emptyModelForm: ModelForm = {
   maxOutputTokens: DEFAULT_MAX_OUTPUT,
   capabilities: ["text"],
   reasoningEfforts: [],
+  reasoningEffortsDirty: false,
   priority: 0,
   weight: 1,
 };

@@ -1,0 +1,7 @@
+{
+  "plan_type": "plus",
+  "captured_at": "2026-12-01T12:00:00Z",
+  "windows": [
+    {"key": "primary", "used_percent": 12, "resets_at": "2026-12-01T16:00:00Z", "window_minutes": 300}
+  ]
+}

@@ -3,6 +3,7 @@ package usecase
 import (
 	"cmp"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"time"
@@ -15,28 +16,32 @@ import (
 	proxyutil "github.com/hcd233/aris-mass/internal/application/llmproxy/util"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
+	"github.com/hcd233/aris-mass/internal/common/ierr"
 	"github.com/hcd233/aris-mass/internal/common/model"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/aggregate"
 	"github.com/hcd233/aris-mass/internal/dto"
 	"github.com/hcd233/aris-mass/internal/logger"
 )
 
-var unsupportedChatChoiceCountBody = lo.Must1(sonic.Marshal(&dto.OpenAIErrorResponse{
-	Error: &dto.OpenAIError{
-		Message: constant.OpenAIChatChoiceCountMessage,
-		Type:    constant.OpenAIInvalidRequestErrorType,
-		Param:   lo.ToPtr(constant.OpenAIChatChoiceCountParam),
-		Code:    constant.OpenAIUnsupportedValueCode,
-	},
-}))
-
-func unsupportedChatChoicesError() *port.ProxyError {
+func unsupportedChatParamError(param, message string) *port.ProxyError {
+	body := lo.Must1(sonic.Marshal(&dto.OpenAIErrorResponse{
+		Error: &dto.OpenAIError{
+			Message: message,
+			Type:    constant.OpenAIInvalidRequestErrorType,
+			Param:   &param,
+			Code:    constant.OpenAIUnsupportedValueCode,
+		},
+	}))
 	return &port.ProxyError{
 		StatusCode: http.StatusBadRequest,
 		Headers:    map[string]string{constant.HTTPHeaderContentType: constant.HTTPContentTypeJSON},
-		Body:       unsupportedChatChoiceCountBody,
+		Body:       body,
 		Protocol:   enum.ProtocolKindOpenAI,
 	}
+}
+
+func unsupportedChatChoicesError() *port.ProxyError {
+	return unsupportedChatParamError(constant.OpenAIChatChoiceCountParam, constant.OpenAIChatChoiceCountMessage)
 }
 
 // forwardChatViaResponse Chat Completions 客户端 → Responses 上游（CompatRouteViaOpenAIResponse）。
@@ -46,7 +51,12 @@ func (u *openAIUseCase) forwardChatViaResponse(ctx context.Context, req *dto.Ope
 	responseReq, convErr := conv.ToResponseRequest(req.Body)
 	if convErr != nil {
 		logger.WithCtx(ctx).Error("[OpenAIUseCase] Failed to convert chat request to response", logger.ErrorFields(convErr)...)
-		return nil, proxyutil.SendOpenAIModelNotFoundError(req.Body.Model)
+		if errors.Is(convErr, ierr.ErrBadRequest) {
+			const param = "tool_choice"
+			const message = "The tool_choice is not supported by the Responses API"
+			return nil, unsupportedChatParamError(param, message)
+		}
+		return nil, unsupportedChatChoicesError()
 	}
 	upstream, err := u.buildTransportEndpoint(ctx, m, ep, false)
 	if err != nil {

@@ -250,6 +250,7 @@ func (c *anthropicOAuthClient) ProbeQuota(ctx context.Context, accessToken, _ st
 	if err != nil {
 		return nil, ierr.Wrap(ierr.ErrProxyRequest, err, "claude oauth usage request")
 	}
+	observedAt := time.Now()
 	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // 只读响应，关闭失败无副作用
 
 	if resp.StatusCode != http.StatusOK {
@@ -277,7 +278,7 @@ func (c *anthropicOAuthClient) ProbeQuota(ctx context.Context, accessToken, _ st
 	appendWindow(constant.OAuthQuotaWindowFiveHour, constant.OAuthQuotaWindowFiveHourMinutes, parsed.FiveHour)
 	appendWindow(constant.OAuthQuotaWindowSevenDay, constant.OAuthQuotaWindowSevenDayMinutes, parsed.SevenDay)
 	appendWindow(constant.OAuthQuotaWindowSevenDaySonnet, constant.OAuthQuotaWindowSevenDayMinutes, parsed.SevenDaySonnet)
-	return &vo.QuotaSnapshot{Windows: windows, CapturedAt: time.Now()}, nil
+	return &vo.QuotaSnapshot{Windows: windows, CapturedAt: observedAt}, nil
 }
 
 // sanitizeErrorReason 清洗上游错误摘要：去换行、按字符限长（该值会经 last_error 落库并下发管理端）。

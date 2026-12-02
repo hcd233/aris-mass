@@ -2,14 +2,11 @@ package usecase
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
 
-	"github.com/hcd233/aris-mass/internal/application/llmproxy/oauthquota"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
-	"github.com/hcd233/aris-mass/internal/common/model"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/aggregate"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/service"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/vo"
@@ -144,8 +141,6 @@ func recordModelCall(ctx context.Context, submitter TaskSubmitter, tokenMetrics 
 		CreatedAt:           time.Now(),
 	}
 
-	noteAttemptQuota(ctx, out.err)
-
 	if out.usage != nil {
 		out.usage.apply(task)
 		reportTokenUsage(ctx, out.usage.reportable())
@@ -261,40 +256,14 @@ func PriceModelCall(task *dto.ModelCallAuditTask, pricing vo.Pricing) {
 	task.PricingCurrency = string(pricing.Currency())
 }
 
-// noteAttemptQuota 订阅端点的调用收尾：把上游响应头里的额度窗口回写给调度（成功与失败都读）。
-//
-// 失败且错误携带上游响应（UpstreamError）时读它的响应头；否则读本次请求透传的响应头
-// （成功响应，或流建立后中途断开的那次响应）。
-func noteAttemptQuota(ctx context.Context, callErr error) {
-	ticket, ok := ctx.Value(constant.CtxKeyAttemptTicket).(*attemptTicket)
-	if !ok || ticket.route.resolver == nil || !ticket.endpoint.AuthType().IsOAuth() {
-		return
-	}
-	source := util.GetPassthroughResponseHeaders(ctx)
-	var upstreamErr *model.UpstreamError
-	if errors.As(callErr, &upstreamErr) {
-		source = upstreamErr.Headers
-	}
-	if len(source) == 0 {
-		return
-	}
-	header := make(http.Header, len(source))
-	for name, value := range source {
-		header.Set(name, value)
-	}
-	if windows := oauthquota.ParseQuotaHeaders(ticket.endpoint.AuthType(), header, time.Now()); len(windows) > 0 {
-		ticket.route.resolver.NoteQuota(ctx, ticket.endpoint.AggregateID(), windows)
-	}
-}
-
 // commitAffinity 成功收尾时把对话亲和到本次回答的端点，价值与保持时长见 AffinityStay。
 // fallback 换端点后成功的那次尝试会覆盖之前的记录。
 func commitAffinity(ctx context.Context, task *dto.ModelCallAuditTask) {
 	ticket, ok := ctx.Value(constant.CtxKeyAttemptTicket).(*attemptTicket)
-	if !ok || ticket.route.affinity == nil || ticket.route.hint.Key == "" {
+	if !ok || ticket.route.feedback == nil || ticket.route.feedback.Affinity == nil || ticket.route.hint.Key == "" {
 		return
 	}
 	worth, ttl := AffinityStay(task, ticket.endpoint)
-	ticket.route.affinity.Put(ctx, ticket.route.userID, ticket.route.alias, ticket.route.hint.Key,
+	ticket.route.feedback.Affinity.Put(ctx, ticket.route.userID, ticket.route.alias, ticket.route.hint.Key,
 		service.AffinityRecord{EndpointID: ticket.endpoint.AggregateID(), Worth: worth}, ttl)
 }

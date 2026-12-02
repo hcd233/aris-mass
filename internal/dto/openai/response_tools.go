@@ -616,8 +616,8 @@ type ResponseToolChoiceObject struct {
 	Type string `json:"type" doc:"工具选择类型"`
 
 	// ToolChoiceAllowed
-	Mode  *string                      `json:"mode,omitempty" doc:"allowed_tools 模式: auto/required"`
-	Tools []*schema.JSONSchemaProperty `json:"tools,omitempty" doc:"允许的工具定义列表"`
+	Mode  *string          `json:"mode,omitempty" doc:"allowed_tools 模式: auto/required"`
+	Tools []schema.RawJSON `json:"tools,omitempty" doc:"允许的工具引用列表（保留各类型的标识字段）"`
 
 	// ToolChoiceFunction / ToolChoiceCustom / ToolChoiceMcp
 	Name *string `json:"name,omitempty" doc:"工具/函数名称"`

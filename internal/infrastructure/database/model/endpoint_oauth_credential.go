@@ -25,9 +25,10 @@ type EndpointOAuthCredential struct {
 
 // OAuthQuotaSnapshot 额度快照 DB 形态（与 domain vo.QuotaSnapshot 字段对齐）
 type OAuthQuotaSnapshot struct {
-	Windows    []OAuthQuotaWindow `json:"windows"`
-	PlanType   string             `json:"plan_type"`
-	CapturedAt time.Time          `json:"captured_at"`
+	Windows     []OAuthQuotaWindow `json:"windows"`
+	PlanType    string             `json:"plan_type"`
+	CapturedAt  time.Time          `json:"captured_at"`
+	LastProbeAt time.Time          `json:"last_probe_at,omitzero"`
 }
 
 // OAuthQuotaWindow 额度窗口 DB 形态
@@ -36,4 +37,5 @@ type OAuthQuotaWindow struct {
 	UsedPercent   float64   `json:"used_percent"`
 	ResetsAt      time.Time `json:"resets_at"`
 	WindowMinutes int       `json:"window_minutes"`
+	ObservedAt    time.Time `json:"observed_at,omitzero"`
 }

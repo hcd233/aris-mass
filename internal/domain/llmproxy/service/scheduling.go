@@ -29,14 +29,13 @@ type EndpointLoad interface {
 
 // QuotaRecorder 接收订阅端点响应头带回的额度窗口（实现负责节流与异步落库）。
 type QuotaRecorder interface {
-	Record(ctx context.Context, endpointID uint, windows []vo.QuotaWindow)
+	Record(ctx context.Context, endpointID uint, windows []vo.QuotaWindow, observedAt time.Time)
 }
 
 // SchedulingSignals 订阅调度的信号来源；字段为 nil 时该信号不参与调度。
 type SchedulingSignals struct {
-	Sink  EndpointSink
-	Load  EndpointLoad
-	Quota QuotaRecorder
+	Sink EndpointSink
+	Load EndpointLoad
 }
 
 // CandidateSched 订阅候选的调度快照；api_key 候选恒为零值。

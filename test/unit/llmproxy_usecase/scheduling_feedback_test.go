@@ -4,47 +4,42 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/hcd233/aris-mass/internal/application/llmproxy/port"
 	"github.com/hcd233/aris-mass/internal/application/llmproxy/usecase"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
+	"github.com/hcd233/aris-mass/internal/common/inflight"
 	"github.com/hcd233/aris-mass/internal/common/model"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/aggregate"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/service"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/vo"
 	"github.com/hcd233/aris-mass/internal/dto"
-	"github.com/hcd233/aris-mass/internal/util"
+	"github.com/hcd233/aris-mass/internal/infrastructure/httpclient"
+	"github.com/hcd233/aris-mass/internal/infrastructure/transport"
 )
 
-// feedbackResolver 固定候选顺序，并记录调度反馈（429 沉底、额度回写）。
-type feedbackResolver struct {
-	multiCandidateResolver
-	mu          sync.Mutex
+// recordingFeedback 只接收反馈，不承担候选查询。
+type recordingFeedback struct {
 	rateLimited []uint
 	quotas      map[uint][]vo.QuotaWindow
+	observedAt  time.Time
 }
 
-func (r *feedbackResolver) ResolveCandidatesWithAffinity(ctx context.Context, userID uint, alias vo.EndpointAlias, _ service.AffinityHint, matcher func(*aggregate.Endpoint) bool) ([]service.Candidate, enum.AffinityOutcome, error) {
-	cands, err := r.ResolveCandidates(ctx, userID, alias, matcher)
-	return cands, enum.AffinityOutcomeMiss, err
-}
-
-func (r *feedbackResolver) NoteRateLimited(_ context.Context, endpointID uint) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+func (r *recordingFeedback) Mark(_ context.Context, endpointID uint) {
 	r.rateLimited = append(r.rateLimited, endpointID)
 }
-
-func (r *feedbackResolver) NoteQuota(_ context.Context, endpointID uint, windows []vo.QuotaWindow) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+func (r *recordingFeedback) Record(_ context.Context, endpointID uint, windows []vo.QuotaWindow, at time.Time) {
 	if r.quotas == nil {
-		r.quotas = map[uint][]vo.QuotaWindow{}
+		r.quotas = make(map[uint][]vo.QuotaWindow)
 	}
 	r.quotas[endpointID] = windows
+	r.observedAt = at
 }
 
 type affinityPut struct {
@@ -87,16 +82,21 @@ type sequencedMessageProxy struct {
 func (p *sequencedMessageProxy) ForwardCreateMessage(ctx context.Context, ep vo.UpstreamEndpoint, _ []byte) (*dto.AnthropicMessage, error) {
 	p.calls++
 	p.endpointIDs = append(p.endpointIDs, ep.EndpointID)
+	// 模拟 transport 在拿到响应头后交付额度，而不是让审计收尾模拟 HTTP 层。
+	observer := ctx.Value(constant.CtxKeyAttemptTicket).(interface {
+		ObserveQuotaHeaders(context.Context, http.Header, time.Time)
+	})
 	if p.calls == 1 {
-		return nil, &model.UpstreamError{StatusCode: http.StatusTooManyRequests, Headers: map[string]string{
-			"Anthropic-Ratelimit-Unified-5h-Utilization": "0.99",
-			"Anthropic-Ratelimit-Unified-5h-Reset":       "1796126400",
-		}}
+		h := http.Header{}
+		h.Set("Anthropic-Ratelimit-Unified-5h-Utilization", "0.99")
+		h.Set("Anthropic-Ratelimit-Unified-5h-Reset", "1796126400")
+		observer.ObserveQuotaHeaders(ctx, h, time.Unix(1800000000, 0))
+		return nil, &model.UpstreamError{StatusCode: http.StatusTooManyRequests}
 	}
-	if headers := util.GetPassthroughResponseHeaders(ctx); headers != nil {
-		headers["Anthropic-Ratelimit-Unified-7d-Utilization"] = "0.3"
-		headers["Anthropic-Ratelimit-Unified-7d-Reset"] = "1796600000"
-	}
+	h := http.Header{}
+	h.Set("Anthropic-Ratelimit-Unified-7d-Utilization", "0.3")
+	h.Set("Anthropic-Ratelimit-Unified-7d-Reset", "1796600000")
+	observer.ObserveQuotaHeaders(ctx, h, time.Unix(1800000010, 0))
 	cacheRead, text := 3000, "done"
 	return &dto.AnthropicMessage{
 		ID:      "ok",
@@ -171,25 +171,26 @@ func feedbackRequest() *dto.AnthropicCreateMessageRequest {
 // fallback 成功后亲和指向新端点（价值取缓存读取、5 分钟），额度取成功响应头，会话 metadata 带三个 aris_* 键。
 func TestSubscriptionFeedbackOnFallback(t *testing.T) {
 	t.Parallel()
-	resolver := &feedbackResolver{multiCandidateResolver: multiCandidateResolver{cands: feedbackCandidates(t, enum.EndpointAuthOAuthAnthropic)}}
+	resolver := &multiCandidateResolver{cands: feedbackCandidates(t, enum.EndpointAuthOAuthAnthropic)}
+	feedback := &recordingFeedback{}
 	affinity := &recordingAffinity{}
 	submitter := &storeCapturingSubmitter{}
 	proxy := &sequencedMessageProxy{}
-	uc := usecase.NewAnthropicUseCase(resolver, &mockAnthropicListModels{}, &mockAnthropicCountTokens{}, proxy, &mockOpenAIProxy{}, submitter, nil, nil, affinity, staticTokens{})
+	uc := usecase.NewAnthropicUseCase(resolver, &mockAnthropicListModels{}, &mockAnthropicCountTokens{}, proxy, &mockOpenAIProxy{}, submitter, nil, nil, &usecase.SchedulingFeedback{Sink: feedback, Quota: feedback, Affinity: affinity}, staticTokens{})
 
 	if _, err := uc.CreateMessage(feedbackRequestCtx(t), feedbackRequest()); err != nil {
 		t.Fatalf("CreateMessage: %v", err)
 	}
-	if len(resolver.rateLimited) != 1 || resolver.rateLimited[0] != 1 {
-		t.Fatalf("rateLimited = %v, want [1]", resolver.rateLimited)
+	if len(feedback.rateLimited) != 1 || feedback.rateLimited[0] != 1 {
+		t.Fatalf("rateLimited = %v, want [1]", feedback.rateLimited)
 	}
 	if len(proxy.endpointIDs) != 2 || proxy.endpointIDs[0] != 1 || proxy.endpointIDs[1] != 2 {
 		t.Fatalf("upstream endpoint IDs = %v, want [1 2] (transport counts in-flight by it)", proxy.endpointIDs)
 	}
-	if ws := resolver.quotas[1]; len(ws) != 1 || ws[0].Key != constant.OAuthQuotaWindowFiveHour || ws[0].UsedPercent != 99 {
+	if ws := feedback.quotas[1]; len(ws) != 1 || ws[0].Key != constant.OAuthQuotaWindowFiveHour || ws[0].UsedPercent != 99 {
 		t.Fatalf("quota from 429 headers = %+v", ws)
 	}
-	if ws := resolver.quotas[2]; len(ws) != 1 || ws[0].Key != constant.OAuthQuotaWindowSevenDay {
+	if ws := feedback.quotas[2]; len(ws) != 1 || ws[0].Key != constant.OAuthQuotaWindowSevenDay {
 		t.Fatalf("quota from success headers = %+v", ws)
 	}
 	if len(affinity.puts) != 1 || affinity.puts[0] != (affinityPut{endpointID: 2, worth: 3000, ttl: constant.AffinityTTL}) {
@@ -207,17 +208,76 @@ func TestSubscriptionFeedbackOnFallback(t *testing.T) {
 // TestAPIKey429NotSunk api_key 端点被 429 不写沉底，也不解析额度头。
 func TestAPIKey429NotSunk(t *testing.T) {
 	t.Parallel()
-	resolver := &feedbackResolver{multiCandidateResolver: multiCandidateResolver{cands: feedbackCandidates(t, enum.EndpointAuthAPIKey)}}
+	resolver := &multiCandidateResolver{cands: feedbackCandidates(t, enum.EndpointAuthAPIKey)}
+	feedback := &recordingFeedback{}
 	affinity := &recordingAffinity{}
-	uc := usecase.NewAnthropicUseCase(resolver, &mockAnthropicListModels{}, &mockAnthropicCountTokens{}, &sequencedMessageProxy{}, &mockOpenAIProxy{}, &storeCapturingSubmitter{}, nil, nil, affinity, nil)
+	uc := usecase.NewAnthropicUseCase(resolver, &mockAnthropicListModels{}, &mockAnthropicCountTokens{}, &sequencedMessageProxy{}, &mockOpenAIProxy{}, &storeCapturingSubmitter{}, nil, nil, &usecase.SchedulingFeedback{Sink: feedback, Quota: feedback, Affinity: affinity}, nil)
 
 	if _, err := uc.CreateMessage(feedbackRequestCtx(t), feedbackRequest()); err != nil {
 		t.Fatalf("CreateMessage: %v", err)
 	}
-	if len(resolver.rateLimited) != 0 || len(resolver.quotas) != 0 {
-		t.Fatalf("rateLimited = %v quotas = %v, want none for api_key", resolver.rateLimited, resolver.quotas)
+	if len(feedback.rateLimited) != 0 || len(feedback.quotas) != 0 {
+		t.Fatalf("rateLimited = %v quotas = %v, want none for api_key", feedback.rateLimited, feedback.quotas)
 	}
 	if len(affinity.puts) != 1 || affinity.puts[0].endpointID != 2 {
 		t.Fatalf("affinity puts = %+v, want endpoint 2", affinity.puts)
+	}
+}
+
+func TestResolverDoesNotRequireSchedulingWrites(t *testing.T) {
+	t.Parallel()
+	typ := reflect.TypeFor[service.EndpointResolver]()
+	for _, name := range []string{"NoteQuota", "NoteRateLimited"} {
+		if _, ok := typ.MethodByName(name); ok {
+			t.Errorf("candidate queries must not require %s", name)
+		}
+	}
+}
+
+// 即使客户端还没打开流，头里的 reset-after 已经被锚定到收头时刻并交付。
+func TestCodexQuotaDeliveredBeforeStreamRead(t *testing.T) { //nolint:paralleltest // initializes local HTTP client
+	httpclient.InitHTTPClient()
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Codex-Primary-Used-Percent", "42")
+		w.Header().Set("X-Codex-Primary-Window-Minutes", "300")
+		w.Header().Set("X-Codex-Primary-Reset-After-Seconds", "60")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) })
+	ep, err := aggregate.CreateEndpoint(1, "codex", srv.URL, "", "", false, true, false, false, enum.EndpointAuthOAuthOpenAI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ep.SetOAuthStatus(enum.OAuthCredentialStatusActive)
+	resolver := &multiCandidateResolver{cands: []service.Candidate{{Endpoint: ep, Model: buildTestModel()}}}
+	feedback := &recordingFeedback{}
+	proxy := transport.NewOpenAIProxy(inflight.NewTracker(), transport.NewEndpointGuard(nil))
+	uc := usecase.NewOpenAIUseCase(resolver, &mockListModels{}, proxy, &mockAnthropicProxyForOpenAI{}, &storeCapturingSubmitter{}, nil, nil, &usecase.SchedulingFeedback{Quota: feedback}, staticTokens{})
+	req := chatViaResponseRequest(true)
+	before := time.Now()
+	result, err := uc.CreateChatCompletion(feedbackRequestCtx(t), req)
+	after := time.Now()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := result.(*port.StreamResult).Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	windows := feedback.quotas[1]
+	if len(windows) != 1 {
+		t.Fatalf("before consuming stream: windows = %v", windows)
+	}
+	reset := windows[0].ResetsAt
+	if !reset.Equal(feedback.observedAt.Add(time.Minute)) || feedback.observedAt.Before(before) || feedback.observedAt.After(after) {
+		t.Fatalf("reset=%v, outside header receipt interval", reset)
 	}
 }

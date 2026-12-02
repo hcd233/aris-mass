@@ -2,6 +2,7 @@ package converter
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/bytedance/sonic"
@@ -34,6 +35,7 @@ type ResponseToChatStreamConverter struct {
 	hasToolCall   bool
 	roleWritten   bool
 
+	emittedText       map[messagePart]*strings.Builder
 	lastReasoningPart *reasoningPart
 
 	accumulatedOutput []*dto.ResponseInputItem
@@ -47,15 +49,37 @@ func NewResponseToChatStreamConverter(exposedModel string) *ResponseToChatStream
 		created:      time.Now().Unix(),
 		toolCallIDs:  make(map[int]string),
 		itemIndexes:  make(map[string]int),
+		emittedText:  make(map[messagePart]*strings.Builder),
 	}
 }
 
 // responseStreamDeltaEvent Responses 增量事件的公共载荷（delta + item_id；推理事件另带分段下标）。
 type responseStreamDeltaEvent struct {
 	ItemID       string `json:"item_id"`
+	OutputIndex  int    `json:"output_index"`
 	Delta        string `json:"delta"`
 	SummaryIndex int    `json:"summary_index"`
 	ContentIndex int    `json:"content_index"`
+}
+
+// messagePart 以 item_id 区分消息；无 ID 的兼容流用 output_index 定位。
+type messagePart struct {
+	itemID       string
+	outputIndex  int
+	contentIndex int
+}
+
+func (c *ResponseToChatStreamConverter) textForPart(itemID string, outputIndex, contentIndex int) *strings.Builder {
+	key := messagePart{itemID: itemID, contentIndex: contentIndex}
+	if itemID == "" {
+		key.outputIndex = outputIndex
+	}
+	text := c.emittedText[key]
+	if text == nil {
+		text = &strings.Builder{}
+		c.emittedText[key] = text
+	}
+	return text
 }
 
 // reasoningPart 推理分段标识：上游按 reasoning item × summary/content 下标分段输出。
@@ -72,6 +96,8 @@ func (c *ResponseToChatStreamConverter) HandleEvent(event string, data []byte) (
 		enum.ResponseStreamEventReasoningTextDelta,
 		enum.ResponseStreamEventReasoningSummaryTextDelta:
 		return c.handleTextDelta(event, data)
+	case enum.ResponseStreamEventOutputTextDone, enum.ResponseStreamEventContentPartDone:
+		return c.handlePartDone(event, data)
 	case enum.ResponseStreamEventFunctionCallArgumentsDelta:
 		return c.handleToolArgumentDelta(data, false)
 	case enum.ResponseStreamEventCustomToolCallInputDelta:
@@ -127,6 +153,7 @@ func (c *ResponseToChatStreamConverter) handleTextDelta(event string, data []byt
 	}
 	chunk := c.newChunk()
 	if event == enum.ResponseStreamEventOutputTextDelta {
+		c.textForPart(ev.ItemID, ev.OutputIndex, ev.ContentIndex).WriteString(ev.Delta)
 		chunk.Choices[0].Delta.Content = lo.ToPtr(ev.Delta)
 	} else {
 		chunk.Choices[0].Delta.ReasoningContent = lo.ToPtr(c.reasoningDelta(ev))
@@ -223,21 +250,73 @@ func (c *ResponseToChatStreamConverter) handleOutputItemDone(data []byte) ([]*dt
 		return nil, nil
 	}
 	c.accumulatedOutput = append(c.accumulatedOutput, ev.Item)
-	if ev.Item.Content == nil {
-		return nil, nil
+	return c.completeMessage(ev.Item, ev.OutputIndex), nil
+}
+
+// completeMessage 只补该正文分段尚未发出的后缀；已发出的 Chat 增量不能撤回。
+func (c *ResponseToChatStreamConverter) completeMessage(item *dto.ResponseInputItem, outputIndex int) []*dto.OpenAIChatCompletionChunk {
+	if item == nil || item.Content == nil {
+		return nil
 	}
-	// message item 的 refusal part → Chat refusal delta。
-	var chunks []*dto.OpenAIChatCompletionChunk
-	for _, part := range ev.Item.Content.Parts {
-		if part == nil || part.Type != enum.ResponseContentTypeRefusal || lo.FromPtr(part.Refusal) == "" {
-			continue
+	chunks := make([]*dto.OpenAIChatCompletionChunk, 0, len(item.Content.Parts))
+	for i, part := range item.Content.Parts {
+		if chunk := c.completePart(lo.FromPtr(item.ID), outputIndex, i, part); chunk != nil {
+			chunks = append(chunks, chunk)
 		}
-		chunk := c.newChunk()
-		chunk.Choices[0].Delta.Refusal = part.Refusal
-		c.markRole(chunk)
-		chunks = append(chunks, chunk)
 	}
-	return chunks, nil
+	return chunks
+}
+
+// completePart 用同一分段游标对齐 delta、片段完成、消息完成和请求终态。
+func (c *ResponseToChatStreamConverter) completePart(itemID string, outputIndex, contentIndex int, part *dto.ResponseInputContent) *dto.OpenAIChatCompletionChunk {
+	if part == nil {
+		return nil
+	}
+	var full string
+	switch part.Type {
+	case enum.ResponseContentTypeOutputText:
+		full = lo.FromPtr(part.Text)
+	case enum.ResponseContentTypeRefusal:
+		full = lo.FromPtr(part.Refusal)
+	default:
+		return nil
+	}
+	emitted := c.textForPart(itemID, outputIndex, contentIndex)
+	tail, ok := strings.CutPrefix(full, emitted.String())
+	if !ok || tail == "" {
+		return nil
+	}
+	emitted.WriteString(tail)
+	chunk := c.newChunk()
+	if part.Type == enum.ResponseContentTypeRefusal {
+		chunk.Choices[0].Delta.Refusal = &tail
+	} else {
+		chunk.Choices[0].Delta.Content = &tail
+	}
+	c.markRole(chunk)
+	return chunk
+}
+
+type responsePartDoneEvent struct {
+	ItemID       string                    `json:"item_id"`
+	OutputIndex  int                       `json:"output_index"`
+	ContentIndex int                       `json:"content_index"`
+	Text         *string                   `json:"text"`
+	Part         *dto.ResponseInputContent `json:"part"`
+}
+
+func (c *ResponseToChatStreamConverter) handlePartDone(event string, data []byte) ([]*dto.OpenAIChatCompletionChunk, error) {
+	var ev responsePartDoneEvent
+	if err := sonic.Unmarshal(data, &ev); err != nil {
+		return nil, ierr.Wrap(ierr.ErrSSEParse, err, "unmarshal completed response part")
+	}
+	if event == enum.ResponseStreamEventOutputTextDone {
+		ev.Part = &dto.ResponseInputContent{Type: enum.ResponseContentTypeOutputText, Text: ev.Text}
+	}
+	if chunk := c.completePart(ev.ItemID, ev.OutputIndex, ev.ContentIndex, ev.Part); chunk != nil {
+		return []*dto.OpenAIChatCompletionChunk{chunk}, nil
+	}
+	return nil, nil
 }
 
 func (c *ResponseToChatStreamConverter) handleTerminalEvent(event string, data []byte) ([]*dto.OpenAIChatCompletionChunk, error) {
@@ -249,6 +328,7 @@ func (c *ResponseToChatStreamConverter) handleTerminalEvent(event string, data [
 	if rsp == nil {
 		return nil, ierr.New(ierr.ErrSSEParse, "response terminal event missing response")
 	}
+	terminalOutput := rsp.Output
 	if len(rsp.Output) == 0 && len(c.accumulatedOutput) > 0 {
 		rsp.Output = c.accumulatedOutput
 	}
@@ -260,17 +340,22 @@ func (c *ResponseToChatStreamConverter) handleTerminalEvent(event string, data [
 		return nil, nil
 	}
 
+	chunks := make([]*dto.OpenAIChatCompletionChunk, 0, 2)
+	for i, item := range terminalOutput {
+		chunks = append(chunks, c.completeMessage(item, i)...)
+	}
 	chunk := c.newChunk()
 	finishReason := c.finishReason(event, rsp)
 	chunk.Choices[0].FinishReason = lo.ToPtr(finishReason)
+	chunks = append(chunks, chunk)
 	usage := responseUsageToChat(rsp.Usage)
 	if usage == nil {
-		return []*dto.OpenAIChatCompletionChunk{chunk}, nil
+		return chunks, nil
 	}
 	usageChunk := *chunk
 	usageChunk.Choices = []*dto.OpenAIChatCompletionChunkChoice{}
 	usageChunk.Usage = usage
-	return []*dto.OpenAIChatCompletionChunk{chunk, &usageChunk}, nil
+	return append(chunks, &usageChunk), nil
 }
 
 func (c *ResponseToChatStreamConverter) finishReason(event string, rsp *dto.OpenAICreateResponseRsp) enum.FinishReason {

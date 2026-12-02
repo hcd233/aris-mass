@@ -13,7 +13,9 @@ func FromOpenAITool(tool *dto.OpenAIChatCompletionTool) *vo.UnifiedTool {
 		if tool.Function.Description != nil {
 			unified.Description = *tool.Function.Description
 		}
-		unified.Parameters = &tool.Function.Parameters.JSONSchemaProperty
+		if tool.Function.Parameters != nil {
+			unified.Parameters = &tool.Function.Parameters.JSONSchemaProperty
+		}
 	}
 	return unified
 }

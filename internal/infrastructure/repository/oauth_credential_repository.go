@@ -115,58 +115,58 @@ func (r *oauthCredentialRepository) ListDisplayByEndpointIDs(ctx context.Context
 	return displays, nil
 }
 
-// UpdateQuota 只更新额度快照、采集时间，并清空上一次的错误摘要。
-//
-// 不走 Save：Save 是按 endpoint_id 的整行 upsert（含 token/状态列），维护任务里在
-// 刷新之后调用会把内存快照中的旧 token 写回，覆盖刚轮换出的新 token。
-// 探测成功即说明当前凭据可用，旧的 last_error 必须一并清掉，否则一次临时失败会
-// 一直显示到下次 token 刷新。
+// UpdateQuota 与被动观测共用行锁；成功探测同时清除最近错误。
 func (r *oauthCredentialRepository) UpdateQuota(ctx context.Context, endpointID uint, snapshot vo.QuotaSnapshot, at time.Time) error {
-	record := &dbmodel.EndpointOAuthCredential{
-		QuotaSnapshot:  toOAuthQuotaSnapshotModel(snapshot),
-		QuotaUpdatedAt: at,
-		LastError:      "",
+	if snapshot.CapturedAt.IsZero() {
+		snapshot.CapturedAt = at
 	}
-	err := r.db.WithContext(ctx).
-		Model(record).
-		Where(constant.WhereEndpointIDEquals, endpointID).
-		Where(constant.DBConditionDeletedAtZero).
-		Select(constant.FieldOAuthCredentialQuotaSnapshot, constant.FieldOAuthCredentialQuotaUpdatedAt, constant.FieldOAuthCredentialLastError, constant.FieldUpdatedAt).
-		Updates(record).Error
-	if err != nil {
-		return ierr.Wrap(ierr.ErrDBUpdate, err, "update oauth credential quota")
-	}
-	return nil
+	return r.mergeQuota(ctx, endpointID, snapshot, true)
 }
 
-// MergeQuotaWindows 行锁内读取额度快照、按 key 合并窗口后只写回快照两列。
-//
-// 与 UpdateQuota 不同：不清 last_error（响应头带回额度不代表探测成功），
-// 也不覆盖未出现在 windows 里的窗口与 plan_type。凭据行不存在时静默返回。
+// MergeQuotaWindows 只更新响应头中出现的窗口，不修改探测错误和计划类型。
 func (r *oauthCredentialRepository) MergeQuotaWindows(ctx context.Context, endpointID uint, windows []vo.QuotaWindow, at time.Time) error {
+	if len(windows) == 0 {
+		return nil
+	}
+	return r.mergeQuota(ctx, endpointID, vo.QuotaSnapshot{Windows: windows, CapturedAt: at}, false)
+}
+
+func (r *oauthCredentialRepository) mergeQuota(ctx context.Context, endpointID uint, observation vo.QuotaSnapshot, probe bool) error {
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var record dbmodel.EndpointOAuthCredential
-		queryErr := tx.Clauses(clause.Locking{Strength: constant.DBLockStrengthUpdate}).
-			Select(constant.FieldID, constant.FieldOAuthCredentialQuotaSnapshot).
+		row := tx.Model(&dbmodel.EndpointOAuthCredential{}).
 			Where(constant.WhereEndpointIDEquals, endpointID).
-			Where(constant.DBConditionDeletedAtZero).
+			Where(constant.DBConditionDeletedAtZero)
+		err := row.Session(&gorm.Session{}).Clauses(clause.Locking{Strength: constant.DBLockStrengthUpdate}).
+			Select(constant.FieldOAuthCredentialQuotaSnapshot, constant.FieldOAuthCredentialQuotaUpdatedAt).
 			Take(&record).Error
-		if errors.Is(queryErr, gorm.ErrRecordNotFound) {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil
 		}
-		if queryErr != nil {
-			return queryErr
+		if err != nil {
+			return err
 		}
-		merged := toOAuthQuotaSnapshotVO(record.QuotaSnapshot).MergeWindows(windows, at)
-		update := &dbmodel.EndpointOAuthCredential{QuotaSnapshot: toOAuthQuotaSnapshotModel(merged), QuotaUpdatedAt: at}
-		return tx.Model(&dbmodel.EndpointOAuthCredential{}).
-			Where(constant.WhereEndpointIDEquals, endpointID).
-			Where(constant.DBConditionDeletedAtZero).
-			Select(constant.FieldOAuthCredentialQuotaSnapshot, constant.FieldOAuthCredentialQuotaUpdatedAt, constant.FieldUpdatedAt).
-			Updates(update).Error
+		prior := toOAuthQuotaSnapshotVO(record.QuotaSnapshot)
+		if prior.CapturedAt.IsZero() {
+			prior.CapturedAt = record.QuotaUpdatedAt
+		}
+		var merged vo.QuotaSnapshot
+		fields := []string{constant.FieldOAuthCredentialQuotaSnapshot, constant.FieldOAuthCredentialQuotaUpdatedAt, constant.FieldUpdatedAt}
+		if probe {
+			merged = prior.MergeProbe(observation)
+			fields = append(fields, constant.FieldOAuthCredentialLastError)
+		} else {
+			merged = prior.MergeWindows(observation.Windows, observation.CapturedAt)
+		}
+		updatedAt := merged.CapturedAt
+		if record.QuotaUpdatedAt.After(updatedAt) {
+			updatedAt = record.QuotaUpdatedAt
+		}
+		update := &dbmodel.EndpointOAuthCredential{QuotaSnapshot: toOAuthQuotaSnapshotModel(merged), QuotaUpdatedAt: updatedAt}
+		return row.Select(fields).Updates(update).Error
 	})
 	if err != nil {
-		return ierr.Wrap(ierr.ErrDBUpdate, err, "merge oauth credential quota windows")
+		return ierr.Wrap(ierr.ErrDBUpdate, err, "merge oauth credential quota")
 	}
 	return nil
 }
@@ -259,10 +259,12 @@ func toOAuthQuotaSnapshotModel(snapshot vo.QuotaSnapshot) dbmodel.OAuthQuotaSnap
 				UsedPercent:   w.UsedPercent,
 				ResetsAt:      w.ResetsAt,
 				WindowMinutes: w.WindowMinutes,
+				ObservedAt:    w.ObservedAt,
 			}
 		}),
-		PlanType:   snapshot.PlanType,
-		CapturedAt: snapshot.CapturedAt,
+		PlanType:    snapshot.PlanType,
+		CapturedAt:  snapshot.CapturedAt,
+		LastProbeAt: snapshot.LastProbeAt,
 	}
 }
 
@@ -275,9 +277,11 @@ func toOAuthQuotaSnapshotVO(snapshot dbmodel.OAuthQuotaSnapshot) vo.QuotaSnapsho
 				UsedPercent:   w.UsedPercent,
 				ResetsAt:      w.ResetsAt,
 				WindowMinutes: w.WindowMinutes,
+				ObservedAt:    w.ObservedAt,
 			}
 		}),
-		PlanType:   snapshot.PlanType,
-		CapturedAt: snapshot.CapturedAt,
+		PlanType:    snapshot.PlanType,
+		CapturedAt:  snapshot.CapturedAt,
+		LastProbeAt: snapshot.LastProbeAt,
 	}
 }
