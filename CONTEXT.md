@@ -84,8 +84,24 @@ _Avoid_: endpoint priority, load balance
 _Avoid_: endpoint retry, failover retry
 
 **EndpointAffinity（端点亲和）**:
-组合亲和键：会话头（`x-opencode-session`/`X-Session-Id`）优先，回退 `alias + NUL + 首条 user 文本` 指纹（同会话多轮稳定；纯 curl 单轮无粘滞）。两种来源都取 sha256 前 8 字节十六进制摘要（会话头由客户端控制，不原样拼进 Redis key）。实现在 `infrastructure/cache`，domain 接口 `EndpointAffinity`（Get/Put）。Redis 映射 `affinity:{userID}:{alias}:{key}` → endpointID，TTL 5 分钟；转发成功后刷新，fallback 换端点成功后改写。解析时亲和命中候选置顶（不在候选则忽略）；读写失败 fail-open。
+同一对话粘在上次成功回答它的端点上，以复用上游 prompt cache。亲和键：**ClientSession** 的原生会话 ID 优先（Claude Code 子代理再拼上子代理 ID，与主对话分开），回退 `alias + NUL + 首条 user 文本` 指纹（纯 curl 单轮无粘滞）；两种来源都取 sha256 前 8 字节十六进制摘要。Redis 映射 `affinity:v2:{userID}:{alias}:{key}` → `{endpointID}|{worth}`，在调用**成功收尾**时写入（fallback 换端点成功后改写为新端点）：worth 为该次调用的缓存读写 token（OpenAI 系上游首轮按净输入计），TTL 为缓存变冷时间——写过 1h 缓存、ChatGPT 订阅、DeepSeek 官方 API 为 1 小时，其余 5 分钟。解析时只在「工具回合内」或「worth ≥ 1024」时把记录端点置顶；记录端点已用尽或已沉底（见 **SubscriptionScheduling**）时让出。判定结果（stick / cold / yield_spent / yield_sunk / miss / none）写入 `llm.route.attempt` 日志的 `affinity` 字段。读写失败 fail-open。
 _Avoid_: sticky routing, session affinity
+
+**ClientSession（客户端会话身份）**:
+客户端在请求头里自报的会话 ID，按固定优先级读取第一个非空值（大小写不敏感，截断到 128 字符）：`X-Opencode-Session` → `X-Session-Id` → `X-Session-Affinity`（Pi）→ `session_id`（Codex）→ `session-id` → `X-Claude-Code-Session-Id` → `X-Conversation-Id`（WorkBuddy / CodeBuddy）→ `X-Deepseek-Harness-Session-Id` → `X-Grok-Session-Id`（与 `X-Grok-Conv-Id` 不同时是回合摘要，视为无会话）。Claude Code 子代理另带 `X-Claude-Code-Agent-Id` / `X-Claude-Code-Parent-Agent-Id`。三者写入会话 metadata 的保留键 `aris_client_session_id` / `aris_agent_id` / `aris_parent_agent_id`，供数据集把子代理会话挂回父对话。
+_Avoid_: conversation id, trace id
+
+**QuotaObservation（被动额度）**:
+订阅端点每次响应（成功或失败）的响应头里带回的额度窗口：Claude `anthropic-ratelimit-unified-{5h,7d}-utilization|reset|status`（0~1，rejected 记 100%），Codex `x-codex-{primary,secondary}-used-percent|window-minutes|reset-at`（图片额度的头整组忽略）。用量与重置时间必须成对出现才更新。按 key 合并进 **SubscriptionCredential** 的额度快照（不覆盖探测得到的其它窗口），同账号每 Pod 30 秒最多写一次库，额度分级变化时立即写；cron 探测保留，兜底长时间无流量的账号。
+_Avoid_: quota probe, usage sync
+
+**EndpointSink（订阅沉底）**:
+订阅端点被上游 429 后的标记（Redis `upstream:sunk:{endpointID}`，30 分钟，跨 Pod 共享），被标记的端点排到所在优先级档末尾。订阅端点的 429 不在同一账号上重试，直接 fallback 并沉底。只作用于订阅端点，api_key 端点的 429 行为不变。
+_Avoid_: blacklist, cooldown
+
+**SubscriptionScheduling（订阅调度）**:
+`EndpointResolver` 在 priority 分档与加权洗牌之后，只在同一档内重排订阅候选并填回它们原来的位置（api_key 位置不变）：已沉底、已用尽（用量 ≥ 98%）的移到档尾；其余按「未满优先 → 额度未知 → 健康（< 90%）按最大窗口起的重置时间先后 → 偏低（90%~98%）按用量 → 在途数少」排序。额度按候选上游模型解读（`seven_day_sonnet` 这类带后缀的窗口只对对应模型计入，已过重置时间的窗口视为已重置）。每个订阅账号每 Pod 最多 `upstream.oauth.max_concurrent`（默认 2）个在途请求，满载排队最多 `upstream.oauth.queue_timeout`（默认 30s），超时走 503 + Retry-After。
+_Avoid_: load balancing, quota routing
 
 **Cross-Protocol Conversion（跨协议转换）**:
 网关覆盖 8 条转发路径，包括 3 条原生路径（OpenAI Chat、OpenAI Responses、Anthropic Messages）及 5 条转换路径（Chat→Anthropic、Chat→Responses、Responses→Chat、Responses→Anthropic、Messages→Chat）。Chat→Responses 以 `CompatRouteViaOpenAIResponse` 兜底（native → viaAnthropic → viaResponse）。Chat 的 `n > 1` 仅选择原生端点，所有候选都需转换时返回参数错误。Chat→Responses 合并 system/developer 为 `instructions`，丢弃 assistant 历史的 reasoning，按历史调用的 `call_id` 区分 `function_call_output` 和 `custom_tool_call_output`，并保留 Chat 缺省 `store=false` 的语义。上游统一走 SSE，响应使用每次请求唯一的 Chat completion ID，并行工具调用按 `item_id` 分配 index。流式客户端通过 `stream_options.include_usage` 订阅独立的用量帧，非流式客户端由 ChatCompletionStreamAggregator 聚合完整响应和用量。缺失终态和上游错误均按失败处理，终局审计按实际转发协议记录。

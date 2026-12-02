@@ -11,6 +11,7 @@ import (
 
 	"github.com/hcd233/aris-mass/internal/common/model"
 	"github.com/hcd233/aris-mass/internal/config"
+	"github.com/hcd233/aris-mass/internal/domain/llmproxy/vo"
 	"github.com/hcd233/aris-mass/internal/logger"
 )
 
@@ -66,6 +67,11 @@ func CalculateBackoff(attempt int, initial, maxBackoff time.Duration, jitterFact
 //   - 返回 *http.Response：成功响应
 //   - 返回 error：错误（不可重试错误、重试耗尽后的最后错误、或 ctx.Err()）
 func SendUpstreamWithRetry(ctx context.Context, module string, sendFn func(int) (*http.Response, error), upstream ...zap.Field) (*http.Response, error) {
+	return SendUpstreamWithRetryIf(ctx, module, IsRetryableError, sendFn, upstream...)
+}
+
+// SendUpstreamWithRetryIf 同 SendUpstreamWithRetry，但由 retryable 决定哪些错误在同端点重试。
+func SendUpstreamWithRetryIf(ctx context.Context, module string, retryable func(error) bool, sendFn func(int) (*http.Response, error), upstream ...zap.Field) (*http.Response, error) {
 	log := logger.WithCtx(ctx).With(upstream...)
 
 	var lastErr error
@@ -79,7 +85,7 @@ func SendUpstreamWithRetry(ctx context.Context, module string, sendFn func(int) 
 
 		lastErr = err
 
-		if !IsRetryableError(err) {
+		if !retryable(err) {
 			return nil, err
 		}
 
@@ -117,4 +123,19 @@ func SendUpstreamWithRetry(ctx context.Context, module string, sendFn func(int) 
 	}
 
 	return nil, lastErr
+}
+
+// retryableFor 端点的同端点重试判定：订阅端点的 429 不在同一账号上重试，直接交给跨端点
+// fallback 并沉底该账号——同账号退避重试既浪费等待，又是厂商风控会注意的行为。
+func retryableFor(ep vo.UpstreamEndpoint) func(error) bool {
+	if !ep.AuthType.IsOAuth() {
+		return IsRetryableError
+	}
+	return func(err error) bool {
+		var upstreamErr *model.UpstreamError
+		if errors.As(err, &upstreamErr) && upstreamErr.StatusCode == http.StatusTooManyRequests {
+			return false
+		}
+		return IsRetryableError(err)
+	}
 }

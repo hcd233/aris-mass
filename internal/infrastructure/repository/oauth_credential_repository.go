@@ -139,6 +139,38 @@ func (r *oauthCredentialRepository) UpdateQuota(ctx context.Context, endpointID 
 	return nil
 }
 
+// MergeQuotaWindows 行锁内读取额度快照、按 key 合并窗口后只写回快照两列。
+//
+// 与 UpdateQuota 不同：不清 last_error（响应头带回额度不代表探测成功），
+// 也不覆盖未出现在 windows 里的窗口与 plan_type。凭据行不存在时静默返回。
+func (r *oauthCredentialRepository) MergeQuotaWindows(ctx context.Context, endpointID uint, windows []vo.QuotaWindow, at time.Time) error {
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var record dbmodel.EndpointOAuthCredential
+		queryErr := tx.Clauses(clause.Locking{Strength: constant.DBLockStrengthUpdate}).
+			Select(constant.FieldID, constant.FieldOAuthCredentialQuotaSnapshot).
+			Where(constant.WhereEndpointIDEquals, endpointID).
+			Where(constant.DBConditionDeletedAtZero).
+			Take(&record).Error
+		if errors.Is(queryErr, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		if queryErr != nil {
+			return queryErr
+		}
+		merged := toOAuthQuotaSnapshotVO(record.QuotaSnapshot).MergeWindows(windows, at)
+		update := &dbmodel.EndpointOAuthCredential{QuotaSnapshot: toOAuthQuotaSnapshotModel(merged), QuotaUpdatedAt: at}
+		return tx.Model(&dbmodel.EndpointOAuthCredential{}).
+			Where(constant.WhereEndpointIDEquals, endpointID).
+			Where(constant.DBConditionDeletedAtZero).
+			Select(constant.FieldOAuthCredentialQuotaSnapshot, constant.FieldOAuthCredentialQuotaUpdatedAt, constant.FieldUpdatedAt).
+			Updates(update).Error
+	})
+	if err != nil {
+		return ierr.Wrap(ierr.ErrDBUpdate, err, "merge oauth credential quota windows")
+	}
+	return nil
+}
+
 // UpdateLastError 只更新最近错误摘要（不清空额度快照，也不改凭据状态）。
 func (r *oauthCredentialRepository) UpdateLastError(ctx context.Context, endpointID uint, lastError string) error {
 	record := &dbmodel.EndpointOAuthCredential{LastError: lastError}

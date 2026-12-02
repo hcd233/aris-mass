@@ -131,8 +131,7 @@ func parseSSEDataLine(ctx context.Context, line string) mo.Option[*dto.OpenAICha
 // 请求 ctx 不随请求结束而 Done，不绑定则每个请求泄漏一个守护 goroutine。
 func (p *openAIProxy) doUpstreamRequest(ctx context.Context, ep vo.UpstreamEndpoint, body []byte, pathSuffix string) (*http.Response, error) {
 	ctx, cancelDrain := p.tracker.CancelOnDrain(ctx)
-	key := EndpointKey(ep)
-	lease, err := p.guard.Allow(ctx, key)
+	lease, err := p.guard.Allow(ctx, ep)
 	if err != nil {
 		cancelDrain()
 		return nil, err
@@ -141,7 +140,7 @@ func (p *openAIProxy) doUpstreamRequest(ctx context.Context, ep vo.UpstreamEndpo
 	sendFn := func(attempt int) (*http.Response, error) {
 		return p.sendUpstreamRequestOnce(ctx, ep, body, pathSuffix, attempt)
 	}
-	resp, err := SendUpstreamWithRetry(ctx, constant.ModuleOpenAIProxy, sendFn, upstreamFields(ctx, ep, pathSuffix)...)
+	resp, err := SendUpstreamWithRetryIf(ctx, constant.ModuleOpenAIProxy, retryableFor(ep), sendFn, upstreamFields(ctx, ep, pathSuffix)...)
 	if err != nil || resp == nil {
 		// 未拿到响应体：立即结束租约并上报结果
 		lease.Done(!IsCircuitError(err))

@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
+	"time"
 
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
@@ -19,14 +20,30 @@ import (
 type Candidate struct {
 	Endpoint *aggregate.Endpoint
 	Model    *aggregate.Model
+	// Sched 订阅候选的调度快照（额度、沉底、在途）；api_key 候选为零值
+	Sched CandidateSched
+}
+
+// AffinityRecord 亲和映射记录：上次成功回答该对话的端点，以及那次调用的缓存价值（token）。
+type AffinityRecord struct {
+	EndpointID uint
+	Worth      int
 }
 
 // EndpointAffinity 端点亲和映射（实现在 infrastructure/cache，读写失败均 fail-open）。
 type EndpointAffinity interface {
-	// Get 读取亲和端点 ID；未命中或读失败返回 false。
-	Get(ctx context.Context, userID uint, alias, key string) (uint, bool)
-	// Put 写入/刷新亲和映射（TTL 随写入刷新）；失败仅告警。
-	Put(ctx context.Context, userID uint, alias, key string, endpointID uint)
+	// Get 读取亲和记录；未命中或读失败返回 false。
+	Get(ctx context.Context, userID uint, alias, key string) (AffinityRecord, bool)
+	// Put 写入/刷新亲和记录，ttl 即该对话缓存的变冷时间；失败仅告警。
+	Put(ctx context.Context, userID uint, alias, key string, rec AffinityRecord, ttl time.Duration)
+}
+
+// AffinityHint 一次请求的亲和输入。
+type AffinityHint struct {
+	// Key 亲和键；空串表示不参与亲和
+	Key string
+	// WithinTurn 本次请求是 agent 回传工具结果（同一轮内），此时总是粘住上次的端点
+	WithinTurn bool
 }
 
 // EndpointResolver 模型端点解析领域服务
@@ -34,9 +51,13 @@ type EndpointAffinity interface {
 // 按 alias 查询 model 表 → 过滤可用 endpoint → 按调度优先级有序返回候选。
 type EndpointResolver interface {
 	ResolveCandidates(ctx context.Context, userID uint, alias vo.EndpointAlias, matcher func(*aggregate.Endpoint) bool) ([]Candidate, error)
-	// ResolveCandidatesWithAffinity 在 ResolveCandidates 基础上把亲和命中的候选提到最前。
-	// key 为空串或 affinity 为 nil 时等价 ResolveCandidates。
-	ResolveCandidatesWithAffinity(ctx context.Context, userID uint, alias vo.EndpointAlias, key string, matcher func(*aggregate.Endpoint) bool) ([]Candidate, error)
+	// ResolveCandidatesWithAffinity 在 ResolveCandidates 基础上按亲和判定把上次的端点提到最前，
+	// 并返回判定结果。hint.Key 为空串或 affinity 为 nil 时等价 ResolveCandidates。
+	ResolveCandidatesWithAffinity(ctx context.Context, userID uint, alias vo.EndpointAlias, hint AffinityHint, matcher func(*aggregate.Endpoint) bool) ([]Candidate, enum.AffinityOutcome, error)
+	// NoteRateLimited 调度反馈：订阅端点被上游 429，沉底该端点。
+	NoteRateLimited(ctx context.Context, endpointID uint)
+	// NoteQuota 调度反馈：订阅端点响应头带回的额度窗口。
+	NoteQuota(ctx context.Context, endpointID uint, windows []vo.QuotaWindow)
 }
 
 type endpointResolver struct {
@@ -45,6 +66,7 @@ type endpointResolver struct {
 	// sharedPoolFallback 用户租户未命中 alias 时回退查共享池（多租户化过渡开关）
 	sharedPoolFallback bool
 	affinity           EndpointAffinity // 可为 nil（无亲和）
+	signals            SchedulingSignals
 }
 
 // NewEndpointResolver 构造领域服务
@@ -56,32 +78,62 @@ func NewEndpointResolver(
 	modelRepo llmproxy.ModelRepository,
 	sharedPoolFallback bool,
 	affinity EndpointAffinity,
+	signals SchedulingSignals,
 ) EndpointResolver {
 	return &endpointResolver{
 		endpointRepo:       endpointRepo,
 		modelRepo:          modelRepo,
 		sharedPoolFallback: sharedPoolFallback,
 		affinity:           affinity,
+		signals:            signals,
 	}
 }
 
-// ResolveCandidatesWithAffinity 在 ResolveCandidates 基础上把亲和命中的候选提到最前。
-// 亲和端点不在候选（被禁用/被 matcher 过滤/已删除）时忽略亲和按序返回；读失败 fail-open。
-func (r *endpointResolver) ResolveCandidatesWithAffinity(ctx context.Context, userID uint, alias vo.EndpointAlias, key string, matcher func(*aggregate.Endpoint) bool) ([]Candidate, error) {
+// ResolveCandidatesWithAffinity 在 ResolveCandidates 基础上按亲和判定置顶上次的端点。
+//
+// 置顶条件：记录端点仍在候选内、未用尽、未沉底，且本次是工具回合内（WithinTurn）
+// 或上次调用的缓存价值不低于 AffinityWorthMinTokens。记录端点不在候选
+// （被禁用/被 matcher 过滤/已删除）时忽略亲和按序返回；读失败 fail-open。
+func (r *endpointResolver) ResolveCandidatesWithAffinity(ctx context.Context, userID uint, alias vo.EndpointAlias, hint AffinityHint, matcher func(*aggregate.Endpoint) bool) ([]Candidate, enum.AffinityOutcome, error) {
 	cands, err := r.ResolveCandidates(ctx, userID, alias, matcher)
-	if err != nil || key == "" || r.affinity == nil {
-		return cands, err
+	if err != nil {
+		return nil, enum.AffinityOutcomeNone, err
 	}
-	pinnedID, ok := r.affinity.Get(ctx, userID, alias.String(), key)
+	if hint.Key == "" || r.affinity == nil {
+		return cands, enum.AffinityOutcomeNone, nil
+	}
+	rec, ok := r.affinity.Get(ctx, userID, alias.String(), hint.Key)
 	if !ok {
-		return cands, nil
+		return cands, enum.AffinityOutcomeMiss, nil
 	}
-	i := slices.IndexFunc(cands, func(c Candidate) bool { return c.Endpoint.AggregateID() == pinnedID })
-	if i <= 0 {
-		return cands, nil
+	i := slices.IndexFunc(cands, func(c Candidate) bool { return c.Endpoint.AggregateID() == rec.EndpointID })
+	if i < 0 {
+		return cands, enum.AffinityOutcomeMiss, nil
 	}
 	pinned := cands[i]
-	return slices.Insert(slices.Delete(cands, i, i+1), 0, pinned), nil
+	switch {
+	case pinned.Sched.Spent():
+		return cands, enum.AffinityOutcomeYieldSpent, nil
+	case pinned.Sched.Sunk():
+		return cands, enum.AffinityOutcomeYieldSunk, nil
+	case !hint.WithinTurn && rec.Worth < constant.AffinityWorthMinTokens:
+		return cands, enum.AffinityOutcomeCold, nil
+	}
+	return slices.Insert(slices.Delete(cands, i, i+1), 0, pinned), enum.AffinityOutcomeStick, nil
+}
+
+// NoteRateLimited 订阅端点被上游 429：写沉底标记（无 sink 时忽略）。
+func (r *endpointResolver) NoteRateLimited(ctx context.Context, endpointID uint) {
+	if r.signals.Sink != nil {
+		r.signals.Sink.Mark(ctx, endpointID)
+	}
+}
+
+// NoteQuota 订阅端点响应头带回的额度窗口：交给 QuotaRecorder（无 recorder 或无窗口时忽略）。
+func (r *endpointResolver) NoteQuota(ctx context.Context, endpointID uint, windows []vo.QuotaWindow) {
+	if r.signals.Quota != nil && len(windows) > 0 {
+		r.signals.Quota.Record(ctx, endpointID, windows)
+	}
 }
 
 // ResolveCandidates 按 alias 解析出全部可用候选，按调度优先级有序返回。
@@ -100,7 +152,9 @@ func (r *endpointResolver) ResolveCandidatesWithAffinity(ctx context.Context, us
 //  5. priority 升序分档（数字小=优先级高）；同档内按 weight 做 A-Res 加权洗牌
 //     （key = rand^(1/weight)，key 大者在前）
 //
-//  6. 无候选返回 ErrDataNotExists
+//  6. 同档内订阅候选按额度、沉底与在途数重排（OrderSubscriptions），api_key 位置不变
+//
+//  7. 无候选返回 ErrDataNotExists
 //
 //     - userID：请求用户（多租户隔离）
 //     - alias：模型别名
@@ -117,7 +171,37 @@ func (r *endpointResolver) ResolveCandidates(ctx context.Context, userID uint, a
 		return nil, ierr.Newf(ierr.ErrDataNotExists, "model %q has no endpoint supporting requested API", alias.String())
 	}
 	orderByScheduling(cands)
+	r.attachSched(ctx, cands)
+	OrderSubscriptions(cands)
 	return cands, nil
+}
+
+// attachSched 为订阅候选填充调度快照：额度来自端点投影，在途来自 Load，沉底来自 Sink（一次批量读取）。
+func (r *endpointResolver) attachSched(ctx context.Context, cands []Candidate) {
+	now := time.Now()
+	var ids []uint
+	for i := range cands {
+		ep := cands[i].Endpoint
+		if !ep.AuthType().IsOAuth() {
+			continue
+		}
+		id := ep.AggregateID()
+		ids = append(ids, id)
+		cands[i].Sched.Quota = ep.OAuthQuota().ReadingFor(cands[i].Model.UpstreamModel(), now)
+		if r.signals.Load != nil {
+			cands[i].Sched.InFlight = r.signals.Load.InFlight(id)
+			cands[i].Sched.Full = r.signals.Load.Full(id)
+		}
+	}
+	if len(ids) == 0 || r.signals.Sink == nil {
+		return
+	}
+	sunk := r.signals.Sink.SunkAt(ctx, ids)
+	for i := range cands {
+		if at, ok := sunk[cands[i].Endpoint.AggregateID()]; ok {
+			cands[i].Sched.SunkAt = at
+		}
+	}
 }
 
 // collectCandidates 查找并过滤候选：多租户 + 共享池回退 + enabled/matcher 过滤。

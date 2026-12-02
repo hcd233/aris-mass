@@ -141,7 +141,7 @@ func newLeakFixture(t *testing.T) *leakFixture {
 
 	endpointRepo := repository.NewEndpointRepository(db)
 	modelRepo := repository.NewModelRepository(db)
-	resolver := llmproxyservice.NewEndpointResolver(endpointRepo, modelRepo, false, nil)
+	resolver := llmproxyservice.NewEndpointResolver(endpointRepo, modelRepo, false, nil, llmproxyservice.SchedulingSignals{})
 	listModels := usecase.NewListOpenAIModels(repository.NewEndpointReadRepository(db))
 
 	openAIUC := usecase.NewOpenAIUseCase(resolver, listModels, openAIProxy, anthropicProxy,

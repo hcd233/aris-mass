@@ -84,7 +84,8 @@ func (u *anthropicUseCase) CreateMessage(ctx context.Context, req *dto.Anthropic
 	var compatRoute enum.CompatRoute
 	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
 	affKey, _ := AffinityKey(ctx, req.Body.Model, firstUserTextAnthropic(req.Body.Messages))
-	cands, err := u.resolver.ResolveCandidatesWithAffinity(ctx, userID, vo.EndpointAlias(req.Body.Model), affKey, func(ep *aggregate.Endpoint) bool {
+	hint := service.AffinityHint{Key: affKey, WithinTurn: IsToolTurnAnthropic(req.Body.Messages)}
+	cands, outcome, err := u.resolver.ResolveCandidatesWithAffinity(ctx, userID, vo.EndpointAlias(req.Body.Model), hint, func(ep *aggregate.Endpoint) bool {
 		return SelectCompatRoute(enum.ProxyAPIAnthropicMessage, ep) != enum.CompatRouteUnsupported
 	})
 	if err != nil {
@@ -128,12 +129,9 @@ func (u *anthropicUseCase) CreateMessage(ctx context.Context, req *dto.Anthropic
 		}
 	}
 
-	return runWithFallback(ctx, constant.ModuleAnthropicUseCase, req.Body.Model, cands, func(actx context.Context, cand service.Candidate) (port.Result, error) {
-		result, ferr := u.dispatchMessage(actx, req, cand.Model, cand.Endpoint)
-		if ferr == nil {
-			rememberAffinity(actx, u.affinity, userID, req.Body.Model, affKey, cand.Endpoint.AggregateID())
-		}
-		return result, ferr
+	rc := routeContext{resolver: u.resolver, affinity: u.affinity, userID: userID, alias: req.Body.Model, hint: hint, outcome: outcome}
+	return runWithFallback(ctx, constant.ModuleAnthropicUseCase, rc, cands, func(actx context.Context, cand service.Candidate) (port.Result, error) {
+		return u.dispatchMessage(actx, req, cand.Model, cand.Endpoint)
 	})
 }
 

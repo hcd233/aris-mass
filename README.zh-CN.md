@@ -58,7 +58,7 @@ Aris 将多个 MaaS 平台、多种模型和多种 API 协议统一接入，通�
 
 **4 · 模型别名与多端点绑定** — sub2api ◐：Composite Groups 把模型解析到具体提供商；其余四家为一等公民的「别名 → N 端点」绑定（带优先级与权重）。
 
-**5 · 路由与调度** — Aris：优先级分档 + 档内 A-Res 加权洗牌 + 会话亲和（TTL 5 分钟，fail-open）。new-api：加权随机 + 可拖拽优先级 + 渠道亲和 + `auto` 跨分组重试。LiteLLM：5 种策略（默认 `simple-shuffle`）+ 四类专用路由器 + Auto Router。OmniRoute：19 种 combo 策略 + 16 因子打分。sub2api：粘性会话 + 分组内选号。
+**5 · 路由与调度** — Aris：优先级分档 + 档内 A-Res 加权洗牌；同档内订阅账号按实时额度重排（最先重置的先用，接近用尽与被 429 沉底的排后，忙的排在空闲之后）；会话亲和按各客户端原生会话头识别，并按缓存是否仍有价值决定粘不粘（工具回合内必粘，跨轮需上次缓存 ≥1024 token；5 分钟 / 1 小时 TTL；fail-open）。new-api：加权随机 + 可拖拽优先级 + 渠道亲和 + `auto` 跨分组重试。LiteLLM：5 种策略（默认 `simple-shuffle`）+ 四类专用路由器 + Auto Router。OmniRoute：19 种 combo 策略 + 16 因子打分。sub2api：粘性会话 + 分组内选号。
 
 **6 · 熔断 / 隔离 / 降级** — Aris ✅：重试循环外 `Guard`——按 `BaseURL\|hash(APIKey)` 或订阅端点稳定身份的三态熔断（60s 窗口，≥10 请求且 ≥50% 错误打开，30s → 半开 1 次探测）+ 按 Key 信号量（≤32、1s）→ 503 + `Retry-After`；429 不计入，SSE body 租约持续占槽并上报断流。new-api ◐：定时健康探测 + 自动禁用/恢复，无阈值熔断。LiteLLM ◐：仅 router cooldown。OmniRoute ✅：提供商熔断（仅 408/5xx，8×/12×/2× → 半开 60/30/15s）+ 连接冷却（×2 退避，遵循 `Retry-After`）+ 单模型锁死 + 过载排队。sub2api ✅：账号错误策略 + 临时不可调度 + failover。
 
@@ -118,7 +118,7 @@ Aris 将多个 MaaS 平台、多种模型和多种 API 协议统一接入，通�
 
 ![LLM 代理转发核心链路](docs/diagrams/archify/aris-arch-03.gif)
 
-**04 · 上游调度与容错**：别名按自有租户 → public 池 → 可选共享池解析，候选按 priority 分档、A-Res 加权和 5 分钟亲和排序。Guard 使用脱敏的稳定 key：API Key 端点为 `BaseURL|sha256(APIKey)前8位`，订阅端点为 `BaseURL|oauth:{endpointID}`。同端点指数退避后再跨端点 fallback；SSE 租约覆盖整个 body，慢流持续占槽、断流计入熔断。[交互 HTML](docs/diagrams/archify/aris-arch-04.html)
+**04 · 上游调度与容错**：别名按自有租户 → public 池 → 可选共享池解析，候选按 priority 分档、A-Res 加权、订阅账号额度重排与缓存感知亲和排序。Guard 使用脱敏的稳定 key：API Key 端点为 `BaseURL|sha256(APIKey)前8位`，订阅端点为 `BaseURL|oauth:{endpointID}`。同端点指数退避后再跨端点 fallback；SSE 租约覆盖整个 body，慢流持续占槽、断流计入熔断。[交互 HTML](docs/diagrams/archify/aris-arch-04.html)
 
 ![上游调度与容错](docs/diagrams/archify/aris-arch-04.gif)
 

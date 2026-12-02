@@ -92,10 +92,11 @@ func (r *endpointRepository) BatchFindByIDs(ctx context.Context, ids []uint) (ma
 	return out, nil
 }
 
-// fillOAuthStatus 为 OAuth 类型端点批量填充凭据状态投影（一次 IN 查询；无 OAuth 端点不打 SQL）。
+// fillOAuthStatus 为 OAuth 类型端点批量填充凭据状态与额度快照投影（一次 IN 查询；无 OAuth 端点不打 SQL）。
 //
 // 缺凭据行的 OAuth 端点保守标记为 reauth_required（配置不完整不可用，fail-closed）——
 // 只跳过填充会让解析层把零值当"非 OAuth"放行，失效端点仍会被选中。
+// 额度快照供调度按额度排序（JSON 通常不足 1KB）；token 密文列仍不读取。
 func (r *endpointRepository) fillOAuthStatus(ctx context.Context, eps []*aggregate.Endpoint) error {
 	oauthIDs := lo.FilterMap(eps, func(ep *aggregate.Endpoint, _ int) (uint, bool) {
 		return ep.AggregateID(), ep.AuthType().IsOAuth()
@@ -103,27 +104,29 @@ func (r *endpointRepository) fillOAuthStatus(ctx context.Context, eps []*aggrega
 	if len(oauthIDs) == 0 {
 		return nil
 	}
-	// 只取状态两列：该查询在每次请求的解析路径上，读全列会连密文 token 与额度 JSON 一起拉回
+	// 只取状态与额度列：该查询在每次请求的解析路径上，读全列会连密文 token 一起拉回
 	var records []*dbmodel.EndpointOAuthCredential
 	if err := r.db.WithContext(ctx).
-		Select(constant.FieldOAuthCredentialEndpointID, constant.FieldOAuthCredentialStatus).
+		Select(constant.FieldOAuthCredentialEndpointID, constant.FieldOAuthCredentialStatus, constant.FieldOAuthCredentialQuotaSnapshot).
 		Where(constant.WhereEndpointIDIn, oauthIDs).
 		Where(constant.DBConditionDeletedAtZero).
 		Find(&records).Error; err != nil {
 		return ierr.Wrap(ierr.ErrDBQuery, err, "fill oauth credential status")
 	}
-	statusByEndpoint := lo.SliceToMap(records, func(record *dbmodel.EndpointOAuthCredential) (uint, enum.OAuthCredentialStatus) {
-		return record.EndpointID, enum.OAuthCredentialStatus(record.Status)
+	byEndpoint := lo.SliceToMap(records, func(record *dbmodel.EndpointOAuthCredential) (uint, *dbmodel.EndpointOAuthCredential) {
+		return record.EndpointID, record
 	})
 	for _, ep := range eps {
 		if !ep.AuthType().IsOAuth() {
 			continue
 		}
-		status, ok := statusByEndpoint[ep.AggregateID()]
+		record, ok := byEndpoint[ep.AggregateID()]
 		if !ok {
-			status = enum.OAuthCredentialStatusReauthRequired
+			ep.SetOAuthStatus(enum.OAuthCredentialStatusReauthRequired)
+			continue
 		}
-		ep.SetOAuthStatus(status)
+		ep.SetOAuthStatus(enum.OAuthCredentialStatus(record.Status))
+		ep.SetOAuthQuota(toOAuthQuotaSnapshotVO(record.QuotaSnapshot))
 	}
 	return nil
 }

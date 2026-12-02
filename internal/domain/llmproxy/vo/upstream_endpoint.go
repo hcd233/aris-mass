@@ -16,6 +16,8 @@ type UpstreamEndpoint struct {
 	AuthType enum.EndpointAuthType
 	// OAuthAccountID OAuth 账号标识（Codex 需 chatgpt-account-id 头；Claude 留空）
 	OAuthAccountID string
+	// EndpointID 端点 ID（订阅端点的在途计数按它归属；0 表示未知，不计数）
+	EndpointID uint
 	// StableKey 端点稳定身份（OAuth 端点为 oauth:{endpointID}）。
 	// 熔断/并发隔离键与指标 label 优先使用它：access token 会轮换，
 	// 直接用 token 摘要会让熔断状态每次刷新归零、指标序列无限增长。

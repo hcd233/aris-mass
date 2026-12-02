@@ -50,6 +50,10 @@ func (f *fakeCredRepo) ListDisplayByEndpointIDs(context.Context, []uint) (map[ui
 	return nil, nil
 }
 
+func (f *fakeCredRepo) MergeQuotaWindows(context.Context, uint, []vo.QuotaWindow, time.Time) error {
+	return nil
+}
+
 func (f *fakeCredRepo) UpdateQuota(context.Context, uint, vo.QuotaSnapshot, time.Time) error {
 	return nil
 }

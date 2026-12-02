@@ -41,7 +41,7 @@ func (u *anthropicUseCase) storeAnthropicMessages(ctx context.Context, req *dto.
 		Tools:        unifiedTools,
 		InputTokens:  inputTokens,
 		OutputTokens: outputTokens,
-		Metadata:     proxyutil.ExtractAnthropicMetadata(req.Body.Metadata),
+		Metadata:     withClientSession(ctx, proxyutil.ExtractAnthropicMetadata(req.Body.Metadata)),
 	}); err != nil {
 		log.Error("[AnthropicUseCase] Failed to submit message store task", logger.ErrorFields(err)...)
 	}

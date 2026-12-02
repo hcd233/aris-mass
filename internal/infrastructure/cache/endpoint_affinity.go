@@ -3,6 +3,9 @@ package cache
 import (
 	"context"
 	"fmt"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
@@ -16,26 +19,33 @@ type endpointAffinityCache struct {
 	rdb *redis.Client
 }
 
-// NewEndpointAffinityCache 构造端点亲和映射（Redis，TTL 见 constant.AffinityTTL；读写失败 fail-open）
+// NewEndpointAffinityCache 构造端点亲和映射（Redis，值为「端点 ID|缓存价值」，TTL 由写入方按缓存寿命给出；读写失败 fail-open）
 func NewEndpointAffinityCache(rdb *redis.Client) service.EndpointAffinity {
 	return &endpointAffinityCache{rdb: rdb}
 }
 
-// Get 读取亲和端点 ID；不存在或 Redis 失败返回 false（fail-open）。
-//
-//   - 返回 uint：端点 ID
-//   - 返回 bool：false=未命中
-func (c *endpointAffinityCache) Get(ctx context.Context, userID uint, alias, key string) (uint, bool) {
-	val, err := c.rdb.Get(ctx, fmt.Sprintf(constant.AffinityKeyTemplate, userID, alias, key)).Uint64()
+// Get 读取亲和记录；不存在、Redis 失败或值无法解析时返回 false（fail-open）。
+func (c *endpointAffinityCache) Get(ctx context.Context, userID uint, alias, key string) (service.AffinityRecord, bool) {
+	val, err := c.rdb.Get(ctx, fmt.Sprintf(constant.AffinityKeyV2Template, userID, alias, key)).Result()
 	if err != nil {
-		return 0, false
+		return service.AffinityRecord{}, false
 	}
-	return uint(val), true
+	idPart, worthPart, ok := strings.Cut(val, constant.AffinityValueSeparator)
+	if !ok {
+		return service.AffinityRecord{}, false
+	}
+	id, idErr := strconv.ParseUint(idPart, constant.DecimalBase10, 0)
+	worth, worthErr := strconv.Atoi(worthPart)
+	if idErr != nil || worthErr != nil {
+		return service.AffinityRecord{}, false
+	}
+	return service.AffinityRecord{EndpointID: uint(id), Worth: worth}, true
 }
 
-// Put 写入/刷新亲和映射（TTL 随写入刷新）；失败仅告警。
-func (c *endpointAffinityCache) Put(ctx context.Context, userID uint, alias, key string, endpointID uint) {
-	if err := c.rdb.Set(ctx, fmt.Sprintf(constant.AffinityKeyTemplate, userID, alias, key), endpointID, constant.AffinityTTL).Err(); err != nil {
+// Put 写入/刷新亲和记录，ttl 为该对话缓存的变冷时间；失败仅告警。
+func (c *endpointAffinityCache) Put(ctx context.Context, userID uint, alias, key string, rec service.AffinityRecord, ttl time.Duration) {
+	val := fmt.Sprintf(constant.AffinityValueTemplate, rec.EndpointID, rec.Worth)
+	if err := c.rdb.Set(ctx, fmt.Sprintf(constant.AffinityKeyV2Template, userID, alias, key), val, ttl).Err(); err != nil {
 		logger.WithCtx(ctx).Warn("[EndpointAffinityCache] Put affinity failed", zap.Error(err))
 	}
 }

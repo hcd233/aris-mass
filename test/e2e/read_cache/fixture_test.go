@@ -156,7 +156,7 @@ func newFixture(t *testing.T, withCache bool, modelCount int) *fixture {
 	openAIProxy := transport.NewOpenAIProxy(tracker, guard)
 	anthropicProxy := transport.NewAnthropicProxy(tracker, guard)
 
-	resolver := llmproxyservice.NewEndpointResolver(endpointRepo, modelRepo, false, nil)
+	resolver := llmproxyservice.NewEndpointResolver(endpointRepo, modelRepo, false, nil, llmproxyservice.SchedulingSignals{})
 	openAIUC := usecase.NewOpenAIUseCase(
 		resolver,
 		usecase.NewListOpenAIModels(readRepo),

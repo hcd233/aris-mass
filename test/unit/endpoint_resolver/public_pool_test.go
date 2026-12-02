@@ -152,7 +152,7 @@ func TestResolveCandidates_OwnHitSkipsPublic(t *testing.T) {
 		own:    map[string][]*aggregate.Model{"gpt-x": {newVisibilityModel(t, 1, 101, 1)}},
 		public: map[string][]*aggregate.Model{"gpt-x": {newVisibilityModel(t, 2, 201, 2)}},
 	}
-	resolver := service.NewEndpointResolver(epRepo, modelRepo, false, nil)
+	resolver := service.NewEndpointResolver(epRepo, modelRepo, false, nil, service.SchedulingSignals{})
 
 	cands, err := resolver.ResolveCandidates(t.Context(), 101, vo.EndpointAlias("gpt-x"), nil)
 	if err != nil {
@@ -173,7 +173,7 @@ func TestResolveCandidates_FallsBackToPublic(t *testing.T) {
 		own:    map[string][]*aggregate.Model{},
 		public: map[string][]*aggregate.Model{"gpt-x": {newVisibilityModel(t, 1, 201, 1)}},
 	}
-	resolver := service.NewEndpointResolver(epRepo, modelRepo, false, nil)
+	resolver := service.NewEndpointResolver(epRepo, modelRepo, false, nil, service.SchedulingSignals{})
 
 	cands, err := resolver.ResolveCandidates(t.Context(), 101, vo.EndpointAlias("gpt-x"), nil)
 	if err != nil {
@@ -194,7 +194,7 @@ func TestResolveCandidates_PublicWorksWithoutSharedPoolFallback(t *testing.T) {
 		own:    map[string][]*aggregate.Model{},
 		public: map[string][]*aggregate.Model{"gpt-x": {newVisibilityModel(t, 1, 201, 1)}},
 	}
-	resolver := service.NewEndpointResolver(epRepo, modelRepo, false, nil) // 共享池开关关闭
+	resolver := service.NewEndpointResolver(epRepo, modelRepo, false, nil, service.SchedulingSignals{}) // 共享池开关关闭
 
 	if _, err := resolver.ResolveCandidates(t.Context(), 101, vo.EndpointAlias("gpt-x"), nil); err != nil {
 		t.Fatalf("public pool must not depend on shared_pool_fallback: %v", err)
@@ -211,7 +211,7 @@ func TestResolveCandidates_MultipleAdminsUseOwnScope(t *testing.T) {
 			newVisibilityModel(t, 2, 202, 2),
 		}},
 	}
-	resolver := service.NewEndpointResolver(epRepo, modelRepo, false, nil)
+	resolver := service.NewEndpointResolver(epRepo, modelRepo, false, nil, service.SchedulingSignals{})
 
 	if _, err := resolver.ResolveCandidates(t.Context(), 101, vo.EndpointAlias("gpt-x"), nil); err != nil {
 		t.Fatal(err)
@@ -231,7 +231,7 @@ func TestResolveCandidates_DisabledOwnModelFallsBackToPublic(t *testing.T) {
 		own:    map[string][]*aggregate.Model{"gpt-x": {}},
 		public: map[string][]*aggregate.Model{"gpt-x": {newVisibilityModel(t, 1, 201, 1)}},
 	}
-	resolver := service.NewEndpointResolver(epRepo, modelRepo, false, nil)
+	resolver := service.NewEndpointResolver(epRepo, modelRepo, false, nil, service.SchedulingSignals{})
 
 	if _, err := resolver.ResolveCandidates(t.Context(), 101, vo.EndpointAlias("gpt-x"), nil); err != nil {
 		t.Fatalf("disabled own model must fall back to public: %v", err)
@@ -248,7 +248,7 @@ func TestResolveCandidates_DirtyOwnerFailsClosed(t *testing.T) {
 		own:    map[string][]*aggregate.Model{"gpt-x": {newVisibilityModel(t, 1, 101, 1)}},
 		public: map[string][]*aggregate.Model{},
 	}
-	resolver := service.NewEndpointResolver(epRepo, modelRepo, false, nil)
+	resolver := service.NewEndpointResolver(epRepo, modelRepo, false, nil, service.SchedulingSignals{})
 
 	if _, err := resolver.ResolveCandidates(t.Context(), 101, vo.EndpointAlias("gpt-x"), nil); !errors.Is(err, ierr.ErrDataNotExists) {
 		t.Fatalf("dirty owner must fail closed with ErrDataNotExists, got %v", err)

@@ -52,8 +52,15 @@ func IsCircuitError(err error) bool {
 }
 
 // EndpointGuard proxy 链路的容错守卫：熔断 + 信号量组合，对上游 endpoint 维度生效。
+//
+// 订阅端点使用独立的 Guard：信号量容量与排队时长取 upstream.oauth.*（单账号并发过高会触发
+// 厂商风控，满载时排队而非立即 503）；两类端点的 key 互不相交，熔断状态各自独立。
+// 订阅端点的在途请求数按端点 ID 计数，供调度在同档内打散与「已满排后」（service.EndpointLoad）。
 type EndpointGuard struct {
-	guard *resilience.Guard
+	guard      *resilience.Guard
+	oauthGuard *resilience.Guard
+	mu         sync.Mutex
+	inflight   map[uint]int
 }
 
 // GuardLease 容错租约：持有 bulkhead 槽位与待上报的熔断结果。
@@ -63,10 +70,13 @@ type EndpointGuard struct {
 // 只有消费阶段才能发现，经 Fail 翻转后 Close 时计入熔断失败。
 type GuardLease struct {
 	g       *EndpointGuard
+	rg      *resilience.Guard
 	key     string
 	release func()
-	once    sync.Once
-	failed  atomic.Bool
+	// endpointID 订阅端点的在途计数归属；0 表示不计数（api_key 端点）
+	endpointID uint
+	once       sync.Once
+	failed     atomic.Bool
 }
 
 // Fail 将租约标记为失败：响应头到达时无法判定、消费 body 阶段才发现失败
@@ -86,8 +96,11 @@ func (l *GuardLease) Done(success bool) {
 		return
 	}
 	l.once.Do(func() {
-		l.g.Report(l.key, success && !l.failed.Load())
+		l.rg.Report(l.key, success && !l.failed.Load())
 		l.release()
+		if l.endpointID != 0 {
+			l.g.leave(l.endpointID)
+		}
 	})
 }
 
@@ -109,24 +122,65 @@ func NewEndpointGuard(registry *prometheus.Registry) *EndpointGuard {
 		BulkheadMaxConcurrent:      config.UpstreamBulkheadMaxConcurrent,
 		BulkheadAcquireTimeout:     config.UpstreamBulkheadAcquireTimeout,
 	}
-	return &EndpointGuard{guard: resilience.NewGuard(cfg, m)}
+	oauthCfg := cfg
+	oauthCfg.BulkheadMaxConcurrent = config.UpstreamOAuthMaxConcurrent
+	oauthCfg.BulkheadAcquireTimeout = config.UpstreamOAuthQueueTimeout
+	return &EndpointGuard{
+		guard:      resilience.NewGuard(cfg, m),
+		oauthGuard: resilience.NewGuard(oauthCfg, m),
+		inflight:   make(map[uint]int),
+	}
 }
 
 // Allow 获取容错租约：先过熔断再取信号量；放行返回租约，拒绝返回熔断/满载错误。
+// 订阅端点走独立信号量（满载排队至 upstream.oauth.queue_timeout），并计入在途数。
 // 租约须在请求生命周期结束时经 lease.Done(success) 结束（见 BindLease）。
 //
 //   - 返回 *GuardLease：容错租约（拒绝时为 nil）
-func (g *EndpointGuard) Allow(ctx context.Context, key string) (*GuardLease, error) {
-	release, err := g.guard.Allow(ctx, key)
+func (g *EndpointGuard) Allow(ctx context.Context, ep vo.UpstreamEndpoint) (*GuardLease, error) {
+	key := EndpointKey(ep)
+	rg := g.guard
+	if ep.AuthType.IsOAuth() {
+		rg = g.oauthGuard
+	}
+	release, err := rg.Allow(ctx, key)
 	if err != nil {
 		return nil, err
 	}
-	return &GuardLease{g: g, key: key, release: release}, nil
+	lease := &GuardLease{g: g, rg: rg, key: key, release: release}
+	if ep.AuthType.IsOAuth() && ep.EndpointID != 0 {
+		lease.endpointID = ep.EndpointID
+		g.enter(ep.EndpointID)
+	}
+	return lease, nil
 }
 
-// Report 上报一次调用结果。
-func (g *EndpointGuard) Report(key string, success bool) {
-	g.guard.Report(key, success)
+// InFlight 订阅端点在本 Pod 的在途请求数（实现 service.EndpointLoad）。
+func (g *EndpointGuard) InFlight(endpointID uint) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.inflight[endpointID]
+}
+
+// Full 订阅端点在本 Pod 的在途请求数是否已达并发上限；信号量关闭时恒为 false。
+func (g *EndpointGuard) Full(endpointID uint) bool {
+	return config.UpstreamBulkheadEnabled && g.InFlight(endpointID) >= config.UpstreamOAuthMaxConcurrent
+}
+
+func (g *EndpointGuard) enter(endpointID uint) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.inflight[endpointID]++
+}
+
+func (g *EndpointGuard) leave(endpointID uint) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.inflight[endpointID] <= 1 {
+		delete(g.inflight, endpointID)
+		return
+	}
+	g.inflight[endpointID]--
 }
 
 // BindLease 把容错租约绑定到响应 body 的生命周期：返回的 ReadCloser 在 Close 时

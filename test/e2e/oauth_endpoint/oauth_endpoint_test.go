@@ -180,7 +180,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 
 	// 转发链路 usecase（mock 上游装饰器短路，不触达网络）
-	resolver := llmproxyservice.NewEndpointResolver(endpointRepo, modelRepo, false, nil)
+	resolver := llmproxyservice.NewEndpointResolver(endpointRepo, modelRepo, false, nil, llmproxyservice.SchedulingSignals{})
 	readRepo := repository.NewEndpointReadRepository(db)
 	guard := transport.NewEndpointGuard(nil)
 	tracker := inflight.NewTracker()

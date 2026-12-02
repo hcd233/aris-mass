@@ -79,7 +79,8 @@ func (u *openAIUseCase) CreateDecision(ctx context.Context, req *dto.OpenAICreat
 	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
 	// Decision 无多轮文本，亲和仅会话头维度（指纹退化为空）
 	affKey, _ := AffinityKey(ctx, model, "")
-	cands, err := u.resolver.ResolveCandidatesWithAffinity(ctx, userID, vo.EndpointAlias(model), affKey, func(ep *aggregate.Endpoint) bool {
+	hint := service.AffinityHint{Key: affKey}
+	cands, outcome, err := u.resolver.ResolveCandidatesWithAffinity(ctx, userID, vo.EndpointAlias(model), hint, func(ep *aggregate.Endpoint) bool {
 		return SelectCompatRoute(enum.ProxyAPIOpenAIDecision, ep) != enum.CompatRouteUnsupported
 	})
 	if err != nil {
@@ -112,12 +113,9 @@ func (u *openAIUseCase) CreateDecision(ctx context.Context, req *dto.OpenAICreat
 		}
 	}
 
-	return runWithFallback(ctx, constant.ModuleOpenAIUseCase, model, cands, func(actx context.Context, cand service.Candidate) (port.Result, error) {
-		result, ferr := u.forwardDecision(actx, req, cand.Model, cand.Endpoint)
-		if ferr == nil {
-			rememberAffinity(actx, u.affinity, userID, model, affKey, cand.Endpoint.AggregateID())
-		}
-		return result, ferr
+	rc := routeContext{resolver: u.resolver, affinity: u.affinity, userID: userID, alias: model, hint: hint, outcome: outcome}
+	return runWithFallback(ctx, constant.ModuleOpenAIUseCase, rc, cands, func(actx context.Context, cand service.Candidate) (port.Result, error) {
+		return u.forwardDecision(actx, req, cand.Model, cand.Endpoint)
 	})
 }
 
@@ -182,7 +180,8 @@ func (u *openAIUseCase) CreateChatCompletion(ctx context.Context, req *dto.OpenA
 	affKey, _ := AffinityKey(ctx, req.Body.Model, firstUserTextOpenAIChat(req.Body.Messages))
 	wantsMultipleChoices := lo.FromPtr(req.Body.N) > 1
 	var skippedForChoiceCount bool
-	cands, err := u.resolver.ResolveCandidatesWithAffinity(ctx, userID, vo.EndpointAlias(req.Body.Model), affKey, func(ep *aggregate.Endpoint) bool {
+	hint := service.AffinityHint{Key: affKey, WithinTurn: IsToolTurnChat(req.Body.Messages)}
+	cands, outcome, err := u.resolver.ResolveCandidatesWithAffinity(ctx, userID, vo.EndpointAlias(req.Body.Model), hint, func(ep *aggregate.Endpoint) bool {
 		route := SelectCompatRoute(enum.ProxyAPIOpenAIChat, ep)
 		if route == enum.CompatRouteUnsupported {
 			return false
@@ -238,12 +237,9 @@ func (u *openAIUseCase) CreateChatCompletion(ctx context.Context, req *dto.OpenA
 		}
 	}
 
-	return runWithFallback(ctx, constant.ModuleOpenAIUseCase, req.Body.Model, cands, func(actx context.Context, cand service.Candidate) (port.Result, error) {
-		result, ferr := u.dispatchChat(actx, req, cand.Model, cand.Endpoint)
-		if ferr == nil {
-			rememberAffinity(actx, u.affinity, userID, req.Body.Model, affKey, cand.Endpoint.AggregateID())
-		}
-		return result, ferr
+	rc := routeContext{resolver: u.resolver, affinity: u.affinity, userID: userID, alias: req.Body.Model, hint: hint, outcome: outcome}
+	return runWithFallback(ctx, constant.ModuleOpenAIUseCase, rc, cands, func(actx context.Context, cand service.Candidate) (port.Result, error) {
+		return u.dispatchChat(actx, req, cand.Model, cand.Endpoint)
 	})
 }
 
@@ -274,7 +270,8 @@ func (u *openAIUseCase) CreateResponse(ctx context.Context, req *dto.OpenAICreat
 	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
 	affKey, _ := AffinityKey(ctx, model, firstUserTextResponse(req.Body.Input))
 	isStream := lo.FromPtr(req.Body.Stream)
-	cands, err := u.resolver.ResolveCandidatesWithAffinity(ctx, userID, vo.EndpointAlias(model), affKey, func(ep *aggregate.Endpoint) bool {
+	hint := service.AffinityHint{Key: affKey, WithinTurn: IsToolTurnResponse(req.Body.Input)}
+	cands, outcome, err := u.resolver.ResolveCandidatesWithAffinity(ctx, userID, vo.EndpointAlias(model), hint, func(ep *aggregate.Endpoint) bool {
 		// Codex 订阅端点要求 stream=true（上游约束）：非流式请求排除该候选，
 		// 让 api_key 端点兜底；全部候选被排除时按 model not found 语义返回。
 		if ep.AuthType() == enum.EndpointAuthOAuthOpenAI && !isStream {
@@ -325,12 +322,9 @@ func (u *openAIUseCase) CreateResponse(ctx context.Context, req *dto.OpenAICreat
 		}
 	}
 
-	return runWithFallback(ctx, constant.ModuleOpenAIUseCase, model, cands, func(actx context.Context, cand service.Candidate) (port.Result, error) {
-		result, ferr := u.dispatchResponse(actx, req, cand.Model, cand.Endpoint)
-		if ferr == nil {
-			rememberAffinity(actx, u.affinity, userID, model, affKey, cand.Endpoint.AggregateID())
-		}
-		return result, ferr
+	rc := routeContext{resolver: u.resolver, affinity: u.affinity, userID: userID, alias: model, hint: hint, outcome: outcome}
+	return runWithFallback(ctx, constant.ModuleOpenAIUseCase, rc, cands, func(actx context.Context, cand service.Candidate) (port.Result, error) {
+		return u.dispatchResponse(actx, req, cand.Model, cand.Endpoint)
 	})
 }
 

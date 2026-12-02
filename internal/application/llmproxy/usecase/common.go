@@ -179,7 +179,7 @@ func CanSwitchEndpoint(err error) bool {
 }
 
 // buildTransportEndpointWithToken 为消息转发和 token 计数组装传输层端点。
-// OAuth 端点按需刷新 access token，并携带同一稳定身份 StableKey。
+// OAuth 端点按需刷新 access token，并携带同一稳定身份 StableKey 与端点 ID（在途计数归属）。
 func buildTransportEndpointWithToken(ctx context.Context, m *aggregate.Model, ep *aggregate.Endpoint, isAnthropic bool, tokens service.OAuthTokenProvider) (vo.UpstreamEndpoint, error) {
 	baseURL := ep.OpenaiBaseURL()
 	if isAnthropic {
@@ -187,7 +187,9 @@ func buildTransportEndpointWithToken(ctx context.Context, m *aggregate.Model, ep
 	}
 	authType := ep.AuthType()
 	if !authType.IsOAuth() {
-		return vo.NewUpstreamEndpointFromCredential(m.UpstreamModel(), ep.APIKey(), baseURL, authType, "", ""), nil
+		upstream := vo.NewUpstreamEndpointFromCredential(m.UpstreamModel(), ep.APIKey(), baseURL, authType, "", "")
+		upstream.EndpointID = ep.AggregateID()
+		return upstream, nil
 	}
 	if tokens == nil {
 		return vo.UpstreamEndpoint{}, ierr.New(ierr.ErrInternal, "oauth token provider is not wired")
@@ -197,7 +199,26 @@ func buildTransportEndpointWithToken(ctx context.Context, m *aggregate.Model, ep
 		return vo.UpstreamEndpoint{}, err
 	}
 	stableKey := fmt.Sprintf(constant.OAuthEndpointStableKeyTemplate, ep.AggregateID())
-	return vo.NewUpstreamEndpointFromCredential(m.UpstreamModel(), access.Token, baseURL, authType, access.AccountRef, stableKey), nil
+	upstream := vo.NewUpstreamEndpointFromCredential(m.UpstreamModel(), access.Token, baseURL, authType, access.AccountRef, stableKey)
+	upstream.EndpointID = ep.AggregateID()
+	return upstream, nil
+}
+
+// routeContext 一次请求的路由上下文：亲和输入与判定结果、亲和存储、调度反馈入口。
+type routeContext struct {
+	resolver service.EndpointResolver
+	affinity service.EndpointAffinity
+	userID   uint
+	alias    string
+	hint     service.AffinityHint
+	outcome  enum.AffinityOutcome
+}
+
+// attemptTicket 单次候选尝试的收尾票据：recordModelCall 据此回写订阅额度、在成功收尾时提交亲和。
+// 经 ctx（CtxKeyAttemptTicket）传递，8 条转发路径共用 recordModelCall 这一个收口。
+type attemptTicket struct {
+	route    routeContext
+	endpoint *aggregate.Endpoint
 }
 
 // runWithFallback 按候选顺序转发，失败且 CanSwitchEndpoint 时切换到下一个端点。
@@ -205,10 +226,11 @@ func buildTransportEndpointWithToken(ctx context.Context, m *aggregate.Model, ep
 // dispatch 内部仍走 transport 层同端点重试（SendUpstreamWithRetry）与 Guard 熔断租约；
 // 仅在流建立前的失败可切换——流一旦交付给 handler 即为终局。
 // 候选耗尽、不可切换或请求已取消（客户端断开/服务 drain）时返回最后一次错误。
+// 每次尝试注入收尾票据（attemptTicket）；订阅端点被上游 429 时回写沉底（NoteRateLimited）。
 //
 // 审计口径（spec §5）：只有终局结果进审计；被切换掉的中间失败仅记日志，
 // 由 failureAuditDeferral 暂存后丢弃。
-func runWithFallback(ctx context.Context, module, modelName string, cands []service.Candidate, attempt func(context.Context, service.Candidate) (port.Result, error)) (port.Result, error) {
+func runWithFallback(ctx context.Context, module string, rc routeContext, cands []service.Candidate, attempt func(context.Context, service.Candidate) (port.Result, error)) (port.Result, error) {
 	log := logger.WithCtx(ctx)
 	var lastErr error
 	for i := range cands {
@@ -216,21 +238,26 @@ func runWithFallback(ctx context.Context, module, modelName string, cands []serv
 		deferral := &failureAuditDeferral{active: true}
 		attemptCtx := context.WithValue(ctx, constant.CtxKeyFailureAuditDeferral, deferral)
 		attemptCtx = context.WithValue(attemptCtx, constant.CtxKeyEndpointAttempt, uint(i+1))
-		log.Info("["+module+"] Trying endpoint",
+		attemptCtx = context.WithValue(attemptCtx, constant.CtxKeyAttemptTicket, &attemptTicket{route: rc, endpoint: candidate.Endpoint})
+		log.Info("["+module+"] Trying endpoint", append([]zap.Field{
 			zap.String("event", "llm.route.attempt"),
-			zap.String("model", logger.Identifier(modelName)),
+			zap.String("model", logger.Identifier(rc.alias)),
 			zap.Uint("endpointID", candidate.Endpoint.AggregateID()),
 			zap.String("endpoint", candidate.Endpoint.Name()),
 			zap.String("upstreamModel", logger.Identifier(candidate.Model.UpstreamModel())),
 			zap.Int("endpointAttempt", i+1),
 			zap.Int("candidateCount", len(cands)),
-		)
+			zap.String("affinity", rc.outcome),
+		}, schedFields(candidate)...)...)
 		result, fwdErr := attempt(attemptCtx, candidate)
 		deferral.active = false
 		if fwdErr == nil {
 			return result, nil
 		}
 		lastErr = fwdErr
+		if candidate.Endpoint.AuthType().IsOAuth() && isRateLimited(fwdErr) && rc.resolver != nil {
+			rc.resolver.NoteRateLimited(ctx, candidate.Endpoint.AggregateID())
+		}
 		if i == len(cands)-1 || ctx.Err() != nil || !CanSwitchEndpoint(fwdErr) {
 			fields := []zap.Field{
 				zap.String("event", "llm.route.failed"),
@@ -245,7 +272,7 @@ func runWithFallback(ctx context.Context, module, modelName string, cands []serv
 		}
 		fields := []zap.Field{
 			zap.String("event", "llm.route.fallback"),
-			zap.String("model", logger.Identifier(modelName)),
+			zap.String("model", logger.Identifier(rc.alias)),
 			zap.String("endpoint", candidate.Endpoint.Name()),
 			zap.Uint("endpointID", candidate.Endpoint.AggregateID()),
 			zap.Int("endpointAttempt", i+1),
@@ -255,4 +282,23 @@ func runWithFallback(ctx context.Context, module, modelName string, cands []serv
 		log.Warn("["+module+"] Upstream failed, switching endpoint", append(fields, logger.ErrorFields(fwdErr)...)...)
 	}
 	return nil, lastErr
+}
+
+// schedFields 订阅候选的调度快照日志字段；api_key 候选不输出。
+func schedFields(c service.Candidate) []zap.Field {
+	if !c.Endpoint.AuthType().IsOAuth() {
+		return nil
+	}
+	return []zap.Field{
+		zap.Bool("quotaKnown", c.Sched.Quota.Known),
+		zap.Float64("quotaUsed", c.Sched.Quota.Used),
+		zap.Bool("sunk", c.Sched.Sunk()),
+		zap.Int("inFlight", c.Sched.InFlight),
+	}
+}
+
+// isRateLimited 错误是否为上游 429（穿透 ProxyError 包装）。
+func isRateLimited(err error) bool {
+	var upstreamErr *model.UpstreamError
+	return errors.As(err, &upstreamErr) && upstreamErr.StatusCode == http.StatusTooManyRequests
 }

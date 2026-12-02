@@ -49,6 +49,10 @@ func (f *maintenanceCredRepo) ListDisplayByEndpointIDs(context.Context, []uint) 
 	return nil, nil
 }
 
+func (f *maintenanceCredRepo) MergeQuotaWindows(context.Context, uint, []vo.QuotaWindow, time.Time) error {
+	return nil
+}
+
 func (f *maintenanceCredRepo) UpdateQuota(_ context.Context, _ uint, _ vo.QuotaSnapshot, _ time.Time) error {
 	f.quotaWrites++
 	return nil
