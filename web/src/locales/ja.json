@@ -815,6 +815,8 @@
   "upstream.empty": "上流エンドポイントがありません。作成して始めましょう。",
   "upstream.search_placeholder": "エンドポイントやモデルを検索...",
   "upstream.create_endpoint": "新規エンドポイント",
+  "upstream.install_cli": "Aris CLI をインストール",
+  "upstream.copy_install_command": "インストールコマンドをコピー",
   "upstream.add_model": "モデル追加",
   "upstream.create_model_desc": "新しいモデルはこのエンドポイントに紐付けられます。",
   "upstream.model_count": "{count} 個のモデル",
