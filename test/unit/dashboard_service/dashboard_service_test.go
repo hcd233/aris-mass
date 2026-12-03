@@ -399,6 +399,32 @@ func TestDashboardTop_UserDimensionAggregatesByOwner(t *testing.T) {
 	}
 }
 
+func TestDashboardTop_UserDimensionSumsStreamSpeedInputs(t *testing.T) {
+	t.Parallel()
+
+	// 两个 Key 的速度分别是 60 与 100 tok/s：合并必须累加原始量（700/11000），不能对速度求平均
+	repo := &fakeRepo{groups: []*modelcall.DashboardGroupRow{
+		{Key: "1", StreamOutputTokens: 600, StreamDurationMs: 10_000},
+		{Key: "2", StreamOutputTokens: 100, StreamDurationMs: 1_000},
+	}}
+	rel := fakeRelations{
+		1: {APIKeyID: 1, UserID: 9, UserName: "alice"},
+		2: {APIKeyID: 2, UserID: 9, UserName: "alice"},
+	}
+	top, err := newService(repo, nil, rel).TopUsage(
+		t.Context(), admin, start, end, enum.DashboardDimensionUser, enum.DashboardTopSortCost, 5,
+	)
+	if err != nil {
+		t.Fatalf("TopUsage: %v", err)
+	}
+	if len(top.Items) != 1 {
+		t.Fatalf("items = %d, want 1", len(top.Items))
+	}
+	if got := top.Items[0]; got.StreamOutputTokens != 700 || got.StreamDurationMs != 11_000 {
+		t.Errorf("stream sums = %d/%d, want 700/11000", got.StreamOutputTokens, got.StreamDurationMs)
+	}
+}
+
 func TestDashboardTop_SortByRequestsReselectsTopN(t *testing.T) {
 	t.Parallel()
 
@@ -431,6 +457,25 @@ func TestDashboardTop_SortByRequestsReselectsTopN(t *testing.T) {
 			requestTop.TotalRequests,
 			requestTop.TotalCostMicro,
 		)
+	}
+}
+
+func TestDashboardTop_SortByTokensReselectsTopN(t *testing.T) {
+	t.Parallel()
+
+	repo := &fakeRepo{groups: []*modelcall.DashboardGroupRow{
+		{Key: "small", Requests: 50, CostMicro: 900_000, InputTokens: 100, OutputTokens: 100},
+		{Key: "huge", Requests: 2, CostMicro: 1000, InputTokens: 9000, OutputTokens: 500},
+		{Key: "middle", Requests: 10, CostMicro: 3000, InputTokens: 1000, OutputTokens: 500},
+	}}
+	svc := newService(repo, nil, nil)
+
+	tokenTop, err := svc.TopUsage(t.Context(), admin, start, end, enum.DashboardDimensionModel, enum.DashboardTopSortTokens, 2)
+	if err != nil {
+		t.Fatalf("TopUsage(tokens): %v", err)
+	}
+	if tokenTop.Items[0].Key != "huge" || tokenTop.Items[1].Key != "middle" {
+		t.Errorf("token ranking = %q/%q, want huge/middle", tokenTop.Items[0].Key, tokenTop.Items[1].Key)
 	}
 }
 

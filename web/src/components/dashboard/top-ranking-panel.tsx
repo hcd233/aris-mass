@@ -6,7 +6,7 @@ import { usePersistentState } from "@/hooks/use-persistent-state";
 import { api } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useT } from "@/lib/i18n";
-import { cn, formatInteger, formatTokenCount } from "@/lib/utils";
+import { cn, formatDecimal, formatInteger, formatTokenCount } from "@/lib/utils";
 import { formatCostShort, formatRate } from "@/lib/dashboard";
 import type { DashboardDimension, DashboardTopSort } from "@/lib/types";
 import {
@@ -75,7 +75,7 @@ function SortHeader({
  * Top 排行：维度、排序指标、占比口径都可切换并持久化；普通用户没有「用户」维度（后端同样拒绝）。
  *
  * 排序决定榜单取哪前 N 名（后端按所选指标重排后再截断），占比只决定条形与百分比按费用还是请求数算。
- * 窄面板（容器 < 360px）本来就不展示请求列，此时也只能按费用排序。
+ * 窄面板只展示主名列 + 费用列（容器 < 360px 隐藏请求列、< 440px 隐藏 token 列），其余排序入口随之隐藏。
  */
 export function TopRankingPanel({ range }: { range: DashboardRange }) {
   const t = useT();
@@ -89,7 +89,8 @@ export function TopRankingPanel({ range }: { range: DashboardRange }) {
   // 同一浏览器可能换号登录：存的维度不在当前身份可选范围内（如普通用户读到 user）时回落到模型
   const dimension = dims.find((d) => d === storedDimension) ?? "model";
   const [storedSortBy, setStoredSortBy] = usePersistentState<string>("dashboard.topSortBy", "cost");
-  const sortBy: DashboardTopSort = storedSortBy === "requests" ? "requests" : "cost";
+  const sortBy: DashboardTopSort =
+    storedSortBy === "requests" || storedSortBy === "tokens" ? storedSortBy : "cost";
   const [storedShareBy, setStoredShareBy] = usePersistentState<string>(
     "dashboard.topShareBy",
     "cost",
@@ -137,7 +138,7 @@ export function TopRankingPanel({ range }: { range: DashboardRange }) {
     >
       <Table fit>
         <TableHeader className="bg-transparent">
-          <TableRow className="hover:bg-transparent">
+          <TableRow className="hover:bg-transparent [&>th]:normal-case [&>th]:tracking-normal">
             <TableHead className={DENSE_HEAD}>{t(`dashboard.dim.${dimension}`)}</TableHead>
             <TableHead
               className={cn(DENSE_HEAD, "w-16 text-right", SHOW_FROM_360)}
@@ -150,11 +151,22 @@ export function TopRankingPanel({ range }: { range: DashboardRange }) {
                 onClick={() => setStoredSortBy("requests")}
               />
             </TableHead>
-            <TableHead className={cn(DENSE_HEAD, "w-[4.25rem] text-right", SHOW_FROM_440)}>
-              {t("dashboard.col.tokens")}
+            <TableHead
+              className={cn(DENSE_HEAD, "w-[4.25rem] text-right", SHOW_FROM_440)}
+              aria-sort={sortBy === "tokens" ? "descending" : "none"}
+            >
+              <SortHeader
+                label={t("dashboard.col.tokens")}
+                active={sortBy === "tokens"}
+                hint={t("dashboard.top.sort_tokens")}
+                onClick={() => setStoredSortBy("tokens")}
+              />
             </TableHead>
             <TableHead className={cn(DENSE_HEAD, "w-20 text-right", SHOW_FROM_520)}>
               {t("dashboard.col.cache")}
+            </TableHead>
+            <TableHead className={cn(DENSE_HEAD, "w-12 text-right", SHOW_FROM_520)}>
+              {t("dashboard.col.speed")}
             </TableHead>
             <TableHead
               className={cn(DENSE_HEAD, "w-16 text-right")}
@@ -207,6 +219,11 @@ export function TopRankingPanel({ range }: { range: DashboardRange }) {
                 </TableCell>
                 <TableCell className={cn(DENSE_CELL, "text-right", SHOW_FROM_520)}>
                   {formatRate(item.cacheHitRate, 0)}
+                </TableCell>
+                <TableCell className={cn(DENSE_CELL, "text-right", SHOW_FROM_520)}>
+                  {item.outputTokensPerSecond != null
+                    ? formatDecimal(item.outputTokensPerSecond, 0)
+                    : "\u2014"}
                 </TableCell>
                 <TableCell className={cn(DENSE_CELL, "text-right")}>
                   {formatCostShort(item.cost, currency)}

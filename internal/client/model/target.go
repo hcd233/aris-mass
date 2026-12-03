@@ -12,12 +12,12 @@ import (
 
 // Target 单个 agent harness 配置写入器
 type Target interface {
-	// Key 机器标识：opencode|pi|codex|claude-code|dsh
+	// Key 机器标识：opencode|pi|codex|claude-code|dsh|qoder
 	Key() string
 	// Label 展示名
 	Label() string
-	// ConfigPath 默认配置路径（home 注入便于测试）
-	ConfigPath(home string) string
+	// ConfigPaths 默认配置路径候选（home 注入便于测试）；调用方逐路径写入
+	ConfigPaths(home string) []string
 	// Write 将模型配置写入 path；已存在时先备份 .bak 再原子替换
 	Write(path string, host, apiKey string, models []api.ClientModel) error
 }
@@ -30,6 +30,7 @@ func Targets() []Target {
 		CodexTarget{},
 		ClaudeCodeTarget{},
 		DSHTarget{},
+		QoderTarget{},
 	}
 }
 

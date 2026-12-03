@@ -243,13 +243,15 @@ func (s *dashboardService) harnessFingerprint(ctx context.Context) string {
 func toTopItem(r *modelcall.DashboardGroupRow) *port.DashboardTopItem {
 	prompt := r.InputTokens + r.CacheReadTokens + r.CacheWriteTokens
 	return &port.DashboardTopItem{
-		Key:             r.Key,
-		Name:            r.Key,
-		Requests:        r.Requests,
-		Tokens:          prompt + r.OutputTokens,
-		CacheReadTokens: r.CacheReadTokens,
-		PromptTokens:    prompt,
-		CostMicro:       r.CostMicro,
+		Key:                r.Key,
+		Name:               r.Key,
+		Requests:           r.Requests,
+		Tokens:             prompt + r.OutputTokens,
+		CacheReadTokens:    r.CacheReadTokens,
+		PromptTokens:       prompt,
+		StreamOutputTokens: r.StreamOutputTokens,
+		StreamDurationMs:   r.StreamDurationMs,
+		CostMicro:          r.CostMicro,
 	}
 }
 
@@ -308,6 +310,8 @@ func mergeByOwner(rows []*modelcall.DashboardGroupRow, relationOf func(string) *
 		acc.Tokens += row.Tokens
 		acc.CacheReadTokens += row.CacheReadTokens
 		acc.PromptTokens += row.PromptTokens
+		acc.StreamOutputTokens += row.StreamOutputTokens
+		acc.StreamDurationMs += row.StreamDurationMs
 		acc.CostMicro += row.CostMicro
 	}
 	return lo.Map(order, func(k string, _ int) *port.DashboardTopItem { return byOwner[k] })
@@ -316,10 +320,18 @@ func mergeByOwner(rows []*modelcall.DashboardGroupRow, relationOf func(string) *
 // rankTop 按所选指标降序取前 limit，其余请求合计
 func rankTop(items []*port.DashboardTopItem, limit int, sortBy enum.DashboardTopSort) *port.DashboardTop {
 	slices.SortStableFunc(items, func(a, b *port.DashboardTopItem) int {
-		if sortBy == enum.DashboardTopSortRequests {
+		switch sortBy {
+		case enum.DashboardTopSortRequests:
 			return cmp.Or(cmp.Compare(b.Requests, a.Requests), cmp.Compare(b.CostMicro, a.CostMicro))
+		case enum.DashboardTopSortTokens:
+			return cmp.Or(
+				cmp.Compare(b.Tokens, a.Tokens),
+				cmp.Compare(b.CostMicro, a.CostMicro),
+				cmp.Compare(b.Requests, a.Requests),
+			)
+		default:
+			return cmp.Or(cmp.Compare(b.CostMicro, a.CostMicro), cmp.Compare(b.Requests, a.Requests))
 		}
-		return cmp.Or(cmp.Compare(b.CostMicro, a.CostMicro), cmp.Compare(b.Requests, a.Requests))
 	})
 	top := &port.DashboardTop{Items: items[:min(limit, len(items))]}
 	for i, item := range items {

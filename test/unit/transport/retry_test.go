@@ -99,7 +99,7 @@ func TestCalculateBackoff(t *testing.T) {
 	})
 }
 
-func TestSendUpstreamWithRetry(t *testing.T) { //nolint:paralleltest // modifies global config
+func TestSendUpstreamWithRetry(t *testing.T) {
 	// 设置极小退避参数避免测试缓慢
 	originalMax := config.UpstreamRetryMaxAttempts
 	originalInitial := config.UpstreamRetryInitialBackoff

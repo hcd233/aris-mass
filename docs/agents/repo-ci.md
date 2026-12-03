@@ -4,8 +4,8 @@
 
 ## CI 与仓库
 
-- `.github/workflows/lint.yml`：PR 到 `master` 与 push `master` 时触发（无 path 过滤）。包含 `go-lint`（golangci-lint v2.12.2，配置 `.golangci.yml`）与 `web-lint`（ESLint + Prettier check + `tsc --noEmit` 类型检查 + vitest 单测；`next build` 仍只在合并后的 `build-and-publish.yml` 里跑）。这两个 check 是 master 分支保护的 required check，**PR 必须全部通过才能合并**（admin 直推不受限）。
-- `.github/workflows/docker-publish.yml`：push `master`（path filter 过滤）、`v*.*.*` tag、定时任务（每日 cron 保温缓存）、workflow_dispatch 触发。结构为 build → publish 两步：build job 在 runner 上增量编译 Go（GOMODCACHE+GOCACHE 单缓存 + web/out 产物缓存），镜像经 dockerfile 的 `binary-prebuilt` 阶段直接打包二进制（amd64 单平台，生产为单节点 amd64 k3s），push 后**后台 SSH 预热拉取镜像到生产节点**（跨境带宽慢，与 publish 启动并行）；publish job 以 **digest 引用**（`DEPLOY_IMAGE`，IfNotPresent）SSH 到生产执行 `script/deploy-k8s.sh` 滚动部署，手动部署回退 master tag + Always。**PR 不构建镜像**。稳态全链路（构建到上线）实测 ~90s。
+- `.github/workflows/lint.yml`：PR 到 `master` 不按路径过滤，保留 `go-lint`、`web-lint` 两个 required check。Go 除 golangci-lint 外还运行 `make lint-conv` 全仓项目规范、Go 单测和指定自装配 E2E；基础设施门禁运行 `make lint-infra`，不依赖开发机 hook。Web 运行 ESLint、Prettier、类型检查和 Vitest。
+- `.github/workflows/build-and-publish.yml`：构建前复用同一份 lint 工作流，检查未通过不会推镜像、预拉或发布。镜像按 digest 部署；只在 `master` 的 push 或手动触发时部署。生产脚本使用本轮检查过的提交，只跳过已被生产检出版本超越的旧提交，远端只追加文档不会漏发应用版本。PR 不构建镜像。
 - 影响构建的 path filter 包含 `internal/**`、`docker/**`、`cmd/**`、`web/**`、`k8s/**`、`script/**`、workflow 自身、`go.mod`、`go.sum`。
 - 本地 hook 可通过 `bash .githooks/setup.sh` 安装；除非用户明确要求，不要绕过 hook。
 - pre-commit 的 ESLint 检查暂存脚本。部分暂存的文件通过 stdin 读取 Git index 中的内容并保留文件名，应用相同 ESLint 规则。

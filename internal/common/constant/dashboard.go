@@ -95,13 +95,16 @@ const (
 	// DashboardGroupUsageSelect 分组用量投影的后半段（前缀 "<分组键> AS group_key, "）
 	DashboardGroupUsageSelect = " AS group_key, " + dashboardUsageAggregates
 
-	// dashboardUsageAggregates 用量聚合列（请求数统计全部调用；token/费用仅成功、已计价）
+	// dashboardUsageAggregates 用量聚合列（请求数统计全部调用；token/费用仅成功、已计价；
+	// 流式两列仅流式成功调用，供应用层按「总量 ÷ 总时长」算输出速度）
 	dashboardUsageAggregates = "COUNT(*) AS requests, " +
 		"COALESCE(SUM(input_tokens)" + dashboardSuccessFilter + ", 0) AS input_tokens, " +
 		"COALESCE(SUM(output_tokens)" + dashboardSuccessFilter + ", 0) AS output_tokens, " +
 		"COALESCE(SUM(cache_read_input_tokens)" + dashboardSuccessFilter + ", 0) AS cache_read_tokens, " +
 		"COALESCE(SUM(cache_creation_input_tokens)" + dashboardSuccessFilter + ", 0) AS cache_write_tokens, " +
-		"COALESCE(SUM(cost_micro)" + dashboardPricedFilter + ", 0) AS cost_micro"
+		"COALESCE(SUM(cost_micro)" + dashboardPricedFilter + ", 0) AS cost_micro, " +
+		"COALESCE(SUM(output_tokens)" + dashboardStreamFilter + ", 0) AS stream_output_tokens, " +
+		"COALESCE(SUM(stream_duration_ms)" + dashboardStreamFilter + ", 0) AS stream_duration_ms"
 	// DashboardUAUsageSelect harness 维度内层：先按 user_agent 预聚合（UA 去重后通常只有几十个），
 	// 使「UA → 最长前缀规则」关联子查询只对去重 UA 执行，而不是对每一行审计执行
 	// （生产实测 30d 区间 312ms，逐行子查询占绝大部分）。
@@ -114,7 +117,8 @@ const (
 	DashboardUAUsageOuterSelect = " AS group_key, SUM(requests) AS requests, " +
 		"SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens, " +
 		"SUM(cache_read_tokens) AS cache_read_tokens, SUM(cache_write_tokens) AS cache_write_tokens, " +
-		"SUM(cost_micro) AS cost_micro"
+		"SUM(cost_micro) AS cost_micro, " +
+		"SUM(stream_output_tokens) AS stream_output_tokens, SUM(stream_duration_ms) AS stream_duration_ms"
 
 	// DashboardGroupUsageGroup 分组用量分组
 	DashboardGroupUsageGroup = "group_key"
@@ -136,13 +140,13 @@ const (
 	// DashboardGroupByTime 按时间桶分组/排序
 	DashboardGroupByTime = "time"
 
-	// stats/uptime 缓存值结构含失败状态码拆分（v2），升版本避免命中旧结构缓存
+	// stats/uptime 缓存值结构含失败状态码拆分（v2），group 缓存值结构含流式两列（v2），升版本避免命中旧结构缓存
 	ReadCachePurposeDashboardStats    = "dashboard:stats:v2"
 	ReadCachePurposeDashboardSeries   = "dashboard:series"
 	ReadCachePurposeDashboardModel    = "dashboard:model-series"
 	ReadCachePurposeDashboardErrors   = "dashboard:errors"
 	ReadCachePurposeDashboardEndpoint = "dashboard:endpoint"
-	ReadCachePurposeDashboardGroup    = "dashboard:group"
+	ReadCachePurposeDashboardGroup    = "dashboard:group:v2"
 	ReadCachePurposeDashboardHeatmap  = "dashboard:heatmap"
 	ReadCachePurposeDashboardUptime   = "dashboard:uptime:v2"
 )

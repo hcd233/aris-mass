@@ -23,6 +23,7 @@ func Run(args []string) Result {
 	c.checkMagicValues()
 	c.checkHardcodedValues()
 	c.checkDTONaming()
+	c.checkDTOFields()
 	return Result{Diagnostics: c.diagnostics}
 }
 

@@ -50,7 +50,7 @@ func Render(w io.Writer, r *Report) error {
 		lines = append(lines, indent+ui.CheckRowWarn(clientUIStatusProvidersLabel, clientUIStatusProvidersNoneHint))
 	}
 
-	_, err := fmt.Fprintln(w, strings.Join(lines, "\n")) //nolint:errcheck // best-effort stdout
+	_, err := fmt.Fprintln(w, strings.Join(lines, "\n"))
 	return err
 }
 
@@ -60,7 +60,7 @@ func RenderJSON(w io.Writer, r *Report) error {
 	if err != nil {
 		return ierr.Wrap(ierr.ErrDTOMarshal, err, "encode status report")
 	}
-	_, err = fmt.Fprintln(w, string(data)) //nolint:errcheck // best-effort stdout
+	_, err = fmt.Fprintln(w, string(data))
 	return err
 }
 

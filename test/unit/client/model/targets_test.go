@@ -141,7 +141,7 @@ func TestOpenCodeWrite_OverwritesStaleBaseURL(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "opencode.json")
 	stale := `{"provider":{"aris-mass":{"options":{"baseURL":"https://old.example.com"},"models":{"existing":{"name":"Existing"}}}}}`
-	if err := os.WriteFile(path, []byte(stale), 0o600); err != nil { //nolint:gosec // test fixture
+	if err := os.WriteFile(path, []byte(stale), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	target := model.OpenCodeTarget{}
@@ -181,7 +181,7 @@ func TestOpenCodeWrite_PreservesUnmanagedKeys(t *testing.T) {
 	existing := `{"$schema":"https://opencode.ai/config.json","theme":"tokyonight","mcp":{"docs":{"type":"local"}},` +
 		`"provider":{"aris-mass":{"options":{"timeout":30000,"baseURL":"https://old"},"models":{"mine":{"name":"Mine"}}},` +
 		`"anthropic":{"options":{"apiKey":"user-key"}}}}`
-	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil { //nolint:gosec // test fixture
+	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -316,7 +316,7 @@ func TestPiWrite_RefreshesExportedModelsAndKeepsUserModels(t *testing.T) {
 	existing := `{"providers":{"aris-mass":{"apiKey":"old","models":[` +
 		`{"id":"gpt-4o","name":"gpt-4o","cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}},` +
 		`{"id":"mine","name":"Mine","cost":{"input":9,"output":9,"cacheRead":1,"cacheWrite":1}}]}}}`
-	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil { //nolint:gosec // test fixture
+	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	models := []api.ClientModel{{
@@ -414,7 +414,7 @@ func TestOpenCodeWrite_MigratesLegacyProvider(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "opencode.json")
 	legacy := `{"provider":{"aris-proxy":{"name":"Aris Proxy","options":{"timeout":30000,"baseURL":"https://old"},` +
 		`"models":{"mine":{"name":"Mine"}}}}}`
-	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil { //nolint:gosec // test fixture
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := (model.OpenCodeTarget{}).Write(path, "https://aris.example.com", "sk-test", fixtureModels[:1]); err != nil {
@@ -453,7 +453,7 @@ func TestPiWrite_MigratesLegacyProvider(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "models.json")
 	legacy := `{"providers":{"aris-proxy":{"apiKey":"old","models":[{"id":"mine","name":"Mine"}]}}}`
-	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil { //nolint:gosec // test fixture
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := (model.PiTarget{}).Write(path, "https://aris.example.com", "sk-test", fixtureModels[:1]); err != nil {

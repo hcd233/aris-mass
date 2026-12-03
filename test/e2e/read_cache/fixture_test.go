@@ -10,8 +10,6 @@
 // 沿用 test/e2e/goroutine_leak 与 test/e2e/cross_tenant_reference 的夹具范式。
 //
 // 串行约束：sqlite 内存库 + 共享夹具，子测试串行执行（沿用 cross_tenant 系列结论）。
-//
-//nolint:paralleltest // 共享 sqlite 内存库与缓存夹具，子测试必须串行
 package read_cache
 
 import (
@@ -296,7 +294,7 @@ func (f *fixture) waitReady(t *testing.T) {
 		if status == http.StatusOK && strings.Contains(string(body), `"data"`) {
 			return
 		}
-		<-time.After(10 * time.Millisecond) //nolint:revive // 就绪轮询间隔
+		<-time.After(10 * time.Millisecond)
 	}
 	t.Fatalf("server not ready in 10s")
 }

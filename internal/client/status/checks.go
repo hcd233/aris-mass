@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -72,7 +73,10 @@ func scanProviderConfigs() (found, missing []string) {
 		return nil, nil
 	}
 	for _, tgt := range model.Targets() {
-		if _, statErr := os.Stat(tgt.ConfigPath(home)); statErr == nil {
+		if slices.ContainsFunc(tgt.ConfigPaths(home), func(path string) bool {
+			_, statErr := os.Stat(path)
+			return statErr == nil
+		}) {
 			found = append(found, tgt.Key())
 		} else {
 			missing = append(missing, tgt.Key())

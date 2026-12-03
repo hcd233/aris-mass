@@ -43,6 +43,7 @@ import {
 import type { EndpointForm, ModelForm } from "./shared";
 import type { ModelCapability, PricingDTO, ReasoningEffort } from "@/lib/types";
 import type { EndpointAuthType } from "@/lib/types";
+import { ArisCliInstall } from "./aris-cli-install";
 import { EndpointDialog } from "./endpoint-dialog";
 import { authSelectionForDialog, normalizeOAuthCodeInput } from "./oauth-form";
 import { reasoningEffortsPatch } from "./model-efforts";
@@ -677,7 +678,8 @@ export default function UpstreamPage() {
             title={t("upstream.title")}
             description={t("upstream.subtitle")}
             actions={
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <ArisCliInstall />
                 {/* demo 只读账户写入口统一锁定（DeleteButton 的 locked 模式） */}
                 <Button onClick={openCreateEndpoint} disabled={isDemo()}>
                   {isDemo() ? <Lock className="mr-1 size-4" /> : <Plus className="mr-1 size-4" />}

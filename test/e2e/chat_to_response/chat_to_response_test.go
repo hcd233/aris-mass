@@ -274,7 +274,7 @@ func (f *fixture) waitReady(t *testing.T) {
 				return
 			}
 		}
-		<-time.After(100 * time.Millisecond) //nolint:revive // 就绪轮询间隔
+		<-time.After(100 * time.Millisecond)
 	}
 	t.Fatal("server not ready in 10s")
 }
@@ -308,7 +308,7 @@ func TestChatToResponse_UnaryWithTools(t *testing.T) {
 	})
 
 	resp := f.postChat(t, "tools")
-	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // test cleanup
+	defer func() { _ = resp.Body.Close() }() // test cleanup
 	respBody, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, body: %s", resp.StatusCode, respBody)
@@ -393,7 +393,7 @@ func TestChatToResponse_Stream(t *testing.T) {
 	})
 
 	resp := f.postChat(t, "tools_stream")
-	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // test cleanup
+	defer func() { _ = resp.Body.Close() }() // test cleanup
 	if resp.StatusCode != http.StatusOK {
 		respBody, _ := io.ReadAll(resp.Body)
 		t.Fatalf("status = %d, body: %s", resp.StatusCode, respBody)
@@ -454,7 +454,7 @@ func TestChatToResponse_UpstreamClosesBeforeTerminal(t *testing.T) {
 	})
 
 	resp := f.postChat(t, "tools")
-	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // test cleanup
+	defer func() { _ = resp.Body.Close() }() // test cleanup
 	if resp.StatusCode != http.StatusBadGateway {
 		body, _ := io.ReadAll(resp.Body)
 		t.Fatalf("status = %d, want 502, body: %s", resp.StatusCode, body)
@@ -476,7 +476,7 @@ data: {"type":"response.completed","response":{"id":"resp_2","status":"completed
 	})
 
 	resp := f.postChat(t, "tools_multi_turn")
-	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // test cleanup
+	defer func() { _ = resp.Body.Close() }() // test cleanup
 	respBody, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, body: %s", resp.StatusCode, respBody)
@@ -530,7 +530,7 @@ func TestChatToResponse_ChatCapableEndpointStaysNative(t *testing.T) {
 	})
 
 	resp := f.postChat(t, "native")
-	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // test cleanup
+	defer func() { _ = resp.Body.Close() }() // test cleanup
 	respBody, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, body: %s", resp.StatusCode, respBody)

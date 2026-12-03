@@ -66,7 +66,11 @@ func TestRunCommitInterruptDuringWrite(t *testing.T) {
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, filename)
-	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestRunCommitInterruptDuringWrite$")
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), executable, "-test.run=^TestRunCommitInterruptDuringWrite$") // #nosec G204 -- 仅重新启动 os.Executable 返回的本测试程序，参数为固定的用例名。
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), child+"=1")
 	if output, err := cmd.CombinedOutput(); err != nil {

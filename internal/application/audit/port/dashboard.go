@@ -28,15 +28,17 @@ type DashboardOverview struct {
 	Uptime []*modelcall.DashboardUptimePoint
 }
 
-// DashboardTopItem Top 排行的一行（Name 已按视角脱敏）
+// DashboardTopItem Top 排行的一行（Name 已按视角脱敏；命中率与输出速度都带原始量，比值在转 DTO 时计算）
 type DashboardTopItem struct {
-	Key             string
-	Name            string
-	Requests        int64
-	Tokens          int64
-	CacheReadTokens int64
-	PromptTokens    int64
-	CostMicro       int64
+	Key                string
+	Name               string
+	Requests           int64
+	Tokens             int64
+	CacheReadTokens    int64
+	PromptTokens       int64
+	StreamOutputTokens int64
+	StreamDurationMs   int64
+	CostMicro          int64
 }
 
 // DashboardTop Top 排行结果：前 N 名 + 其余请求合计 + 全部费用/请求合计（算占比用）

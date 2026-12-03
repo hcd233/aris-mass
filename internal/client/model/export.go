@@ -114,21 +114,27 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 	if homeErr != nil {
 		return ierr.Wrap(ierr.ErrInternal, homeErr, "resolve home directory")
 	}
-	path := target.ConfigPath(home)
+	configPaths := target.ConfigPaths(home)
 	// 回显目标选择（huh 表单结束会清屏，保留交互上下文到终端输出）
 	ui.PrintLines(out, ui.CheckRowOK(fmt.Sprintf(clientModelExportTargetResultFormat, target.Label()), ""))
 	ui.PrintLines(out, fmt.Sprintf(clientModelExportWritingFormat, target.Label()))
 	writeErr := ui.RunCommit(ctx, func() error {
-		return target.Write(path, host, cfg.APIKey, selected)
+		for _, path := range configPaths {
+			if err := target.Write(path, host, cfg.APIKey, selected); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if writeErr != nil {
 		return writeErr
 	}
 
-	ui.PrintLines(out, ui.SummaryPanel(
-		fmt.Sprintf(clientModelExportDoneFormat, target.Label(), len(selected)),
-		clientModelExportConfigPathPrefix+path,
-		clientModelExportBackupHint,
-	))
+	summaryLines := []string{fmt.Sprintf(clientModelExportDoneFormat, target.Label(), len(selected))}
+	for _, path := range configPaths {
+		summaryLines = append(summaryLines, clientModelExportConfigPathPrefix+path)
+	}
+	summaryLines = append(summaryLines, clientModelExportBackupHint)
+	ui.PrintLines(out, ui.SummaryPanel(summaryLines...))
 	return nil
 }

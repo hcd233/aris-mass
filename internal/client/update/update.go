@@ -85,17 +85,23 @@ func Run(ctx context.Context, opts Options) error {
 
 	var binary []byte
 	title := fmt.Sprintf(arisClientUpdateDownloadingFormat, latest)
-	err = ui.RunWithSpinner(ctx, in, out, title, func(ctx context.Context) error {
-		archive, downloadErr := downloadAsset(ctx, base, hc)
-		if downloadErr != nil {
+	err = ui.RunWithProgress(
+		ctx,
+		in,
+		out,
+		title,
+		func(ctx context.Context, report func(int64, int64)) error {
+			archive, downloadErr := downloadAsset(ctx, base, hc, report)
+			if downloadErr != nil {
+				return downloadErr
+			}
+			if verifyErr := verifyChecksum(ctx, base, hc, archive); verifyErr != nil {
+				return verifyErr
+			}
+			binary, downloadErr = extractBinary(archive)
 			return downloadErr
-		}
-		if verifyErr := verifyChecksum(ctx, base, hc, archive); verifyErr != nil {
-			return verifyErr
-		}
-		binary, downloadErr = extractBinary(archive)
-		return downloadErr
-	})
+		},
+	)
 	if err != nil {
 		return err
 	}
@@ -191,12 +197,12 @@ func tagFromURL(target *url.URL) string {
 }
 
 // downloadAsset 下载当前平台的 release 归档
-func downloadAsset(ctx context.Context, base string, hc *http.Client) ([]byte, error) {
+func downloadAsset(ctx context.Context, base string, hc *http.Client, report func(int64, int64)) ([]byte, error) {
 	asset, err := assetName()
 	if err != nil {
 		return nil, err
 	}
-	return getBody(ctx, hc, base+"/"+asset, constant.ArisClientUpdateMaxArchiveBytes)
+	return getBody(ctx, hc, base+"/"+asset, report)
 }
 
 // verifyChecksum 下载 .sha256 并比对归档摘要
@@ -206,7 +212,7 @@ func verifyChecksum(ctx context.Context, base string, hc *http.Client, archive [
 		return err
 	}
 	checksumURL := base + "/" + asset + constant.ArisClientReleaseChecksumSuffix
-	data, err := getBody(ctx, hc, checksumURL, constant.ArisClientUpdateMaxArchiveBytes)
+	data, err := getBody(ctx, hc, checksumURL, nil)
 	if err != nil {
 		return err
 	}
@@ -251,8 +257,8 @@ func parseChecksum(content, asset string) (string, error) {
 	return digest, nil
 }
 
-// getBody 发起 GET 并读取响应体（读取上限 maxBytes）
-func getBody(ctx context.Context, hc *http.Client, target string, maxBytes int64) ([]byte, error) {
+// getBody 发起 GET 并读取响应体，不为校验文件单独展示进度。
+func getBody(ctx context.Context, hc *http.Client, target string, report func(int64, int64)) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, http.NoBody)
 	if err != nil {
 		return nil, ierr.Wrap(ierr.ErrBadRequest, err, "create release asset request")
@@ -265,16 +271,43 @@ func getBody(ctx context.Context, hc *http.Client, target string, maxBytes int64
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return nil, ierr.Newf(ierr.ErrProxySend, arisClientUpdateAssetStatusFormat, target, resp.StatusCode)
 	}
-	// 多读 1 字节用于区分「恰好等于上限」与「超过上限被截断」：
-	// 截断若被静默接受，最终只会报成校验失败，无法定位是产物损坏还是下载被掐断。
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+	const maxBytes = constant.ArisClientUpdateMaxArchiveBytes
+	// 多读 1 字节用于区分「恰好等于上限」与「超过上限被截断」。
+	body := io.LimitReader(resp.Body, maxBytes+1)
+	total := resp.ContentLength
+	showProgress := report != nil && total > 0
+	if showProgress {
+		report(0, total)
+		body = &progressReader{Reader: body, total: total, report: report}
+	}
+	data, err := io.ReadAll(body)
 	if err != nil {
 		return nil, ierr.Wrap(ierr.ErrProxySend, err, "read release asset")
 	}
 	if int64(len(data)) > maxBytes {
 		return nil, ierr.Newf(ierr.ErrProxySend, arisClientUpdateArchiveTooLargeFormat, maxBytes)
 	}
+	if showProgress {
+		report(int64(len(data)), total)
+	}
 	return data, nil
+}
+
+type progressReader struct {
+	io.Reader
+	total    int64
+	received int64
+	report   func(int64, int64)
+}
+
+func (r *progressReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	r.received += int64(n)
+	// 读完且确认未超出上限后才报告 100%，避免失败的下载显示完成。
+	if n > 0 && r.received < r.total {
+		r.report(r.received, r.total)
+	}
+	return n, err
 }
 
 // extractBinary 从 tar.gz 归档中取出 aris 二进制

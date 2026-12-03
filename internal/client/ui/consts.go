@@ -16,4 +16,8 @@ const (
 	clientUIIconFail    = "✗"
 	clientUIIconWarn    = "!"
 	clientUIIconSection = "◆"
+
+	clientUIProgressUnknown = -1
+	clientUIProgressFull    = 100
+	clientUIProgressWidth   = 20
 )

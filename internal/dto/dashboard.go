@@ -34,7 +34,7 @@ type DashboardTopReq struct {
 	EndTime   time.Time               `query:"endTime" required:"true" doc:"区间终点（RFC3339）"`
 	Limit     int                     `query:"limit" minimum:"1" maximum:"10" default:"5" doc:"返回条数"`
 	Dimension enum.DashboardDimension `query:"dimension" required:"true" enum:"model,user,apikey,harness" doc:"分组维度（user 仅 admin/demo 可用）"`
-	SortBy    enum.DashboardTopSort   `query:"sortBy" enum:"cost,requests" default:"cost" doc:"排序指标：cost 按费用、requests 按请求数（均降序）"`
+	SortBy    enum.DashboardTopSort   `query:"sortBy" enum:"cost,requests,tokens" default:"cost" doc:"排序指标：cost 按费用、requests 按请求数、tokens 按 token 数（均降序）"`
 }
 
 // DashboardHeatmapReq dashboard 活跃时段热力图请求
@@ -164,9 +164,11 @@ type DashboardTopItem struct {
 	Requests     int64    `json:"requests" doc:"请求数"`
 	Tokens       int64    `json:"tokens" doc:"token 总量（仅成功请求）"`
 	CacheHitRate *float64 `json:"cacheHitRate,omitempty" doc:"缓存命中率 0-1"`
-	Cost         float64  `json:"cost" doc:"已计价费用"`
-	CostShare    float64  `json:"costShare" doc:"费用占比 0-1"`
-	RequestShare float64  `json:"requestShare" doc:"请求数占比 0-1"`
+	// OutputTokensPerSecond 输出速度（tok/s）：流式成功调用的输出 token 总量 ÷ 流式时长总和；无流式样本时省略
+	OutputTokensPerSecond *float64 `json:"outputTokensPerSecond,omitempty" doc:"输出速度 tok/s"`
+	Cost                  float64  `json:"cost" doc:"已计价费用"`
+	CostShare             float64  `json:"costShare" doc:"费用占比 0-1"`
+	RequestShare          float64  `json:"requestShare" doc:"请求数占比 0-1"`
 }
 
 // DashboardTop Top 排行

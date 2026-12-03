@@ -1,7 +1,6 @@
 // 串行约束：顶层用例各自装配独立内存库，但 TestCrossTenant... 的子测试共享
 // 同一 sqlite 内存库（cache=shared）与同一份 fixture 数据，并发写会触发
 // `database table is locked`；且 delete 子测试有顺序依赖（放最后）。
-// nolint 作用域是文件级，故此处与 fixture_test.go 各写一次。
 //
 //nolint:paralleltest // 共享 sqlite 内存库 + 子测试顺序依赖，必须串行
 package cross_tenant_session

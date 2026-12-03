@@ -187,7 +187,7 @@ func TestForwardChatViaResponse_Stream(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open() error: %v", err)
 	}
-	defer func() { _ = stream.Close() }() //nolint:errcheck // test cleanup
+	defer func() { _ = stream.Close() }() // test cleanup
 
 	sink := &collectEventSink{}
 	if err := stream.Read(context.Background(), sink); err != nil {
@@ -238,7 +238,7 @@ func TestForwardChatViaResponse_StreamUsage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open() error: %v", err)
 	}
-	t.Cleanup(func() { _ = stream.Close() }) //nolint:errcheck // test cleanup
+	t.Cleanup(func() { _ = stream.Close() }) // test cleanup
 	sink := &collectEventSink{}
 	if err := stream.Read(t.Context(), sink); err != nil {
 		t.Fatalf("Read() error: %v", err)
@@ -301,7 +301,7 @@ func TestForwardChatViaResponse_AbnormalStreamEnd(t *testing.T) {
 				if openErr != nil {
 					t.Fatalf("Open() error: %v", openErr)
 				}
-				t.Cleanup(func() { _ = stream.Close() }) //nolint:errcheck // test cleanup
+				t.Cleanup(func() { _ = stream.Close() }) // test cleanup
 				sink := &collectEventSink{}
 				if readErr := stream.Read(t.Context(), sink); readErr == nil {
 					t.Fatal("Read() succeeded without a successful terminal response")

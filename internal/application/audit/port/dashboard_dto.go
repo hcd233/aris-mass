@@ -3,6 +3,7 @@ package port
 import (
 	"github.com/samber/lo"
 
+	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/domain/modelcall"
 	"github.com/hcd233/aris-mass/internal/dto"
@@ -119,15 +120,20 @@ func ToDashboardTopDTO(top *DashboardTop) *dto.DashboardTop {
 		if it.PromptTokens > 0 {
 			hitRate = lo.ToPtr(ratio(it.CacheReadTokens, it.PromptTokens))
 		}
+		var outputSpeed *float64
+		if it.StreamDurationMs > 0 {
+			outputSpeed = lo.ToPtr(ratio(it.StreamOutputTokens*constant.RuntimeMetricsMsPerSecond, it.StreamDurationMs))
+		}
 		return &dto.DashboardTopItem{
-			Key:          it.Key,
-			Name:         it.Name,
-			Requests:     it.Requests,
-			Tokens:       it.Tokens,
-			CacheHitRate: hitRate,
-			Cost:         dto.PriceDisplayFromMicro(it.CostMicro),
-			CostShare:    ratio(it.CostMicro, top.TotalCostMicro),
-			RequestShare: ratio(it.Requests, top.TotalRequests),
+			Key:                   it.Key,
+			Name:                  it.Name,
+			Requests:              it.Requests,
+			Tokens:                it.Tokens,
+			CacheHitRate:          hitRate,
+			OutputTokensPerSecond: outputSpeed,
+			Cost:                  dto.PriceDisplayFromMicro(it.CostMicro),
+			CostShare:             ratio(it.CostMicro, top.TotalCostMicro),
+			RequestShare:          ratio(it.Requests, top.TotalRequests),
 		}
 	})
 	return &dto.DashboardTop{

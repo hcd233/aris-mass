@@ -789,5 +789,253 @@
     "notWant": [
       {"rule": "style.local_const", "severity": "error"}
     ]
+  },
+  {
+    "name": "DTO rejects a direct any field",
+    "files": [
+      {
+        "path": "internal/dto/openai/payload.go",
+        "content": "package openai\n\ntype Payload struct { Data any }\n"
+      }
+    ],
+    "want": [
+      {
+        "rule": "dto.untyped_field",
+        "severity": "error"
+      }
+    ]
+  },
+  {
+    "name": "DTO rejects an empty interface nested in map slice and pointer types",
+    "files": [
+      {
+        "path": "internal/dto/openai/payload.go",
+        "content": "package openai\n\ntype Payload struct { Data map[string][]*interface{} }\n"
+      }
+    ],
+    "want": [
+      {
+        "rule": "dto.untyped_field",
+        "severity": "error"
+      }
+    ]
+  },
+  {
+    "name": "DTO interface embedding any is untyped",
+    "files": [
+      {
+        "path": "internal/dto/payload.go",
+        "content": "package dto\n\ntype Payload struct { Data interface{ any } }\n"
+      }
+    ],
+    "want": [
+      {
+        "rule": "dto.untyped_field",
+        "severity": "error"
+      }
+    ]
+  },
+  {
+    "name": "DTO interface embedding only empty aliases is untyped",
+    "files": [
+      {
+        "path": "internal/dto/payload.go",
+        "content": "package dto\n\ntype Payload struct { Data Joined }\n"
+      },
+      {
+        "path": "internal/dto/types.go",
+        "content": "package dto\n\ntype Empty = interface{}\ntype Left interface{ Empty }\ntype Right = Empty\ntype Joined interface{ Left; interface{ Right } }\n"
+      }
+    ],
+    "want": [
+      {
+        "rule": "dto.untyped_field",
+        "severity": "error"
+      }
+    ]
+  },
+  {
+    "name": "DTO interface embedding a generic empty interface is untyped",
+    "files": [
+      {
+        "path": "internal/dto/payload.go",
+        "content": "package dto\n\ntype Empty[K, V any] interface{ any }\ntype Wrapper[T any] interface{ Empty[string, T] }\ntype Payload struct { Data interface{ Wrapper[int] } }\n"
+      }
+    ],
+    "want": [
+      {
+        "rule": "dto.untyped_field",
+        "severity": "error"
+      }
+    ]
+  },
+  {
+    "name": "DTO interface with a direct or inherited method is allowed",
+    "files": [
+      {
+        "path": "internal/dto/payload.go",
+        "content": "package dto\n\ntype Validator[T any] interface{ Validate(T) }\ntype UntypedValidator = Validator[any]\ntype Payload struct {\n Direct interface{ any; Value() any }\n Inherited interface{ any; UntypedValidator }\n}\n"
+      }
+    ],
+    "notWant": [
+      {
+        "rule": "dto.untyped_field",
+        "severity": "error"
+      }
+    ]
+  },
+  {
+    "name": "DTO interface embedding a shadowed any with methods is allowed",
+    "files": [
+      {
+        "path": "internal/dto/payload.go",
+        "content": "package dto\n\ntype any interface{ Validate() }\ntype Payload struct { Data interface{ any } }\n"
+      }
+    ],
+    "notWant": [
+      {
+        "rule": "dto.untyped_field",
+        "severity": "error"
+      }
+    ]
+  },
+  {
+    "name": "DTO rejects an untyped generic argument",
+    "files": [
+      {
+        "path": "internal/dto/openai/payload.go",
+        "content": "package openai\n\ntype Pair[K, V any] struct { Key K; Value V }\ntype Payload struct { Data Pair[string, any] }\n"
+      }
+    ],
+    "want": [
+      {
+        "rule": "dto.untyped_field",
+        "severity": "error"
+      }
+    ]
+  },
+  {
+    "name": "DTO rejects an untyped field inside an anonymous struct",
+    "files": [
+      {
+        "path": "internal/dto/openai/payload.go",
+        "content": "package openai\n\ntype Payload []struct { Body struct { Data any } }\n"
+      }
+    ],
+    "want": [
+      {
+        "rule": "dto.untyped_field",
+        "severity": "error"
+      }
+    ]
+  },
+  {
+    "name": "DTO rejects embedded aliases to untyped containers from the same package",
+    "files": [
+      {
+        "path": "internal/dto/openai/payload.go",
+        "content": "package openai\n\ntype Payload struct { Values }\n"
+      },
+      {
+        "path": "internal/dto/openai/values.go",
+        "content": "package openai\n\ntype Values = []Item\ntype Item interface{}\n"
+      }
+    ],
+    "want": [
+      {
+        "rule": "dto.untyped_field",
+        "severity": "error"
+      }
+    ]
+  },
+  {
+    "name": "DTO allows concrete fields, recursive types, type parameters and local helpers",
+    "files": [
+      {
+        "path": "internal/dto/openai/payload.go",
+        "content": "package openai\n\ntype Constraint = any\ntype Payload[T Constraint] struct { Next *Payload[T]; Value T; any string; Reader interface { Read() string } }\nfunc local(v any) interface{} { return []any{v} }\n"
+      }
+    ],
+    "notWant": [
+      {
+        "rule": "dto.untyped_field",
+        "severity": "error"
+      }
+    ]
+  },
+  {
+    "name": "DTO permits a type parameter shadowing a package type alias",
+    "files": [
+      {
+        "path": "internal/dto/payload.go",
+        "content": "package dto\n\ntype T = any\ntype Payload[T any] struct { Value T }\n"
+      }
+    ],
+    "notWant": [
+      {
+        "rule": "dto.untyped_field",
+        "severity": "error"
+      }
+    ]
+  },
+  {
+    "name": "DTO rejects untyped arguments of imported generic types without loading dependencies",
+    "files": [
+      {
+        "path": "internal/dto/payload.go",
+        "content": "package dto\n\nimport \"example.org/box\"\n\ntype Payload struct { Data box.Box[any] }\n"
+      }
+    ],
+    "want": [
+      {
+        "rule": "dto.untyped_field",
+        "severity": "error"
+      }
+    ]
+  },
+  {
+    "name": "DTO follows a field alias in its declaration scope",
+    "files": [
+      {
+        "path": "internal/dto/payload.go",
+        "content": "package dto\n\ntype Value = any\ntype Items = []Value\ntype Payload[Value any] struct { Data Items }\n"
+      }
+    ],
+    "want": [
+      {
+        "rule": "dto.untyped_field",
+        "severity": "error"
+      }
+    ]
+  },
+  {
+    "name": "DTO does not mistake a generic container parameter for a package alias",
+    "files": [
+      {
+        "path": "internal/dto/payload.go",
+        "content": "package dto\n\ntype T = any\ntype Collection[T any] []T\ntype Payload struct { Data Collection[string] }\n"
+      }
+    ],
+    "notWant": [
+      {
+        "rule": "dto.untyped_field",
+        "severity": "error"
+      }
+    ]
+  },
+  {
+    "name": "DTO does not inspect fields outside the DTO tree",
+    "files": [
+      {
+        "path": "internal/application/payload.go",
+        "content": "package application\n\ntype Payload struct { Data any }\n"
+      }
+    ],
+    "notWant": [
+      {
+        "rule": "dto.untyped_field",
+        "severity": "error"
+      }
+    ]
   }
 ]

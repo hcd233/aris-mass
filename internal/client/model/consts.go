@@ -16,6 +16,8 @@ const (
 	clientModelTargetClaudeCode = "claude-code"
 	// clientModelTargetDSH DSH（DeepSeek Harness）目标标识
 	clientModelTargetDSH = "dsh"
+	// clientModelTargetQoder Qoder 目标标识
+	clientModelTargetQoder = "qoder"
 	// clientModelDefaultContext context 缺省值
 	clientModelDefaultContext = 128000
 	// clientModelOpenCodeDefaultOutput OpenCode output 缺省值
@@ -61,6 +63,14 @@ const (
 	clientModelKeyAPIKeyEnv = "apiKeyEnv"
 	// clientModelKeyRefs DSH 凭证文件的名字引用块
 	clientModelKeyRefs = "refs"
+	// clientModelKeyType Qoder provider 类型字段
+	clientModelKeyType = "type"
+	// clientModelKeyProtocol Qoder provider 协议字段
+	clientModelKeyProtocol = "protocol"
+	// clientModelKeyAuthType Qoder provider 鉴权方式字段
+	clientModelKeyAuthType = "authType"
+	// clientModelKeyModel Qoder 模型条目的模型名（也是 provider 的默认模型字段）
+	clientModelKeyModel = "model"
 
 	clientModelOpenCodePath = ".config/opencode/opencode.json"
 	clientModelPiPath       = ".pi/agent/models.json"
@@ -68,6 +78,22 @@ const (
 	clientModelCodexPath = ".codex/config.toml"
 	// clientModelClaudeCodePath claude code settings 路径
 	clientModelClaudeCodePath = ".claude/settings.json"
+	// clientModelQoderPath Qoder 国际版 settings 路径（相对 home）
+	clientModelQoderPath = ".qoder/settings.json"
+	// clientModelQoderCNPath Qoder 国内版 settings 路径（相对 home）
+	clientModelQoderCNPath = ".qoder-cn/settings.json"
+	// clientModelQoderProviderPrefix Qoder 自定义 provider 键前缀（与 Qoder UI 生成的键一致）
+	clientModelQoderProviderPrefix = "qoder-custom-"
+	// clientModelQoderProviderType Qoder provider 类型
+	clientModelQoderProviderType = "openai-compatible"
+	// clientModelQoderProtocol Qoder provider 协议
+	clientModelQoderProtocol = "openai"
+	// clientModelQoderAuthType Qoder provider 鉴权方式
+	clientModelQoderAuthType = "bearer"
+	// clientModelQoderThinkingMode Qoder 思考模式（openai 协议固定 enabled）
+	clientModelQoderThinkingMode = "enabled"
+	// clientModelQoderDefaultOutput Qoder maxOutputTokens 缺省值
+	clientModelQoderDefaultOutput = 8192
 	// clientModelDSHProfilesPath DSH profile 根目录（相对 home）
 	clientModelDSHProfilesPath = ".dsh/profiles"
 	// clientModelDSHPatchFile DSH profile 的补丁层文件名
@@ -105,6 +131,8 @@ const (
 	clientModelLabelClaudeCode = "Claude Code"
 	// clientModelLabelDSH DSH 展示名
 	clientModelLabelDSH = "DSH"
+	// clientModelLabelQoder Qoder 展示名
+	clientModelLabelQoder = "Qoder"
 
 	clientModelAuthBearer   = "Bearer "
 	clientModelParentRel    = ".."
@@ -145,4 +173,5 @@ const (
 	clientModelExportSelectedFormat        = "  • %s"
 	clientModelExportTargetResultFormat    = "✓ Target: %s"
 	clientModelExportDSHProfileMissing     = "DSH profile not found under ~/.dsh/profiles; run DSH once, then retry"
+	clientModelQoderSettingsMissingMessage = "Qoder settings not found under ~/.qoder or ~/.qoder-cn; launch Qoder once, then retry"
 )

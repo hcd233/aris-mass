@@ -8,4 +8,6 @@ const (
 	DashboardTopSortCost DashboardTopSort = "cost"
 	// DashboardTopSortRequests 按请求数降序
 	DashboardTopSortRequests DashboardTopSort = "requests"
+	// DashboardTopSortTokens 按 token 总数降序
+	DashboardTopSortTokens DashboardTopSort = "tokens"
 )

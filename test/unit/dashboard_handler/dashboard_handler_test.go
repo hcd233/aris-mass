@@ -167,6 +167,33 @@ func TestDashboardHandler_TopComputesShareAndHitRate(t *testing.T) {
 	}
 }
 
+func TestDashboardHandler_TopComputesOutputSpeed(t *testing.T) {
+	t.Parallel()
+
+	f := &fakeDashboard{top: &port.DashboardTop{Items: []*port.DashboardTopItem{
+		{Key: "a", Requests: 3, StreamOutputTokens: 700, StreamDurationMs: 11_000},
+		{Key: "b", Requests: 1, StreamOutputTokens: 50},
+	}}}
+	req := &dto.DashboardTopReq{
+		StartTime: start,
+		EndTime:   end,
+		Limit:     2,
+		Dimension: enum.DashboardDimensionModel,
+		SortBy:    enum.DashboardTopSortCost,
+	}
+	rsp, err := newHandler(f).HandleDashboardTop(adminCtx(t), req)
+	if err != nil {
+		t.Fatalf("HandleDashboardTop: %v", err)
+	}
+	items := rsp.Body.Data.Items
+	if items[0].OutputTokensPerSecond == nil || *items[0].OutputTokensPerSecond != 700.0*1000/11_000 {
+		t.Errorf("outputTokensPerSecond = %v, want 700*1000/11000", items[0].OutputTokensPerSecond)
+	}
+	if items[1].OutputTokensPerSecond != nil {
+		t.Errorf("zero stream duration must omit speed, got %v", *items[1].OutputTokensPerSecond)
+	}
+}
+
 func TestDashboardHandler_HeatmapWeekdayZeroBased(t *testing.T) {
 	t.Parallel()
 
