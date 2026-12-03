@@ -28,15 +28,18 @@ const VT_VARS = ["--vt-x", "--vt-y", "--vt-r"];
 let active: ViewTransition | null = null;
 let edge: HTMLElement | null = null;
 
-function removeEdge(): void {
+function reset(root: HTMLElement): void {
+  active = null;
   edge?.remove();
   edge = null;
+  delete root.dataset.vt;
+  for (const name of VT_VARS) root.style.removeProperty(name);
 }
 
 /**
  * Runs `apply` inside a themed View Transition. Returns false (without
- * calling `apply`) when the browser lacks View Transitions or the Motion
- * Tier is `still` — the caller then falls back to the plain color fade.
+ * calling `apply`) for the current skin, reduced motion or browsers without
+ * View Transitions. The caller commits those changes directly.
  */
 export function startThemeTransition(
   next: "anthropic" | "moonshot",
@@ -45,11 +48,13 @@ export function startThemeTransition(
 ): boolean {
   const root = document.documentElement;
   const tier = root.dataset.motionTier;
-  if (typeof document.startViewTransition !== "function" || tier === "still") return false;
-
-  // Interruptible: a second click finishes the running transition at once.
-  active?.skipTransition();
-  removeEdge();
+  // Even a no-op or reduced-motion switch supersedes a pending update callback.
+  if (active) {
+    active.skipTransition();
+    reset(root);
+  }
+  if (root.dataset.theme === next || tier === "still" || !document.startViewTransition)
+    return false;
 
   const w = window.innerWidth;
   const h = window.innerHeight;
@@ -61,20 +66,9 @@ export function startThemeTransition(
   root.dataset.vt = next === "moonshot" ? "eclipse" : "ink";
   const withEdge = tier === "immersive";
 
-  const reset = () => {
-    active = null;
-    removeEdge();
-    delete root.dataset.vt;
-    for (const name of VT_VARS) root.style.removeProperty(name);
-  };
-  // A skipped transition settles after its successor started: only the
-  // transition that is still current may reset the shared state.
-  const cleanup = (t: ViewTransition) => {
-    if (active === t) reset();
-  };
-
   try {
     const t = document.startViewTransition(() => {
+      if (active !== t) return;
       flushSync(apply);
       if (withEdge) {
         edge = document.createElement("div");
@@ -85,10 +79,13 @@ export function startThemeTransition(
     });
     active = t;
     t.ready.catch(() => {});
-    t.finished.finally(() => cleanup(t));
+    const cleanup = () => {
+      if (active === t) reset(root);
+    };
+    void t.finished.then(cleanup, cleanup);
     return true;
   } catch {
-    reset();
+    reset(root);
     return false;
   }
 }

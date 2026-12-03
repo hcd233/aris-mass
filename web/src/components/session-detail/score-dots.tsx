@@ -65,7 +65,10 @@ export function ScoreDots({ score, scoring, onScore, onClear, size = 16 }: Score
       {isRated && (
         <button
           type="button"
-          onClick={onClear}
+          onClick={(e) => {
+            e.stopPropagation();
+            onClear();
+          }}
           disabled={scoring}
           aria-label={t("score_dots.remove")}
           className={cn(

@@ -219,11 +219,8 @@ html[data-login-seen] .login-stage {
   --login-char-ms: 520ms;
   --login-char-at: 380ms;
   --login-char-step: 24ms;
-  --login-at-2: 300ms;
   --login-at-3: 640ms;
   --login-at-5: 1000ms;
-  --login-actions-at: 760ms;
-  --login-actions-step: 60ms;
 }
 [data-theme="moonshot"] .login-stage {
   --login-ease: var(--ease-drift);
@@ -235,11 +232,8 @@ html[data-login-seen] .login-stage {
   --login-char-ms: 760ms;
   --login-char-at: 700ms;
   --login-char-step: 30ms;
-  --login-at-2: 750ms;
   --login-at-3: 1000ms;
   --login-at-5: 1350ms;
-  --login-actions-at: 1100ms;
-  --login-actions-step: 70ms;
 }
 
 .login-stage .login-mark {
@@ -256,28 +250,12 @@ html[data-login-seen] .login-stage {
   animation: var(--login-enter) calc(var(--login-enter-ms) * var(--login-pace)) var(--login-ease)
     backwards;
 }
-.login-stage .login-at-2 {
-  animation-delay: calc(var(--login-at-2) * var(--login-pace));
-}
 .login-stage .login-at-3 {
   animation-delay: calc(var(--login-at-3) * var(--login-pace));
 }
 .login-stage .login-at-5 {
   animation-delay: calc(var(--login-at-5) * var(--login-pace));
 }
-.login-stage .login-actions > * {
-  animation: var(--login-enter) calc(var(--login-enter-ms) * var(--login-pace)) var(--login-ease)
-    calc(var(--login-actions-at) * var(--login-pace)) backwards;
-}
-.login-stage .login-actions > :nth-child(2) {
-  animation-delay: calc((var(--login-actions-at) + var(--login-actions-step)) * var(--login-pace));
-}
-.login-stage .login-actions > :nth-child(n + 3) {
-  animation-delay: calc(
-    (var(--login-actions-at) + var(--login-actions-step) * 2) * var(--login-pace)
-  );
-}
-
 /* 封面压印: the brand mark is stamped onto the cover. */
 @keyframes atelier-stamp {
   from {
