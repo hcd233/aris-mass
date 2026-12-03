@@ -1042,7 +1042,7 @@ export interface DashboardEndpointListRsp extends CommonRsp {
 }
 
 /** Top 排行的排序指标 / 占比口径 */
-export type DashboardTopSort = "cost" | "requests";
+export type DashboardTopSort = "cost" | "requests" | "tokens";
 
 export interface DashboardTopItem {
   key: string;

@@ -34,7 +34,7 @@ type DashboardTopReq struct {
 	EndTime   time.Time               `query:"endTime" required:"true" doc:"区间终点（RFC3339）"`
 	Limit     int                     `query:"limit" minimum:"1" maximum:"10" default:"5" doc:"返回条数"`
 	Dimension enum.DashboardDimension `query:"dimension" required:"true" enum:"model,user,apikey,harness" doc:"分组维度（user 仅 admin/demo 可用）"`
-	SortBy    enum.DashboardTopSort   `query:"sortBy" enum:"cost,requests" default:"cost" doc:"排序指标：cost 按费用、requests 按请求数（均降序）"`
+	SortBy    enum.DashboardTopSort   `query:"sortBy" enum:"cost,requests,tokens" default:"cost" doc:"排序指标：cost 按费用、requests 按请求数、tokens 按 token 数（均降序）"`
 }
 
 // DashboardHeatmapReq dashboard 活跃时段热力图请求

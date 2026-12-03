@@ -1009,6 +1009,7 @@
   "dashboard.dim.harness": "客户端",
   "dashboard.top.sort_cost": "按费用排序",
   "dashboard.top.sort_requests": "按请求数排序",
+  "dashboard.top.sort_tokens": "按 Token 数排序",
   "dashboard.top.share_hint": "切换占比口径（费用 / 次数）",
   "dashboard.weekday.short": "一,二,三,四,五,六,日",
   "portal.nav.github": "GitHub",

@@ -460,6 +460,25 @@ func TestDashboardTop_SortByRequestsReselectsTopN(t *testing.T) {
 	}
 }
 
+func TestDashboardTop_SortByTokensReselectsTopN(t *testing.T) {
+	t.Parallel()
+
+	repo := &fakeRepo{groups: []*modelcall.DashboardGroupRow{
+		{Key: "small", Requests: 50, CostMicro: 900_000, InputTokens: 100, OutputTokens: 100},
+		{Key: "huge", Requests: 2, CostMicro: 1000, InputTokens: 9000, OutputTokens: 500},
+		{Key: "middle", Requests: 10, CostMicro: 3000, InputTokens: 1000, OutputTokens: 500},
+	}}
+	svc := newService(repo, nil, nil)
+
+	tokenTop, err := svc.TopUsage(t.Context(), admin, start, end, enum.DashboardDimensionModel, enum.DashboardTopSortTokens, 2)
+	if err != nil {
+		t.Fatalf("TopUsage(tokens): %v", err)
+	}
+	if tokenTop.Items[0].Key != "huge" || tokenTop.Items[1].Key != "middle" {
+		t.Errorf("token ranking = %q/%q, want huge/middle", tokenTop.Items[0].Key, tokenTop.Items[1].Key)
+	}
+}
+
 func TestDashboardTop_UserDimensionForbiddenForUser(t *testing.T) {
 	t.Parallel()
 

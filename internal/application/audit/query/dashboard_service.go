@@ -320,10 +320,18 @@ func mergeByOwner(rows []*modelcall.DashboardGroupRow, relationOf func(string) *
 // rankTop 按所选指标降序取前 limit，其余请求合计
 func rankTop(items []*port.DashboardTopItem, limit int, sortBy enum.DashboardTopSort) *port.DashboardTop {
 	slices.SortStableFunc(items, func(a, b *port.DashboardTopItem) int {
-		if sortBy == enum.DashboardTopSortRequests {
+		switch sortBy {
+		case enum.DashboardTopSortRequests:
 			return cmp.Or(cmp.Compare(b.Requests, a.Requests), cmp.Compare(b.CostMicro, a.CostMicro))
+		case enum.DashboardTopSortTokens:
+			return cmp.Or(
+				cmp.Compare(b.Tokens, a.Tokens),
+				cmp.Compare(b.CostMicro, a.CostMicro),
+				cmp.Compare(b.Requests, a.Requests),
+			)
+		default:
+			return cmp.Or(cmp.Compare(b.CostMicro, a.CostMicro), cmp.Compare(b.Requests, a.Requests))
 		}
-		return cmp.Or(cmp.Compare(b.CostMicro, a.CostMicro), cmp.Compare(b.Requests, a.Requests))
 	})
 	top := &port.DashboardTop{Items: items[:min(limit, len(items))]}
 	for i, item := range items {
