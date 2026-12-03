@@ -93,6 +93,42 @@ func TestQueryGroupUsageSQL(t *testing.T) {
 	}
 }
 
+func TestQueryGroupUsageSQL_IncludesStreamSpeedSums(t *testing.T) {
+	t.Parallel()
+
+	streamSum := "sum(output_tokens) filter (where upstream_status_code = 200 and stream_duration_ms > 0), 0) as stream_output_tokens"
+	cases := []struct {
+		name      string
+		dimension enum.DashboardDimension
+		fragments []string
+	}{
+		{"model", enum.DashboardDimensionModel, []string{streamSum, "as stream_duration_ms"}},
+		// harness 两层聚合：内层按 UA 带出求和列，外层对两列再求和（比值留给应用层算）
+		{"harness", enum.DashboardDimensionHarness, []string{
+			"sum(stream_output_tokens) as stream_output_tokens",
+			"sum(stream_duration_ms) as stream_duration_ms",
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db, captured := newDryRunDB(t)
+			repo := repository.NewDashboardRepository(db, nil)
+			if _, err := repo.QueryGroupUsage(t.Context(), nil, rangeStart, rangeEnd, tc.dimension, "1:1"); err != nil {
+				t.Fatalf("QueryGroupUsage: %v", err)
+			}
+			sqls := captured.all()
+			if len(sqls) == 0 {
+				t.Fatal("want at least 1 query")
+			}
+			assertSQLContains(t, sqls[len(sqls)-1], tc.fragments...)
+			if tc.dimension == enum.DashboardDimensionHarness {
+				assertSQLContains(t, sqls[0], streamSum)
+			}
+		})
+	}
+}
+
 func TestQueryGroupUsage_RejectsUnsupportedDimension(t *testing.T) {
 	t.Parallel()
 

@@ -140,15 +140,17 @@ type DashboardEndpointRow struct {
 	CostMicro             int64    `gorm:"column:cost_micro"`
 }
 
-// DashboardGroupRow 按维度分组的用量（Key 为分组键的文本形式）
+// DashboardGroupRow 按维度分组的用量（Key 为分组键的文本形式；流式两列仅流式成功调用，比值由调用方计算）
 type DashboardGroupRow struct {
-	Key              string `gorm:"column:group_key"`
-	Requests         int64  `gorm:"column:requests"`
-	InputTokens      int64  `gorm:"column:input_tokens"`
-	OutputTokens     int64  `gorm:"column:output_tokens"`
-	CacheReadTokens  int64  `gorm:"column:cache_read_tokens"`
-	CacheWriteTokens int64  `gorm:"column:cache_write_tokens"`
-	CostMicro        int64  `gorm:"column:cost_micro"`
+	Key                string `gorm:"column:group_key"`
+	Requests           int64  `gorm:"column:requests"`
+	InputTokens        int64  `gorm:"column:input_tokens"`
+	OutputTokens       int64  `gorm:"column:output_tokens"`
+	CacheReadTokens    int64  `gorm:"column:cache_read_tokens"`
+	CacheWriteTokens   int64  `gorm:"column:cache_write_tokens"`
+	CostMicro          int64  `gorm:"column:cost_micro"`
+	StreamOutputTokens int64  `gorm:"column:stream_output_tokens"`
+	StreamDurationMs   int64  `gorm:"column:stream_duration_ms"`
 }
 
 // DashboardHeatmapCell 星期 × 小时的调用量（Weekday 为 PG ISODOW：1=周一 … 7=周日）

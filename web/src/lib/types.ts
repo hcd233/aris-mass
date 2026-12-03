@@ -1050,6 +1050,7 @@ export interface DashboardTopItem {
   requests: number;
   tokens: number;
   cacheHitRate?: number;
+  outputTokensPerSecond?: number;
   cost: number;
   costShare: number;
   requestShare: number;

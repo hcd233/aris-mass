@@ -6,7 +6,7 @@ import { usePersistentState } from "@/hooks/use-persistent-state";
 import { api } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useT } from "@/lib/i18n";
-import { cn, formatInteger, formatTokenCount } from "@/lib/utils";
+import { cn, formatDecimal, formatInteger, formatTokenCount } from "@/lib/utils";
 import { formatCostShort, formatRate } from "@/lib/dashboard";
 import type { DashboardDimension, DashboardTopSort } from "@/lib/types";
 import {
@@ -156,6 +156,9 @@ export function TopRankingPanel({ range }: { range: DashboardRange }) {
             <TableHead className={cn(DENSE_HEAD, "w-20 text-right", SHOW_FROM_520)}>
               {t("dashboard.col.cache")}
             </TableHead>
+            <TableHead className={cn(DENSE_HEAD, "w-12 text-right", SHOW_FROM_520)}>
+              {t("dashboard.col.speed")}
+            </TableHead>
             <TableHead
               className={cn(DENSE_HEAD, "w-16 text-right")}
               aria-sort={sortBy === "cost" ? "descending" : "none"}
@@ -207,6 +210,11 @@ export function TopRankingPanel({ range }: { range: DashboardRange }) {
                 </TableCell>
                 <TableCell className={cn(DENSE_CELL, "text-right", SHOW_FROM_520)}>
                   {formatRate(item.cacheHitRate, 0)}
+                </TableCell>
+                <TableCell className={cn(DENSE_CELL, "text-right", SHOW_FROM_520)}>
+                  {item.outputTokensPerSecond != null
+                    ? formatDecimal(item.outputTokensPerSecond, 0)
+                    : "\u2014"}
                 </TableCell>
                 <TableCell className={cn(DENSE_CELL, "text-right")}>
                   {formatCostShort(item.cost, currency)}
