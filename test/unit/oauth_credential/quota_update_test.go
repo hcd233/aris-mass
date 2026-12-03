@@ -103,3 +103,63 @@ func TestUpdateQuotaKeepsTokens(t *testing.T) { //nolint:paralleltest // modifie
 		t.Fatalf("quota update must not touch tokens, got access=%q refresh=%q", got.AccessToken(), got.RefreshToken())
 	}
 }
+
+// 模拟不同写入者拿到行锁的先后顺序，时钟只取上游观测时刻。
+func TestQuotaWritesRespectEachWindowObservation(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&dbmodel.EndpointOAuthCredential{}); err != nil {
+		t.Fatal(err)
+	}
+	repo := repository.NewOAuthCredentialRepository(db)
+	base := time.Unix(1800000000, 0).UTC()
+	latest := base.Add(2 * time.Minute)
+	middle := base.Add(time.Minute)
+	legacy := dbmodel.EndpointOAuthCredential{EndpointID: 9, QuotaUpdatedAt: base, QuotaSnapshot: dbmodel.OAuthQuotaSnapshot{
+		Windows: []dbmodel.OAuthQuotaWindow{{Key: "primary", UsedPercent: 1}, {Key: "secondary", UsedPercent: 2}},
+	}}
+	if err := db.Create(&legacy).Error; err != nil {
+		t.Fatal(err)
+	}
+	write := func(at time.Time, key string, used float64) {
+		t.Helper()
+		if err := repo.MergeQuotaWindows(ctx, 9, []llmvo.QuotaWindow{{Key: key, UsedPercent: used}}, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(at time.Time, primary, secondary float64) {
+		t.Helper()
+		rows, err := repo.ListDisplayByEndpointIDs(ctx, []uint{9})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := rows[9]
+		values := map[string]float64{}
+		for _, w := range got.Quota.Windows {
+			values[w.Key] = w.UsedPercent
+		}
+		if len(values) != 2 || values["primary"] != primary || values["secondary"] != secondary ||
+			!got.QuotaUpdatedAt.Equal(at) || !got.Quota.CapturedAt.Equal(at) {
+			t.Fatalf("got %v captured=%v updated=%v; want primary=%v secondary=%v at %v", values, got.Quota.CapturedAt, got.QuotaUpdatedAt, primary, secondary, at)
+		}
+	}
+	write(latest, "primary", 80)
+	write(base.Add(-time.Minute), "secondary", 7) // 老数据没有窗口时间，回退到原始快照/列时间。
+	check(latest, 80, 2)
+	probe := llmvo.QuotaSnapshot{CapturedAt: middle, Windows: []llmvo.QuotaWindow{
+		{Key: "primary", UsedPercent: 10}, {Key: "secondary", UsedPercent: 30},
+	}}
+	// 探测先采集、后完成；不能按写入时刻夺回 primary，但 secondary 有效。
+	if err := repo.UpdateQuota(ctx, 9, probe, latest.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	check(latest, 80, 30)
+	write(base, "secondary", 15)
+	check(latest, 80, 30)
+	write(latest.Add(time.Minute), "secondary", 45)
+	check(latest.Add(time.Minute), 80, 45)
+}

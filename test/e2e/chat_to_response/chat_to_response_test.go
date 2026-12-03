@@ -135,12 +135,12 @@ type fixture struct {
 	submitter *capturingSubmitter
 }
 
-// toolSSE 是一段典型 Responses 上游流：文本增量 + 一次 function_call + 终态 usage。
-const toolSSE = `event: response.output_text.delta
-data: {"item_id":"msg_1","delta":"ok"}
+// toolSSE 只在完成消息时提供正文，另含 function_call 增量和终态 usage。
+const toolSSE = `event: response.output_item.done
+data: {"output_index":0,"item":{"id":"msg_1","type":"message","content":[{"type":"output_text","text":"ok"}]}}
 
 event: response.output_item.added
-data: {"output_index":0,"item":{"id":"fc_1","type":"function_call","call_id":"call_1","name":"get_weather"}}
+data: {"output_index":1,"item":{"id":"fc_1","type":"function_call","call_id":"call_1","name":"get_weather"}}
 
 event: response.function_call_arguments.delta
 data: {"item_id":"fc_1","delta":"{\"city\":\"SZ\"}"}

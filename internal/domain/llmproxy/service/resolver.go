@@ -54,10 +54,6 @@ type EndpointResolver interface {
 	// ResolveCandidatesWithAffinity 在 ResolveCandidates 基础上按亲和判定把上次的端点提到最前，
 	// 并返回判定结果。hint.Key 为空串或 affinity 为 nil 时等价 ResolveCandidates。
 	ResolveCandidatesWithAffinity(ctx context.Context, userID uint, alias vo.EndpointAlias, hint AffinityHint, matcher func(*aggregate.Endpoint) bool) ([]Candidate, enum.AffinityOutcome, error)
-	// NoteRateLimited 调度反馈：订阅端点被上游 429，沉底该端点。
-	NoteRateLimited(ctx context.Context, endpointID uint)
-	// NoteQuota 调度反馈：订阅端点响应头带回的额度窗口。
-	NoteQuota(ctx context.Context, endpointID uint, windows []vo.QuotaWindow)
 }
 
 type endpointResolver struct {
@@ -120,20 +116,6 @@ func (r *endpointResolver) ResolveCandidatesWithAffinity(ctx context.Context, us
 		return cands, enum.AffinityOutcomeCold, nil
 	}
 	return slices.Insert(slices.Delete(cands, i, i+1), 0, pinned), enum.AffinityOutcomeStick, nil
-}
-
-// NoteRateLimited 订阅端点被上游 429：写沉底标记（无 sink 时忽略）。
-func (r *endpointResolver) NoteRateLimited(ctx context.Context, endpointID uint) {
-	if r.signals.Sink != nil {
-		r.signals.Sink.Mark(ctx, endpointID)
-	}
-}
-
-// NoteQuota 订阅端点响应头带回的额度窗口：交给 QuotaRecorder（无 recorder 或无窗口时忽略）。
-func (r *endpointResolver) NoteQuota(ctx context.Context, endpointID uint, windows []vo.QuotaWindow) {
-	if r.signals.Quota != nil && len(windows) > 0 {
-		r.signals.Quota.Record(ctx, endpointID, windows)
-	}
 }
 
 // ResolveCandidates 按 alias 解析出全部可用候选，按调度优先级有序返回。

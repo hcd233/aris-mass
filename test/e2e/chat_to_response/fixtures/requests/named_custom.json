@@ -1,0 +1,33 @@
+{
+  "model": "c2r-alias",
+  "messages": [
+    {
+      "role": "user",
+      "content": "prepare a note"
+    }
+  ],
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "lookup",
+        "parameters": {
+          "type": "object",
+          "properties": {}
+        }
+      }
+    },
+    {
+      "type": "custom",
+      "custom": {
+        "name": "format_note"
+      }
+    }
+  ],
+  "tool_choice": {
+    "type": "custom",
+    "custom": {
+      "name": "format_note"
+    }
+  }
+}

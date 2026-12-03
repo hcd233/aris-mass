@@ -35,7 +35,7 @@ type anthropicUseCase struct {
 	taskSubmitter    TaskSubmitter
 	triggerChecker   TriggerChecker
 	tokenMetrics     *metrics.TokenUsageCounter
-	affinity         service.EndpointAffinity
+	feedback         *SchedulingFeedback
 	tokenProvider    service.OAuthTokenProvider
 }
 
@@ -48,7 +48,7 @@ func NewAnthropicUseCase(
 	taskSubmitter TaskSubmitter,
 	triggerChecker TriggerChecker,
 	tokenMetrics *metrics.TokenUsageCounter,
-	affinity service.EndpointAffinity,
+	feedback *SchedulingFeedback,
 	tokenProvider service.OAuthTokenProvider,
 ) port.AnthropicUseCase {
 	return &anthropicUseCase{
@@ -60,7 +60,7 @@ func NewAnthropicUseCase(
 		taskSubmitter:    taskSubmitter,
 		triggerChecker:   triggerChecker,
 		tokenMetrics:     tokenMetrics,
-		affinity:         affinity,
+		feedback:         feedback,
 		tokenProvider:    tokenProvider,
 	}
 }
@@ -129,7 +129,7 @@ func (u *anthropicUseCase) CreateMessage(ctx context.Context, req *dto.Anthropic
 		}
 	}
 
-	rc := routeContext{resolver: u.resolver, affinity: u.affinity, userID: userID, alias: req.Body.Model, hint: hint, outcome: outcome}
+	rc := routeContext{feedback: u.feedback, userID: userID, alias: req.Body.Model, hint: hint, outcome: outcome}
 	return runWithFallback(ctx, constant.ModuleAnthropicUseCase, rc, cands, func(actx context.Context, cand service.Candidate) (port.Result, error) {
 		return u.dispatchMessage(actx, req, cand.Model, cand.Endpoint)
 	})

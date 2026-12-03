@@ -27,6 +27,8 @@ import (
 	"github.com/bytedance/sonic"
 
 	"github.com/hcd233/aris-mass/internal/common/constant"
+	"github.com/hcd233/aris-mass/internal/common/ierr"
+	"github.com/hcd233/aris-mass/internal/dto"
 	"github.com/hcd233/aris-mass/test/e2e/e2eguard"
 )
 
@@ -66,21 +68,24 @@ func loadRequest(t *testing.T, name, model, marker string) string {
 	return strings.NewReplacer("{{MODEL}}", model, "{{MARKER}}", marker).Replace(string(raw))
 }
 
-func doJSON(t *testing.T, req *http.Request) []byte {
+func doJSON(t *testing.T, req *http.Request) (responseBody []byte, traceID string) {
 	t.Helper()
 	rsp, err := (&http.Client{Timeout: e2eHTTPTimeout}).Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", req.Method, req.URL.Path, err)
 	}
 	defer rsp.Body.Close()
-	body, _ := io.ReadAll(rsp.Body) // 读失败时下方状态码断言兜底
+	body, readErr := io.ReadAll(rsp.Body)
+	if readErr != nil {
+		t.Fatalf("read %s %s: %v", req.Method, req.URL.Path, readErr)
+	}
 	if rsp.StatusCode != http.StatusOK {
 		t.Fatalf("%s %s status=%d body=%s trace=%s", req.Method, req.URL.Path, rsp.StatusCode, body, rsp.Header.Get(constant.HTTPHeaderTraceID))
 	}
-	return body
+	return body, rsp.Header.Get(constant.HTTPHeaderTraceID)
 }
 
-func sendMessage(t *testing.T, env e2eEnv, body, session string) {
+func sendMessage(t *testing.T, env e2eEnv, body, session string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), e2eHTTPTimeout)
 	defer cancel()
@@ -93,7 +98,8 @@ func sendMessage(t *testing.T, env e2eEnv, body, session string) {
 	req.Header.Set(constant.HTTPHeaderClaudeCodeSessionID, session)
 	req.Header.Set(constant.HTTPHeaderClaudeCodeAgentID, e2eAgentID)
 	req.Header.Set(constant.HTTPHeaderClaudeCodeParentAgentID, e2eParentID)
-	doJSON(t, req)
+	_, trace := doJSON(t, req)
+	return trace
 }
 
 func getWeb(t *testing.T, env e2eEnv, path string, q url.Values, out any) {
@@ -105,7 +111,8 @@ func getWeb(t *testing.T, env e2eEnv, path string, q url.Values, out any) {
 		t.Fatalf("new request: %v", err)
 	}
 	req.Header.Set(constant.HTTPHeaderAuthorization, constant.HTTPAuthBearerPrefix+env.jwtToken)
-	if err := sonic.Unmarshal(doJSON(t, req), out); err != nil {
+	body, _ := doJSON(t, req)
+	if err := sonic.Unmarshal(body, out); err != nil {
 		t.Fatalf("decode %s: %v", path, err)
 	}
 }
@@ -124,13 +131,6 @@ func poll(t *testing.T, what string, check func() bool) {
 	}
 }
 
-type auditLogsRsp struct {
-	Logs []struct {
-		Endpoint  string    `json:"endpoint"`
-		CreatedAt time.Time `json:"createdAt"`
-	} `json:"logs"`
-}
-
 type sessionListRsp struct {
 	Sessions []struct {
 		ID uint `json:"id"`
@@ -143,25 +143,61 @@ type sessionMetadataRsp struct {
 	} `json:"session"`
 }
 
+// auditEndpoint 只接受精确的 trace；审计 query 同时模糊匹配 trace 和业务模型 ID。
+func auditEndpoint(t *testing.T, env e2eEnv, trace string) string {
+	t.Helper()
+	const pageSize = 2
+	for page := 1; ; page++ {
+		var rsp dto.ListAuditLogsRsp
+		q := url.Values{"page": {strconv.Itoa(page)}, "pageSize": {strconv.Itoa(pageSize)}, "query": {trace}}
+		getWeb(t, env, "/api/web/v1/audit/model/log/list", q, &rsp)
+		for _, log := range rsp.Logs {
+			if log.TraceID == trace {
+				return log.Endpoint
+			}
+		}
+		if len(rsp.Logs) < pageSize || (rsp.PageInfo != nil && int64(page*pageSize) >= rsp.PageInfo.Total) {
+			return ""
+		}
+	}
+}
+
+func auditAffinity(t *testing.T, env e2eEnv, firstTrace, toolTrace string) (bool, error) {
+	t.Helper()
+	if firstTrace == "" || toolTrace == "" {
+		return false, ierr.Newf(ierr.ErrValidation, "missing response trace: first=%q tool=%q", firstTrace, toolTrace)
+	}
+	if firstTrace == toolTrace {
+		return false, ierr.Newf(ierr.ErrValidation, "both requests returned trace %q", firstTrace)
+	}
+	first := auditEndpoint(t, env, firstTrace)
+	tool := auditEndpoint(t, env, toolTrace)
+	if first == "" || tool == "" {
+		return false, nil // 审计异步写入，尚未拿到两条完整记录。
+	}
+	if first != tool {
+		return false, ierr.Newf(
+			ierr.ErrValidation,
+			"first trace %q endpoint %q differs from tool trace %q endpoint %q",
+			firstTrace, first, toolTrace, tool,
+		)
+	}
+	return true, nil
+}
+
 func TestSubscriptionSessionAffinityAndMetadata(t *testing.T) {
 	t.Parallel()
 	env := mustEnv(t)
 	marker := fmt.Sprintf("sched-e2e-%d", time.Now().UnixNano())
-	started := time.Now()
+	firstTrace := sendMessage(t, env, loadRequest(t, "first_turn", env.model, marker), marker)
+	toolTrace := sendMessage(t, env, loadRequest(t, "tool_turn", env.model, marker), marker)
 
-	sendMessage(t, env, loadRequest(t, "first_turn", env.model, marker), marker)
-	sendMessage(t, env, loadRequest(t, "tool_turn", env.model, marker), marker)
-
-	poll(t, "two audit logs on one endpoint", func() bool {
-		var rsp auditLogsRsp
-		getWeb(t, env, "/api/web/v1/audit/model/log/list", url.Values{"page": {"1"}, "pageSize": {"2"}, "filter": {"model:" + env.model}}, &rsp)
-		if len(rsp.Logs) < 2 || rsp.Logs[1].CreatedAt.Before(started.Add(-time.Second)) {
-			return false
+	poll(t, fmt.Sprintf("audit logs for traces %q and %q", firstTrace, toolTrace), func() bool {
+		ready, err := auditAffinity(t, env, firstTrace, toolTrace)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if rsp.Logs[0].Endpoint != rsp.Logs[1].Endpoint {
-			t.Fatalf("tool turn landed on %q, first turn on %q; want the same endpoint", rsp.Logs[0].Endpoint, rsp.Logs[1].Endpoint)
-		}
-		return true
+		return ready
 	})
 
 	var sessionID uint

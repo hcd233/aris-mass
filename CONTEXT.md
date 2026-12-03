@@ -88,11 +88,11 @@ _Avoid_: endpoint retry, failover retry
 _Avoid_: sticky routing, session affinity
 
 **ClientSession（客户端会话身份）**:
-客户端在请求头里自报的会话 ID，按固定优先级读取第一个非空值（大小写不敏感，截断到 128 字符）：`X-Opencode-Session` → `X-Session-Id` → `X-Session-Affinity`（Pi）→ `session_id`（Codex）→ `session-id` → `X-Claude-Code-Session-Id` → `X-Conversation-Id`（WorkBuddy / CodeBuddy）→ `X-Deepseek-Harness-Session-Id` → `X-Grok-Session-Id`（与 `X-Grok-Conv-Id` 不同时是回合摘要，视为无会话）。Claude Code 子代理另带 `X-Claude-Code-Agent-Id` / `X-Claude-Code-Parent-Agent-Id`。三者写入会话 metadata 的保留键 `aris_client_session_id` / `aris_agent_id` / `aris_parent_agent_id`，供数据集把子代理会话挂回父对话。
+客户端在请求头里自报的会话 ID，按固定优先级读取第一个非空值（大小写不敏感，截断到 128 字符）：`X-Opencode-Session` → `X-Session-Id` → `X-Session-Affinity`（Pi）→ `session_id`（Codex）→ `session-id` → `X-Claude-Code-Session-Id` → `X-Conversation-Id`（WorkBuddy / CodeBuddy）→ `X-Deepseek-Harness-Session-Id` → `X-Grok-Session-Id`（与 `X-Grok-Conv-Id` 不同时是回合摘要，视为无会话）。Claude Code 子代理另带 `X-Claude-Code-Agent-Id` / `X-Claude-Code-Parent-Agent-Id`。三者写入会话 metadata 的保留键 `aris_client_session_id` / `aris_agent_id` / `aris_parent_agent_id`，供数据集把子代理会话挂回父对话。这三个标识属于内部归因，不随会话公开分享。
 _Avoid_: conversation id, trace id
 
 **QuotaObservation（被动额度）**:
-订阅端点每次响应（成功或失败）的响应头里带回的额度窗口：Claude `anthropic-ratelimit-unified-{5h,7d}-utilization|reset|status`（0~1，rejected 记 100%），Codex `x-codex-{primary,secondary}-used-percent|window-minutes|reset-at`（图片额度的头整组忽略）。用量与重置时间必须成对出现才更新。按 key 合并进 **SubscriptionCredential** 的额度快照（不覆盖探测得到的其它窗口），同账号每 Pod 30 秒最多写一次库，额度分级变化时立即写；cron 探测保留，兜底长时间无流量的账号。
+订阅端点每次响应（成功或失败）的响应头里带回的额度窗口：Claude `anthropic-ratelimit-unified-{5h,7d}-utilization|reset|status`（0~1，rejected 记 100%），Codex `x-codex-{primary,secondary}-used-percent|window-minutes|reset-at`（图片额度的头整组忽略）。用量与重置时间必须成对出现才更新；相对重置时间以收到响应头的时刻为准，不以流结束时刻为准。按 key 与观测时间合并进 **SubscriptionCredential** 的额度快照（旧观测不覆盖同一窗口的新观测，部分响应不清空其余窗口），同账号、同窗口在每个 Pod 内按 30 秒节流；首次出现的其他窗口或分级变化立即写，同次响应中获准的窗口合并写入；cron 探测保留，兜底长时间无流量的账号。
 _Avoid_: quota probe, usage sync
 
 **EndpointSink（订阅沉底）**:

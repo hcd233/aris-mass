@@ -4,12 +4,14 @@ import (
 	"cmp"
 	"strings"
 
+	"github.com/bytedance/sonic"
 	"github.com/samber/lo"
 
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 	"github.com/hcd233/aris-mass/internal/dto"
+	"github.com/hcd233/aris-mass/internal/dto/schema"
 )
 
 // ToResponseRequest 将 Chat Completions 请求转换为 Responses 请求（CompatRouteViaOpenAIResponse）。
@@ -66,7 +68,11 @@ func (c *ResponseProtocolConverter) ToResponseRequest(req *dto.OpenAIChatComplet
 		out.Tools = chatToolsToResponse(req.Tools)
 		toolTypesByName = BuildToolTypeMap(out.Tools)
 	}
-	out.ToolChoice = chatToolChoiceToResponse(req.ToolChoice)
+	choice, err := chatToolChoiceToResponse(req.ToolChoice)
+	if err != nil {
+		return nil, err
+	}
+	out.ToolChoice = choice
 
 	instructions := make([]string, 0, 1)
 	items := make([]*dto.ResponseInputItem, 0, len(req.Messages))
@@ -190,20 +196,56 @@ func chatToolsToResponse(tools []dto.OpenAIChatCompletionTool) []*dto.ResponseTo
 }
 
 // chatToolChoiceToResponse 为 responseToolChoiceToChat 的逆映射。
-func chatToolChoiceToResponse(tc *dto.OpenAIChatCompletionToolChoiceParam) *dto.ResponseToolChoiceParam {
+func chatToolChoiceToResponse(tc *dto.OpenAIChatCompletionToolChoiceParam) (*dto.ResponseToolChoiceParam, error) {
 	if tc == nil {
-		return nil
+		return nil, nil
 	}
-	if tc.Named != nil && tc.Named.Function != nil {
-		return &dto.ResponseToolChoiceParam{Object: &dto.ResponseToolChoiceObject{
-			Type: enum.ResponseToolChoiceTypeFunction,
-			Name: lo.ToPtr(tc.Named.Function.Name),
-		}}
+	invalid := ierr.New(ierr.ErrBadRequest, "tool_choice cannot be represented on the Responses API")
+	if tc.Named == nil {
+		switch tc.Mode {
+		case enum.ToolChoiceNone, enum.ToolChoiceAuto, enum.ToolChoiceRequired:
+			return &dto.ResponseToolChoiceParam{Mode: tc.Mode}, nil
+		}
+		return nil, invalid
 	}
-	if tc.Mode != "" {
-		return &dto.ResponseToolChoiceParam{Mode: tc.Mode}
+	named := tc.Named
+	obj := &dto.ResponseToolChoiceObject{Type: named.Type}
+	switch named.Type {
+	case enum.ResponseToolChoiceTypeFunction:
+		obj.Name = lo.ToPtr(lo.FromPtr(named.Function).Name)
+	case enum.ResponseToolChoiceTypeCustom:
+		obj.Name = lo.ToPtr(lo.FromPtr(named.Custom).Name)
+	case enum.ResponseToolChoiceTypeAllowedTools:
+		allowed := named.AllowedTools
+		if allowed == nil || len(allowed.Tools) == 0 {
+			return nil, invalid
+		}
+		if allowed.Mode != enum.ToolChoiceAuto && allowed.Mode != enum.ToolChoiceRequired {
+			return nil, invalid
+		}
+		obj.Mode = &allowed.Mode
+		obj.Tools = make([]schema.RawJSON, 0, len(allowed.Tools))
+		for _, tool := range allowed.Tools {
+			var name string
+			switch tool.Type {
+			case enum.ToolTypeFunction:
+				name = lo.FromPtr(tool.Function).Name
+			case enum.ToolTypeCustom:
+				name = lo.FromPtr(tool.Custom).Name
+			}
+			if name == "" {
+				return nil, invalid
+			}
+			ref := dto.ResponseToolChoiceObject{Type: tool.Type, Name: &name}
+			obj.Tools = append(obj.Tools, lo.Must1(sonic.Marshal(ref)))
+		}
+	default:
+		return nil, invalid
 	}
-	return nil
+	if obj.Name != nil && *obj.Name == "" {
+		return nil, invalid
+	}
+	return &dto.ResponseToolChoiceParam{Object: obj}, nil
 }
 
 // chatResponseFormatToResponseText 为 responseTextFormatToChat 的逆映射。

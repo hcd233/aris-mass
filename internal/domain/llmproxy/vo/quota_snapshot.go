@@ -20,32 +20,75 @@ type QuotaWindow struct {
 	UsedPercent   float64   `json:"used_percent"`
 	ResetsAt      time.Time `json:"resets_at"`
 	WindowMinutes int       `json:"window_minutes"`
+	ObservedAt    time.Time `json:"observed_at,omitzero"`
 }
 
 // QuotaSnapshot 一次额度探测的结果（持久化为 credentials.quota_snapshot 的 JSON）。
 //
 // Windows 恒为非 nil（空快照序列化为 []，避免前端 null 分支）。
 type QuotaSnapshot struct {
-	Windows    []QuotaWindow `json:"windows"`
-	PlanType   string        `json:"plan_type"`
-	CapturedAt time.Time     `json:"captured_at"`
+	Windows     []QuotaWindow `json:"windows"`
+	PlanType    string        `json:"plan_type"`
+	CapturedAt  time.Time     `json:"captured_at"`
+	LastProbeAt time.Time     `json:"last_probe_at,omitzero"` // 最近完整探测；旧快照和仅有响应头的快照未知。
 }
 
-// MergeWindows 把一批窗口合并进快照：同 key 替换，其余窗口与 PlanType 保留，新 key 追加在末尾。
+// MergeWindows 以观测时间按 key 替换窗口，更旧的同 key 观测不回滚；未出现的窗口和 PlanType 保留。
 //
 // 响应头只带部分窗口（Claude 5h/7d、Codex primary/secondary），整体覆盖会抹掉
 // 定时探测得到的 seven_day_sonnet 等窗口。
 func (s QuotaSnapshot) MergeWindows(ws []QuotaWindow, at time.Time) QuotaSnapshot {
-	out := QuotaSnapshot{Windows: slices.Clone(s.Windows), PlanType: s.PlanType, CapturedAt: at}
+	return s.mergeObservation(QuotaSnapshot{Windows: ws, CapturedAt: at}, false)
+}
+
+// MergeProbe 以完整探测校准窗口集合和方案，更晚的响应头读数仍然有效。
+func (s QuotaSnapshot) MergeProbe(probe QuotaSnapshot) QuotaSnapshot {
+	return s.mergeObservation(probe, true)
+}
+
+func (s QuotaSnapshot) mergeObservation(observation QuotaSnapshot, full bool) QuotaSnapshot {
+	at := observation.CapturedAt
+	out := s
+	out.Windows = slices.Clone(s.Windows)
 	if out.Windows == nil {
 		out.Windows = []QuotaWindow{}
 	}
-	for _, w := range ws {
-		if i := slices.IndexFunc(out.Windows, func(x QuotaWindow) bool { return x.Key == w.Key }); i >= 0 {
-			out.Windows[i] = w
+	// 旧 JSON 只有快照时间：先固定各旧窗口的水位，再合并本次观测。
+	for i := range out.Windows {
+		if out.Windows[i].ObservedAt.IsZero() {
+			out.Windows[i].ObservedAt = s.CapturedAt
+		}
+	}
+	if at.After(out.CapturedAt) {
+		out.CapturedAt = at
+	}
+	// 探测同时确认其余窗口缺席；同一时刻以完整探测为准。
+	probeWinsTie := !full && at.Equal(s.LastProbeAt) && !s.LastProbeAt.IsZero()
+	if at.Before(s.LastProbeAt) || probeWinsTie {
+		return out
+	}
+	if full {
+		out.LastProbeAt = at
+		if observation.PlanType != "" {
+			out.PlanType = observation.PlanType
+		}
+		out.Windows = slices.DeleteFunc(out.Windows, func(w QuotaWindow) bool {
+			if w.ObservedAt.After(at) {
+				return false
+			}
+			return !slices.ContainsFunc(observation.Windows, func(seen QuotaWindow) bool { return seen.Key == w.Key })
+		})
+	}
+	for _, w := range observation.Windows {
+		w.ObservedAt = at
+		i := slices.IndexFunc(out.Windows, func(x QuotaWindow) bool { return x.Key == w.Key })
+		if i < 0 {
+			out.Windows = append(out.Windows, w)
 			continue
 		}
-		out.Windows = append(out.Windows, w)
+		if !at.Before(out.Windows[i].ObservedAt) {
+			out.Windows[i] = w
+		}
 	}
 	return out
 }

@@ -1,6 +1,7 @@
 package converter
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/samber/lo"
@@ -205,6 +206,28 @@ func TestResponseToChatStream_TerminalOutputBackfilled(t *testing.T) {
 	}
 }
 
+func TestResponseToChatStream_CompletesOnlyMissingText(t *testing.T) {
+	t.Parallel()
+	const item = `{"id":"one","type":"message","content":[{"type":"output_text","text":"full"},{"type":"output_text","text":"部分"},{"type":"output_text","text":"."}]}`
+	const second = `{"id":"two","type":"message","content":[{"type":"output_text","text":"rest"}]}`
+	chunks := feedEvents(t, converter.NewResponseToChatStreamConverter("alias"), [][2]string{
+		{enum.ResponseStreamEventOutputTextDelta, `{"item_id":"one","content_index":0,"delta":"full"}`},
+		{enum.ResponseStreamEventOutputTextDelta, `{"item_id":"one","content_index":1,"delta":"部"}`},
+		{enum.ResponseStreamEventOutputItemDone, `{"output_index":0,"item":` + item + `}`},
+		{enum.ResponseStreamEventCompleted, `{"response":{"status":"completed","output":[` + item + "," + second + `]}}`},
+	})
+	got := []string{}
+	for _, chunk := range chunks {
+		if content := chunk.Choices[0].Delta.Content; content != nil {
+			got = append(got, *content)
+		}
+	}
+	want := []string{"full", "部", "分", ".", "rest"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("text chunks = %q, want %q", got, want)
+	}
+}
+
 func TestResponseToChatStream_RefusalFromMessageItem(t *testing.T) {
 	t.Parallel()
 	c := converter.NewResponseToChatStreamConverter("alias")
@@ -216,15 +239,37 @@ func TestResponseToChatStream_RefusalFromMessageItem(t *testing.T) {
 	}
 }
 
+func TestResponseToChatStream_PartDoneBeforeNextDelta(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ event, body string }{
+		{enum.ResponseStreamEventOutputTextDone, `{"item_id":"m","content_index":0,"text":"A"}`},
+		{enum.ResponseStreamEventContentPartDone, `{"item_id":"m","content_index":0,"part":{"type":"output_text","text":"A"}}`},
+	} {
+		t.Run(tc.event, func(t *testing.T) {
+			t.Parallel()
+			chunks := feedEvents(t, converter.NewResponseToChatStreamConverter("alias"), [][2]string{
+				{tc.event, tc.body},
+				{enum.ResponseStreamEventOutputTextDelta, `{"item_id":"m","content_index":1,"delta":"B"}`},
+				{enum.ResponseStreamEventOutputItemDone, `{"item":{"id":"m","type":"message","content":[{"type":"output_text","text":"A"},{"type":"output_text","text":"B"}]}}`},
+			})
+			var parts []string
+			for _, chunk := range chunks {
+				parts = append(parts, lo.FromPtr(chunk.Choices[0].Delta.Content))
+			}
+			if !slices.Equal(parts, []string{"A", "B"}) {
+				t.Fatalf("got %q, want [A B] in upstream part order", parts)
+			}
+		})
+	}
+}
+
 func TestResponseToChatStream_IgnoresMetadataEvents(t *testing.T) {
 	t.Parallel()
 	c := converter.NewResponseToChatStreamConverter("alias")
 	chunks := feedEvents(t, c, [][2]string{
 		{enum.ResponseStreamEventCreated, `{"type":"response.created","response":{"id":"resp_1"}}`},
 		{enum.ResponseStreamEventInProgress, `{"type":"response.in_progress","response":{"id":"resp_1"}}`},
-		{enum.ResponseStreamEventContentPartAdded, `{"item_id":"msg_1","part":{"type":"output_text","text":""}}`},
-		{enum.ResponseStreamEventOutputTextDone, `{"item_id":"msg_1","text":"ok"}`},
-	})
+		{enum.ResponseStreamEventContentPartAdded, `{"item_id":"msg_1","part":{"type":"output_text","text":""}}`}})
 	if len(chunks) != 0 {
 		t.Fatalf("chunks = %+v, want 忽略元数据事件", chunks)
 	}

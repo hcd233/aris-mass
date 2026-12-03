@@ -117,7 +117,8 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 	configPaths := target.ConfigPaths(home)
 	// 回显目标选择（huh 表单结束会清屏，保留交互上下文到终端输出）
 	ui.PrintLines(out, ui.CheckRowOK(fmt.Sprintf(clientModelExportTargetResultFormat, target.Label()), ""))
-	writeErr := ui.RunWithSpinner(ctx, ttyIn, ttyOut, fmt.Sprintf(clientModelExportWritingFormat, target.Label()), func(context.Context) error {
+	ui.PrintLines(out, fmt.Sprintf(clientModelExportWritingFormat, target.Label()))
+	writeErr := ui.RunCommit(ctx, func() error {
 		for _, path := range configPaths {
 			if err := target.Write(path, host, cfg.APIKey, selected); err != nil {
 				return err

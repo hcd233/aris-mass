@@ -7,6 +7,9 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"time"
+
+	"github.com/hcd233/aris-mass/internal/application/llmproxy/oauthquota"
 
 	"go.uber.org/zap"
 
@@ -204,21 +207,41 @@ func buildTransportEndpointWithToken(ctx context.Context, m *aggregate.Model, ep
 	return upstream, nil
 }
 
+// SchedulingFeedback 汇集转发尝试的写侧依赖，不参与候选查询；测试或无订阅场景可为 nil。
+type SchedulingFeedback struct {
+	Affinity interface {
+		Put(context.Context, uint, string, string, service.AffinityRecord, time.Duration)
+	}
+	Sink  interface{ Mark(context.Context, uint) }
+	Quota service.QuotaRecorder
+}
+
 // routeContext 一次请求的路由上下文：亲和输入与判定结果、亲和存储、调度反馈入口。
 type routeContext struct {
-	resolver service.EndpointResolver
-	affinity service.EndpointAffinity
+	feedback *SchedulingFeedback
 	userID   uint
 	alias    string
 	hint     service.AffinityHint
 	outcome  enum.AffinityOutcome
 }
 
-// attemptTicket 单次候选尝试的收尾票据：recordModelCall 据此回写订阅额度、在成功收尾时提交亲和。
+// attemptTicket 绑定本次尝试的上游端点，收头时交付额度，成功收尾时提交亲和。
 // 经 ctx（CtxKeyAttemptTicket）传递，8 条转发路径共用 recordModelCall 这一个收口。
 type attemptTicket struct {
 	route    routeContext
 	endpoint *aggregate.Endpoint
+}
+
+// ObserveQuotaHeaders 仅处理当前尝试的订阅端点，永不从跨尝试共享的透传头回推额度。
+func (t *attemptTicket) ObserveQuotaHeaders(ctx context.Context, headers http.Header, observedAt time.Time) {
+	feedback := t.route.feedback
+	if feedback == nil || feedback.Quota == nil || !t.endpoint.AuthType().IsOAuth() {
+		return
+	}
+	windows := oauthquota.ParseQuotaHeaders(t.endpoint.AuthType(), headers, observedAt)
+	if len(windows) > 0 {
+		feedback.Quota.Record(ctx, t.endpoint.AggregateID(), windows, observedAt)
+	}
 }
 
 // runWithFallback 按候选顺序转发，失败且 CanSwitchEndpoint 时切换到下一个端点。
@@ -226,7 +249,7 @@ type attemptTicket struct {
 // dispatch 内部仍走 transport 层同端点重试（SendUpstreamWithRetry）与 Guard 熔断租约；
 // 仅在流建立前的失败可切换——流一旦交付给 handler 即为终局。
 // 候选耗尽、不可切换或请求已取消（客户端断开/服务 drain）时返回最后一次错误。
-// 每次尝试注入收尾票据（attemptTicket）；订阅端点被上游 429 时回写沉底（NoteRateLimited）。
+// 每次尝试注入收尾票据（attemptTicket）；订阅端点被上游 429 时回写沉底。
 //
 // 审计口径（spec §5）：只有终局结果进审计；被切换掉的中间失败仅记日志，
 // 由 failureAuditDeferral 暂存后丢弃。
@@ -255,8 +278,8 @@ func runWithFallback(ctx context.Context, module string, rc routeContext, cands 
 			return result, nil
 		}
 		lastErr = fwdErr
-		if candidate.Endpoint.AuthType().IsOAuth() && isRateLimited(fwdErr) && rc.resolver != nil {
-			rc.resolver.NoteRateLimited(ctx, candidate.Endpoint.AggregateID())
+		if rc.feedback != nil && rc.feedback.Sink != nil && candidate.Endpoint.AuthType().IsOAuth() && isRateLimited(fwdErr) {
+			rc.feedback.Sink.Mark(ctx, candidate.Endpoint.AggregateID())
 		}
 		if i == len(cands)-1 || ctx.Err() != nil || !CanSwitchEndpoint(fwdErr) {
 			fields := []zap.Field{

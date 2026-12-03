@@ -1,0 +1,31 @@
+{
+  "model": "c2r-alias",
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "read "
+        },
+        {
+          "type": "file",
+          "file": {
+            "file_id": "file-note"
+          }
+        },
+        {
+          "type": "file",
+          "file": {
+            "file_data": "data:text/plain;base64,b2s=",
+            "filename": "note.txt"
+          }
+        },
+        {
+          "type": "text",
+          "text": " please"
+        }
+      ]
+    }
+  ]
+}

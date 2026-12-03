@@ -72,15 +72,23 @@ func sendUpstreamHTTP(ctx context.Context, module, operation string, ep vo.Upstr
 
 	start := time.Now()
 	resp, err := httpclient.GetEndpointHTTPClient(ep.AuthType).Do(req)
+	observedAt := time.Now()
 	fields := []zap.Field{
 		zap.String("event", "llm.upstream.result"),
-		zap.Int64("durationMs", time.Since(start).Milliseconds()),
+		zap.Int64("durationMs", observedAt.Sub(start).Milliseconds()),
 	}
 	if err != nil {
 		log.Warn("["+module+"] Upstream connection failed", append(fields, logger.ErrorFields(err)...)...)
 		return nil, &model.UpstreamConnectionError{Cause: err}
 	}
 
+	if ep.AuthType.IsOAuth() {
+		if observer, ok := ctx.Value(constant.CtxKeyAttemptTicket).(interface {
+			ObserveQuotaHeaders(context.Context, http.Header, time.Time)
+		}); ok {
+			observer.ObserveQuotaHeaders(ctx, resp.Header, observedAt)
+		}
+	}
 	fields = append(fields, zap.Int("upstreamStatusCode", resp.StatusCode))
 	for _, header := range constant.LogUpstreamRequestIDHeaders {
 		if id := logger.Identifier(resp.Header.Get(header)); id != "" {

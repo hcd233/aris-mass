@@ -58,7 +58,7 @@ var RepositoryModule = fx.Module(constant.DigNameRepositoryModule,
 		NewTaskSubmitter,
 		cache.NewEndpointAffinityCache,
 		cache.NewEndpointSinkCache,
-		NewQuotaRecorder,
+		NewSchedulingFeedback,
 		NewEndpointResolver,
 		repository.NewTriggerRepository,
 		cache.NewTriggerHitCache,
@@ -108,22 +108,21 @@ func NewTaskSubmitter(pm *pool.PoolManager) usecase.TaskSubmitter {
 	return pm
 }
 
-// NewEndpointResolver 装配端点解析器：订阅调度信号来自沉底缓存、EndpointGuard 的在途计数与被动额度落库器。
+// NewEndpointResolver 装配端点解析器：订阅调度信号来自沉底缓存与 EndpointGuard 的在途计数。
 func NewEndpointResolver(
 	endpointRepo llmproxy.EndpointRepository,
 	modelRepo llmproxy.ModelRepository,
 	affinity llmproxyservice.EndpointAffinity,
 	sink llmproxyservice.EndpointSink,
 	guard *transport.EndpointGuard,
-	quotaRecorder *oauthquota.Recorder,
 ) llmproxyservice.EndpointResolver {
-	signals := llmproxyservice.SchedulingSignals{Sink: sink, Load: guard, Quota: quotaRecorder}
+	signals := llmproxyservice.SchedulingSignals{Sink: sink, Load: guard}
 	return llmproxyservice.NewEndpointResolver(endpointRepo, modelRepo, config.GatewaySharedPoolFallback, affinity, signals)
 }
 
-// NewQuotaRecorder 装配响应头被动额度落库器（写入 OAuth 凭据的额度快照）。
-func NewQuotaRecorder(credRepo llmproxy.OAuthCredentialRepository) *oauthquota.Recorder {
-	return oauthquota.NewRecorder(credRepo)
+// NewSchedulingFeedback 将亲和、限流沉底和被动额度写入仅装配到转发路径。
+func NewSchedulingFeedback(affinity llmproxyservice.EndpointAffinity, sink llmproxyservice.EndpointSink, credRepo llmproxy.OAuthCredentialRepository) *usecase.SchedulingFeedback {
+	return &usecase.SchedulingFeedback{Affinity: affinity, Sink: sink, Quota: oauthquota.NewRecorder(credRepo)}
 }
 
 func NewAccessTokenSignerImpl() identityservice.TokenSigner {

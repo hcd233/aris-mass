@@ -113,7 +113,7 @@ func (c *ResponseProtocolConverter) ToResponseRequest(req *dto.OpenAIChatComplet
 ### 4.2 消息序列 → instructions + input
 
 - `system` / `developer` 消息：抽出文本按原序以 `\n\n` 连接为 `instructions`；无此类消息时 `instructions` 置为空字符串指针（保证字段存在，不引入来源不明的默认文案；Codex 若拒绝空值再按旧 spec §4.3 的预案处理）。
-- `user` 消息：`{type:"message", role:"user", content:[...]}`，content 复用 `chatContentToResponseContent(content, input_text)`，文本/图片 parts 均支持。
+- `user` 消息：`{type:"message", role:"user", content:[...]}`，content 复用 `chatContentToResponseContent(content, input_text)`，支持文本、图片和文件；文件保留 `file_id` 或内联数据与文件名。
 - `assistant` 消息：复用 `chatMessageToResponseOutputs` 的工具调用映射，但**丢弃 reasoning**（与 Response→Chat 方向丢弃 reasoning item 对称：Codex `store=false` 下没有可回放的加密 reasoning，回传摘要文本只会污染 prompt）。产出 message item（`output_text`，复用 `buildTextOutputItem`）+ function_call/custom_tool_call item。
   - 实现上把 `chatMessageToResponseOutputs` 抽一个 `includeReasoning bool` 的内部共用函数，原函数签名不变（避免影响既有 Response 输出路径）。
   - Chat 历史工具调用没有命名空间，必须省略 `namespace` 字段，不能发送空字符串；该共用转换逻辑在 Responses 响应方向保留已知的非空命名空间。
@@ -123,7 +123,7 @@ func (c *ResponseProtocolConverter) ToResponseRequest(req *dto.OpenAIChatComplet
 
 - `tools[]`：Chat `function` → Responses `function`（name/description/parameters/strict 平移）；Chat `custom` → Responses `custom`。
 - 转换后用既有 `BuildToolTypeMap` 生成 name→原始类型映射，供 §4.2 assistant 历史把 custom 工具调用还原为 `custom_tool_call`（复用 `buildCustomToolCallItem` 的 `{"content":...}` 拆包逻辑）。namespace 概念 Chat 侧不存在，`namespaceMap` 为空。
-- `tool_choice`：字符串模式（none/auto/required）原样；命名函数 → `{type:"function", name}`（`responseToolChoiceToChat` 的逆映射）。
+- `tool_choice`：保留字符串模式、命名 function/custom 工具，以及 `allowed_tools` 的模式和成员。不能等价转换的对象直接返回 400，不把显式限制降级为自动选择。
 
 ## 5. 转发与响应转换
 
@@ -147,15 +147,16 @@ func (c *ResponseToChatStreamConverter) FinalResponse() *dto.OpenAICreateRespons
 | 上游事件 | 产出 Chat chunk |
 |---|---|
 | `response.output_text.delta` | `delta.content` |
+| `response.output_text.done`、`response.content_part.done` | 按片段补尚未发送的后缀，在下个片段的 delta 到来前保持原文顺序 |
 | `response.reasoning_text.delta`、`response.reasoning_summary_text.delta`（新增枚举常量） | `delta.reasoning_content` |
 | `response.output_item.added`（function_call/custom_tool_call） | 分配 tool call index；`delta.tool_calls=[{index,id:call_id,type,function.name}]`，同时补一条首帧 role=assistant |
 | `response.function_call_arguments.delta` | `delta.tool_calls=[{index,function.arguments}]`（按 item_id 找 index） |
 | `response.custom_tool_call_input.delta` | `delta.tool_calls=[{index,custom.input}]` |
-| `response.output_item.done` | 累积完整 item（终态 output 为空时兜底，复用 `FillResponseTerminalOutput` 思路）；message item 内 refusal part → `delta.refusal` |
+| `response.output_item.done` | 累积完整 item；按输出项和内容片段补齐尚未通过 delta 发送的正文，不重复已发送内容；refusal part → `delta.refusal` |
 | `response.completed` | 末帧 `finish_reason`（有工具调用=`tool_calls`，否则=`stop`）+ `usage`（input/output/total + cached_tokens + reasoning_tokens 明细） |
 | `response.incomplete` | 末帧 `finish_reason`：`max_output_tokens`→`length`，`content_filter`→`content_filter`，usage 同上 |
 | `response.failed` | 不产出正常末帧，记录终态供 usecase 走 `WriteUpstreamSSEError` |
-| 其余事件（created/in_progress/content_part.* 等） | 忽略 |
+| 其余事件（created/in_progress/content_part.added 等） | 忽略 |
 
 所有产出 chunk 过 `NormalizeOpenAIStreamToolCalls`，保证 id/index 规范；首条内容/工具 chunk 携带一次 `role=assistant`（chunk `object=chat.completion.chunk`，ID 用 `chatcmpl-converted` 系列，同既有转换路径）；首帧标记 `IsResponseAPIDeltaEvent` 用于 first-token 延迟口径（与 native Response 一致）。
 

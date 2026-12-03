@@ -791,6 +791,14 @@ func chatContentToResponseContent(content *dto.OpenAIMessageContent, textType st
 		switch part.Type {
 		case enum.ContentPartTypeText:
 			return &dto.ResponseInputContent{Type: textType, Text: part.Text}, true
+		case enum.ContentPartTypeFile:
+			if part.File == nil || textType != enum.ResponseContentTypeInputText {
+				return nil, false
+			}
+			return &dto.ResponseInputContent{
+				Type: enum.ResponseContentTypeInputFile, FileID: part.File.FileID,
+				FileData: part.File.FileData, Filename: part.File.Filename,
+			}, true
 		case enum.ContentPartTypeImageURL:
 			if part.ImageURL == nil {
 				return nil, false

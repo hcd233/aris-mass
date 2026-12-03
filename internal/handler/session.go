@@ -3,6 +3,7 @@ package handler
 
 import (
 	"context"
+	"maps"
 	"strconv"
 	"strings"
 
@@ -527,11 +528,16 @@ func (h *sessionHandler) HandleGetShareMetadata(ctx context.Context, req *dto.Ge
 		return nil, response.NewHumaBizError(ctx, viewErr, ierr.ErrInternal.BizError())
 	}
 
+	metadata := maps.Clone(view.Metadata)
+	delete(metadata, constant.SessionMetadataClientSessionID)
+	delete(metadata, constant.SessionMetadataAgentID)
+	delete(metadata, constant.SessionMetadataParentAgentID)
+
 	rsp.Session = &dto.ShareSessionMetadata{
 		ID:           view.ID,
 		CreatedAt:    view.CreatedAt,
 		UpdatedAt:    view.UpdatedAt,
-		Metadata:     view.Metadata,
+		Metadata:     metadata,
 		MessageCount: view.MessageCount,
 		ToolCount:    view.ToolCount,
 		Score:        view.Score,
