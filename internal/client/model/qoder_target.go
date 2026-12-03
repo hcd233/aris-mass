@@ -49,14 +49,22 @@ type QoderTarget struct{}
 func (QoderTarget) Key() string   { return clientModelTargetQoder }
 func (QoderTarget) Label() string { return clientModelLabelQoder }
 
-// ConfigPath 优先已存在的国际版（~/.qoder），其次国内版（~/.qoder-cn）；
-// 都不存在时返回国内版路径，由 Write 提示先启动一次 Qoder。
-func (QoderTarget) ConfigPath(home string) string {
-	international := filepath.Join(home, clientModelQoderPath)
-	if _, err := os.Stat(international); err == nil {
-		return international
+// ConfigPaths 返回已存在的 Qoder settings：国际版（~/.qoder）与国内版（~/.qoder-cn）。
+// 两个客户端都初始化过时两个都写，避免只配置了用户没在用的那个；
+// 都不存在时回落国内版路径，由 Write 提示先启动一次 Qoder。
+func (QoderTarget) ConfigPaths(home string) []string {
+	domestic := filepath.Join(home, clientModelQoderCNPath)
+	existing := lo.Filter([]string{
+		filepath.Join(home, clientModelQoderPath),
+		domestic,
+	}, func(path string, _ int) bool {
+		_, err := os.Stat(path)
+		return err == nil
+	})
+	if len(existing) == 0 {
+		return []string{domestic}
 	}
-	return filepath.Join(home, clientModelQoderCNPath)
+	return existing
 }
 
 // Write 幂等 patch providers：按 baseUrl 匹配已指向本网关的 provider 原地刷新，

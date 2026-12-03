@@ -3,6 +3,7 @@ package model_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -275,8 +276,8 @@ func TestDSHConfigPath_PrefersDesktopProfile(t *testing.T) {
 		}
 	}
 	want := filepath.Join(dir, ".dsh", "profiles", "desktop", "cordis.patch.yml")
-	if got := (model.DSHTarget{}).ConfigPath(dir); got != want {
-		t.Fatalf("ConfigPath = %q, want %q", got, want)
+	if got := (model.DSHTarget{}).ConfigPaths(dir); !slices.Equal(got, []string{want}) {
+		t.Fatalf("ConfigPaths = %q, want [%q]", got, want)
 	}
 }
 
@@ -287,8 +288,8 @@ func TestDSHConfigPath_FallsBackToSingleProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := filepath.Join(dir, ".dsh", "profiles", "laptop", "cordis.patch.yml")
-	if got := (model.DSHTarget{}).ConfigPath(dir); got != want {
-		t.Fatalf("ConfigPath = %q, want %q", got, want)
+	if got := (model.DSHTarget{}).ConfigPaths(dir); !slices.Equal(got, []string{want}) {
+		t.Fatalf("ConfigPaths = %q, want [%q]", got, want)
 	}
 }
 

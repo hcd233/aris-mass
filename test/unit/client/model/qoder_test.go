@@ -3,6 +3,7 @@ package model_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,30 +27,62 @@ var qoderFixtureModels = []api.ClientModel{
 	},
 }
 
-// 国际版 ~/.qoder 存在时优先；否则落到国内版 ~/.qoder-cn。
-func TestQoderTarget_ConfigPathPrefersExistingVariant(t *testing.T) {
+// 国际版与国内版 settings 都存在时两个路径都返回（两个客户端都初始化过就都写）；
+// 只存在一个时只返回该路径；都不存在时回落国内版路径，由 Write 提示先启动一次 Qoder。
+func TestQoderTarget_ConfigPathsIncludesExistingVariants(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	cnPath := filepath.Join(home, ".qoder-cn", "settings.json")
+	intlPath := filepath.Join(home, ".qoder", "settings.json")
+
+	if got := (model.QoderTarget{}).ConfigPaths(home); !slices.Equal(got, []string{cnPath}) {
+		t.Fatalf("expected CN fallback path, got %v", got)
+	}
+
 	if err := os.MkdirAll(filepath.Dir(cnPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(cnPath, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := (model.QoderTarget{}).ConfigPath(home); got != cnPath {
-		t.Fatalf("expected CN settings path, got %s", got)
+	if got := (model.QoderTarget{}).ConfigPaths(home); !slices.Equal(got, []string{cnPath}) {
+		t.Fatalf("expected CN settings path, got %v", got)
 	}
 
-	intlPath := filepath.Join(home, ".qoder", "settings.json")
 	if err := os.MkdirAll(filepath.Dir(intlPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(intlPath, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := (model.QoderTarget{}).ConfigPath(home); got != intlPath {
-		t.Fatalf("expected international settings path preferred, got %s", got)
+	if got := (model.QoderTarget{}).ConfigPaths(home); !slices.Equal(got, []string{intlPath, cnPath}) {
+		t.Fatalf("expected both settings paths, got %v", got)
+	}
+}
+
+// 两个客户端都初始化时，导出按 ConfigPaths 逐个写入：哪份配置都不能遗漏 provider。
+func TestQoderTarget_WritesAllExistingVariants(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	for _, rel := range []string{".qoder/settings.json", ".qoder-cn/settings.json"} {
+		path := filepath.Join(home, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	target := model.QoderTarget{}
+	for _, path := range target.ConfigPaths(home) {
+		if err := target.Write(path, "https://aris.example.com", "sk-test", qoderFixtureModels); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, rel := range []string{".qoder/settings.json", ".qoder-cn/settings.json"} {
+		root := readQoderSettings(t, filepath.Join(home, rel))
+		findQoderProvider(t, root["providers"].(map[string]any))
 	}
 }
 

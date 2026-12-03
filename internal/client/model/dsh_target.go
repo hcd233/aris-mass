@@ -36,14 +36,14 @@ type DSHTarget struct{}
 func (DSHTarget) Key() string   { return clientModelTargetDSH }
 func (DSHTarget) Label() string { return clientModelLabelDSH }
 
-// ConfigPath DSH profile 的补丁层路径
-func (DSHTarget) ConfigPath(home string) string {
-	return filepath.Join(
+// ConfigPaths DSH profile 的补丁层路径
+func (DSHTarget) ConfigPaths(home string) []string {
+	return []string{filepath.Join(
 		home,
 		clientModelDSHProfilesPath,
 		dshProfileName(home),
 		clientModelDSHPatchFile,
-	)
+	)}
 }
 
 // Write 把模型写进 llm-pi-ai 条目，并把 API Key 写进凭证文件的 refs 引用

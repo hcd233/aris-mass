@@ -174,7 +174,7 @@ Web 端内置调试入口（`POST /api/web/v1/playground/chat`，JWT、权限 �
 _Avoid_: model tester, debug console
 
 **ClientConfigExport（客户端配置导出）**:
-由 `aris` CLI 的 `aris model export` 实现（早期 Web 管理后台的纯前端导出能力已移除）：从服务端启用模型列表选择模型与目标 harness（OpenCode / Claude Code / Codex / Pi / DSH / Qoder，细节见 **ArisClient**），幂等 patch 本地配置、备份 `.bak`、`0600` 原子写入。Qoder 写入 `~/.qoder/settings.json`（国际版）或 `~/.qoder-cn/settings.json`（国内版）的 `providers` 块。OpenCode 模型条目含 `modalities` 字段（且图片输入模型附 `attachment: true`），Pi 模型含 `input` 数组，两者均由 **ModelCapabilities** 生成。
+由 `aris` CLI 的 `aris model export` 实现（早期 Web 管理后台的纯前端导出能力已移除）：从服务端启用模型列表选择模型与目标 harness（OpenCode / Claude Code / Codex / Pi / DSH / Qoder，细节见 **ArisClient**），幂等 patch 本地配置、备份 `.bak`、`0600` 原子写入。Qoder 写入 `~/.qoder/settings.json`（国际版）与 `~/.qoder-cn/settings.json`（国内版）中已存在者的 `providers` 块，两者都存在时同时写入。OpenCode 模型条目含 `modalities` 字段（且图片输入模型附 `attachment: true`），Pi 模型含 `input` 数组，两者均由 **ModelCapabilities** 生成。
 _Avoid_: config generator, setup wizard, integration script
 
 **ClaudeCodeModelTier（Claude Code 模型档位）**:

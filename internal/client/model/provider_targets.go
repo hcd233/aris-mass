@@ -165,8 +165,8 @@ type OpenCodeTarget struct{}
 
 func (OpenCodeTarget) Key() string   { return clientModelTargetOpenCode }
 func (OpenCodeTarget) Label() string { return clientModelLabelOpenCode }
-func (OpenCodeTarget) ConfigPath(home string) string {
-	return filepath.Join(home, clientModelOpenCodePath)
+func (OpenCodeTarget) ConfigPaths(home string) []string {
+	return []string{filepath.Join(home, clientModelOpenCodePath)}
 }
 
 // Write merge 本工具 provider 的 models 到既有配置；provider 段只覆盖本工具管理的键
@@ -254,8 +254,8 @@ type PiTarget struct{}
 
 func (PiTarget) Key() string   { return clientModelTargetPi }
 func (PiTarget) Label() string { return clientModelLabelPi }
-func (PiTarget) ConfigPath(home string) string {
-	return filepath.Join(home, clientModelPiPath)
+func (PiTarget) ConfigPaths(home string) []string {
+	return []string{filepath.Join(home, clientModelPiPath)}
 }
 
 // Write merge 模型到 providers.<providerID>.models 列表（Pi models.json 顶层为 providers 包裹）

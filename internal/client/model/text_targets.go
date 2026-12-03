@@ -21,8 +21,8 @@ type ClaudeCodeTarget struct{}
 
 func (ClaudeCodeTarget) Key() string   { return clientModelTargetClaudeCode }
 func (ClaudeCodeTarget) Label() string { return clientModelLabelClaudeCode }
-func (ClaudeCodeTarget) ConfigPath(home string) string {
-	return filepath.Join(home, clientModelClaudeCodePath)
+func (ClaudeCodeTarget) ConfigPaths(home string) []string {
+	return []string{filepath.Join(home, clientModelClaudeCodePath)}
 }
 
 // Write merge ANTHROPIC_* env 到 settings.json；context ≥ 1M 的模型 alias 加 [1m] 后缀
@@ -65,8 +65,8 @@ type CodexTarget struct{}
 
 func (CodexTarget) Key() string   { return clientModelTargetCodex }
 func (CodexTarget) Label() string { return clientModelLabelCodex }
-func (CodexTarget) ConfigPath(home string) string {
-	return filepath.Join(home, clientModelCodexPath)
+func (CodexTarget) ConfigPaths(home string) []string {
+	return []string{filepath.Join(home, clientModelCodexPath)}
 }
 
 // tomlTableHeader 匹配任意 TOML 表头（含数组表与注释）
