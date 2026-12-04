@@ -22,9 +22,13 @@ type QueryParam struct {
 }
 
 // SortParam 排序参数
+//
+// SortField 必须带 query 标签：huma 只认 path/query/header/form/cookie 这类来源标签，
+// 只有 json 标签时该字段会被静默忽略、永远零值。嵌入本结构的 HTTP DTO 还必须在
+// 应用层用白名单校验 SortField，否则任意列名会直接进 ORDER BY 造成数据库报错。
 type SortParam struct {
 	Sort      enum.Sort `query:"sort" enum:"asc,desc"`
-	SortField string    `json:"sortField"`
+	SortField string    `query:"sortField" maxLength:"50"`
 }
 
 // CommonParam 分页查询参数

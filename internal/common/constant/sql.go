@@ -304,12 +304,20 @@ var (
 	// 会误匹配 "type"/"text" 这类键名与 image/file 字段，故追加 CASE 只比对 text 字段：
 	// 字符串 content 直接放行（ILIKE 比的已是真实正文），数组 content 要求某个 part 的
 	// text 命中。粗筛仍走 trigram 索引，精筛只在候选行上执行。
+	//
+	// LIMIT 是内存安全阀：命中集会被整体读进进程、写入 Redis 读缓存，并作为常量数组
+	// 传给第二段；不设上限时高频词会让这三处同时膨胀。命中数达到上限时调用方按
+	// 「关键词命中过多」报错，而不是静默截断成不完整的结果集。
 	SessionKeywordMatchIDsSQL = "SELECT id FROM messages" +
 		" WHERE message::jsonb->>'role' = 'user'" +
 		" AND message::jsonb->>'content' ILIKE ? ESCAPE '\\'" +
 		" AND CASE jsonb_typeof(message::jsonb->'content')" +
 		" WHEN 'array' THEN EXISTS (SELECT 1 FROM jsonb_array_elements(message::jsonb->'content') AS part WHERE part->>'text' ILIKE ? ESCAPE '\\')" +
-		" ELSE TRUE END"
+		" ELSE TRUE END" +
+		" LIMIT ?"
+
+	// SessionKeywordMatchIDsLimit keyword 第一段命中 id 数量上限（内存安全阀，见上）。
+	SessionKeywordMatchIDsLimit = 20000
 
 	// PgTrgmExtensionDDL keyword 表达式索引依赖的操作符类扩展
 	PgTrgmExtensionDDL = "CREATE EXTENSION IF NOT EXISTS pg_trgm"

@@ -746,6 +746,11 @@ func parseCommaSeparatedIDs(s string) ([]uint, error) {
 	parts := lo.Filter(strings.Split(s, ","), func(p string, _ int) bool {
 		return strings.TrimSpace(p) != ""
 	})
+	// 批量删除按 ID 逐条校验归属并删除（2N 次往返），不设上限时大选中会超时，
+	// 且 ids 走 query 传参本身也受 URL 长度限制。
+	if len(parts) > constant.BatchDeleteMaxIDs {
+		return nil, ierr.Newf(ierr.ErrValidation, "too many ids: at most %d per request", constant.BatchDeleteMaxIDs)
+	}
 	ids, err := util.MapErr(parts, func(p string, _ int) (uint, error) {
 		p = strings.TrimSpace(p)
 		id, err := strconv.ParseUint(p, constant.DecimalBase, constant.ParseIntBitSize)
