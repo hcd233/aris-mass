@@ -119,6 +119,7 @@ export function PortalHeader({ cta }: { cta: Cta }) {
           <ProviderIcon decorative protocol="github" size={16} />
         </Button>
         <Button
+          variant="outline"
           size="sm"
           className="rounded-full max-md:hidden"
           nativeButton={false}
@@ -164,6 +165,7 @@ export function PortalHeader({ cta }: { cta: Cta }) {
           </nav>
           <DrawerFooter className="mt-3 gap-2 border-t border-border/60 pt-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
             <Button
+              variant="secondary"
               size="lg"
               className="w-full rounded-full"
               nativeButton={false}
@@ -208,10 +210,7 @@ export function PortalHero({ cta }: { cta: Cta }) {
         >
           {t("portal.subtitle")}
         </p>
-        <div
-          className="portal-rise mt-9 flex flex-wrap items-center justify-center gap-3"
-          style={{ "--delay": "560ms" } as React.CSSProperties}
-        >
+        <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
           <Button
             size="lg"
             className="rounded-full"

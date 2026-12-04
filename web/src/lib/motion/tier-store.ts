@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { isMotionTier, type MotionTier } from "./tier";
+import { isMotionTier, resolveMotionTier, type MotionTier } from "./tier";
 
 /* DOM-backed Motion Tier store. <html data-motion-tier> (written before first
  * paint by MOTION_TIER_INIT_SCRIPT) is the source of truth: CSS reads the
@@ -18,10 +18,20 @@ function bindReducedMotion(): void {
   if (reducedMotionBound) return;
   reducedMotionBound = true;
   window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", (e) => {
-    if (!e.matches) return;
+    const device = navigator as Navigator & {
+      connection?: { saveData?: boolean };
+      deviceMemory?: number;
+    };
+    const next = resolveMotionTier({
+      reducedMotion: e.matches,
+      saveData: !!device.connection?.saveData,
+      coarsePointer: window.matchMedia("(pointer: coarse)").matches,
+      deviceMemory: device.deviceMemory,
+      hardwareConcurrency: device.hardwareConcurrency,
+    });
     const root = document.documentElement;
-    if (root.dataset.motionTier === "still") return;
-    root.dataset.motionTier = "still";
+    if (root.dataset.motionTier === next) return;
+    root.dataset.motionTier = next;
     for (const listener of listeners) listener();
   });
 }

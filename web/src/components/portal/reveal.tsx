@@ -1,12 +1,33 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-/**
- * 首次进入视口时揭示一次（data-revealed），之后不再观察。
- * 视觉由 styles/portal.css 的 [data-reveal] 规则决定；still 档 CSS 直接显示终态。
- */
+/** 只对观察器确认仍在视口下方的区块启用入场；已看到的内容不能再被隐藏。 */
+export function observeReveal(el: HTMLElement | null) {
+  if (!el || typeof IntersectionObserver === "undefined") return;
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (
+        !entry.isIntersecting &&
+        entry.rootBounds &&
+        entry.boundingClientRect.top >= entry.rootBounds.bottom
+      ) {
+        el.dataset.reveal = "pending";
+      } else {
+        el.dataset.reveal = "visible";
+        observer.disconnect();
+        break;
+      }
+    }
+  });
+  observer.observe(el);
+  return () => {
+    observer.disconnect();
+    el.dataset.reveal = "";
+  };
+}
+
 export function Reveal({
   as: Tag = "div",
   className,
@@ -18,31 +39,8 @@ export function Reveal({
   children: ReactNode;
   id?: string;
 }) {
-  const ref = useRef<HTMLElement>(null);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    if (typeof IntersectionObserver === "undefined") {
-      el.dataset.revealed = "";
-      return;
-    }
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          if (!e.isIntersecting) continue;
-          (e.target as HTMLElement).dataset.revealed = "";
-          io.unobserve(e.target);
-        }
-      },
-      { threshold: 0.12 },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
-
   return (
-    <Tag ref={ref as React.Ref<HTMLDivElement>} id={id} data-reveal="" className={cn(className)}>
+    <Tag ref={observeReveal} id={id} data-reveal="" className={cn(className)}>
       {children}
     </Tag>
   );

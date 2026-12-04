@@ -139,12 +139,11 @@ function switchSkin(next: ThemeName, origin: Point | undefined, apply: () => voi
     root.dataset.theme = next;
     apply();
   };
+  if (startThemeTransition(next, origin, commit)) return;
   if (root.dataset.theme === next) {
     commit();
     return;
   }
-  // Signature Moment: eclipse / ink-wash View Transition between worlds.
-  if (startThemeTransition(next, origin, commit)) return;
   // Fallback (no View Transitions, or Motion Tier `still`): color fade.
   root.classList.add("theme-transition");
   commit();

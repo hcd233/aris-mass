@@ -25,7 +25,7 @@ describe("会话详情元数据", () => {
     [10000, false, "failed"],
   ] as const)("业务码 %s、管理员 %s：%s", async (code, isAdmin, status) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(code)));
-    expect(await loadSessionMetadata(7, isAdmin)).toEqual({ status });
+    expect(await loadSessionMetadata(7, isAdmin)).toMatchObject({ status });
   });
 
   it.each([
@@ -36,12 +36,12 @@ describe("会话详情元数据", () => {
       "fetch",
       vi.fn().mockResolvedValue(new Response("proxy", { status: httpStatus })),
     );
-    expect(await loadSessionMetadata(7, true)).toEqual({ status });
+    expect(await loadSessionMetadata(7, true)).toMatchObject({ status });
   });
 
   it("空成功载荷不能证明会话不存在", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({})));
-    expect(await loadSessionMetadata(7, true)).toEqual({ status: "failed" });
+    expect(await loadSessionMetadata(7, true)).toMatchObject({ status: "failed" });
   });
 
   it("暂时断网后重试同一会话，恢复真实详情", async () => {
@@ -50,7 +50,10 @@ describe("会话详情元数据", () => {
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))
       .mockResolvedValueOnce(Response.json({ session: metadata }));
     vi.stubGlobal("fetch", fetch);
-    expect(await loadSessionMetadata(7, false)).toEqual({ status: "failed" });
+    expect(await loadSessionMetadata(7, false)).toEqual({
+      status: "failed",
+      messageKey: "error.network_failed",
+    });
     expect(await loadSessionMetadata(7, false)).toEqual({ status: "ready", session: metadata });
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       "/api/web/v1/session/metadata?id=7",

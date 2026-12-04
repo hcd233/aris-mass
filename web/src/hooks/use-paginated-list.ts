@@ -68,6 +68,7 @@ export function usePaginatedList<T, Q = void, X = undefined>(
     total: 0,
   }));
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
 
   const optionsRef = useRef(options);
   useLayoutEffect(() => {
@@ -84,14 +85,12 @@ export function usePaginatedList<T, Q = void, X = undefined>(
     ): Promise<PageResult<T, X> | undefined> => {
       const { fetchPage, errorTitle, persistKey: key } = optionsRef.current;
       const seq = requestSeq.begin();
+      setFailed(false);
       if (!silent) setLoading(true);
       try {
         let rsp = await fetchPage(page, pageSize, query);
         if (!requestSeq.isCurrent(seq)) return undefined;
-        if (rsp.error) {
-          if (errorTitle !== undefined) showErrorToast(rsp.error, { title: errorTitle });
-          return undefined;
-        }
+        if (rsp.error) throw rsp.error;
 
         // 页码来自 localStorage，数据被删或他人删除后可能超过总页数。
         // 不钳制会永远停在空页（分页条仍显示旧页码），这里按服务端 total 重取末页。
@@ -101,10 +100,7 @@ export function usePaginatedList<T, Q = void, X = undefined>(
         if (rsp.pageInfo && targetPage !== rsp.pageInfo.page) {
           const clamped = await fetchPage(targetPage, size, query);
           if (!requestSeq.isCurrent(seq)) return undefined;
-          if (clamped.error) {
-            if (errorTitle !== undefined) showErrorToast(clamped.error, { title: errorTitle });
-            return undefined;
-          }
+          if (clamped.error) throw clamped.error;
           rsp = clamped;
         }
 
@@ -116,8 +112,9 @@ export function usePaginatedList<T, Q = void, X = undefined>(
         }
         return rsp;
       } catch (err) {
-        if (requestSeq.isCurrent(seq) && errorTitle !== undefined) {
-          showErrorToast(err, { title: errorTitle });
+        if (requestSeq.isCurrent(seq)) {
+          setFailed(true);
+          if (errorTitle !== undefined) showErrorToast(err, { title: errorTitle });
         }
         return undefined;
       } finally {
@@ -127,5 +124,5 @@ export function usePaginatedList<T, Q = void, X = undefined>(
     [requestSeq],
   );
 
-  return { items, setItems, pageInfo, loading, load };
+  return { items, setItems, pageInfo, loading, failed, load };
 }
