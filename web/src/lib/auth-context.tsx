@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { AUTH_EXPIRED_EVENT, api } from "./api-client";
+import { refreshSession } from "./api/core";
 import { normalizeDemoModules } from "./demo-modules";
 import { clearTokens, getAccessToken, getRefreshToken, saveTokens } from "./token-store";
 import type { DemoModule, DetailedUser, OAuth2Provider } from "./types";
@@ -44,6 +45,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (rsp.error) {
         throw new Error(rsp.error.message);
       }
+      setAccessToken(getAccessToken());
       setUser(rsp.user ?? null);
       // demo 用户加载模块配置（导航/守卫渲染用）；失败按空模块处理（fail-closed）
       if (rsp.user?.permission === "demo") {
@@ -73,22 +75,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (storedAccess) {
       fetchUser().finally(() => setIsLoading(false));
     } else if (storedRefresh) {
-      api
-        .refreshToken({ refreshToken: storedRefresh })
-        .then((rsp) => {
-          if (rsp.error) {
-            throw new Error(rsp.error.message);
-          }
-          saveTokens({ accessToken: rsp.accessToken, refreshToken: rsp.refreshToken });
-          if (rsp.accessToken) {
-            setAccessToken(rsp.accessToken);
-          }
-          return fetchUser();
-        })
+      refreshSession()
+        .then(fetchUser)
         .catch(() => {
-          clearTokens();
-          setAccessToken(null);
-          setUser(null);
+          // 临时故障保留 refresh token；只有鉴权层确认失效才清理凭据。
         })
         .finally(() => setIsLoading(false));
     } else {
@@ -128,7 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setDemoModules(null);
   }, []);
 
-  // api-client 在刷新失败时清 storage 并广播；同步清 React 内存态，
+  // api-client 在确认凭据失效时清 storage 并广播；同步清 React 内存态，
   // 否则守卫仍按「已登录」渲染，后续每个请求都会再触发一次 401。
   useEffect(() => {
     const onExpired = () => {

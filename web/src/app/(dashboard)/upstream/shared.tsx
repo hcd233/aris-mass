@@ -97,7 +97,7 @@ export function OwnerCell({ user }: { user?: UpstreamUser }) {
 }
 
 // 输入模态全集（枚举序，与后端 enum.InputModalities 一致）
-export const MODEL_CAPABILITIES: ModelCapability[] = ["text", "image", "pdf", "video", "audio"];
+export { MODEL_CAPABILITIES } from "./model-list-params";
 
 const CAPABILITY_ICONS: Record<string, LucideIcon> = {
   text: Type,

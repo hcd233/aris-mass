@@ -26,6 +26,7 @@ type CreateAPIKeyRsp struct {
 // ListAPIKeysReq 列出 API Key 请求
 type ListAPIKeysReq struct {
 	model.CommonParam
+	Scope string `query:"scope" enum:"mine" doc:"mine 只列出当前登录用户的 Key；缺省时管理员可查看全部"`
 }
 
 // ListAPIKeysRsp 列出 API Key 响应

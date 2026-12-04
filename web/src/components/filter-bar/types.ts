@@ -1,13 +1,26 @@
 import type { FilterToken } from "./filter-dsl";
 
 /** 列表页筛选维度的声明式配置 */
+export interface SearchOption {
+  value: string;
+  label: string;
+}
+export type SearchOptions = (
+  query: string,
+  page: number,
+) => Promise<{ items: SearchOption[]; hasMore: boolean }>;
+
 export interface FacetDef {
   /** 后端 DSL 字段名（如 "score" / "model" / "messageCount"） */
   key: string;
+  /** 只恢复旧 token，不再提出该维度作为新建议。 */
+  hidden?: boolean;
   /** i18n 后的展示标签（如 "评分"），参与 facet 建议匹配 */
   label: string;
   /** 静态选项，或异步加载（展开值建议时调用，结果缓存至 optionsCacheKey 变化） */
-  options: string[] | (() => Promise<string[]>);
+  options?: string[] | (() => Promise<string[]>);
+  /** 服务端搜索 / 分页，响应只保留可选项的值和标签。 */
+  searchOptions?: SearchOptions;
   /** 序列化目标：filter DSL（默认）或独立 query 参数（如 users 页 permission） */
   target?: "filter" | "param";
   /** target="param" 时的 query 参数名，默认同 key */

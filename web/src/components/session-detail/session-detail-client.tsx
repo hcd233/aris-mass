@@ -5,9 +5,10 @@ import { useAuth } from "@/lib/auth-context";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, History, Share2, Wrench } from "lucide-react";
-import { api, ApiError } from "@/lib/api-client";
-import { BusinessErrorCode, parseError, showErrorToast } from "@/lib/api-error-handler";
-import type { SessionMetadata, MessageItem } from "@/lib/types";
+import { api } from "@/lib/api-client";
+import { showErrorToast } from "@/lib/api-error-handler";
+import type { MessageItem } from "@/lib/types";
+import { loadSessionMetadata, type MetadataResult } from "./session-metadata-load";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -34,34 +35,28 @@ import { useDemoWhitelist } from "@/hooks/use-demo-whitelist";
 import { toast } from "sonner";
 
 export function SessionMetadataFailure({
-  error,
+  result,
   onRetry,
   onBack,
 }: {
-  error: unknown;
+  result: Exclude<MetadataResult, { status: "ready" }>;
   onRetry: () => void;
   onBack: () => void;
 }) {
   const t = useT();
-  const parsed = (error instanceof ApiError && error.structured) || parseError(error);
-  // 统一响应使用业务码；只有没有业务错误时，才按 HTTP 状态兜底。
-  const notFound =
-    parsed.code === BusinessErrorCode.NotFound || (!parsed.code && parsed.httpStatus === 404);
-  const forbidden =
-    parsed.code === BusinessErrorCode.PermissionDenied ||
-    (!parsed.code && parsed.httpStatus === 403);
-  const messageKey = notFound
-    ? "session_detail.session_not_found"
-    : forbidden
-      ? "error.no_permission"
-      : (parsed.messageKey ?? "charts.failed_to_load");
+  const messageKey =
+    result.status === "failed"
+      ? (result.messageKey ?? "session_detail.load_failed")
+      : result.status === "not-found"
+        ? "session_detail.session_not_found"
+        : (result.messageKey ?? "session_detail.unavailable");
   return (
     <div className="flex flex-col items-center justify-center gap-4 px-4 py-20 text-center">
       <p role="alert" className="text-muted-foreground">
         {t(messageKey)}
       </p>
       <div className="flex flex-wrap justify-center gap-2">
-        {!notFound && !forbidden && <Button onClick={onRetry}>{t("common.retry")}</Button>}
+        {result.status === "failed" && <Button onClick={onRetry}>{t("common.retry")}</Button>}
         <Button variant="outline" onClick={onBack}>
           {t("session_detail.back_to_sessions")}
         </Button>
@@ -74,11 +69,13 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
   const router = useRouter();
   const isMobile = useIsMobile();
   const t = useT();
-  const { isDemo } = useAuth();
+  const { isDemo, isAdmin } = useAuth();
+  const admin = isAdmin();
   const { loginEnabled, isInDemo, isPending, toggle } = useDemoWhitelist();
-  const [metadata, setMetadata] = useState<SessionMetadata | null>(null);
-  const [metadataError, setMetadataError] = useState<unknown>(null);
-  const [loading, setLoading] = useState(true);
+  const [result, setResult] = useState<MetadataResult | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const loadedMetadata = result?.status === "ready" ? result.session : null;
+  const loading = result === null;
   const [toolsOpen, setToolsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -105,26 +102,21 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
     });
     io.observe(sentinel);
     return () => io.disconnect();
-  }, [isMobile, loading, metadata]);
+  }, [isMobile, loading, loadedMetadata]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  const fetchMetadata = useCallback(async () => {
+  useEffect(() => {
     if (!sessionId || Number.isNaN(sessionId)) return;
-    setLoading(true);
-    try {
-      const rsp = await api.getSessionMetadata(sessionId);
-      if (!rsp?.session) {
-        setMetadataError(rsp?.error ?? new Error("Missing session metadata"));
-        return;
-      }
-      setMetadata(rsp.session);
-      setScore(rsp.session.score);
-    } catch (err) {
-      setMetadataError(err);
-    } finally {
-      setLoading(false);
-    }
-  }, [sessionId]);
+    let active = true;
+    void loadSessionMetadata(sessionId, admin).then((next) => {
+      if (!active) return;
+      setResult(next);
+      if (next.status === "ready") setScore(next.session.score);
+    });
+    return () => {
+      active = false;
+    };
+  }, [sessionId, admin, attempt]);
 
   const handleDelete = useCallback(async () => {
     setDeleting(true);
@@ -171,14 +163,8 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
     }
   }, [sessionId, scoring, t]);
 
-  /* eslint-disable react-hooks/set-state-in-effect -- Data fetching requires setting state from async effects on mount */
-  useEffect(() => {
-    void fetchMetadata();
-  }, [fetchMetadata]);
-  /* eslint-enable react-hooks/set-state-in-effect */
-
-  const listEnabled = !!sessionId && !Number.isNaN(sessionId) && metadata !== null;
-  const toolsListEnabled = listEnabled && (metadata?.toolCount ?? 0) > 0 && toolsOpen;
+  const listEnabled = !!sessionId && !Number.isNaN(sessionId) && loadedMetadata !== null;
+  const toolsListEnabled = listEnabled && (loadedMetadata?.toolCount ?? 0) > 0 && toolsOpen;
 
   const messagesList = useInfiniteList<MessageItem>({
     fetcher: useCallback(
@@ -248,16 +234,20 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
     );
   }
 
-  if (!metadata) {
+  if (result.status !== "ready") {
     return (
       <SessionMetadataFailure
-        error={metadataError}
-        onRetry={fetchMetadata}
+        result={result}
+        onRetry={() => {
+          setResult(null);
+          setAttempt((value) => value + 1);
+        }}
         onBack={() => router.push("/sessions/")}
       />
     );
   }
 
+  const metadata = result.session;
   const messageCount = metadata.messageCount;
 
   const headerContent = (

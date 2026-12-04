@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	upstreamport "github.com/hcd233/aris-mass/internal/application/upstream/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
@@ -328,7 +329,19 @@ func (r *endpointRepository) Paginate(ctx context.Context, param model.CommonPar
 // includePublic 为 true 时并集 visibility=public 的端点（普通用户视角）。
 func (r *endpointRepository) FindIDsByScope(ctx context.Context, scopeUserID *uint, includePublic bool) ([]uint, error) {
 	db := r.db.WithContext(ctx)
-	q := db.Model(&dbmodel.Endpoint{}).Where(constant.DBConditionDeletedAtZero)
+	q := visibleEndpointDB(db, scopeUserID, includePublic).
+		Model(&dbmodel.Endpoint{}).
+		Where(constant.DBConditionDeletedAtZero)
+	var ids []uint
+	if err := q.Order(constant.FieldID).Pluck(constant.FieldID, &ids).Error; err != nil {
+		return nil, ierr.Wrap(ierr.ErrDBQuery, err, "find endpoint ids by scope")
+	}
+	return ids, nil
+}
+
+// visibleEndpointDB 仅添加归属 / 公开可见条件，软删由各查询统一排除。
+func visibleEndpointDB(db *gorm.DB, scopeUserID *uint, includePublic bool) *gorm.DB {
+	q := db
 	if scopeUserID != nil {
 		if includePublic {
 			// 必须用分组形式：一次 Where 里写 "a = ? OR b = ?" 会与后续条件拼错优先级。
@@ -337,11 +350,33 @@ func (r *endpointRepository) FindIDsByScope(ctx context.Context, scopeUserID *ui
 			q = q.Where(constant.WhereUserIDEquals, *scopeUserID)
 		}
 	}
-	var ids []uint
-	if err := q.Order(constant.FieldID).Pluck(constant.FieldID, &ids).Error; err != nil {
-		return nil, ierr.Wrap(ierr.ErrDBQuery, err, "find endpoint ids by scope")
+	return q
+}
+
+type endpointOptionReader struct{ db *gorm.DB }
+
+func NewEndpointOptionReader(db *gorm.DB) upstreamport.EndpointOptionReader {
+	return &endpointOptionReader{db: db}
+}
+
+func (r *endpointOptionReader) ListEndpointOptions(
+	ctx context.Context, param model.CommonParam, scope *uint,
+) ([]upstreamport.EndpointOption, *model.PageInfo, error) {
+	records, info, err := dao.GetEndpointDAO().Paginate(
+		visibleEndpointDB(r.db.WithContext(ctx), scope, true),
+		&dbmodel.Endpoint{},
+		[]string{constant.FieldID, constant.FieldName},
+		&dao.CommonParam{
+			PageParam:  dao.PageParam{Page: param.Page, PageSize: param.PageSize},
+			QueryParam: dao.QueryParam{Query: param.Query, QueryFields: []string{constant.FieldName}},
+		},
+	)
+	if err != nil {
+		return nil, nil, ierr.Wrap(ierr.ErrDBQuery, err, "paginate endpoint options")
 	}
-	return ids, nil
+	return lo.Map(records, func(ep *dbmodel.Endpoint, _ int) upstreamport.EndpointOption {
+		return upstreamport.EndpointOption{ID: ep.ID, Name: ep.Name}
+	}), info, nil
 }
 
 // ==================== CQRS 读模型实现 ====================

@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/empty";
 import { useAuth } from "@/lib/auth-context";
 import { useT } from "@/lib/i18n";
+import { Button } from "@/components/ui/button";
+import { getAccessToken, getRefreshToken } from "@/lib/token-store";
 import type { DemoModule } from "@/lib/types";
 
 interface PermissionGuardProps {
@@ -49,12 +51,23 @@ export function PermissionGuard({
   const t = useT();
   const router = useRouter();
 
+  // 身份拉取失败但凭据保留时，留在原页重试，不把暂时故障当作登出。
+  const canRetry = !isLoading && !user && Boolean(getAccessToken() || getRefreshToken());
   useEffect(() => {
-    if (!isLoading && !user) {
+    if (!isLoading && !user && !canRetry) {
       // replace 而非 push：未登录不该在历史栈里留下受保护页面，避免回退死循环
       router.replace("/login/");
     }
-  }, [isLoading, user, router]);
+  }, [isLoading, user, canRetry, router]);
+
+  if (canRetry) {
+    return (
+      <div role="alert" className="flex min-h-dvh flex-col items-center justify-center gap-4">
+        <p>{t("charts.failed_to_load")}</p>
+        <Button onClick={() => window.location.reload()}>{t("common.retry")}</Button>
+      </div>
+    );
+  }
 
   // 认证未就绪（引导中 / 未登录已触发跳登录）一律不渲染占位页：
   // 曾经这里会整屏闪一帧「Preparing your console...」，静态导出后每个控制台

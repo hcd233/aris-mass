@@ -93,6 +93,7 @@ export function useFilterBar(opts: UseFilterBarOptions): UseFilterBarReturn {
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
 
   const loadOptions = useCallback(async (facet: FacetDef): Promise<string[]> => {
+    if (!facet.options) return [];
     if (Array.isArray(facet.options)) return facet.options;
     const cached = optionsCacheRef.current.get(facet.key);
     if (cached) return cached;

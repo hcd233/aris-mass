@@ -105,6 +105,16 @@ type ListUpstreamQuery struct {
 	IncludePublic bool   // 普通用户视角：并集可见性为 public 的端点
 }
 
+// EndpointOption 是筛选器使用的最小端点投影，不读取连接配置或模型。
+type EndpointOption struct {
+	ID   uint
+	Name string
+}
+
+type EndpointOptionReader interface {
+	ListEndpointOptions(ctx context.Context, param model.CommonParam, scope *uint) ([]EndpointOption, *model.PageInfo, error)
+}
+
 // ListUpstreamHandler 查询处理器
 type ListUpstreamHandler interface {
 	// Handle 返回当前页的分组视图、当前筛选范围内的模型总数、以 endpoint 组数为 total 的分页信息。

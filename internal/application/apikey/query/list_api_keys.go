@@ -9,6 +9,7 @@ import (
 
 	"github.com/hcd233/aris-mass/internal/application/apikey/port"
 	"github.com/hcd233/aris-mass/internal/common/enum"
+	"github.com/hcd233/aris-mass/internal/common/ierr"
 	"github.com/hcd233/aris-mass/internal/common/model"
 	"github.com/hcd233/aris-mass/internal/domain/apikey"
 	"github.com/hcd233/aris-mass/internal/domain/apikey/aggregate"
@@ -29,6 +30,9 @@ func NewListAPIKeysHandler(repo apikey.APIKeyRepository, userRepo identity.UserR
 
 // Handle 执行列表查询
 func (h *listAPIKeysHandler) Handle(ctx context.Context, q port.ListAPIKeysQuery) ([]*port.APIKeyView, *model.PageInfo, error) {
+	if q.RequesterID == 0 {
+		return nil, nil, ierr.New(ierr.ErrUnauthorized, "missing API key list requester")
+	}
 	log := logger.WithCtx(ctx)
 
 	var (
@@ -36,7 +40,7 @@ func (h *listAPIKeysHandler) Handle(ctx context.Context, q port.ListAPIKeysQuery
 		pageInfo *model.PageInfo
 		err      error
 	)
-	if q.RequesterPermission == enum.PermissionAdmin {
+	if !q.MineOnly && q.RequesterPermission == enum.PermissionAdmin {
 		keys, pageInfo, err = h.repo.PaginateAll(ctx, q.CommonParam)
 	} else {
 		keys, pageInfo, err = h.repo.PaginateByUser(ctx, q.RequesterID, q.CommonParam)

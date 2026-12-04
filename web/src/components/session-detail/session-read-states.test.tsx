@@ -5,6 +5,7 @@ import { I18nProvider } from "@/lib/i18n";
 import type { MessageItem } from "@/lib/types";
 import { MessageScrollerProvider } from "@/components/ui/message-scroller";
 import { SessionTranscript } from "./session-transcript";
+import { classifyMetadataFailure } from "./session-metadata-load";
 import { SessionMetadataFailure } from "./session-detail-client";
 
 vi.mock("@/components/provider-icon", () => ({ ProviderIcon: () => null }));
@@ -98,7 +99,11 @@ describe("metadata failures", () => {
     (error, text, retry) => {
       const html = renderToStaticMarkup(
         <I18nProvider>
-          <SessionMetadataFailure error={error} onRetry={() => {}} onBack={() => {}} />
+          <SessionMetadataFailure
+            result={classifyMetadataFailure(error, true)}
+            onRetry={() => {}}
+            onBack={() => {}}
+          />
         </I18nProvider>,
       );
       expect(html).toContain(text);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api-client";
 import { showErrorToast } from "@/lib/api-error-handler";
 import { usePersistentState } from "@/hooks/use-persistent-state";
@@ -37,18 +37,6 @@ export function useModelList(opts: {
   const [pageInfo, setPageInfo] = useState<PageInfo>({ page, pageSize, total: 0 });
   const [loading, setLoading] = useState(true);
 
-  // facet 签名：仅当实际生效的筛选值变化时才重拉（避免对象引用变化导致抖动）
-  const facetSig = useMemo(
-    () =>
-      [
-        params.status ?? "",
-        params.capability ?? "",
-        params.endpointID ?? params.endpoint ?? "",
-        params.username ?? "",
-      ].join("|"),
-    [params],
-  );
-
   // 显式重载计数器：CRUD 后页码可能未变，refresh 不会触发 effect，需要它
   const [reloadTick, setReloadTick] = useState(0);
   const reload = useCallback(() => setReloadTick((n) => n + 1), []);
@@ -73,12 +61,10 @@ export function useModelList(opts: {
       .finally(() => {
         if (seq === loadSeqRef.current) setLoading(false);
       });
-    // facetSig 代表 params 的生效内容，替代 params 引用本身作为依赖
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, freeText, facetSig, page, pageSize, sortField, sort, t, reloadTick]);
+  }, [enabled, freeText, params, page, pageSize, sortField, sort, t]);
 
   // 筛选签名：关键词 + facet 生效值，变化即「筛选变了」
-  const filterSig = `${freeText}|${facetSig}`;
+  const filterSig = JSON.stringify([freeText, params]);
   const prevFilterSigRef = useRef(filterSig);
 
   useEffect(() => {
@@ -93,7 +79,7 @@ export function useModelList(opts: {
       return;
     }
     load();
-  }, [load, page, setPage, filterSig]);
+  }, [load, page, setPage, filterSig, reloadTick]);
 
   const toggleSort = useCallback(
     (field: ModelListSortField) => {

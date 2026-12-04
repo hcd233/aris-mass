@@ -38,6 +38,7 @@ import (
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 
+	apikeyquery "github.com/hcd233/aris-mass/internal/application/apikey/query"
 	datasetquery "github.com/hcd233/aris-mass/internal/application/dataset/query"
 	sessioncommand "github.com/hcd233/aris-mass/internal/application/session/command"
 	sessionquery "github.com/hcd233/aris-mass/internal/application/session/query"
@@ -60,7 +61,6 @@ type (
 	stubOauth2Handler     struct{ handler.Oauth2Handler }
 	stubUserHandler       struct{ handler.UserHandler }
 	stubDemoHandler       struct{ handler.DemoHandler }
-	stubAPIKeyHandler     struct{ handler.APIKeyHandler }
 	stubEndpointHandler   struct{ handler.EndpointHandler }
 	stubModelHandler      struct{ handler.ModelHandler }
 	stubUpstreamHandler   struct{ handler.UpstreamHandler }
@@ -235,6 +235,10 @@ func (f *crossTenantSessionFixture) buildApp(t *testing.T, db *gorm.DB, rdb *red
 		Export:  datasetquery.NewExportDatasetHandler(readRepo, apiKeyRepo, imageReader),
 	})
 
+	apiKeyHandler := handler.NewAPIKeyHandler(handler.APIKeyDependencies{
+		List: apikeyquery.NewListAPIKeysHandler(apiKeyRepo, repository.NewUserRepository(db)),
+	})
+
 	app := fiber.New()
 	api := humafiber.New(app, huma.DefaultConfig("cross tenant session", "1.0"))
 	router.RegisterAPIRouter(api, router.APIRouterDependencies{
@@ -246,7 +250,7 @@ func (f *crossTenantSessionFixture) buildApp(t *testing.T, db *gorm.DB, rdb *red
 		Oauth2Handler:     &stubOauth2Handler{},
 		UserHandler:       &stubUserHandler{},
 		DemoHandler:       &stubDemoHandler{},
-		APIKeyHandler:     &stubAPIKeyHandler{},
+		APIKeyHandler:     apiKeyHandler,
 		SessionHandler:    sessionHandler,
 		EndpointHandler:   &stubEndpointHandler{},
 		ModelHandler:      &stubModelHandler{},

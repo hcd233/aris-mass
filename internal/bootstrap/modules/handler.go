@@ -201,8 +201,8 @@ func NewModelDependencies(create modelport.CreateModelHandler, update modelport.
 	return handler.ModelDependencies{Create: create, Update: update, Delete: deleteHandler, List: list, Prefill: prefill}
 }
 
-func NewUpstreamDependencies(list upstreamport.ListUpstreamHandler) handler.UpstreamDependencies {
-	return handler.UpstreamDependencies{List: list}
+func NewUpstreamDependencies(list upstreamport.ListUpstreamHandler, options upstreamport.EndpointOptionReader) handler.UpstreamDependencies {
+	return handler.UpstreamDependencies{List: list, Options: options}
 }
 
 func NewTriggerDependencies(create triggerport.CreateTriggerHandler, update triggerport.UpdateTriggerHandler, del triggerport.DeleteTriggerHandler, list triggerport.ListTriggerHandler) handler.TriggerDependencies {
