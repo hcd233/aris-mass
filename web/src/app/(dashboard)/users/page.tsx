@@ -150,11 +150,16 @@ export default function UsersPage() {
   } = usePaginatedList({
     persistKey: "dashboard.users",
     errorTitle: t("users.load_error"),
-    fetchPage: async (page, pageSize, qp: FilterBarQueryParams) => {
-      const rsp = await api.listUsers(page, pageSize, {
-        query: qp.freeText || undefined,
-        permission: qp.params.permission,
-      });
+    fetchPage: async (page, pageSize, qp: FilterBarQueryParams, signal: AbortSignal) => {
+      const rsp = await api.listUsers(
+        page,
+        pageSize,
+        {
+          query: qp.freeText || undefined,
+          permission: qp.params.permission,
+        },
+        signal,
+      );
       return { items: rsp.items, pageInfo: rsp.pageInfo };
     },
   });

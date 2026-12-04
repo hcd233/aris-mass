@@ -76,7 +76,7 @@ export function useRuntimeMetrics() {
     }
   }, []);
 
-  const pollRange = useCallback(() => void poll(range), [poll, range]);
+  const pollRange = useCallback(() => poll(range), [poll, range]);
   const { cycle, refreshNow } = useAutoRefresh(refreshMs, pollRange);
 
   /* eslint-disable react-hooks/set-state-in-effect -- range 切换需重置时序状态并立即触发首次拉取 */

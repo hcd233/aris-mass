@@ -42,9 +42,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const fetchUser = useCallback(async () => {
     try {
       const rsp = await api.getCurrentUser();
-      if (rsp.error) {
-        throw new Error(rsp.error.message);
-      }
       setAccessToken(getAccessToken());
       setUser(rsp.user ?? null);
       // demo 用户加载模块配置（导航/守卫渲染用）；失败按空模块处理（fail-closed）
@@ -90,10 +87,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (provider: OAuth2Provider) => {
     try {
       const rsp = await api.oauth2Login(provider);
-      if (rsp.error) {
-        console.error("[Auth] Login failed", rsp.error);
-        return;
-      }
       if (rsp.redirectURL) {
         window.location.href = rsp.redirectURL;
       }

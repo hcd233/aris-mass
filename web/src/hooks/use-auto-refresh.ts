@@ -19,29 +19,45 @@ const isVisibleOnServer = () => true;
 
 /**
  * 定时刷新：intervalMs ≤ 0 表示关闭。用 setTimeout 链而非 setInterval，
- * 每轮都从「上一次刷新」起算，手动刷新会重置倒计时。标签页隐藏时停表，
+ * 每轮都从「上一次刷新完成」起算，手动刷新会重置倒计时。标签页隐藏时停表，
  * 回到前台立即刷新一次再继续。
+ *
+ * onRefresh 返回 Promise 时会等它 settle 再排下一轮，避免慢请求下轮询重叠
+ * （重叠会让共享游标错乱、并把后端压力翻倍）。
  */
-export function useAutoRefresh(intervalMs: number, onRefresh: () => void): AutoRefresh {
+export function useAutoRefresh(
+  intervalMs: number,
+  onRefresh: () => void | Promise<void>,
+): AutoRefresh {
   const onRefreshRef = useRef(onRefresh);
   useEffect(() => {
     onRefreshRef.current = onRefresh;
   }, [onRefresh]);
 
   const [cycle, setCycle] = useState(0);
+  const [pending, setPending] = useState(false);
   const visible = useSyncExternalStore(subscribeVisibility, isVisible, isVisibleOnServer);
   const enabled = intervalMs > 0;
 
   const refreshNow = useCallback(() => {
-    onRefreshRef.current();
     setCycle((c) => c + 1);
+    setPending(true);
+    void (async () => {
+      try {
+        await onRefreshRef.current();
+      } catch {
+        // 刷新失败由调用方自行处理，这里只负责让出下一轮计时
+      } finally {
+        setPending(false);
+      }
+    })();
   }, []);
 
   useEffect(() => {
-    if (!enabled || !visible) return;
+    if (!enabled || !visible || pending) return;
     const timer = window.setTimeout(refreshNow, intervalMs);
     return () => window.clearTimeout(timer);
-  }, [enabled, visible, intervalMs, cycle, refreshNow]);
+  }, [enabled, visible, pending, intervalMs, cycle, refreshNow]);
 
   const wasVisible = useRef(visible);
   useEffect(() => {

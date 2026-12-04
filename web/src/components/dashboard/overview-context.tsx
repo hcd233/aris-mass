@@ -18,16 +18,17 @@ export function OverviewProvider({
   children: ReactNode;
 }) {
   const { startTime, endTime, granularity, refreshToken, scope } = range;
-  const fetcher = useCallback(async () => {
-    const rsp = await api.fetchDashboardOverview({
-      startTime,
-      endTime,
-      granularity,
-      uptimeBuckets: UPTIME_BUCKETS,
-    });
-    if (!rsp.data) throw new Error("empty overview");
-    return rsp.data;
-  }, [startTime, endTime, granularity]);
+  const fetcher = useCallback(
+    async (signal: AbortSignal) => {
+      const rsp = await api.fetchDashboardOverview(
+        { startTime, endTime, granularity, uptimeBuckets: UPTIME_BUCKETS },
+        signal,
+      );
+      if (!rsp.data) throw new Error("empty overview");
+      return rsp.data;
+    },
+    [startTime, endTime, granularity],
+  );
   const query = useDashboardQuery(
     `${startTime}|${endTime}|${granularity}|${refreshToken}`,
     fetcher,

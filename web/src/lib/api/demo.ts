@@ -29,9 +29,14 @@ export const demoApi = {
     });
   },
 
-  async listDemoSessions(page = 1, pageSize = 100): Promise<ListDemoSessionsRsp> {
+  async listDemoSessions(
+    page = 1,
+    pageSize = 100,
+    signal?: AbortSignal,
+  ): Promise<ListDemoSessionsRsp> {
     return request<ListDemoSessionsRsp>(
       `${API_PREFIX}/demo/sessions/list?page=${page}&pageSize=${pageSize}`,
+      { signal },
     );
   },
 

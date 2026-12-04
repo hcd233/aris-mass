@@ -130,6 +130,13 @@ const HTTP_FALLBACK: Record<number, { message: string; key: string }> = {
  * 此函数是纯函数，无副作用。
  */
 export function parseError(err: unknown): StructuredError {
+  // ApiError 在构造时已按统一错误契约解析出结构化错误（含本地化 key 与严重级别）；
+  // 优先复用，避免退化成 "API error 200: {json}" 这类原始文本。
+  if (err && typeof err === "object" && "structured" in err) {
+    const structured = (err as { structured?: StructuredError }).structured;
+    if (structured) return structured;
+  }
+
   if (err && typeof err === "object" && "error" in err) {
     // 后端统一错误响应结构：顶层 { error: { code, message } }
     const biz = (err as { error?: { code?: number; message?: string } }).error;

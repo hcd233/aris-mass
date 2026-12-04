@@ -14,7 +14,7 @@ import { format } from "date-fns";
 import { toast } from "sonner";
 
 import { api } from "@/lib/api-client";
-import { showErrorToast } from "@/lib/api-error-handler";
+import { BusinessErrorCode, parseError, showErrorToast } from "@/lib/api-error-handler";
 import type { CreateShareReqBody } from "@/lib/types";
 import { cn, formatExpiry } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -109,14 +109,6 @@ export function ShareDialog({
         body.expiresAt = Math.floor(customDate.getTime() / 1000);
       }
       const rsp = await api.createShare(body);
-      if (rsp.error) {
-        if (rsp.error.code === 10004) {
-          toast.error(t("share_dialog.already_shared"));
-        } else {
-          toast.error(rsp.error.message || t("share_dialog.create_failed"));
-        }
-        return;
-      }
       if (!rsp.shareId) {
         toast.error(t("share_dialog.create_failed"));
         return;
@@ -125,6 +117,11 @@ export function ShareDialog({
       setExpiresAt(rsp.expiresAt ?? null);
       onShareCreated?.(rsp.shareId);
     } catch (err) {
+      // 统一错误契约下业务错误以 ApiError 抛出；10004 = 该会话已分享过。
+      if (parseError(err).code === BusinessErrorCode.AlreadyExists) {
+        toast.error(t("share_dialog.already_shared"));
+        return;
+      }
       showErrorToast(err, { title: t("share_dialog.create_failed") });
     } finally {
       setCreating(false);

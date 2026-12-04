@@ -21,6 +21,7 @@ export type FetchToolsPage = (
   page: number,
   pageSize: number,
   query: string,
+  signal: AbortSignal,
 ) => Promise<{ items: ToolItem[]; total: number }>;
 
 export interface ToolsRailProps {
@@ -48,8 +49,8 @@ export function ToolsRail({ fetchPage, enabled }: ToolsRailProps) {
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   const fetcher = useCallback(
-    (offset: number, limit: number) =>
-      fetchPage(Math.floor(offset / limit) + 1, limit, debouncedQuery),
+    (offset: number, limit: number, signal: AbortSignal) =>
+      fetchPage(Math.floor(offset / limit) + 1, limit, debouncedQuery, signal),
     [fetchPage, debouncedQuery],
   );
   const { items, loading, hasMore, loadMore, reset } = useInfiniteList<ToolItem>({

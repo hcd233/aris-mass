@@ -114,8 +114,8 @@ export default function TriggerPage() {
   const { items, setItems, pageInfo, loading, load } = usePaginatedList({
     persistKey: "dashboard.trigger",
     errorTitle: t("trigger.load_error"),
-    fetchPage: async (page, pageSize, query: string | undefined) => {
-      const rsp = await api.listTrigger(page, pageSize > 0 ? pageSize : 20, query);
+    fetchPage: async (page, pageSize, query: string | undefined, signal: AbortSignal) => {
+      const rsp = await api.listTrigger(page, pageSize > 0 ? pageSize : 20, query, signal);
       return { items: rsp.trigger, pageInfo: rsp.pageInfo };
     },
   });
@@ -141,13 +141,13 @@ export default function TriggerPage() {
       await api.createTrigger({ word, action: "deny" });
       toast.success(t("trigger.created_success"));
       setInlineWord("");
-      fetchItems(pageInfo.page, pageInfo.pageSize);
+      fetchItems(pageInfo.page, pageInfo.pageSize, queryParams.freeText || undefined);
     } catch (err) {
       showErrorToast(err, { title: t("trigger.create_error") });
     } finally {
       setAdding(false);
     }
-  }, [inlineWord, adding, fetchItems, pageInfo.page, pageInfo.pageSize, t]);
+  }, [inlineWord, adding, fetchItems, pageInfo.page, pageInfo.pageSize, queryParams.freeText, t]);
 
   // action 徽章切换：乐观更新 + 失败回滚，避免整表重拉导致闪烁
   const toggleAction = useOptimisticUpdate<TriggerItem>({
@@ -164,7 +164,7 @@ export default function TriggerPage() {
     onConfirm: async (item) => {
       await api.deleteTrigger(item.id);
       toast.success(t("trigger.deleted_success"));
-      fetchItems(pageInfo.page, pageInfo.pageSize);
+      fetchItems(pageInfo.page, pageInfo.pageSize, queryParams.freeText || undefined);
     },
     onError: (err) => showErrorToast(err, { title: t("trigger.delete_error") }),
     closeOnError: false,
@@ -210,14 +210,14 @@ export default function TriggerPage() {
         ),
       );
       setSelected(new Set());
-      fetchItems(pageInfo.page, pageInfo.pageSize);
+      fetchItems(pageInfo.page, pageInfo.pageSize, queryParams.freeText || undefined);
     } catch (err) {
       showErrorToast(err, { title: t("trigger.batch_delete_error") });
     } finally {
       setBatchDeleting(false);
       setBatchDeleteConfirmOpen(false);
     }
-  }, [selected, fetchItems, pageInfo.page, pageInfo.pageSize, t]);
+  }, [selected, fetchItems, pageInfo.page, pageInfo.pageSize, queryParams.freeText, t]);
 
   const handlePageChange = useCallback(
     (page: number, pageSize: number) => {

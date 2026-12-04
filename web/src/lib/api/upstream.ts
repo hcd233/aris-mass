@@ -27,12 +27,13 @@ export const upstreamApi = {
     query?: string,
     username?: string,
     ownerUserID?: number,
+    signal?: AbortSignal,
   ): Promise<ListUpstreamRsp> {
     const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
     if (query) params.set("query", query);
     if (username) params.set("username", username);
     if (ownerUserID) params.set("ownerUserID", String(ownerUserID));
-    return request<ListUpstreamRsp>(`${API_PREFIX}/upstream/list?${params}`);
+    return request<ListUpstreamRsp>(`${API_PREFIX}/upstream/list?${params}`, { signal });
   },
 
   async listEndpointOptions(query: string, page: number, pageSize: number) {
@@ -47,19 +48,22 @@ export const upstreamApi = {
    * 平铺模型列表（独立于分组视图的真分页）。
    * sortField 必须在 ModelListSortField 白名单内；后端对非法值静默回退默认列。
    */
-  async listModelsPage(params: {
-    page: number;
-    pageSize: number;
-    query?: string;
-    sortField?: ModelListSortField;
-    sort?: "asc" | "desc";
-    status?: "enabled" | "disabled";
-    endpointID?: number;
-    capability?: ModelCapability;
-    username?: string;
-    ownerUserID?: number;
-    missingOnly?: boolean;
-  }): Promise<ListModelsPageRsp> {
+  async listModelsPage(
+    params: {
+      page: number;
+      pageSize: number;
+      query?: string;
+      sortField?: ModelListSortField;
+      sort?: "asc" | "desc";
+      status?: "enabled" | "disabled";
+      endpointID?: number;
+      capability?: ModelCapability;
+      username?: string;
+      ownerUserID?: number;
+      missingOnly?: boolean;
+    },
+    signal?: AbortSignal,
+  ): Promise<ListModelsPageRsp> {
     const sp = new URLSearchParams({
       page: String(params.page),
       pageSize: String(params.pageSize),
@@ -73,7 +77,7 @@ export const upstreamApi = {
     if (params.ownerUserID) sp.set("ownerUserID", String(params.ownerUserID));
     if (params.missingOnly) sp.set("missingOnly", "true");
     if (params.username) sp.set("username", params.username);
-    return request<ListModelsPageRsp>(`${API_PREFIX}/model/list?${sp}`);
+    return request<ListModelsPageRsp>(`${API_PREFIX}/model/list?${sp}`, { signal });
   },
 
   async createEndpoint(body: CreateEndpointReqBody): Promise<void> {

@@ -1,21 +1,26 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { showErrorToast } from "@/lib/api-error-handler";
+import { isAbortError } from "@/lib/api/core";
 import { clampPage } from "@/lib/pagination";
 import type { PageInfo } from "@/lib/types";
 import { useRequestSeq } from "@/hooks/use-request-seq";
 
-/** 一页数据：api-client 的业务错误以 `error` 字段返回，`extra` 携带列表之外的附加字段。 */
+/** 一页数据：业务错误由 api-client 抛出 ApiError，`extra` 携带列表之外的附加字段。 */
 export interface PageResult<T, X = undefined> {
   items?: T[];
   pageInfo?: PageInfo;
-  error?: unknown;
   extra?: X;
 }
 
 export interface UsePaginatedListOptions<T, Q, X> {
-  fetchPage: (page: number, pageSize: number, query: Q) => Promise<PageResult<T, X>>;
+  fetchPage: (
+    page: number,
+    pageSize: number,
+    query: Q,
+    signal: AbortSignal,
+  ) => Promise<PageResult<T, X>>;
   /** 页码与页大小持久化到 localStorage 的 `${persistKey}.page` / `.pageSize`；不传则不持久化 */
   persistKey?: string;
   /** 加载失败 toast 标题；不传则静默失败 */
@@ -28,27 +33,8 @@ export interface LoadOptions {
   silent?: boolean;
 }
 
-function readStored(key: string | undefined, fallback: number): number {
-  if (!key || typeof window === "undefined") return fallback;
-  try {
-    const v: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
-    return typeof v === "number" ? v : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function writeStored(key: string | undefined, value: number) {
-  if (!key) return;
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // storage quota exceeded, ignore silently
-  }
-}
-
 /**
- * 分页列表数据层：页码持久化 + 竞态守卫（慢响应不覆盖新响应）+ 错误 toast + loading。
+ * 分页列表数据层：页码持久化 + 请求取消（切换筛选/翻页时中止上一轮）+ 竞态守卫 + 错误 toast + loading。
  *
  * 查询条件由调用方经 `load(page, pageSize, query)` 显式传入，不读闭包里的 state——
  * 切换排序/时间范围时 setState 尚未生效，必须把新值直接带进请求。
@@ -75,6 +61,9 @@ export function usePaginatedList<T, Q = void, X = undefined>(
     optionsRef.current = options;
   });
   const requestSeq = useRequestSeq();
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   const load = useCallback(
     async (
@@ -85,12 +74,15 @@ export function usePaginatedList<T, Q = void, X = undefined>(
     ): Promise<PageResult<T, X> | undefined> => {
       const { fetchPage, errorTitle, persistKey: key } = optionsRef.current;
       const seq = requestSeq.begin();
+      // 上一轮请求直接中止：只丢结果不取消会让连点时请求堆积、后端压力不降。
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
       setFailed(false);
       if (!silent) setLoading(true);
       try {
-        let rsp = await fetchPage(page, pageSize, query);
+        let rsp = await fetchPage(page, pageSize, query, controller.signal);
         if (!requestSeq.isCurrent(seq)) return undefined;
-        if (rsp.error) throw rsp.error;
 
         // 页码来自 localStorage，数据被删或他人删除后可能超过总页数。
         // 不钳制会永远停在空页（分页条仍显示旧页码），这里按服务端 total 重取末页。
@@ -98,9 +90,8 @@ export function usePaginatedList<T, Q = void, X = undefined>(
         const size = rsp.pageInfo?.pageSize ?? pageSize;
         const targetPage = clampPage(rsp.pageInfo?.page ?? page, total, size);
         if (rsp.pageInfo && targetPage !== rsp.pageInfo.page) {
-          const clamped = await fetchPage(targetPage, size, query);
+          const clamped = await fetchPage(targetPage, size, query, controller.signal);
           if (!requestSeq.isCurrent(seq)) return undefined;
-          if (clamped.error) throw clamped.error;
           rsp = clamped;
         }
 
@@ -112,6 +103,7 @@ export function usePaginatedList<T, Q = void, X = undefined>(
         }
         return rsp;
       } catch (err) {
+        if (isAbortError(err)) return undefined;
         if (requestSeq.isCurrent(seq)) {
           setFailed(true);
           if (errorTitle !== undefined) showErrorToast(err, { title: errorTitle });
@@ -125,4 +117,23 @@ export function usePaginatedList<T, Q = void, X = undefined>(
   );
 
   return { items, setItems, pageInfo, loading, failed, load };
+}
+
+function readStored(key: string | undefined, fallback: number): number {
+  if (!key || typeof window === "undefined") return fallback;
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
+    return typeof v === "number" ? v : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStored(key: string | undefined, value: number): void {
+  if (!key) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // storage quota exceeded, ignore silently
+  }
 }

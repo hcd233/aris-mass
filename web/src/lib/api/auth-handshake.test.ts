@@ -41,20 +41,42 @@ describe("stream handshake", () => {
     await expect(request("/resource")).rejects.toMatchObject({ status: 401 });
     expect(expired).toHaveBeenCalledTimes(1);
   });
-  it.each([200, 401])("retries a local %s/10001 before delivering SSE lines", async (status) => {
-    const onLine = vi.fn();
-    fetchMock
-      .mockResolvedValueOnce(rejected(status))
-      .mockResolvedValueOnce(rotated())
-      .mockResolvedValueOnce(
-        new Response("data: hello\n\n", {
-          headers: { "Content-Type": "text/event-stream; charset=utf-8" },
-        }),
-      );
-    await chat(onLine);
-    expect(authHeaders()).toEqual(["Bearer old-access", null, "Bearer new-access"]);
-    expect(onLine.mock.calls).toEqual([["data: hello"]]);
-  });
+  it.each(["POST", "PATCH", "DELETE"])(
+    "refreshes credentials without automatically repeating a %s mutation",
+    async (method) => {
+      fetchMock.mockResolvedValueOnce(rejected()).mockResolvedValueOnce(rotated());
+      await expect(request("/resource", { method })).rejects.toMatchObject({
+        structured: { messageKey: "error.retry_after_refresh" },
+      });
+      expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+        "/resource",
+        "/api/web/v1/token/refresh",
+      ]);
+      expect(getAccessToken()).toBe("new-access");
+    },
+  );
+  it.each([200, 401])(
+    "refreshes on local %s/10001 but delivers SSE only after an explicit retry",
+    async (status) => {
+      const onLine = vi.fn();
+      fetchMock
+        .mockResolvedValueOnce(rejected(status))
+        .mockResolvedValueOnce(rotated())
+        .mockResolvedValueOnce(
+          new Response("data: hello\n\n", {
+            headers: { "Content-Type": "text/event-stream; charset=utf-8" },
+          }),
+        );
+      await expect(chat(onLine)).rejects.toMatchObject({
+        structured: { messageKey: "error.retry_after_refresh" },
+      });
+      expect(authHeaders()).toEqual(["Bearer old-access", null]);
+      expect(onLine).not.toHaveBeenCalled();
+      await chat(onLine);
+      expect(authHeaders()).toEqual(["Bearer old-access", null, "Bearer new-access"]);
+      expect(onLine.mock.calls).toEqual([["data: hello"]]);
+    },
+  );
 
   it.each([() => rejected(), () => new Response(null, { status: 401 })])(
     "refreshes before handing the untouched NDJSON body to the caller",

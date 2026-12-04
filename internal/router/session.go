@@ -199,4 +199,16 @@ func initSessionPublicRouter(sessionGroup huma.API, sessionHandler handler.Sessi
 			middleware.TokenBucketRateLimiterMiddleware(cache, "listShareTools", "", constant.PeriodListShareTools, constant.LimitListShareTools),
 		},
 	}, sessionHandler.HandleListShareTools)
+
+	huma.Register(sessionGroup, huma.Operation{
+		OperationID: "getShareImage",
+		Method:      http.MethodGet,
+		Path:        "/share/image",
+		Summary:     "GetShareImage",
+		Description: "Get a short-lived URL or data URL for an image referenced by a shared session (public, rate limited)",
+		Tags:        []string{constant.TagSession},
+		Middlewares: huma.Middlewares{
+			middleware.TokenBucketRateLimiterMiddleware(cache, "getShareImage", "", constant.PeriodGetShareImage, constant.LimitGetShareImage),
+		},
+	}, sessionHandler.HandleGetShareImage)
 }

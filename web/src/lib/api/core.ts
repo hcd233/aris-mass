@@ -51,6 +51,24 @@ export class ApiError extends Error {
   }
 }
 
+/** 构造一个文案已本地化的 ApiError（用于本地判定出的失败，如刷新暂时不可用）。 */
+function localizedError(status: number, code: number, messageKey: string): ApiError {
+  const err = new ApiError(status, "");
+  err.structured = {
+    code,
+    message: translate(messageKey),
+    severity: "warning",
+    messageKey,
+    httpStatus: status,
+  };
+  return err;
+}
+
+/** 主动取消（AbortController）导致的失败不应弹错误提示。 */
+export function isAbortError(err: unknown): boolean {
+  return err instanceof Error && err.name === "AbortError";
+}
+
 // 该异常只代表管理端会话握手失败，不能用上游返回的裸状态码代替。
 class SessionUnauthorized extends ApiError {
   constructor() {
@@ -127,7 +145,7 @@ export function refreshSession(): Promise<void> {
   return refreshing;
 }
 
-async function withSessionRetry<T>(send: () => Promise<T>): Promise<T> {
+async function withSessionRetry<T>(send: () => Promise<T>, replay = true): Promise<T> {
   const sentToken = getAccessToken();
   try {
     return await send();
@@ -144,6 +162,8 @@ async function withSessionRetry<T>(send: () => Promise<T>): Promise<T> {
       throw err;
     }
   }
+  if (!replay)
+    throw localizedError(401, BusinessErrorCode.Unauthorized, "error.retry_after_refresh");
   const retryToken = getAccessToken();
   try {
     return await send();
@@ -173,25 +193,28 @@ function clearAuthAndPromptLogin(): void {
 }
 
 export async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  return withSessionRetry(async () => {
-    const res = await fetch(`${API_BASE}${path}`, {
-      ...options,
-      headers: { ...getHeaders(), ...options?.headers },
-    });
-    return (await resolveResponse(res)) as T;
-  });
+  return withSessionRetry(
+    async () => {
+      const res = await fetch(`${API_BASE}${path}`, {
+        ...options,
+        headers: { ...getHeaders(), ...options?.headers },
+      });
+      return (await resolveResponse(res)) as T;
+    },
+    ["GET", "HEAD", "OPTIONS"].includes((options?.method ?? "GET").toUpperCase()),
+  );
 }
 
 /**
  * 公开只读接口（无需鉴权），仅携带 Accept-Language。
  * 同样遵循统一错误契约：body 携带 error 结构即抛错。
  */
-export async function publicGet<T>(path: string): Promise<T> {
+export async function publicGet<T>(path: string, signal?: AbortSignal): Promise<T> {
   const headers: HeadersInit = {
     "Content-Type": "application/json",
     "Accept-Language": detectBrowserLocale(),
   };
-  const res = await fetch(`${API_BASE}${path}`, { method: "GET", headers });
+  const res = await fetch(`${API_BASE}${path}`, { method: "GET", headers, signal });
   const body = await resolveResponse(res);
   return body as T;
 }
@@ -208,7 +231,7 @@ export function fetchWithAuth(
       if (!res.ok) throw new ApiError(res.status, translate("error.unknown"));
       return res;
     }
-    // Playground 会透传上游 HTTP 401：只有明确的管理端错误码才能重发聊天 POST。
+    // Playground 会透传上游 HTTP 401：只有明确的管理端错误码才续期；聊天 POST 不自动重发。
     const text = await res.text();
     const biz = extractBizError(parseBody(text));
     if (
@@ -218,7 +241,7 @@ export function fetchWithAuth(
       throw new SessionUnauthorized();
     }
     throw new ApiError(res.status, text || translate("error.unknown"));
-  });
+  }, streamType !== "text/event-stream");
 }
 
 /**

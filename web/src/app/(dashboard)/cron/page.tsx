@@ -61,9 +61,9 @@ export default function CronPage() {
   } = usePaginatedList({
     persistKey: "dashboard.cron",
     errorTitle: t("cron.load_error"),
-    fetchPage: async (page, pageSize, query: string) => {
-      const rsp = await api.listCronJobs({ page, pageSize, query: query || undefined });
-      return { items: rsp.jobs, pageInfo: rsp.pageInfo, error: rsp.error };
+    fetchPage: async (page, pageSize, query: string, signal: AbortSignal) => {
+      const rsp = await api.listCronJobs({ page, pageSize, query: query || undefined }, signal);
+      return { items: rsp.jobs, pageInfo: rsp.pageInfo };
     },
   });
 
@@ -78,8 +78,7 @@ export default function CronPage() {
     setItems: setJobs,
     getKey: (job) => job.name,
     update: async (job) => {
-      const rsp = await api.updateCronJob({ name: job.name, enabled: job.enabled });
-      if (rsp.error) throw rsp.error;
+      await api.updateCronJob({ name: job.name, enabled: job.enabled });
     },
     onSuccess: (job) =>
       toast.success(`${job.name} ${job.enabled ? t("cron.enabled") : t("cron.disabled")}`),

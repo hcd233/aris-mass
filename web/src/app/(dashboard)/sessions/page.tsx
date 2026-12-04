@@ -184,19 +184,28 @@ export default function SessionsPage() {
     load,
   } = usePaginatedList({
     persistKey: "dashboard.sessions",
-    fetchPage: async (page, pageSize, q: Omit<SessionsQuery, "page" | "pageSize" | "silent">) => {
+    errorTitle: t("sessions.load_error"),
+    fetchPage: async (
+      page,
+      pageSize,
+      q: Omit<SessionsQuery, "page" | "pageSize" | "silent">,
+      signal: AbortSignal,
+    ) => {
       const { startTime, endTime } = computeRange(q.range, q.cs, q.ce);
-      const rsp = await api.listSessions({
-        page,
-        pageSize,
-        sort: q.sortState.dir,
-        sortField: q.sortState.field,
-        startTime,
-        endTime,
-        keyword: q.qp.freeText || undefined,
-        filter: q.qp.filter,
-      });
-      return { items: rsp.sessions, pageInfo: rsp.pageInfo, error: rsp.error };
+      const rsp = await api.listSessions(
+        {
+          page,
+          pageSize,
+          sort: q.sortState.dir,
+          sortField: q.sortState.field,
+          startTime,
+          endTime,
+          keyword: q.qp.freeText || undefined,
+          filter: q.qp.filter,
+        },
+        signal,
+      );
+      return { items: rsp.sessions, pageInfo: rsp.pageInfo };
     },
   });
   const fetchSessions = async (request: SessionsQuery) => {

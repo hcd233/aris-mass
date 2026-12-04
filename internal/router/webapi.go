@@ -21,6 +21,9 @@ func RegisterWebAPIRoutes(webRoot huma.API, deps APIRouterDependencies) {
 	jwtGroup := huma.NewGroup(webRoot)
 	jwtGroup.UseMiddleware(
 		middleware.JwtMiddleware(deps.DB, deps.Cache, deps.AccessSigner),
+		// 分区级兜底限流：session/audit/dataset/metrics 等重量级只读接口原本无组级限流，
+		// 单用户高频刷新即可打满 DB。各管理 CRUD 组另有更严的模块级限流叠加。
+		middleware.TokenBucketRateLimiterMiddleware(deps.Cache, "webAccess", constant.CtxKeyUserID, constant.PeriodWebAccess, constant.LimitWebAccess),
 		middleware.TokenBucketRateLimiterMiddleware(deps.Cache, "demoAccess", "", constant.PeriodDemoAccess, constant.LimitDemoAccess, middleware.WithPermissionFilter(enum.PermissionDemo)),
 	)
 	publicGroup := huma.NewGroup(webRoot)

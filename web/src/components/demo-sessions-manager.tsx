@@ -216,8 +216,8 @@ export function DemoSessionsManager() {
     persistKey: "dashboard.demo.selected",
     defaultPageSize: 100,
     errorTitle: t("demo.sessions_load_error"),
-    fetchPage: async (page, pageSize) => {
-      const rsp = await api.listDemoSessions(page, pageSize);
+    fetchPage: async (page, pageSize, _query: void, signal: AbortSignal) => {
+      const rsp = await api.listDemoSessions(page, pageSize, signal);
       return { items: rsp.sessions, pageInfo: rsp.pageInfo };
     },
   });

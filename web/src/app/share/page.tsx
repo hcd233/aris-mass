@@ -5,7 +5,8 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Share2, Wrench } from "lucide-react";
 
-import { api, ApiError } from "@/lib/api-client";
+import { api } from "@/lib/api-client";
+import { BusinessErrorCode, parseError } from "@/lib/api-error-handler";
 import type { ShareSessionMetadata, MessageItem } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,7 @@ import {
   TooltipContent,
 } from "@/components/ui/tooltip";
 import { SessionTranscript } from "@/components/session-detail/session-transcript";
+import { SessionImageProvider } from "@/components/chat/session-image-context";
 import { ToolsRail, type FetchToolsPage } from "@/components/session-detail/tools-rail";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useInfiniteList } from "@/hooks/use-infinite-list";
@@ -104,6 +106,11 @@ function SharedSessionView() {
   const messagesSentinelRef = useRef<HTMLDivElement | null>(null);
   const messagesScrollRootRef = useRef<HTMLDivElement | null>(null);
 
+  const loadShareImage = useCallback(
+    async (sha256: string) => (await api.getShareImage(shareID, sha256)).image,
+    [shareID],
+  );
+
   const fetchMetadata = useCallback(async () => {
     if (!shareID) {
       setError({ kind: "missing-id" });
@@ -115,27 +122,23 @@ function SharedSessionView() {
     setError(null);
     try {
       const rsp = await api.getShareMetadata(shareID);
-      if (rsp.error || !rsp.session) {
+      if (!rsp.session) {
         setError({ kind: "not-found" });
         return;
       }
       setMetadata(rsp.session);
     } catch (err) {
-      if (err instanceof ApiError) {
-        if (err.status === 404) {
-          setError({ kind: "not-found" });
-        } else if (err.status === 429) {
-          setError({ kind: "rate-limited" });
-        } else {
-          setError({
-            kind: "unknown",
-            message: t("share_page.request_failed").replace("{status}", String(err.status)),
-          });
-        }
+      // 统一错误契约下业务错误以 200 + {error} 返回，ApiError.status 恒为 200，
+      // 必须按业务码分流，否则过期链接会被误报成系统错误。
+      const parsed = parseError(err);
+      if (parsed.code === BusinessErrorCode.NotFound) {
+        setError({ kind: "not-found" });
+      } else if (parsed.code === BusinessErrorCode.RateLimitExceeded || parsed.httpStatus === 429) {
+        setError({ kind: "rate-limited" });
       } else {
         setError({
           kind: "unknown",
-          message: err instanceof Error ? err.message : t("share_page.network_error"),
+          message: parsed.message || t("share_page.network_error"),
         });
       }
     } finally {
@@ -154,9 +157,9 @@ function SharedSessionView() {
 
   const messagesList = useInfiniteList<MessageItem>({
     fetcher: useCallback(
-      async (offset, limit) => {
+      async (offset, limit, signal) => {
         const page = Math.floor(offset / limit) + 1;
-        const rsp = await api.listShareMessages(shareID, page, limit);
+        const rsp = await api.listShareMessages(shareID, page, limit, signal);
         return {
           items: rsp.messages ?? [],
           total: Number(rsp.pageInfo?.total ?? 0),
@@ -169,8 +172,8 @@ function SharedSessionView() {
   });
 
   const fetchToolsPage = useCallback<FetchToolsPage>(
-    async (page, pageSize, query) => {
-      const rsp = await api.listShareTools(shareID, page, pageSize, query);
+    async (page, pageSize, query, signal) => {
+      const rsp = await api.listShareTools(shareID, page, pageSize, query, signal);
       return { items: rsp.tools ?? [], total: Number(rsp.pageInfo?.total ?? 0) };
     },
     [shareID],
@@ -289,17 +292,19 @@ function SharedSessionView() {
   );
 
   const readingContent = (
-    <SessionTranscript
-      messages={messages}
-      hasMore={hasMore}
-      failed={failed}
-      lastPageEmpty={messagesList.lastPageEmpty}
-      loading={messagesList.loading}
-      onLoadMore={loadMore}
-      sentinelRef={messagesSentinelRef}
-      emptyText={t("share.no_messages")}
-      endText={t("share.end_of_conversation")}
-    />
+    <SessionImageProvider loadImage={loadShareImage}>
+      <SessionTranscript
+        messages={messages}
+        hasMore={hasMore}
+        failed={failed}
+        lastPageEmpty={messagesList.lastPageEmpty}
+        loading={messagesList.loading}
+        onLoadMore={loadMore}
+        sentinelRef={messagesSentinelRef}
+        emptyText={t("share.no_messages")}
+        endText={t("share.end_of_conversation")}
+      />
+    </SessionImageProvider>
   );
 
   const toolsPanelContent = <ToolsRail fetchPage={fetchToolsPage} enabled={toolsListEnabled} />;

@@ -74,7 +74,7 @@ export default function UpstreamPage() {
     persistKey: "dashboard.upstream",
     defaultPageSize: DEFAULT_PAGE_SIZE,
     errorTitle: t("upstream.load_error"),
-    fetchPage: async (page, pageSize, qp: FilterBarQueryParams) => {
+    fetchPage: async (page, pageSize, qp: FilterBarQueryParams, signal: AbortSignal) => {
       const safeSize = VALID_PAGE_SIZES.includes(pageSize) ? pageSize : DEFAULT_PAGE_SIZE;
       const rsp = await api.listUpstream(
         page,
@@ -82,6 +82,7 @@ export default function UpstreamPage() {
         qp.freeText || undefined,
         qp.params.username,
         Number(qp.params.ownerUserID) || undefined,
+        signal,
       );
       return { items: rsp.groups, pageInfo: rsp.pageInfo, extra: rsp.modelTotal };
     },

@@ -81,12 +81,12 @@ type AddDemoSessionsReq struct {
 
 // AddDemoSessionsReqBody 批量添加白名单会话请求体
 type AddDemoSessionsReqBody struct {
-	SessionIDs []uint `json:"sessionIds" required:"true" minItems:"1" doc:"会话 ID 列表"`
+	SessionIDs []uint `json:"sessionIds" required:"true" minItems:"1" maxItems:"200" doc:"会话 ID 列表"`
 }
 
 // RemoveDemoSessionsReq 批量移除白名单会话请求
 type RemoveDemoSessionsReq struct {
-	IDs []uint `query:"ids" required:"true" doc:"会话 ID 列表，逗号分隔"`
+	IDs []uint `query:"ids" required:"true" maxItems:"200" doc:"会话 ID 列表，逗号分隔"`
 }
 
 // RemoveDemoSessionsRsp 批量移除白名单会话响应

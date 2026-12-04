@@ -89,6 +89,12 @@ type ListShareMessagesRsp struct {
 	PageInfo *model.PageInfo `json:"pageInfo,omitempty" doc:"分页信息"`
 }
 
+// GetShareImageReq 获取分享 Session 中一张已外置图片请求
+type GetShareImageReq struct {
+	ShareID string `query:"id" required:"true" doc:"分享ID (6-8 位大小写字母+数字短码)"`
+	SHA256  string `query:"sha256" required:"true" pattern:"^[0-9a-f]{64}$" doc:"图片原始字节 SHA256（小写 hex）"`
+}
+
 // ListShareToolsReq 分页获取分享 Session 工具请求
 type ListShareToolsReq struct {
 	ShareID  string `query:"id" required:"true" doc:"分享ID (6-8 位大小写字母+数字短码)"`

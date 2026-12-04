@@ -200,9 +200,13 @@ func (r *sessionReadRepository) keywordMessageIDs(ctx context.Context, keyword s
 		func(loadCtx context.Context) (mo.Option[[]uint], error) {
 			var ids []uint
 			pattern := util.KeywordLikePattern(keyword)
-			// 两个占位符同值：粗筛（content JSON 文本，走 trigram 索引）+ 精筛（parts 的 text 字段）
-			if err := r.db.WithContext(loadCtx).Raw(constant.SessionKeywordMatchIDsSQL, pattern, pattern).Scan(&ids).Error; err != nil {
+			// 三个占位符：粗筛（content JSON 文本，走 trigram 索引）+ 精筛（parts 的 text 字段）+ 命中数上限
+			if err := r.db.WithContext(loadCtx).Raw(constant.SessionKeywordMatchIDsSQL, pattern, pattern, constant.SessionKeywordMatchIDsLimit).Scan(&ids).Error; err != nil {
 				return mo.None[[]uint](), ierr.Wrap(ierr.ErrDBQuery, err, "match keyword message ids")
+			}
+			if len(ids) >= constant.SessionKeywordMatchIDsLimit {
+				// 命中集被上限截断意味着结果不完整，必须报错而不是静默返回部分会话。
+				return mo.None[[]uint](), ierr.New(ierr.ErrValidation, "keyword matches too many messages, narrow the search")
 			}
 			if len(ids) == 0 {
 				return mo.None[[]uint](), nil

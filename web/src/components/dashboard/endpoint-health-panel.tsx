@@ -38,10 +38,13 @@ export function EndpointHealthPanel({ range }: { range: DashboardRange }) {
   const t = useT();
   const { data: overview } = useOverview();
   const { startTime, endTime, refreshToken } = range;
-  const fetcher = useCallback(async () => {
-    const rsp = await api.fetchDashboardEndpoints({ startTime, endTime, limit: 5 });
-    return rsp.data ?? [];
-  }, [startTime, endTime]);
+  const fetcher = useCallback(
+    async (signal: AbortSignal) => {
+      const rsp = await api.fetchDashboardEndpoints({ startTime, endTime, limit: 5 }, signal);
+      return rsp.data ?? [];
+    },
+    [startTime, endTime],
+  );
   const { data, loading, error, retry } = useDashboardQuery(
     `${startTime}|${endTime}|${refreshToken}`,
     fetcher,

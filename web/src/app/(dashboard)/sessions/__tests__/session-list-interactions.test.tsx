@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api-client";
+import { ApiError } from "@/lib/api/core";
 import { Item } from "@/components/ui/item";
 import { TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,7 @@ vi.mock("@/lib/auth-context", () => ({
   useAuth: () => ({ isDemo: () => false, isAdmin: () => false }),
 }));
 vi.mock("@/lib/i18n", () => ({
+  translate: (key: string) => key,
   useI18n: () => ({ t: (key: string) => key, locale: "en" }),
   useT: () => (key: string) => key,
 }));
@@ -303,7 +305,9 @@ describe("session list interactions", () => {
   });
 
   it("does not report a business error as a successful empty list", async () => {
-    list.mockResolvedValueOnce({ error: { code: 1, message: "failed" } });
+    list.mockRejectedValueOnce(
+      new ApiError(200, JSON.stringify({ error: { code: 10000, message: "failed" } })),
+    );
     await mount();
     expect(retry()).toBeDefined();
   });

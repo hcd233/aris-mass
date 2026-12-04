@@ -163,14 +163,14 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
     }
   }, [sessionId, scoring, t]);
 
-  const listEnabled = !!sessionId && !Number.isNaN(sessionId) && loadedMetadata !== null;
+  const listEnabled = !!sessionId && !Number.isNaN(sessionId);
   const toolsListEnabled = listEnabled && (loadedMetadata?.toolCount ?? 0) > 0 && toolsOpen;
 
   const messagesList = useInfiniteList<MessageItem>({
     fetcher: useCallback(
-      async (offset, limit) => {
+      async (offset, limit, signal) => {
         const page = Math.floor(offset / limit) + 1;
-        const rsp = await api.listSessionMessages(sessionId, page, limit);
+        const rsp = await api.listSessionMessages(sessionId, page, limit, signal);
         return {
           items: rsp.messages ?? [],
           total: Number(rsp.pageInfo?.total ?? 0),
@@ -183,10 +183,15 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
   });
 
   const fetchToolsPage = useCallback<FetchToolsPage>(
-    async (page, pageSize, query) => {
-      const rsp = await api.listSessionTools(sessionId, page, pageSize, query);
+    async (page, pageSize, query, signal) => {
+      const rsp = await api.listSessionTools(sessionId, page, pageSize, query, signal);
       return { items: rsp.tools ?? [], total: Number(rsp.pageInfo?.total ?? 0) };
     },
+    [sessionId],
+  );
+
+  const loadSessionImage = useCallback(
+    async (sha256: string) => (await api.getSessionImage(sessionId, sha256)).image,
     [sessionId],
   );
 
@@ -464,7 +469,7 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
   );
 
   const readingContent = (
-    <SessionImageProvider sessionId={sessionId}>
+    <SessionImageProvider loadImage={loadSessionImage}>
       <SessionTranscript
         messages={messages}
         hasMore={hasMore}

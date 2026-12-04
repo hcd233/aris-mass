@@ -28,15 +28,18 @@ export function SessionHistoryList({ activeSessionId, onSelect }: SessionHistory
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   const fetcher = useCallback(
-    async (offset: number, limit: number) => {
+    async (offset: number, limit: number, signal: AbortSignal) => {
       const page = Math.floor(offset / limit) + 1;
-      const rsp = await api.listSessions({
-        page,
-        pageSize: limit,
-        keyword: debouncedKeyword || undefined,
-        sortField: "updated_at",
-        sort: "desc",
-      });
+      const rsp = await api.listSessions(
+        {
+          page,
+          pageSize: limit,
+          keyword: debouncedKeyword || undefined,
+          sortField: "updated_at",
+          sort: "desc",
+        },
+        signal,
+      );
       const items = rsp.sessions ?? [];
       return { items, total: rsp.pageInfo?.total ?? 0 };
     },
@@ -63,7 +66,11 @@ export function SessionHistoryList({ activeSessionId, onSelect }: SessionHistory
     };
   }, [keyword]);
 
+  // 只在关键词真正变化时重拉；挂载时不 reset，否则首屏请求会被作废并重发一次
+  const appliedKeywordRef = useRef(debouncedKeyword);
   useEffect(() => {
+    if (appliedKeywordRef.current === debouncedKeyword) return;
+    appliedKeywordRef.current = debouncedKeyword;
     reset();
   }, [debouncedKeyword, reset]);
 

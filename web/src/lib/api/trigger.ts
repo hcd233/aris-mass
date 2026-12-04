@@ -15,10 +15,15 @@ export const triggerApi = {
     });
   },
 
-  async listTrigger(page: number, pageSize: number, query?: string): Promise<ListTriggerRsp> {
+  async listTrigger(
+    page: number,
+    pageSize: number,
+    query?: string,
+    signal?: AbortSignal,
+  ): Promise<ListTriggerRsp> {
     const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
     if (query) params.set("query", query);
-    return request<ListTriggerRsp>(`${API_PREFIX}/trigger/list?${params}`);
+    return request<ListTriggerRsp>(`${API_PREFIX}/trigger/list?${params}`, { signal });
   },
 
   async deleteTrigger(id: number): Promise<DeleteTriggerRsp> {

@@ -60,9 +60,6 @@ export function DemoConfigCard() {
           modules: config.modules,
         },
       });
-      if (rsp.error) {
-        throw new Error(rsp.error.message);
-      }
       setConfig(rsp.config ?? config);
       toast.success(t("demo.save_success"));
     } catch (err) {

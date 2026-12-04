@@ -80,8 +80,8 @@ export default function APIKeysPage() {
   } = usePaginatedList({
     persistKey: "dashboard.apikeys",
     errorTitle: t("apikeys.load_error"),
-    fetchPage: async (page, pageSize, query: string | undefined) => {
-      const rsp = await api.listAPIKeys(page, pageSize, query);
+    fetchPage: async (page, pageSize, query: string | undefined, signal: AbortSignal) => {
+      const rsp = await api.listAPIKeys(page, pageSize, query, undefined, signal);
       return { items: rsp.keys, pageInfo: rsp.pageInfo };
     },
   });
@@ -98,10 +98,6 @@ export default function APIKeysPage() {
     setCreating(true);
     try {
       const rsp = await api.createAPIKey({ name: newKeyName.trim() });
-      if (rsp.error) {
-        showErrorToast(rsp.error, { title: t("apikeys.create_error") });
-        return;
-      }
       if (rsp.key) {
         setCreatedKey(rsp.key);
         setNewKeyName("");

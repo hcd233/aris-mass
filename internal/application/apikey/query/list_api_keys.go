@@ -8,6 +8,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/hcd233/aris-mass/internal/application/apikey/port"
+	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 	"github.com/hcd233/aris-mass/internal/common/model"
@@ -17,6 +18,12 @@ import (
 	identityaggregate "github.com/hcd233/aris-mass/internal/domain/identity/aggregate"
 	"github.com/hcd233/aris-mass/internal/logger"
 )
+
+var validSortFields = map[string]bool{
+	constant.FieldID:        true,
+	constant.FieldName:      true,
+	constant.FieldCreatedAt: true,
+}
 
 type listAPIKeysHandler struct {
 	repo     apikey.APIKeyRepository
@@ -34,6 +41,11 @@ func (h *listAPIKeysHandler) Handle(ctx context.Context, q port.ListAPIKeysQuery
 		return nil, nil, ierr.New(ierr.ErrUnauthorized, "missing API key list requester")
 	}
 	log := logger.WithCtx(ctx)
+
+	if q.SortField != "" && !validSortFields[q.SortField] {
+		log.Warn("[APIKeyQuery] Invalid sort field", zap.String("sortField", q.SortField))
+		return nil, nil, ierr.New(ierr.ErrValidation, "invalid sort field: "+q.SortField)
+	}
 
 	var (
 		keys     []*aggregate.ProxyAPIKey

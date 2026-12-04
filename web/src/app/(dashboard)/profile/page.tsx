@@ -38,10 +38,6 @@ function ProfilePageContent() {
     setSaving(true);
     try {
       const rsp = await api.updateUser({ user: { name } });
-      if (rsp.error) {
-        showErrorToast(rsp.error, { title: t("profile.update_error") });
-        return;
-      }
       if (rsp.user) {
         setLocalUser(rsp.user);
         toast.success(t("profile.updated"));

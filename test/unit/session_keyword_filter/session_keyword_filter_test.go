@@ -109,8 +109,15 @@ func TestSessionKeywordMatchIDsSQL_ScopesToUserContent(t *testing.T) {
 	if !strings.Contains(fragment, "jsonb_array_elements(") || !strings.Contains(fragment, "part->>'text' ILIKE ?") {
 		t.Errorf("SessionKeywordMatchIDsSQL must refine multimodal parts to their text field, got %q", fragment)
 	}
-	// 占位符：粗筛 + 精筛各一个，调用方传两次同一 pattern
-	if strings.Count(fragment, "?") != 2 {
-		t.Errorf("SessionKeywordMatchIDsSQL must contain exactly two ? placeholders (coarse + text refine), got %q", fragment)
+	// 占位符：粗筛 + 精筛 + LIMIT 各一个，调用方传两次同一 pattern 与命中数上限
+	if strings.Count(fragment, "?") != 3 {
+		t.Errorf("SessionKeywordMatchIDsSQL must contain exactly three ? placeholders (coarse + text refine + limit), got %q", fragment)
+	}
+	// LIMIT 是内存安全阀：命中集整体进进程内存、Redis 读缓存与第二段常量数组
+	if !strings.Contains(fragment, "LIMIT ?") {
+		t.Errorf("SessionKeywordMatchIDsSQL must bound the matched id set with LIMIT ?, got %q", fragment)
+	}
+	if constant.SessionKeywordMatchIDsLimit <= 0 {
+		t.Errorf("SessionKeywordMatchIDsLimit must be positive, got %d", constant.SessionKeywordMatchIDsLimit)
 	}
 }
