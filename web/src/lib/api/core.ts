@@ -139,13 +139,8 @@ function isIdempotent(options?: RequestInit): boolean {
   return IDEMPOTENT_METHODS.has((options?.method ?? "GET").toUpperCase());
 }
 
-/**
- * 401/未授权处理：等待（或触发）一次 token 刷新后重试原请求。
- * tryRefreshToken 内部以 Promise 做并发去重，因此并发未授权会共享同一次刷新，
- * 不会出现"一个请求刷新成功、另一个请求误判已重试而强制登出"的竞态。
- * 刷新后仍未授权（refresh token 已失效）才清空凭据并提示重新登录。
- */
-async function handleAuthFailure<T>(path: string, options?: RequestInit): Promise<T> {
+/** 刷新一次 token；失败时按「凭据失效（登出）/ 临时故障（保留凭据）」抛出，永不返回失败。 */
+async function refreshOrThrow(): Promise<void> {
   const outcome = await tryRefreshToken();
   if (outcome === "invalid") {
     clearAuthAndPromptLogin();
@@ -154,6 +149,16 @@ async function handleAuthFailure<T>(path: string, options?: RequestInit): Promis
   if (outcome === "transient") {
     throw localizedError(503, 0, "error.http_503");
   }
+}
+
+/**
+ * 401/未授权处理：等待（或触发）一次 token 刷新后重试原请求。
+ * tryRefreshToken 内部以 Promise 做并发去重，因此并发未授权会共享同一次刷新，
+ * 不会出现"一个请求刷新成功、另一个请求误判已重试而强制登出"的竞态。
+ * 刷新后仍未授权（refresh token 已失效）才清空凭据并提示重新登录。
+ */
+async function handleAuthFailure<T>(path: string, options?: RequestInit): Promise<T> {
+  await refreshOrThrow();
   if (!isIdempotent(options)) {
     // 凭据已续期但请求不能重放：让用户显式重试，避免副作用被执行两次。
     throw localizedError(401, BusinessErrorCode.Unauthorized, "error.retry_after_refresh");
@@ -277,14 +282,7 @@ export async function fetchStreamWithAuth(
   if (first.kind === "stream") return first.res;
   if (first.kind === "error") throw first.error;
 
-  const outcome = await tryRefreshToken();
-  if (outcome === "invalid") {
-    clearAuthAndPromptLogin();
-    throw new ApiError(401, "Authentication required");
-  }
-  if (outcome === "transient") {
-    throw localizedError(503, 0, "error.http_503");
-  }
+  await refreshOrThrow();
   if (!retryable) {
     throw localizedError(401, BusinessErrorCode.Unauthorized, "error.retry_after_refresh");
   }
