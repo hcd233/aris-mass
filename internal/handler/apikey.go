@@ -86,6 +86,7 @@ func (h *apiKeyHandler) HandleListAPIKeys(ctx context.Context, req *dto.ListAPIK
 	views, pageInfo, err := h.list.Handle(ctx, port.ListAPIKeysQuery{
 		RequesterID:         userID,
 		RequesterPermission: permission,
+		MineOnly:            req.Scope == apiKeyScopeMine,
 		CommonParam:         req.CommonParam,
 	})
 	if err != nil {

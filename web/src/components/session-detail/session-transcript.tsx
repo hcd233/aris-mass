@@ -3,6 +3,9 @@
 import { useMemo, type Ref } from "react";
 import { MessagesSquare } from "lucide-react";
 import type { MessageItem } from "@/lib/types";
+import { useT } from "@/lib/i18n";
+import { Alert, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { Marker, MarkerContent } from "@/components/ui/marker";
 import { MessageScrollerItem } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -13,6 +16,10 @@ import { groupTranscript } from "@/components/chat/transcript-groups";
 interface SessionTranscriptProps {
   messages: MessageItem[];
   hasMore: boolean;
+  failed: boolean;
+  loading: boolean;
+  lastPageEmpty: boolean;
+  onLoadMore: () => void;
   /** 无限加载哨兵（IntersectionObserver 的 root 是 ReadingLayout 的 MessageScrollerViewport） */
   sentinelRef: Ref<HTMLDivElement>;
   emptyText: string;
@@ -26,20 +33,36 @@ interface SessionTranscriptProps {
 export function SessionTranscript({
   messages,
   hasMore,
+  failed,
+  loading,
+  lastPageEmpty,
+  onLoadMore,
   sentinelRef,
   emptyText,
   endText,
 }: SessionTranscriptProps) {
+  const t = useT();
   const toolResultsByID = useMemo(() => buildToolResultsByID(messages), [messages]);
   const entries = useMemo(() => groupTranscript(messages), [messages]);
 
-  if (messages.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center py-20 text-center">
-        <MessagesSquare className="mb-3 size-10 text-muted-foreground/40" />
-        <p className="text-sm text-muted-foreground">{emptyText}</p>
-      </div>
-    );
+  if (messages.length === 0 && !failed) {
+    if (!hasMore) {
+      return (
+        <div className="flex flex-col items-center justify-center py-20 text-center">
+          <MessagesSquare className="mb-3 size-10 text-muted-foreground/40" />
+          <p className="text-sm text-muted-foreground">{emptyText}</p>
+        </div>
+      );
+    }
+    if (!lastPageEmpty) {
+      return (
+        <div role="status" className="space-y-5 py-3">
+          <span className="sr-only">{t("common.loading")}</span>
+          <Skeleton aria-hidden className="ml-auto h-16 w-2/3 rounded-[20px]" />
+          <Skeleton aria-hidden className="h-24 w-3/4 rounded-xl" />
+        </div>
+      );
+    }
   }
 
   return (
@@ -59,7 +82,20 @@ export function SessionTranscript({
           </MessageScrollerItem>
         ),
       )}
-      {hasMore ? (
+      {failed ? (
+        <Alert className="mx-auto flex w-fit flex-wrap items-center justify-center gap-3">
+          <AlertTitle>{t("charts.failed_to_load")}</AlertTitle>
+          <Button variant="outline" size="sm" onClick={onLoadMore}>
+            {t("common.retry")}
+          </Button>
+        </Alert>
+      ) : hasMore && lastPageEmpty ? (
+        <div className="flex justify-center py-3">
+          <Button variant="outline" size="sm" disabled={loading} onClick={onLoadMore}>
+            {t(loading ? "common.loading" : "collapsible.show_more")}
+          </Button>
+        </div>
+      ) : hasMore ? (
         <div ref={sentinelRef} className="flex justify-center py-3">
           <Skeleton className="h-4 w-32" />
         </div>

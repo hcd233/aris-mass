@@ -9,6 +9,8 @@ export interface FilterToken {
   /** facet key；自由文本（关键词）token 为 null，不进入 DSL */
   key: string | null;
   value: string;
+  /** 远程候选选中时的显示名；恢复筛选时无需重新遍历候选，序列化只使用 value。 */
+  label?: string;
 }
 
 /**

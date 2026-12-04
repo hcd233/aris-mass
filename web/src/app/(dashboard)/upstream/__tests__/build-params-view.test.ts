@@ -1,34 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { upstreamApi } from "@/lib/api/upstream";
+import { request } from "@/lib/api/core";
 import { buildModelListParams } from "../model-list-params";
 
-/**
- * 视图切换的核心不变量：平铺专属维度不得出现在分组请求里。
- *
- * 分组接口（/upstream/list）只接受 query/username；若把平铺的 status/capability/
- * endpointID 串进去，后端会静默忽略（进而让人误以为筛选生效）。
- * 这里守住"参数构造是纯函数、由调用方决定传什么"这一边界。
- */
+vi.mock("@/lib/api/core", () => ({ API_PREFIX: "/api/web/v1", request: vi.fn() }));
+
 describe("view isolation", () => {
-  it("grouped params never carry flat-only dimensions", () => {
-    const grouped = buildModelListParams({
-      page: 1,
-      pageSize: 10,
-      freeText: "gpt",
-      params: { username: "alice" },
-      sortField: "created_at",
-      sort: "desc",
-    });
-    expect(Object.keys(grouped).sort()).toEqual([
-      "page",
-      "pageSize",
-      "query",
-      "sort",
-      "sortField",
-      "username",
-    ]);
-    expect(grouped).not.toHaveProperty("status");
-    expect(grouped).not.toHaveProperty("capability");
-    expect(grouped).not.toHaveProperty("endpointID");
+  it("keeps flat-only dimensions and sorting out of the grouped request", async () => {
+    const signal = new AbortController().signal;
+    await upstreamApi.listUpstream(1, 10, "gpt", "alice", undefined, signal);
+    expect(request).toHaveBeenLastCalledWith(
+      "/api/web/v1/upstream/list?page=1&pageSize=10&query=gpt&username=alice",
+      { signal },
+    );
   });
 
   it("flat params carry only the dimensions that are actually set", () => {

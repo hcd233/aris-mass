@@ -32,4 +32,17 @@ func initUpstreamRouter(upstreamGroup huma.API, upstreamHandler handler.Upstream
 			middleware.LimitUserPermissionWithDemoMiddleware("listUpstream", enum.PermissionUser, enum.DemoModuleUpstream, demoAccessor, auditSubmitter),
 		},
 	}, upstreamHandler.HandleListUpstream)
+
+	huma.Register(upstreamGroup, huma.Operation{
+		OperationID: "listEndpointOptions",
+		Method:      http.MethodGet,
+		Path:        "/endpoint-options",
+		Summary:     "ListEndpointOptions",
+		Description: "Search visible endpoint IDs and names",
+		Tags:        []string{constant.TagUpstream},
+		Security:    []map[string][]string{{constant.SecuritySchemeJWT: {}}},
+		Middlewares: huma.Middlewares{
+			middleware.LimitUserPermissionWithDemoMiddleware("listEndpointOptions", enum.PermissionUser, enum.DemoModuleUpstream, demoAccessor, auditSubmitter),
+		},
+	}, upstreamHandler.HandleListEndpointOptions)
 }

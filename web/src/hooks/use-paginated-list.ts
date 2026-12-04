@@ -54,6 +54,7 @@ export function usePaginatedList<T, Q = void, X = undefined>(
     total: 0,
   }));
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
 
   const optionsRef = useRef(options);
   useLayoutEffect(() => {
@@ -77,6 +78,7 @@ export function usePaginatedList<T, Q = void, X = undefined>(
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
+      setFailed(false);
       if (!silent) setLoading(true);
       try {
         let rsp = await fetchPage(page, pageSize, query, controller.signal);
@@ -102,8 +104,9 @@ export function usePaginatedList<T, Q = void, X = undefined>(
         return rsp;
       } catch (err) {
         if (isAbortError(err)) return undefined;
-        if (requestSeq.isCurrent(seq) && errorTitle !== undefined) {
-          showErrorToast(err, { title: errorTitle });
+        if (requestSeq.isCurrent(seq)) {
+          setFailed(true);
+          if (errorTitle !== undefined) showErrorToast(err, { title: errorTitle });
         }
         return undefined;
       } finally {
@@ -113,7 +116,7 @@ export function usePaginatedList<T, Q = void, X = undefined>(
     [requestSeq],
   );
 
-  return { items, setItems, pageInfo, loading, load };
+  return { items, setItems, pageInfo, loading, failed, load };
 }
 
 function readStored(key: string | undefined, fallback: number): number {

@@ -81,6 +81,7 @@ type ListModelsReq struct {
 	EndpointID  uint      `query:"endpointID" minimum:"1" doc:"按所属端点过滤（0=不过滤）"`
 	Capability  string    `query:"capability" enum:"text,image,pdf,video,audio" doc:"按输入模态过滤（缺省为全部）"`
 	MissingOnly bool      `query:"missingOnly" doc:"仅看配置缺失（未计价或未填规格）"`
+	OwnerUserID uint      `query:"ownerUserID" minimum:"1" doc:"按归属用户 ID 过滤（仅管理员生效，优先于 username）"`
 	Username    string    `query:"username" maxLength:"64" doc:"按归属用户名过滤（仅管理员生效）"`
 }
 

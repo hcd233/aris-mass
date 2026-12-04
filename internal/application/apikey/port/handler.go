@@ -58,6 +58,7 @@ type APIKeyView struct {
 
 // ListAPIKeysQuery 列出 API Keys 查询命令
 type ListAPIKeysQuery struct {
+	MineOnly            bool
 	RequesterID         uint
 	RequesterPermission enum.Permission
 	model.CommonParam

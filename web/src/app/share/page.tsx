@@ -197,13 +197,14 @@ function SharedSessionView() {
   }, [isMobile, loading, metadata]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
+  const { hasMore, loadMore, failed } = messagesList;
   useEffect(() => {
     const sentinel = messagesSentinelRef.current;
-    if (!sentinel || !messagesList.hasMore) return;
+    if (!sentinel || !hasMore || failed) return;
     const io = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
-          void messagesList.loadMore();
+          void loadMore();
         }
       },
       {
@@ -213,8 +214,7 @@ function SharedSessionView() {
     );
     io.observe(sentinel);
     return () => io.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isMobile, messagesList.hasMore, messagesList.loadMore]);
+  }, [isMobile, hasMore, loadMore, failed]);
 
   const messages = messagesList.items;
 
@@ -295,7 +295,11 @@ function SharedSessionView() {
     <SessionImageProvider loadImage={loadShareImage}>
       <SessionTranscript
         messages={messages}
-        hasMore={messagesList.hasMore}
+        hasMore={hasMore}
+        failed={failed}
+        lastPageEmpty={messagesList.lastPageEmpty}
+        loading={messagesList.loading}
+        onLoadMore={loadMore}
         sentinelRef={messagesSentinelRef}
         emptyText={t("share.no_messages")}
         endText={t("share.end_of_conversation")}

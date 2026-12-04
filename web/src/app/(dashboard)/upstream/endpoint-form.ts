@@ -16,6 +16,7 @@ export interface EndpointForm {
   supportAnthropicMessage: boolean;
   supportOpenAIDecision: boolean;
   ownerUserID?: number;
+  ownerLabel?: string;
 }
 
 export const emptyEndpointForm: EndpointForm = {

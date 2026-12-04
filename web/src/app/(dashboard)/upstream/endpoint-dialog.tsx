@@ -1,5 +1,17 @@
 "use client";
 
+import { useState } from "react";
+import {
+  Combobox,
+  ComboboxInput,
+  ComboboxContent,
+  ComboboxList,
+  ComboboxItem,
+  ComboboxEmpty,
+} from "@/components/ui/combobox";
+import { useOptionSearch } from "@/components/filter-bar/use-option-search";
+import type { SearchOption } from "@/components/filter-bar/types";
+import { loadOwnerOptions } from "./filter-options";
 import {
   Dialog,
   DialogContent,
@@ -37,7 +49,6 @@ export interface EndpointDialogProps {
   editingId: number | null;
   form: EndpointForm;
   setForm: React.Dispatch<React.SetStateAction<EndpointForm>>;
-  userOptions: { id: number; name: string }[];
   isAdmin: boolean;
   /** 当前登录用户 ID：可见性只允许端点归属者本人修改 */
   currentUserId?: number;
@@ -65,7 +76,6 @@ export function EndpointDialog({
   editingId,
   form,
   setForm,
-  userOptions,
   isAdmin,
   currentUserId,
   saving,
@@ -83,7 +93,6 @@ export function EndpointDialog({
 }: EndpointDialogProps) {
   const t = useT();
   // Base UI Select 只有传 items 时，触发按钮才渲染选项文案而不是原始枚举值
-  const ownerItems = userOptions.map((u) => ({ value: String(u.id), label: u.name }));
   const authTypeItems: { value: EndpointAuthType; label: string }[] = [
     { value: "api_key", label: t("endpoints.auth_api_key") },
     { value: "oauth_anthropic", label: t("oauth.badge_claude") },
@@ -117,29 +126,25 @@ export function EndpointDialog({
           {!editingId && isAdmin && (
             <Field>
               <FieldLabel htmlFor="ep-owner">{t("upstream.owner")}</FieldLabel>
-              <Select
-                value={form.ownerUserID ? String(form.ownerUserID) : ""}
-                items={ownerItems}
-                onValueChange={(value) =>
+              <OwnerPicker
+                selected={
+                  form.ownerUserID
+                    ? {
+                        value: String(form.ownerUserID),
+                        label: form.ownerLabel ?? String(form.ownerUserID),
+                      }
+                    : null
+                }
+                onSelect={(item) =>
                   setForm((f) => ({
                     ...f,
-                    ownerUserID: value ? Number(value) : undefined,
-                    // 代建给他人的端点只能是私有：避免出现「归属他人却公开」的端点。
-                    visibility: value ? "private" : f.visibility,
+                    ownerUserID: item ? Number(item.value) : undefined,
+                    ownerLabel: item?.label,
+                    visibility:
+                      item && Number(item.value) !== currentUserId ? "private" : f.visibility,
                   }))
                 }
-              >
-                <SelectTrigger id="ep-owner">
-                  <SelectValue placeholder={t("upstream.owner_select")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {ownerItems.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              />
               <FieldDescription>{t("upstream.owner_default")}</FieldDescription>
             </Field>
           )}
@@ -339,5 +344,77 @@ export function EndpointDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+/** 只有提交候选才修改 ownerUserID；搜索词或翻页不会误改已选归属。 */
+function OwnerPicker({
+  selected,
+  onSelect,
+}: {
+  selected: SearchOption | null;
+  onSelect: (option: SearchOption | null) => void;
+}) {
+  const t = useT();
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const search = useOptionSearch(open ? loadOwnerOptions : undefined, query.trim());
+  return (
+    <Combobox<SearchOption>
+      value={selected}
+      items={search.items}
+      filter={null}
+      isItemEqualToValue={(option, value) => option.value === value.value}
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setQuery("");
+      }}
+      inputValue={open ? query : (selected?.label ?? "")}
+      onInputValueChange={(input, details) => {
+        if (details.reason === "input-change") {
+          setQuery(input);
+          setOpen(true);
+        }
+      }}
+      onValueChange={(item, details) => {
+        // 清空搜索词只重置搜索，只有清除按钮才能撤销已提交的归属。
+        if (!item && details.reason !== "clear-press") return;
+        onSelect(item);
+        setQuery("");
+      }}
+    >
+      <ComboboxInput
+        id="ep-owner"
+        placeholder={t("upstream.owner_select")}
+        showClear={!!selected}
+      />
+      <ComboboxContent>
+        {search.loading ? (
+          <p role="status" className="px-2 py-1 text-xs text-muted-foreground">
+            {t("filter_bar.loading_options")}
+          </p>
+        ) : (
+          <ComboboxEmpty>{t("filter_bar.no_options")}</ComboboxEmpty>
+        )}
+        <ComboboxList>
+          {(item: SearchOption) => (
+            <ComboboxItem key={item.value} value={item}>
+              {item.label}
+            </ComboboxItem>
+          )}
+        </ComboboxList>
+        {!search.loading && (search.hasMore || search.failed) && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={search.advance}
+          >
+            {t(search.failed ? "common.retry" : "filter_bar.load_more")}
+          </Button>
+        )}
+      </ComboboxContent>
+    </Combobox>
   );
 }

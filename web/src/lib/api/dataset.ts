@@ -4,7 +4,7 @@ import type {
   DatasetPreviewRsp,
   DatasetRecipe,
 } from "../types";
-import { API_BASE, API_PREFIX, ApiError, fetchStreamWithAuth, request } from "./core";
+import { API_BASE, API_PREFIX, ApiError, fetchWithAuth, request } from "./core";
 
 export const datasetApi = {
   async previewDataset(params: DatasetRecipe): Promise<DatasetPreviewRsp> {
@@ -42,11 +42,10 @@ export const datasetApi = {
     if (params.startTime) sp.set("startTime", params.startTime);
     if (params.endTime) sp.set("endTime", params.endTime);
 
-    const res = await fetchStreamWithAuth(
+    const res = await fetchWithAuth(
       (headers) => fetch(`${API_BASE}${API_PREFIX}/dataset/export?${sp}`, { headers, signal }),
-      (contentType) => contentType.includes("application/x-ndjson"),
+      "application/x-ndjson",
     );
-
     if (!res.body) throw new ApiError(500, "No response body");
 
     return { body: res.body, total: Number(res.headers.get("X-Total-Sessions") ?? 0) };

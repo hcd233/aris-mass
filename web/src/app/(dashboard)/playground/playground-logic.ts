@@ -109,19 +109,12 @@ export async function fetchAllPages<T>(
   }
 }
 
-/** API Key 选项（只需要 ID、名称与归属用户） */
-export interface PlaygroundKeyOption {
-  id: number;
-  name: string;
-  user?: { id: number };
-}
-
-/**
- * 当前用户名下的 Key：Playground 调用按所选 Key 归属审计，后端只接受本人的 Key。
- * 管理员的 Key 列表包含全部用户，须按归属过滤；未带 user 的条目即本人列表（非管理员视角）。
- */
-export function ownedKeys<T extends PlaygroundKeyOption>(keys: T[], userId: number): T[] {
-  return keys.filter((k) => !k.user || k.user.id === userId);
+/** 候选已经由 scope=mine 按真实归属分页；只复用仍在列表里的选择。 */
+export function selectPersonalKeyID(
+  keys: readonly { id: number }[],
+  savedID: number | null,
+): number | null {
+  return keys.some((key) => key.id === savedID) ? savedID : (keys[0]?.id ?? null);
 }
 
 /** 一次调用的用量（OpenAI usage 子集） */

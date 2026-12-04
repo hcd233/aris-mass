@@ -81,7 +81,7 @@ export default function APIKeysPage() {
     persistKey: "dashboard.apikeys",
     errorTitle: t("apikeys.load_error"),
     fetchPage: async (page, pageSize, query: string | undefined, signal: AbortSignal) => {
-      const rsp = await api.listAPIKeys(page, pageSize, query, signal);
+      const rsp = await api.listAPIKeys(page, pageSize, query, undefined, signal);
       return { items: rsp.keys, pageInfo: rsp.pageInfo };
     },
   });

@@ -54,12 +54,11 @@ import { useOAuthFlow } from "./use-oauth-flow";
 import { GroupedView } from "./grouped-view";
 import { FlatView } from "./flat-view";
 import { useModelList } from "./use-model-list";
+import { buildFlatFacets, loadOwnerOptions } from "./filter-options";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 const DEFAULT_PAGE_SIZE = 10;
 const VALID_PAGE_SIZES = [10, 20, 50];
-// admin 代建下拉的用户列表一次性拉取上限
-const USER_FETCH_LIMIT = 500;
 
 export default function UpstreamPage() {
   const { t, locale } = useI18n();
@@ -82,6 +81,7 @@ export default function UpstreamPage() {
         safeSize,
         qp.freeText || undefined,
         qp.params.username,
+        Number(qp.params.ownerUserID) || undefined,
         signal,
       );
       return { items: rsp.groups, pageInfo: rsp.pageInfo, extra: rsp.modelTotal };
@@ -98,8 +98,6 @@ export default function UpstreamPage() {
   );
   const [editingEndpointId, setEditingEndpointId] = useState<number | null>(null);
   const [endpointForm, setEndpointForm] = useState<EndpointForm>(emptyEndpointForm);
-  // admin 代建下拉的候选用户（懒加载）
-  const [userOptions, setUserOptions] = useState<{ id: number; name: string }[]>([]);
   const [saving, setSaving] = useState(false);
 
   // 模型弹窗状态：模型绑定所在组 endpoint，不可跨组移动
@@ -125,94 +123,39 @@ export default function UpstreamPage() {
     "grouped",
   );
 
-  // 仅 admin 可按归属用户名过滤（后端对普通用户忽略该参数）。
-  // 选项异步加载（与 ensureUserOptions 同源的 api.listUsers，取用户名）：
-  // FilterBar 只从 options 出候选、无自由输入，空 options 会让该维度完全不可用。
-  const loadUsernameOptions = useCallback(async () => {
-    try {
-      const rsp = await api.listUsers(1, USER_FETCH_LIMIT);
-      return (rsp.items ?? []).map((u) => u.name);
-    } catch {
-      return [];
-    }
-  }, []);
-
-  // 配置缺失筛选（仅平铺视图：分组接口按 endpoint 分页，不支持模型级 missingOnly 过滤）
-  const missingFacet = useMemo<FacetDef[]>(
-    () => [
-      {
-        key: "missingOnly",
-        label: t("upstream.filter_config_missing"),
-        options: ["true"],
-        formatValue: () => t("upstream.filter_config_missing_value"),
-        target: "param",
-        single: true,
-      },
-    ],
-    // locale 必须在依赖里：t 引用已稳定（见 lib/i18n.tsx），翻译文本刷新只能靠 locale 驱动重算
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [locale],
-  );
-
-  const usernameFacet = useMemo<FacetDef[]>(
+  const admin = isAdmin();
+  const ownerFacets = useMemo<FacetDef[]>(
     () =>
-      isAdmin()
+      admin
         ? [
             {
+              key: "ownerUserID",
+              label: t("upstream.owner"),
+              searchOptions: loadOwnerOptions,
+              target: "param",
+              single: true,
+            },
+            {
+              // 兼容既有用户名 token，新增筛选始终按 ID 精确匹配。
               key: "username",
               label: t("endpoints.filter_by_username"),
-              options: loadUsernameOptions,
+              options: [],
+              hidden: true,
               target: "param",
               single: true,
             },
           ]
         : [],
-    // locale 必须在依赖里：t 引用已稳定（见 lib/i18n.tsx），翻译文本刷新只能靠 locale 驱动重算
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [locale, loadUsernameOptions],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- locale 驱动稳定 t 的翻译刷新
+    [admin, t, locale],
   );
-
-  // 平铺视图独有：状态 / 能力 / 端点三个筛选维度（后端各自有对应参数）
-  const flatFacets = useMemo<FacetDef[]>(
-    () => [
-      {
-        key: "status",
-        label: t("upstream.filter_status"),
-        options: ["enabled", "disabled"],
-        formatValue: (v) =>
-          v === "enabled" ? t("upstream.status_enabled") : t("upstream.status_disabled"),
-        target: "param",
-        single: true,
-      },
-      {
-        key: "capability",
-        label: t("upstream.filter_capability"),
-        options: ["text", "image", "pdf", "video", "audio"],
-        formatValue: (v) => t(`models.capability_${v}`),
-        target: "param",
-        single: true,
-      },
-      {
-        key: "endpointID",
-        label: t("upstream.filter_endpoint"),
-        // 选项取自已加载的端点分组（平铺接口按 ID 精确过滤，值为 ID 字符串）
-        options: groups.map((g) => String(g.endpoint.id)),
-        formatValue: (v) => groups.find((g) => String(g.endpoint.id) === v)?.endpoint.name ?? v,
-        target: "param",
-        single: true,
-      },
-      ...usernameFacet,
-    ],
-    // locale 必须在依赖里：t 引用已稳定（见 lib/i18n.tsx），翻译文本刷新只能靠 locale 驱动重算
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [groups, usernameFacet, locale],
-  );
+  const flatFacets = useMemo(() => buildFlatFacets(t, ownerFacets), [t, ownerFacets]);
 
   // 两个 filterBar 实例：共有维度（关键词/username）在切换时单向同步，
   // 各自特有维度互不污染（单实例方案会让平铺的 status 串进分组请求）。
   const groupedFilterBar = useFilterBar({
     persistKey: "dashboard.upstream.grouped",
-    facets: usernameFacet,
+    facets: ownerFacets,
     freeTextPlaceholder: t("upstream.search_placeholder"),
   });
   const flatFilterBar = useFilterBar({
@@ -230,10 +173,13 @@ export default function UpstreamPage() {
   const handleViewChange = (next: "grouped" | "flat") => {
     const from = view === "grouped" ? groupedFilterBar : flatFilterBar;
     const to = next === "grouped" ? groupedFilterBar : flatFilterBar;
-    for (const key of [null, "username"]) {
-      const token = from.tokens.find((tk) => (key === null ? tk.key === null : tk.key === key));
-      if (token) to.addToken(token);
+    const isShared = (key: string | null) =>
+      key === null || key === "username" || key === "ownerUserID";
+    // 同步清除条件，避免从目标视图恢复已经删掉的归属或关键词。
+    for (let i = to.tokens.length - 1; i >= 0; i--) {
+      if (isShared(to.tokens[i].key)) to.removeToken(i);
     }
+    for (const token of from.tokens) if (isShared(token.key)) to.addToken(token);
     setView(next);
   };
 
@@ -254,8 +200,8 @@ export default function UpstreamPage() {
 
   /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps -- 关键词 token 变化回到第 1 页查询；挂载时以持久化关键词发起首次查询 */
   useEffect(() => {
-    fetchUpstream(1, pageInfo.pageSize, groupedQueryParams);
-  }, [groupedQueryParams]);
+    if (view === "grouped") fetchUpstream(1, pageInfo.pageSize, groupedQueryParams);
+  }, [groupedQueryParams, view]);
   /* eslint-enable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
 
   const refresh = (page: number, pageSize?: number) =>
@@ -265,10 +211,9 @@ export default function UpstreamPage() {
   const pageAfterRemoval = (rowsOnPage: number, page: number) =>
     rowsOnPage <= 1 && page > 1 ? page - 1 : Math.max(1, page);
 
-  // CRUD 成功后统一刷新两条数据链路（分组 + 平铺）：两视图互为镜像，只刷一侧会让
-  // 另一视图显示旧数据。平铺视图未激活时 flat.reload() 不发请求，无额外开销。
+  // 只刷新活动视图；另一视图在切换激活时会重新查询。
   const refreshAll = (pages?: { grouped?: number; flat?: number }) => {
-    refresh(pages?.grouped ?? pageInfo.page);
+    if (view === "grouped") refresh(pages?.grouped ?? pageInfo.page);
     flat.refresh(pages?.flat ?? flat.page, flat.pageSize);
     flat.reload();
   };
@@ -282,23 +227,12 @@ export default function UpstreamPage() {
     return map;
   }, [groups]);
 
-  const ensureUserOptions = useCallback(async () => {
-    if (userOptions.length > 0) return;
-    try {
-      const rsp = await api.listUsers(1, USER_FETCH_LIMIT);
-      setUserOptions((rsp.items ?? []).map((u) => ({ id: u.id, name: u.name })));
-    } catch {
-      // 下拉加载失败不阻断创建，退化为缺省归属当前用户
-    }
-  }, [userOptions.length]);
-
   /* ─── 端点 CRUD ─────────────────────────────────────────────── */
 
   const openCreateEndpoint = () => {
     setEditingEndpointId(null);
     setEditingEndpointAuthType(null);
     setEndpointForm(emptyEndpointForm);
-    if (isAdmin()) void ensureUserOptions();
     setEndpointDialogOpen(true);
   };
 
@@ -352,6 +286,16 @@ export default function UpstreamPage() {
                 supportOpenAIDecision: endpointForm.supportOpenAIDecision,
               },
         );
+        // 已选候选标签独立于分页结果持久化，改名成功后也要同步显示名。
+        const activeEndpoint = flatFilterBar.tokens.find(
+          (token) => token.key === "endpointID" && token.value === String(editingEndpointId),
+        );
+        if (activeEndpoint) {
+          flatFilterBar.addToken({
+            ...activeEndpoint,
+            label: `${endpointForm.name.trim()} (#${editingEndpointId})`,
+          });
+        }
         toast.success(t("endpoints.updated_success"));
       } else {
         await api.createEndpoint({
@@ -711,7 +655,16 @@ export default function UpstreamPage() {
                 </ToggleGroup>
                 <FilterBar
                   {...activeFilterBar}
-                  facets={view === "grouped" ? usernameFacet : [...missingFacet, ...flatFacets]}
+                  addToken={(token) => {
+                    if (token.key === "ownerUserID") {
+                      const legacy = activeFilterBar.tokens.findIndex(
+                        (tk) => tk.key === "username",
+                      );
+                      if (legacy >= 0) activeFilterBar.removeToken(legacy);
+                    }
+                    activeFilterBar.addToken(token);
+                  }}
+                  facets={view === "grouped" ? ownerFacets : flatFacets}
                   placeholder={t("upstream.search_placeholder")}
                 />
               </div>
@@ -838,7 +791,6 @@ export default function UpstreamPage() {
             editingId={editingEndpointId}
             form={endpointForm}
             setForm={setEndpointForm}
-            userOptions={userOptions}
             isAdmin={isAdmin()}
             currentUserId={currentUser?.id}
             saving={saving}

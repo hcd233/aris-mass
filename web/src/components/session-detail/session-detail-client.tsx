@@ -6,8 +6,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, History, Share2, Wrench } from "lucide-react";
 import { api } from "@/lib/api-client";
-import { BusinessErrorCode, parseError, showErrorToast } from "@/lib/api-error-handler";
-import type { SessionMetadata, MessageItem } from "@/lib/types";
+import { showErrorToast } from "@/lib/api-error-handler";
+import type { MessageItem } from "@/lib/types";
+import { loadSessionMetadata, type MetadataResult } from "./session-metadata-load";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -33,15 +34,48 @@ import { DemoAddButton } from "@/components/demo-add-button";
 import { useDemoWhitelist } from "@/hooks/use-demo-whitelist";
 import { toast } from "sonner";
 
+export function SessionMetadataFailure({
+  result,
+  onRetry,
+  onBack,
+}: {
+  result: Exclude<MetadataResult, { status: "ready" }>;
+  onRetry: () => void;
+  onBack: () => void;
+}) {
+  const t = useT();
+  const messageKey =
+    result.status === "failed"
+      ? (result.messageKey ?? "session_detail.load_failed")
+      : result.status === "not-found"
+        ? "session_detail.session_not_found"
+        : (result.messageKey ?? "session_detail.unavailable");
+  return (
+    <div className="flex flex-col items-center justify-center gap-4 px-4 py-20 text-center">
+      <p role="alert" className="text-muted-foreground">
+        {t(messageKey)}
+      </p>
+      <div className="flex flex-wrap justify-center gap-2">
+        {result.status === "failed" && <Button onClick={onRetry}>{t("common.retry")}</Button>}
+        <Button variant="outline" onClick={onBack}>
+          {t("session_detail.back_to_sessions")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export default function SessionDetailClient({ sessionId }: { sessionId: number }) {
   const router = useRouter();
   const isMobile = useIsMobile();
   const t = useT();
-  const { isDemo } = useAuth();
+  const { isDemo, isAdmin } = useAuth();
+  const admin = isAdmin();
   const { loginEnabled, isInDemo, isPending, toggle } = useDemoWhitelist();
-  const [metadata, setMetadata] = useState<SessionMetadata | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<"not-found" | "failed" | null>(null);
+  const [result, setResult] = useState<MetadataResult | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const loadedMetadata = result?.status === "ready" ? result.session : null;
+  const loading = result === null;
   const [toolsOpen, setToolsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -68,28 +102,21 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
     });
     io.observe(sentinel);
     return () => io.disconnect();
-  }, [isMobile, loading, metadata]);
+  }, [isMobile, loading, loadedMetadata]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  const fetchMetadata = useCallback(async () => {
+  useEffect(() => {
     if (!sessionId || Number.isNaN(sessionId)) return;
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const rsp = await api.getSessionMetadata(sessionId);
-      if (rsp.session) {
-        setMetadata(rsp.session);
-        setScore(rsp.session.score);
-      } else {
-        setLoadError("not-found");
-      }
-    } catch (err) {
-      // 只有业务码 10003 才是真的不存在；网络 / 鉴权 / 限流失败不能伪装成「会话不存在」。
-      setLoadError(parseError(err).code === BusinessErrorCode.NotFound ? "not-found" : "failed");
-    } finally {
-      setLoading(false);
-    }
-  }, [sessionId]);
+    let active = true;
+    void loadSessionMetadata(sessionId, admin).then((next) => {
+      if (!active) return;
+      setResult(next);
+      if (next.status === "ready") setScore(next.session.score);
+    });
+    return () => {
+      active = false;
+    };
+  }, [sessionId, admin, attempt]);
 
   const handleDelete = useCallback(async () => {
     setDeleting(true);
@@ -136,15 +163,8 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
     }
   }, [sessionId, scoring, t]);
 
-  /* eslint-disable react-hooks/set-state-in-effect -- Data fetching requires setting state from async effects on mount */
-  useEffect(() => {
-    void fetchMetadata();
-  }, [fetchMetadata]);
-  /* eslint-enable react-hooks/set-state-in-effect */
-
-  // 消息列表与 metadata 并发拉取：串行会让首屏多等一个 RTT。
   const listEnabled = !!sessionId && !Number.isNaN(sessionId);
-  const toolsListEnabled = listEnabled && (metadata?.toolCount ?? 0) > 0 && toolsOpen;
+  const toolsListEnabled = listEnabled && (loadedMetadata?.toolCount ?? 0) > 0 && toolsOpen;
 
   const messagesList = useInfiniteList<MessageItem>({
     fetcher: useCallback(
@@ -175,22 +195,22 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
     [sessionId],
   );
 
+  const { hasMore, loadMore, failed } = messagesList;
   useEffect(() => {
     const root = messagesScrollRootRef.current;
     const sentinel = messagesSentinelRef.current;
-    if (!sentinel || !messagesList.hasMore) return;
+    if (!sentinel || !hasMore || failed) return;
     const io = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
-          void messagesList.loadMore();
+          void loadMore();
         }
       },
       { root, rootMargin: "200px" },
     );
     io.observe(sentinel);
     return () => io.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isMobile, messagesList.hasMore, messagesList.loadMore]);
+  }, [isMobile, hasMore, loadMore, failed]);
 
   const messages = messagesList.items;
 
@@ -219,28 +239,20 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
     );
   }
 
-  if (!metadata) {
+  if (result.status !== "ready") {
     return (
-      <div className="flex flex-col items-center justify-center py-20">
-        <p className="text-muted-foreground">
-          {loadError === "failed"
-            ? t("session_detail.load_failed")
-            : t("session_detail.session_not_found")}
-        </p>
-        <div className="mt-4 flex gap-2">
-          {loadError === "failed" && (
-            <Button variant="outline" onClick={() => void fetchMetadata()}>
-              {t("common.retry")}
-            </Button>
-          )}
-          <Button variant="outline" onClick={() => router.push("/sessions/")}>
-            {t("session_detail.back_to_sessions")}
-          </Button>
-        </div>
-      </div>
+      <SessionMetadataFailure
+        result={result}
+        onRetry={() => {
+          setResult(null);
+          setAttempt((value) => value + 1);
+        }}
+        onBack={() => router.push("/sessions/")}
+      />
     );
   }
 
+  const metadata = result.session;
   const messageCount = metadata.messageCount;
 
   const headerContent = (
@@ -460,7 +472,11 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
     <SessionImageProvider loadImage={loadSessionImage}>
       <SessionTranscript
         messages={messages}
-        hasMore={messagesList.hasMore}
+        hasMore={hasMore}
+        failed={failed}
+        lastPageEmpty={messagesList.lastPageEmpty}
+        loading={messagesList.loading}
+        onLoadMore={loadMore}
         sentinelRef={messagesSentinelRef}
         emptyText={t("session_detail.no_messages")}
         endText={t("session_detail.end_of_conversation")}

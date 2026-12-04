@@ -139,7 +139,7 @@ html[data-theme="moonshot"] .portal-hero-title .split-char {
   color: transparent;
 }
 
-/* Hero copy / CTA stagger */
+/* Hero copy and scene entrances */
 @keyframes portal-rise {
   from {
     opacity: 0;
@@ -152,27 +152,30 @@ html:not([data-motion-tier="still"]) .portal-rise {
 }
 
 /* ---------- Scroll reveal ---------- */
-.portal-root [data-reveal] {
+/* SSR and still are readable by default. Only the observer can arm a section. */
+html:is([data-motion-tier="immersive"], [data-motion-tier="lite"])
+  .portal-root
+  [data-reveal="pending"]:not(:focus-within) {
+  opacity: 0;
+  transform: translateY(28px);
+}
+html:is([data-motion-tier="immersive"], [data-motion-tier="lite"])
+  .portal-root
+  [data-reveal="visible"] {
   transition:
     opacity 0.8s var(--ease-silk, cubic-bezier(0.2, 0.8, 0.2, 1)),
     transform 0.8s var(--ease-silk, cubic-bezier(0.2, 0.8, 0.2, 1));
 }
-.portal-root [data-reveal]:not([data-revealed]) {
-  opacity: 0;
-  transform: translateY(28px);
-}
-html[data-motion-tier="still"] .portal-root [data-reveal] {
-  opacity: 1;
-  transform: none;
-  transition: none;
-}
 /* immersive blur sits on children, never on the root (moonshot backdrop root). */
-html[data-motion-tier="immersive"] .portal-root [data-reveal] > * {
+html[data-motion-tier="immersive"]:not([data-theme="moonshot"])
+  .portal-root
+  [data-reveal="visible"]
+  > * {
   transition: filter 0.8s var(--ease-silk, cubic-bezier(0.2, 0.8, 0.2, 1));
 }
 html[data-motion-tier="immersive"]:not([data-theme="moonshot"])
   .portal-root
-  [data-reveal]:not([data-revealed])
+  [data-reveal="pending"]:not(:focus-within)
   > * {
   filter: blur(4px);
 }
@@ -268,21 +271,6 @@ html:not([data-motion-tier="still"]) .portal-pulse {
 html:not([data-motion-tier="still"]) .portal-caret {
   animation: portal-blink 1s steps(1) infinite;
 }
-@keyframes portal-fill {
-  from {
-    transform: scaleX(0);
-  }
-}
-.portal-step-bar {
-  transform-origin: left;
-}
-html:not([data-motion-tier="still"]) .portal-step-bar {
-  animation: portal-fill var(--step-ms, 7000ms) linear backwards;
-}
-html[data-motion-tier="still"] .portal-step-bar {
-  display: none;
-}
-
 /* ---------- Closing CTA surface ---------- */
 .portal-cta-surface {
   background: linear-gradient(

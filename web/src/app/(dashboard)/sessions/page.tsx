@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { usePersistentState } from "@/hooks/use-persistent-state";
@@ -29,9 +29,8 @@ import {
   ItemFooter,
   ItemGroup,
   ItemMedia,
-  ItemTitle,
 } from "@/components/ui/item";
-import { MessageSquare, ArrowUp, ArrowDown, Trash2, Lock, Share2 } from "lucide-react";
+import { AlertCircle, MessageSquare, ArrowUp, ArrowDown, Trash2, Lock, Share2 } from "lucide-react";
 import { ShareDialog } from "@/components/share/share-dialog";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth-context";
@@ -174,12 +173,14 @@ export default function SessionsPage() {
     silent?: boolean;
   }
 
-  // 加载失败必须提示：静默失败会让用户把接口故障误读成「没有会话」。
+  const queryScope = useRef(0);
+  const lastRequest = useRef<SessionsQuery | null>(null);
   const {
     items: sessions,
     setItems: setSessions,
     pageInfo,
     loading,
+    failed,
     load,
   } = usePaginatedList({
     persistKey: "dashboard.sessions",
@@ -207,8 +208,41 @@ export default function SessionsPage() {
       return { items: rsp.sessions, pageInfo: rsp.pageInfo };
     },
   });
-  const fetchSessions = ({ page, pageSize, silent, ...q }: SessionsQuery) =>
-    load(page, pageSize, q, { silent });
+  const fetchSessions = async (request: SessionsQuery) => {
+    const { page, pageSize, silent, ...q } = request;
+    lastRequest.current = request;
+    if (!silent) {
+      // 新条件不能沿用旧行（即使新请求失败），也不能继续确认对这些行的删除。
+      setSessions([]);
+      setSelected(new Set());
+      setBatchDeleteConfirmOpen(false);
+    }
+    const result = await load(page, pageSize, q, { silent });
+    if (!result || lastRequest.current !== request) return;
+    if (result.pageInfo) {
+      lastRequest.current = {
+        ...request,
+        page: result.pageInfo.page,
+        pageSize: result.pageInfo.pageSize,
+      };
+    }
+    if (silent) {
+      const visible = new Set(result.items?.map((s) => s.id));
+      setSelected((prev) => new Set([...prev].filter((id) => visible.has(id))));
+    }
+  };
+
+  const startQuery = (request: SessionsQuery) => {
+    queryScope.current++;
+    return fetchSessions(request);
+  };
+
+  const refreshAfterDelete = (scope: number) => {
+    const request = lastRequest.current;
+    if (request && queryScope.current === scope) {
+      void fetchSessions({ ...request, silent: true });
+    }
+  };
 
   const currentQuery = (): Omit<SessionsQuery, "page" | "pageSize"> => ({
     range: timeRange,
@@ -219,27 +253,22 @@ export default function SessionsPage() {
   });
 
   /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps -- token 变化回到第 1 页查询；挂载时以持久化筛选发起首次查询 */
-  useEffect(() => {
-    setSelected(new Set());
-    fetchSessions({ page: 1, pageSize: pageInfo.pageSize, ...currentQuery() });
+  useLayoutEffect(() => {
+    startQuery({ page: 1, pageSize: pageInfo.pageSize, ...currentQuery() });
   }, [queryParams]);
   /* eslint-enable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
 
   const refresh = (page: number, pageSize?: number) => {
-    // 翻页/改页大小后清空选择：跨页残留会让「删除 N 条」带上不可见的行
-    setSelected(new Set());
-    return fetchSessions({ page, pageSize: pageSize ?? pageInfo.pageSize, ...currentQuery() });
+    return startQuery({ page, pageSize: pageSize ?? pageInfo.pageSize, ...currentQuery() });
   };
 
   const handleSort = (field: string) => {
-    // 排序会重置到第 1 页，旧选择同样不再可见
-    setSelected(new Set());
     const newSort: { field: string; dir: SortDir } =
       sort.field === field
         ? { field, dir: sort.dir === "asc" ? "desc" : "asc" }
         : { field, dir: "desc" };
     setSort(newSort);
-    fetchSessions({ page: 1, pageSize: pageInfo.pageSize, ...currentQuery(), sortState: newSort });
+    startQuery({ page: 1, pageSize: pageInfo.pageSize, ...currentQuery(), sortState: newSort });
   };
 
   const renderSortIcon = (field: string) => {
@@ -249,17 +278,19 @@ export default function SessionsPage() {
 
   const deleteConfirm = useDeleteConfirm<SessionSummary>({
     onConfirm: async (s) => {
+      const scope = queryScope.current;
       await api.deleteSession(s.id);
       toast.success(t("sessions.delete_success"));
-      fetchSessions({
-        page: pageInfo.page,
-        pageSize: pageInfo.pageSize,
-        ...currentQuery(),
-        silent: true,
-      });
+      refreshAfterDelete(scope);
     },
     onError: (err) => showErrorToast(err, { title: t("sessions.delete_error") }),
   });
+
+  // 已离开当前页的行不能再被确认删除；关闭旧确认，避免下次选择其他行时自动重开。
+  if (deleteConfirm.target && !sessions.some((s) => s.id === deleteConfirm.target?.id)) {
+    deleteConfirm.close();
+  }
+  if (batchDeleteConfirmOpen && !selected.size) setBatchDeleteConfirmOpen(false);
 
   const toggleSelect = (id: number) => {
     setSelected((prev) => {
@@ -282,7 +313,8 @@ export default function SessionsPage() {
   };
 
   const handleBatchDelete = async () => {
-    if (selected.size === 0) return;
+    if (!batchDeleteConfirmOpen || !selected.size || batchDeleting) return;
+    const scope = queryScope.current;
     setBatchDeleting(true);
     try {
       const ids = Array.from(selected);
@@ -299,8 +331,8 @@ export default function SessionsPage() {
           t("sessions.batch_delete_success").replace("{count}", String(rsp.deletedCount)),
         );
       }
-      setSelected(new Set());
-      fetchSessions({ page: 1, pageSize: pageInfo.pageSize, ...currentQuery(), silent: true });
+      if (queryScope.current === scope) setSelected(new Set());
+      refreshAfterDelete(scope);
     } catch (err) {
       showErrorToast(err, { title: t("sessions.batch_delete_error") });
     } finally {
@@ -357,7 +389,7 @@ export default function SessionsPage() {
                   setTimeRange(key);
                   setCustomStart(cs);
                   setCustomEnd(ce);
-                  fetchSessions({
+                  startQuery({
                     page: 1,
                     pageSize: pageInfo.pageSize,
                     range: key,
@@ -392,9 +424,27 @@ export default function SessionsPage() {
               </p>
             )}
 
+            {failed && (
+              <div
+                role="alert"
+                className="mb-4 flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm"
+              >
+                <AlertCircle aria-hidden="true" className="size-4 text-destructive" />
+                <span>{t("charts.failed_to_load")}</span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    if (lastRequest.current) void fetchSessions(lastRequest.current);
+                  }}
+                >
+                  {t("common.retry")}
+                </Button>
+              </div>
+            )}
             {loading ? (
               <TableSkeleton rows={5} rowClassName="h-10" />
-            ) : sessions.length === 0 ? (
+            ) : failed && sessions.length === 0 ? null : sessions.length === 0 ? (
               filterBar.tokens.length > 0 ? (
                 <ListEmptyState
                   icon={MessageSquare}
@@ -447,7 +497,15 @@ export default function SessionsPage() {
                             />
                           </ItemMedia>
                           <ItemContent className="min-w-0">
-                            <TruncatedText render={<ItemTitle />} className="w-full">
+                            <TruncatedText
+                              render={
+                                <Link
+                                  href={`/sessions/detail/?id=${s.id}`}
+                                  onClick={(e) => e.stopPropagation()}
+                                />
+                              }
+                              className="block w-full rounded-sm text-sm leading-snug font-medium hover:underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                            >
                               {s.summary ||
                                 t("sessions.untitled_session").replace("{id}", String(s.id))}
                             </TruncatedText>
@@ -609,8 +667,17 @@ export default function SessionsPage() {
                               {formatDateTime(s.createdAt)}
                             </TableCell>
                             <TableCell>
-                              <TruncatedText className="block text-left">
-                                {s.summary || "—"}
+                              <TruncatedText
+                                render={
+                                  <Link
+                                    href={`/sessions/detail/?id=${s.id}`}
+                                    onClick={(e) => e.stopPropagation()}
+                                  />
+                                }
+                                className="block rounded-sm text-left hover:underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                              >
+                                {s.summary ||
+                                  t("sessions.untitled_session").replace("{id}", String(s.id))}
                               </TruncatedText>
                             </TableCell>
                             <TableCell className={cn("w-[120px]", SHOW_SCORE_FROM)}>
