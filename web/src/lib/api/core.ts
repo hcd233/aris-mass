@@ -51,7 +51,20 @@ export class ApiError extends Error {
   }
 }
 
-let refreshing: Promise<boolean> | null = null;
+// 该异常只代表管理端会话握手失败，不能用上游返回的裸状态码代替。
+class SessionUnauthorized extends ApiError {
+  constructor() {
+    super(
+      401,
+      JSON.stringify({
+        error: { code: BusinessErrorCode.Unauthorized, message: translate("error.unauthorized") },
+      }),
+    );
+  }
+}
+
+let refreshing: Promise<void> | null = null;
+let lastRefresh: { from: string | null; to: string } | null = null;
 
 function getHeaders(): HeadersInit {
   const headers: HeadersInit = {
@@ -65,87 +78,86 @@ function getHeaders(): HeadersInit {
   return headers;
 }
 
-async function tryRefreshToken(): Promise<boolean> {
+/** 冷启和请求续期共用同一个刷新。只有明确未授权才清凭据；临时故障原样上抛。 */
+export function refreshSession(): Promise<void> {
   if (refreshing) return refreshing;
-
+  const refreshToken = getRefreshToken();
+  const from = getAccessToken();
   refreshing = (async () => {
-    const refreshToken = getRefreshToken();
-    if (!refreshToken) return false;
-
-    try {
-      const res = await fetch(`${API_BASE}${API_PREFIX}/token/refresh`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refreshToken }),
-      });
-      // 统一错误契约：刷新接口错误也以 200 + {error} 返回，成功与否只看 accessToken 字段。
-      const text = await res.text();
-      let data: unknown = null;
-      try {
-        data = text ? JSON.parse(text) : null;
-      } catch {
-        data = null;
-      }
-      const accessToken =
-        data && typeof data === "object" ? (data as { accessToken?: unknown }).accessToken : null;
-      if (typeof accessToken === "string" && accessToken) {
-        const refreshToken =
-          data && typeof data === "object"
-            ? (data as { refreshToken?: unknown }).refreshToken
-            : null;
-        saveTokens({
-          accessToken,
-          refreshToken: typeof refreshToken === "string" ? refreshToken : null,
-        });
-        return true;
-      }
-      return false;
-    } catch {
-      return false;
-    } finally {
-      refreshing = null;
+    if (!refreshToken) throw new SessionUnauthorized();
+    const res = await fetch(`${API_BASE}${API_PREFIX}/token/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Accept-Language": detectBrowserLocale() },
+      body: JSON.stringify({ refreshToken }),
+    });
+    // 此端点的 10003 表示 refresh token 对应用户已被删除，不是网关的 HTTP 404。
+    const body = (await resolveResponse(res, BusinessErrorCode.NotFound)) as {
+      accessToken?: unknown;
+      refreshToken?: unknown;
+      error?: unknown;
+    } | null;
+    if (
+      body?.error != null ||
+      typeof body?.accessToken !== "string" ||
+      !body.accessToken.trim() ||
+      (body.refreshToken != null && typeof body.refreshToken !== "string")
+    ) {
+      throw new ApiError(res.status, translate("error.unknown"));
     }
-  })();
-
+    // 续期期间若用户已退出或重新登录，不用旧请求覆盖新会话。
+    if (getRefreshToken() !== refreshToken || getAccessToken() !== from) {
+      throw new SessionUnauthorized();
+    }
+    saveTokens({ accessToken: body.accessToken, refreshToken: body.refreshToken });
+    lastRefresh = { from, to: body.accessToken };
+  })()
+    .catch((err: unknown) => {
+      if (
+        err instanceof SessionUnauthorized &&
+        getRefreshToken() === refreshToken &&
+        getAccessToken() === from
+      ) {
+        clearAuthAndPromptLogin();
+      }
+      throw err;
+    })
+    .finally(() => {
+      refreshing = null;
+    });
   return refreshing;
 }
 
-/**
- * 401/未授权处理：等待（或触发）一次 token 刷新后重试原请求。
- * tryRefreshToken 内部以 Promise 做并发去重，因此并发未授权会共享同一次刷新，
- * 不会出现“一个请求刷新成功、另一个请求误判已重试而强制登出”的竞态。
- * 刷新后仍未授权（refresh token 已失效）才清空凭据并提示重新登录。
- */
-async function handleAuthFailure<T>(path: string, options?: RequestInit): Promise<T> {
-  const refreshed = await tryRefreshToken();
-  if (!refreshed) {
-    clearAuthAndPromptLogin();
-    throw new ApiError(401, "Authentication required");
+async function withSessionRetry<T>(send: () => Promise<T>): Promise<T> {
+  const sentToken = getAccessToken();
+  try {
+    return await send();
+  } catch (err) {
+    if (!(err instanceof SessionUnauthorized)) throw err;
+    if (sentToken === getAccessToken()) {
+      await refreshSession();
+    } else if (
+      !lastRefresh ||
+      lastRefresh.from !== sentToken ||
+      lastRefresh.to !== getAccessToken()
+    ) {
+      // 只允许在本次续期后的同一会话重发，不能拿新登录用户的凭据重放旧 POST。
+      throw err;
+    }
   }
-
-  const retryRes = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers: { ...getHeaders(), ...options?.headers },
-  });
-
-  if (retryRes.status === 401) {
-    clearAuthAndPromptLogin();
-    throw new ApiError(401, "Authentication required");
+  const retryToken = getAccessToken();
+  try {
+    return await send();
+  } catch (err) {
+    if (err instanceof SessionUnauthorized && getAccessToken() === retryToken) {
+      clearAuthAndPromptLogin();
+    }
+    throw err;
   }
-
-  const retryBody = await resolveResponse(retryRes);
-  // 统一契约下未授权以 200 + {error:{code:10001}} 返回，同样视为凭据失效
-  if (extractBizError(retryBody)?.code === BusinessErrorCode.Unauthorized) {
-    clearAuthAndPromptLogin();
-    throw new ApiError(401, "Authentication required");
-  }
-  return retryBody as T;
 }
 
 function clearAuthAndPromptLogin(): void {
   const hadCredentials = clearTokens();
   window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
-  // 并发 401 会各自走到这里：凭据已经清理过就不再重复弹 toast
   if (!hadCredentials) return;
   toast.error(translate("auth.session_expired"), {
     description: translate("auth.please_login"),
@@ -161,23 +173,13 @@ function clearAuthAndPromptLogin(): void {
 }
 
 export async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers: { ...getHeaders(), ...options?.headers },
+  return withSessionRetry(async () => {
+    const res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers: { ...getHeaders(), ...options?.headers },
+    });
+    return (await resolveResponse(res)) as T;
   });
-
-  if (res.status === 401) {
-    return handleAuthFailure<T>(path, options);
-  }
-
-  // 统一错误契约：管理 API 除 proxy 外恒返回 HTTP 200，错误语义由 body.error 承载。
-  // 只要有合法 error 结构即抛错（10001 未授权除外，走 token 刷新流程）。
-  const body = await resolveResponse(res);
-  if (extractBizError(body)?.code === BusinessErrorCode.Unauthorized) {
-    return handleAuthFailure<T>(path, options);
-  }
-
-  return body as T;
 }
 
 /**
@@ -194,20 +196,29 @@ export async function publicGet<T>(path: string): Promise<T> {
   return body as T;
 }
 
-/**
- * 流式接口的鉴权包装：首次 401 时刷新一次 token 再重发，刷新失败则清凭据并提示重新登录。
- * 流式响应不走 request()：响应体要交给调用方逐块读取，不能先整体解析。
- */
-export async function fetchWithAuth(
+/** 只检查握手：成功流直接交给调用方；其他响应在读取流之前解析一次。 */
+export function fetchWithAuth(
   doFetch: (headers: HeadersInit) => Promise<Response>,
+  streamType: "text/event-stream" | "application/x-ndjson",
 ): Promise<Response> {
-  const res = await doFetch(getHeaders());
-  if (res.status !== 401) return res;
-  if (!(await tryRefreshToken())) {
-    clearAuthAndPromptLogin();
-    throw new ApiError(401, "Authentication required");
-  }
-  return doFetch(getHeaders());
+  return withSessionRetry(async () => {
+    const res = await doFetch(getHeaders());
+    const mediaType = res.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+    if (mediaType === streamType) {
+      if (!res.ok) throw new ApiError(res.status, translate("error.unknown"));
+      return res;
+    }
+    // Playground 会透传上游 HTTP 401：只有明确的管理端错误码才能重发聊天 POST。
+    const text = await res.text();
+    const biz = extractBizError(parseBody(text));
+    if (
+      (res.status === 401 && streamType === "application/x-ndjson") ||
+      ((res.status === 200 || res.status === 401) && biz?.code === BusinessErrorCode.Unauthorized)
+    ) {
+      throw new SessionUnauthorized();
+    }
+    throw new ApiError(res.status, text || translate("error.unknown"));
+  });
 }
 
 /**
@@ -225,26 +236,27 @@ function extractBizError(body: unknown): { code: number; message: string } | nul
   return null;
 }
 
-/**
- * 读取响应并按统一错误契约解析：
- * - body 携带合法 error 结构 → 抛 ApiError（10001 未授权豁免，由调用方决定刷新/登出流程）
- * - 非 2xx 且无 error 结构（理论仅在异常路径出现）→ 抛 ApiError
- * - 其余情况返回解析后的 body（可能为 null，如空 body / 非 JSON）
- */
-export async function resolveResponse(res: Response): Promise<unknown> {
-  const text = await res.text();
-  let body: unknown = null;
+function parseBody(text: string): unknown {
   try {
-    body = text ? JSON.parse(text) : null;
+    return JSON.parse(text);
   } catch {
-    body = null;
+    return null;
   }
-  const bizErr = extractBizError(body);
-  if (bizErr && bizErr.code !== BusinessErrorCode.Unauthorized) {
-    throw new ApiError(res.status, text);
+}
+
+/** 管理 JSON 接口的两种未授权契约；其他 HTTP / 业务错误保留原貌。 */
+export async function resolveResponse(res: Response, invalidCode?: number): Promise<unknown> {
+  if (res.status === 401) throw new SessionUnauthorized();
+  const text = await res.text();
+  const body = parseBody(text);
+  const biz = extractBizError(body);
+  if (
+    res.status === 200 &&
+    biz &&
+    (biz.code === BusinessErrorCode.Unauthorized || biz.code === invalidCode)
+  ) {
+    throw new SessionUnauthorized();
   }
-  if (!res.ok) {
-    throw new ApiError(res.status, text);
-  }
+  if (biz || !res.ok) throw new ApiError(res.status, text);
   return body;
 }

@@ -53,12 +53,25 @@ describe("buildModelListParams", () => {
     expect(p.username).toBe("alice");
   });
 
+  it.each(["pdf", "audio", "video"])("keeps backend modality %s", (capability) => {
+    expect(
+      buildModelListParams({
+        page: 1,
+        pageSize: 20,
+        freeText: "",
+        params: { capability },
+        sortField: "alias",
+        sort: "asc",
+      }).capability,
+    ).toBe(capability);
+  });
+
   it("drops status/capability values outside the backend whitelist", () => {
     const p = buildModelListParams({
       page: 1,
       pageSize: 10,
       freeText: "",
-      params: { status: "bogus", capability: "audio" },
+      params: { status: "bogus", capability: "unknown" },
       sortField: "alias",
       sort: "asc",
     });

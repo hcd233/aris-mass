@@ -19,21 +19,47 @@ import (
 
 // UpstreamHandler Upstream 分组视图 HTTP 处理器
 type UpstreamHandler interface {
+	HandleListEndpointOptions(ctx context.Context, req *dto.ListEndpointOptionsReq) (*dto.HTTPResponse[*dto.ListEndpointOptionsRsp], error)
 	HandleListUpstream(ctx context.Context, req *dto.ListUpstreamReq) (*dto.HTTPResponse[*dto.ListUpstreamRsp], error)
 }
 
 // UpstreamDependencies Upstream 处理器依赖
 type UpstreamDependencies struct {
-	List upstreamport.ListUpstreamHandler
+	Options upstreamport.EndpointOptionReader
+	List    upstreamport.ListUpstreamHandler
 }
 
 type upstreamHandler struct {
-	list upstreamport.ListUpstreamHandler
+	options upstreamport.EndpointOptionReader
+	list    upstreamport.ListUpstreamHandler
 }
 
 // NewUpstreamHandler 构造 Upstream HTTP 处理器
 func NewUpstreamHandler(deps UpstreamDependencies) UpstreamHandler {
-	return &upstreamHandler{list: deps.List}
+	return &upstreamHandler{list: deps.List, options: deps.Options}
+}
+
+func (h *upstreamHandler) HandleListEndpointOptions(
+	ctx context.Context, req *dto.ListEndpointOptionsReq,
+) (*dto.HTTPResponse[*dto.ListEndpointOptionsRsp], error) {
+	scope, err := scopeFor(ctx, util.CtxValuePermission(ctx))
+	if err != nil {
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
+	}
+	options, info, err := h.options.ListEndpointOptions(
+		ctx,
+		commonmodel.CommonParam{PageParam: req.PageParam, QueryParam: req.QueryParam},
+		scope,
+	)
+	if err != nil {
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+	}
+	return response.WrapHTTPResponse(&dto.ListEndpointOptionsRsp{
+		Items: lo.Map(options, func(o upstreamport.EndpointOption, _ int) dto.EndpointOption {
+			return dto.EndpointOption{ID: o.ID, Name: o.Name}
+		}),
+		PageInfo: info,
+	}, nil)
 }
 
 // HandleListUpstream 处理分组列表查询
@@ -45,6 +71,11 @@ func (h *upstreamHandler) HandleListUpstream(ctx context.Context, req *dto.ListU
 	if err != nil {
 		return nil, response.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
 	}
+	// 归属筛选只可收窄管理员视角；普通用户不得用请求参数替换自己的 scope。
+	if perm == enum.PermissionAdmin && req.OwnerUserID != 0 {
+		scope = &req.OwnerUserID
+	}
+
 	groups, modelTotal, pageInfo, err := h.list.Handle(ctx, upstreamport.ListUpstreamQuery{
 		CommonParam: commonmodel.CommonParam{
 			PageParam:  req.PageParam,

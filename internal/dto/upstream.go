@@ -17,7 +17,8 @@ import (
 type ListUpstreamReq struct {
 	model.PageParam
 	model.QueryParam
-	Username string `query:"username,omitempty" doc:"按归属用户名过滤(仅管理员生效)"`
+	OwnerUserID uint   `query:"ownerUserID" minimum:"1" doc:"按归属用户 ID 过滤（仅管理员生效，优先于 username）"`
+	Username    string `query:"username,omitempty" doc:"按归属用户名过滤(仅管理员生效)"`
 }
 
 // ListUpstreamRsp 列出 Upstream 分组响应
@@ -28,6 +29,22 @@ type ListUpstreamRsp struct {
 	Groups     []*UpstreamGroupItem `json:"groups,omitempty" doc:"Endpoint 分组列表"`
 	PageInfo   *model.PageInfo      `json:"pageInfo,omitempty" doc:"端点组分页信息(total=端点数)"`
 	ModelTotal int64                `json:"modelTotal" doc:"当前筛选范围内模型总数"`
+}
+
+type ListEndpointOptionsReq struct {
+	model.PageParam
+	model.QueryParam
+}
+
+type EndpointOption struct {
+	ID   uint   `json:"id" doc:"端点 ID"`
+	Name string `json:"name" doc:"端点名称"`
+}
+
+type ListEndpointOptionsRsp struct {
+	CommonRsp
+	Items    []EndpointOption `json:"items" doc:"可见端点候选"`
+	PageInfo *model.PageInfo  `json:"pageInfo" doc:"候选分页"`
 }
 
 // UpstreamGroupItem 单个 Endpoint 及其名下模型的分组项

@@ -107,7 +107,8 @@ func (h *getSessionMetaByUserHandler) Handle(ctx context.Context, q sessionport.
 				zap.Uint("sessionID", q.SessionID),
 				zap.Uint("ownerID", record.APIKeyID),
 				zap.Uint("userID", q.UserID))
-			return nil, ierr.New(ierr.ErrNoPermission, "no permission to access session")
+			// 与记录不存在使用相同业务码，避免通过元数据接口枚举他人会话。
+			return nil, ierr.New(ierr.ErrDataNotExists, "session not found")
 		}
 	}
 

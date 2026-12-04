@@ -6,9 +6,11 @@ export const apiKeyApi = {
     page: number = 1,
     pageSize: number = 20,
     query?: string,
+    scope?: "mine",
   ): Promise<ListAPIKeysRsp> {
     const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
     if (query) params.set("query", query);
+    if (scope) params.set("scope", scope);
     return request<ListAPIKeysRsp>(`${API_PREFIX}/apikey/list?${params}`);
   },
 

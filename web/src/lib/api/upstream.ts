@@ -7,6 +7,7 @@ import type {
   ExchangeOAuthRspBody,
   ListModelsPageRsp,
   ListUpstreamRsp,
+  PageInfo,
   ModelCapability,
   ModelListSortField,
   ModelSpecPrefillRsp,
@@ -25,11 +26,21 @@ export const upstreamApi = {
     pageSize: number = 10,
     query?: string,
     username?: string,
+    ownerUserID?: number,
   ): Promise<ListUpstreamRsp> {
     const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
     if (query) params.set("query", query);
     if (username) params.set("username", username);
+    if (ownerUserID) params.set("ownerUserID", String(ownerUserID));
     return request<ListUpstreamRsp>(`${API_PREFIX}/upstream/list?${params}`);
+  },
+
+  async listEndpointOptions(query: string, page: number, pageSize: number) {
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    if (query) params.set("query", query);
+    return request<{ items: { id: number; name: string }[]; pageInfo: PageInfo }>(
+      `${API_PREFIX}/upstream/endpoint-options?${params}`,
+    );
   },
 
   /**
@@ -46,6 +57,8 @@ export const upstreamApi = {
     endpointID?: number;
     capability?: ModelCapability;
     username?: string;
+    ownerUserID?: number;
+    missingOnly?: boolean;
   }): Promise<ListModelsPageRsp> {
     const sp = new URLSearchParams({
       page: String(params.page),
@@ -57,6 +70,8 @@ export const upstreamApi = {
     if (params.status) sp.set("status", params.status);
     if (params.endpointID) sp.set("endpointID", String(params.endpointID));
     if (params.capability) sp.set("capability", params.capability);
+    if (params.ownerUserID) sp.set("ownerUserID", String(params.ownerUserID));
+    if (params.missingOnly) sp.set("missingOnly", "true");
     if (params.username) sp.set("username", params.username);
     return request<ListModelsPageRsp>(`${API_PREFIX}/model/list?${sp}`);
   },

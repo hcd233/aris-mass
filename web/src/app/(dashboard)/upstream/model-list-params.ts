@@ -1,16 +1,10 @@
-/**
- * 平铺模型列表的纯逻辑（无 React；运行时无项目内 import——type import 会被
- * 编译期擦除，因此 vitest 无需路径别名即可直接加载测）。
- *
- * 刻意与 use-model-list.ts 分开：vitest 在本仓库是最小接入，没有配路径别名
- * （@/ 解析不到），任何带运行时 import "@/..." 的模块都无法被测试直接加载。
- */
+/** 平铺模型列表的筛选、排序与分页参数构造。 */
 import type { ModelCapability, ModelListSortField } from "@/lib/types";
 
 /** 后端 status 筛选合法取值（与 DTO 枚举一致） */
 const STATUS_VALUES = ["enabled", "disabled"] as const;
 /** 后端 capability 筛选合法取值 */
-const CAPABILITY_VALUES = ["text", "image"] as const;
+export const MODEL_CAPABILITIES: ModelCapability[] = ["text", "image", "pdf", "video", "audio"];
 
 export const DEFAULT_MODEL_SORT_FIELD: ModelListSortField = "created_at";
 export const DEFAULT_MODEL_SORT_DIR = "desc" as const;
@@ -35,6 +29,7 @@ export interface ModelListApiParams {
   capability?: ModelCapability;
   username?: string;
   missingOnly?: boolean;
+  ownerUserID?: number;
 }
 
 /**
@@ -52,9 +47,11 @@ export function buildModelListParams(input: ModelListParamsInput): ModelListApiP
   if (params.status && (STATUS_VALUES as readonly string[]).includes(params.status)) {
     out.status = params.status as ModelListApiParams["status"];
   }
-  if (params.capability && (CAPABILITY_VALUES as readonly string[]).includes(params.capability)) {
+  if (params.capability && (MODEL_CAPABILITIES as readonly string[]).includes(params.capability)) {
     out.capability = params.capability as ModelCapability;
   }
+  const ownerID = Number(params.ownerUserID);
+  if (Number.isSafeInteger(ownerID) && ownerID > 0) out.ownerUserID = ownerID;
   if (params.username) out.username = params.username;
   if (params.missingOnly === "true") out.missingOnly = true;
 

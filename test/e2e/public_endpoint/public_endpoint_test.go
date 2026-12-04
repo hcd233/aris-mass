@@ -36,6 +36,7 @@ import (
 
 	endpointcommand "github.com/hcd233/aris-mass/internal/application/endpoint/command"
 	modelcommand "github.com/hcd233/aris-mass/internal/application/model/command"
+	modelquery "github.com/hcd233/aris-mass/internal/application/model/query"
 	upstreamquery "github.com/hcd233/aris-mass/internal/application/upstream/query"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
@@ -116,12 +117,14 @@ func newFixture(t *testing.T) *fixture {
 		Delete: endpointcommand.NewDeleteEndpointHandler(endpointRepo),
 	})
 	modelHandler := handler.NewModelHandler(handler.ModelDependencies{
+		List:   modelquery.NewListModelHandler(modelRepo, endpointRepo, userRepo),
 		Create: modelcommand.NewCreateModelHandler(endpointRepo, modelRepo),
 		Update: modelcommand.NewUpdateModelHandler(endpointRepo, modelRepo),
 		Delete: modelcommand.NewDeleteModelHandler(modelRepo, endpointRepo),
 	})
 	upstreamHandler := handler.NewUpstreamHandler(handler.UpstreamDependencies{
-		List: upstreamquery.NewListUpstreamHandler(endpointRepo, modelRepo, userRepo, repository.NewOAuthCredentialRepository(db)),
+		Options: repository.NewEndpointOptionReader(db),
+		List:    upstreamquery.NewListUpstreamHandler(endpointRepo, modelRepo, userRepo, repository.NewOAuthCredentialRepository(db)),
 	})
 
 	app := fiber.New()
@@ -383,5 +386,66 @@ func TestPatchEndpointWithoutVisibilityLeavesColumnUntouched(t *testing.T) {
 	}
 	if ep.Name != "after-patch" || ep.Visibility != string(enum.EndpointVisibilityPublic) {
 		t.Fatalf("name = %q, visibility = %q, want after-patch and public", ep.Name, ep.Visibility)
+	}
+}
+func TestEndpointOptionsAndOwnerScope(t *testing.T) {
+	f := newFixture(t)
+	eps := []dbmodel.Endpoint{
+		{Name: "match", UserID: f.user.ID},
+		{Name: "match", UserID: f.admin.ID, Visibility: "public"},
+		{Name: "match-private", UserID: f.admin.ID},
+		{Name: "match-deleted", UserID: f.admin.ID, Visibility: "public", DeletedAt: 1},
+		{Name: "unrelated", UserID: f.user.ID},
+	}
+	if err := f.db.Create(&eps).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i, ep := range eps {
+		if ep.DeletedAt != 0 {
+			continue
+		}
+		name := fmt.Sprintf("model-%d", i)
+		row := dbmodel.Model{Alias: name, ModelID: name, UpstreamModel: name, EndpointID: ep.ID, UserID: ep.UserID}
+		if err := f.db.Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 查询第二页的同名候选，仅返回 id/name，不泄露配置或其他租户的私有名称。
+	for _, tc := range []struct {
+		user  uint
+		total int
+	}{{f.user.ID, 2}, {f.admin.ID, 3}} {
+		status, data := f.do(t, http.MethodGet, constant.WebAPIPrefix+"/upstream/endpoint-options?query=match&page=2&pageSize=1", f.tokenFor(t, tc.user), "")
+		requireBizCode(t, status, data, 0, "endpoint options")
+		var rsp struct {
+			Items    []map[string]any
+			PageInfo struct{ Total int }
+		}
+		if err := sonic.Unmarshal(data, &rsp); err != nil {
+			t.Fatal(err)
+		}
+		if rsp.PageInfo.Total != tc.total || len(rsp.Items) != 1 || len(rsp.Items[0]) != 2 || rsp.Items[0]["name"] != "match" || rsp.Items[0]["id"] != float64(eps[1].ID) {
+			t.Fatalf("unexpected options: %s", data)
+		}
+	}
+	for _, tc := range []struct {
+		user  uint
+		total int
+	}{{f.user.ID, 3}, {f.admin.ID, 2}} {
+		path := fmt.Sprintf("%s/upstream/list?page=1&pageSize=20&ownerUserID=%d", constant.WebAPIPrefix, f.admin.ID)
+		status, data := f.do(t, http.MethodGet, path, f.tokenFor(t, tc.user), "")
+		requireBizCode(t, status, data, 0, "owner filter")
+		var rsp upstreamListRsp
+		if err := sonic.Unmarshal(data, &rsp); err != nil || len(rsp.Groups) != tc.total {
+			t.Fatalf("unexpected owner groups: %s, %v", data, err)
+		}
+
+		path = fmt.Sprintf("%s/model/list?page=1&pageSize=20&ownerUserID=%d", constant.WebAPIPrefix, f.admin.ID)
+		status, data = f.do(t, http.MethodGet, path, f.tokenFor(t, tc.user), "")
+		requireBizCode(t, status, data, 0, "flat owner filter")
+		var models struct{ Items []struct{ ID uint } }
+		if err := sonic.Unmarshal(data, &models); err != nil || len(models.Items) != tc.total {
+			t.Fatalf("unexpected owner models: %s, %v", data, err)
+		}
 	}
 }

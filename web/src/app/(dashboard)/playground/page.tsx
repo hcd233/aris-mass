@@ -20,7 +20,7 @@ import {
   loadSessions,
   newMessage,
   newSession,
-  ownedKeys,
+  selectPersonalKeyID,
   parseSSELine,
   saveParams,
   saveSessions,
@@ -53,10 +53,16 @@ function PlaygroundPage() {
 
   const [sessions, setSessions] = useState<PlaygroundSession[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [params, setParams] = useState<PlaygroundParams>(DEFAULT_PARAMS);
+  const [preferences, setParams] = useState<PlaygroundParams>(DEFAULT_PARAMS);
   const [models, setModels] = useState<PlaygroundModelOption[]>([]);
-  const [keys, setKeys] = useState<APIKeyItem[]>([]);
-  const [keysLoaded, setKeysLoaded] = useState(false);
+  const [keyList, setKeyList] = useState<{ userId: number; items: APIKeyItem[] } | null>(null);
+  // 换帐号或首次加载时，列表验证前不能用存储中的 Key 发起请求。
+  const keysLoaded = keyList !== null && keyList.userId === userId;
+  const keys = keysLoaded ? keyList.items : [];
+  const params = useMemo(
+    () => (keysLoaded ? preferences : { ...preferences, apiKeyID: null }),
+    [keysLoaded, preferences],
+  );
   const [sending, setSending] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -93,7 +99,7 @@ function PlaygroundPage() {
             return { items: rsp.items ?? [], total: rsp.pageInfo?.total ?? 0 };
           }),
           fetchAllPages(async (page, pageSize) => {
-            const rsp = await api.listAPIKeys(page, pageSize);
+            const rsp = await api.listAPIKeys(page, pageSize, undefined, "mine");
             return { items: rsp.keys ?? [], total: rsp.pageInfo?.total ?? 0 };
           }),
         ]);
@@ -108,16 +114,18 @@ function PlaygroundPage() {
             })),
           ),
         );
-        const mine = ownedKeys(keyItems, userId);
-        setKeys(mine);
-        setParams((prev) => ({ ...prev, apiKeyID: prev.apiKeyID ?? mine[0]?.id ?? null }));
+        setKeyList({ userId, items: keyItems });
+        setParams((prev) => {
+          const next = { ...prev, apiKeyID: selectPersonalKeyID(keyItems, prev.apiKeyID) };
+          saveParams(next);
+          return next;
+        });
       } catch (err) {
         if (!cancelled) {
+          setKeyList(null);
           toast.error(t("playground.load_models_error"));
           console.error(err);
         }
-      } finally {
-        if (!cancelled) setKeysLoaded(true);
       }
     })();
     return () => {
@@ -234,12 +242,10 @@ function PlaygroundPage() {
         );
         finalize({});
       } catch (err) {
-        // 401 交给 api-client 全局刷新不展示；AbortError 标中断；其余内联错误卡
+        // 续期已在握手阶段处理；最终拒绝（含上游 401）必须在本轮显示，不能留下空白回复。
         const aborted = err instanceof DOMException && err.name === "AbortError";
         if (aborted) {
           finalize({ interrupted: true });
-        } else if (err instanceof ApiError && err.status === 401) {
-          finalize({});
         } else {
           finalize({
             error: {

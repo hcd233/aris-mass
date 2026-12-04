@@ -7,7 +7,8 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, History, Share2, Wrench } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { showErrorToast } from "@/lib/api-error-handler";
-import type { SessionMetadata, MessageItem } from "@/lib/types";
+import type { MessageItem } from "@/lib/types";
+import { loadSessionMetadata, type MetadataResult } from "./session-metadata-load";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -37,10 +38,13 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
   const router = useRouter();
   const isMobile = useIsMobile();
   const t = useT();
-  const { isDemo } = useAuth();
+  const { isDemo, isAdmin } = useAuth();
+  const admin = isAdmin();
   const { loginEnabled, isInDemo, isPending, toggle } = useDemoWhitelist();
-  const [metadata, setMetadata] = useState<SessionMetadata | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [result, setResult] = useState<MetadataResult | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const metadata = result?.status === "ready" ? result.session : null;
+  const loading = result === null;
   const [toolsOpen, setToolsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -70,21 +74,18 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
   }, [isMobile, loading, metadata]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  const fetchMetadata = useCallback(async () => {
+  useEffect(() => {
     if (!sessionId || Number.isNaN(sessionId)) return;
-    setLoading(true);
-    try {
-      const rsp = await api.getSessionMetadata(sessionId);
-      if (rsp.session) {
-        setMetadata(rsp.session);
-        setScore(rsp.session.score);
-      }
-    } catch {
-      // handled silently
-    } finally {
-      setLoading(false);
-    }
-  }, [sessionId]);
+    let active = true;
+    void loadSessionMetadata(sessionId, admin).then((next) => {
+      if (!active) return;
+      setResult(next);
+      if (next.status === "ready") setScore(next.session.score);
+    });
+    return () => {
+      active = false;
+    };
+  }, [sessionId, admin, attempt]);
 
   const handleDelete = useCallback(async () => {
     setDeleting(true);
@@ -130,12 +131,6 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
       setScoring(false);
     }
   }, [sessionId, scoring, t]);
-
-  /* eslint-disable react-hooks/set-state-in-effect -- Data fetching requires setting state from async effects on mount */
-  useEffect(() => {
-    void fetchMetadata();
-  }, [fetchMetadata]);
-  /* eslint-enable react-hooks/set-state-in-effect */
 
   const listEnabled = !!sessionId && !Number.isNaN(sessionId) && metadata !== null;
   const toolsListEnabled = listEnabled && (metadata?.toolCount ?? 0) > 0 && toolsOpen;
@@ -209,12 +204,32 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
   }
 
   if (!metadata) {
+    const message =
+      result.status === "not-found"
+        ? "session_detail.session_not_found"
+        : result.status === "unavailable"
+          ? "session_detail.unavailable"
+          : "session_detail.load_failed";
     return (
-      <div className="flex flex-col items-center justify-center py-20">
-        <p className="text-muted-foreground">{t("session_detail.session_not_found")}</p>
-        <Button variant="outline" className="mt-4" onClick={() => router.push("/sessions/")}>
-          {t("session_detail.back_to_sessions")}
-        </Button>
+      <div className="flex flex-col items-center justify-center gap-4 py-20">
+        <p role="status" className="text-muted-foreground">
+          {t(message)}
+        </p>
+        <div className="flex gap-2">
+          {result.status === "failed" && (
+            <Button
+              onClick={() => {
+                setResult(null);
+                setAttempt((value) => value + 1);
+              }}
+            >
+              {t("common.retry")}
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => router.push("/sessions/")}>
+            {t("session_detail.back_to_sessions")}
+          </Button>
+        </div>
       </div>
     );
   }

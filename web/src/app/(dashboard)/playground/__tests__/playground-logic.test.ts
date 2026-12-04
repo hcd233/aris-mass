@@ -13,7 +13,7 @@ import {
   MAX_SESSIONS,
   newMessage,
   newSession,
-  ownedKeys,
+  selectPersonalKeyID,
   PARAMS_STORAGE_KEY,
   parseSSELine,
   saveParams,
@@ -291,17 +291,17 @@ describe("fetchAllPages", () => {
   });
 });
 
-describe("ownedKeys", () => {
-  it("只保留当前用户名下的 Key（管理员列表含他人 Key）", () => {
-    const got = ownedKeys(
-      [
-        { id: 1, name: "mine", user: { id: 7 } },
-        { id: 2, name: "other", user: { id: 8 } },
-        { id: 3, name: "no-user" },
-      ],
-      7,
-    );
-    expect(got.map((k) => k.id)).toEqual([1, 3]);
+describe("selectPersonalKeyID", () => {
+  const personalKeys = [{ id: 11 }, { id: 12 }];
+
+  it("只要服务端确认为本人候选，就保留已存选择，无需 user 展示信息", () => {
+    expect(selectPersonalKeyID(personalKeys, 12)).toBe(12);
+  });
+
+  it("已删除或其他帐号的已存选择回退至本人的首项；空列表不选 Key", () => {
+    expect(selectPersonalKeyID(personalKeys, 99)).toBe(11);
+    expect(selectPersonalKeyID(personalKeys, null)).toBe(11);
+    expect(selectPersonalKeyID([], 99)).toBeNull();
   });
 });
 

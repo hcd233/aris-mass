@@ -663,6 +663,36 @@ func (m *mockUserRepository) BatchFindByIDs(ctx context.Context, ids []uint) (ma
 	return map[uint]*identityaggregate.User{}, nil
 }
 
+func TestListAPIKeysHandler_AdminPersonalWithoutUserInfo(t *testing.T) {
+	t.Parallel()
+	const requesterID uint = 7
+	repo := &mockAPIKeyRepository{
+		paginateByUser: func(_ context.Context, userID uint, _ model.CommonParam) ([]*aggregate.ProxyAPIKey, *model.PageInfo, error) {
+			if userID != requesterID {
+				t.Fatalf("personal list owner = %d, want %d", userID, requesterID)
+			}
+			key := restoreProxyAPIKeyForTest(userID, "mine", "sk-aris-mine", nowTime())
+			return []*aggregate.ProxyAPIKey{key}, &model.PageInfo{Total: 1}, nil
+		},
+	}
+	h := query.NewListAPIKeysHandler(repo, &mockUserRepository{})
+	views, page, err := h.Handle(t.Context(), port.ListAPIKeysQuery{
+		RequesterID: requesterID, RequesterPermission: enum.PermissionAdmin, MineOnly: true,
+	})
+	if err != nil || page == nil || page.Total != 1 || len(views) != 1 || views[0].Name != "mine" || views[0].User != nil {
+		t.Fatalf("personal list without user projection: views=%+v page=%+v err=%v", views, page, err)
+	}
+}
+
+func TestListAPIKeysHandler_RejectsMissingRequester(t *testing.T) {
+	t.Parallel()
+	h := query.NewListAPIKeysHandler(&mockAPIKeyRepository{}, &mockUserRepository{})
+	_, _, err := h.Handle(t.Context(), port.ListAPIKeysQuery{RequesterPermission: enum.PermissionUser})
+	if !errors.Is(err, ierr.ErrUnauthorized) {
+		t.Fatalf("missing requester: got %v, want ErrUnauthorized", err)
+	}
+}
+
 // TestListAPIKeysHandler_FillsUserView 验证 admin 列表视图嵌套填充所属用户信息
 func TestListAPIKeysHandler_FillsUserView(t *testing.T) {
 	t.Parallel()

@@ -163,6 +163,11 @@ func (h *modelHandler) HandleListModels(ctx context.Context, req *dto.ListModels
 		return nil, response.NewHumaBizError(ctx, err, ierr.ErrUnauthorized.BizError())
 	}
 
+	// 归属筛选只可收窄管理员视角；普通用户不得用请求参数替换自己的 scope。
+	if perm == enum.PermissionAdmin && req.OwnerUserID != 0 {
+		scope = &req.OwnerUserID
+	}
+
 	views, pageInfo, err := h.list.Handle(ctx, port.ListModelQuery{
 		CommonParam: commonmodel.CommonParam{
 			PageParam:  commonmodel.PageParam{Page: req.Page, PageSize: req.PageSize},
