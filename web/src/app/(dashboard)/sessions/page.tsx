@@ -174,7 +174,7 @@ export default function SessionsPage() {
     silent?: boolean;
   }
 
-  // 加载失败静默（不传 errorTitle）：列表保留上一次结果
+  // 加载失败必须提示：静默失败会让用户把接口故障误读成「没有会话」。
   const {
     items: sessions,
     setItems: setSessions,
@@ -183,18 +183,27 @@ export default function SessionsPage() {
     load,
   } = usePaginatedList({
     persistKey: "dashboard.sessions",
-    fetchPage: async (page, pageSize, q: Omit<SessionsQuery, "page" | "pageSize" | "silent">) => {
+    errorTitle: t("sessions.load_error"),
+    fetchPage: async (
+      page,
+      pageSize,
+      q: Omit<SessionsQuery, "page" | "pageSize" | "silent">,
+      signal: AbortSignal,
+    ) => {
       const { startTime, endTime } = computeRange(q.range, q.cs, q.ce);
-      const rsp = await api.listSessions({
-        page,
-        pageSize,
-        sort: q.sortState.dir,
-        sortField: q.sortState.field,
-        startTime,
-        endTime,
-        keyword: q.qp.freeText || undefined,
-        filter: q.qp.filter,
-      });
+      const rsp = await api.listSessions(
+        {
+          page,
+          pageSize,
+          sort: q.sortState.dir,
+          sortField: q.sortState.field,
+          startTime,
+          endTime,
+          keyword: q.qp.freeText || undefined,
+          filter: q.qp.filter,
+        },
+        signal,
+      );
       return { items: rsp.sessions, pageInfo: rsp.pageInfo };
     },
   });

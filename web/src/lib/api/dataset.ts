@@ -4,7 +4,7 @@ import type {
   DatasetPreviewRsp,
   DatasetRecipe,
 } from "../types";
-import { API_BASE, API_PREFIX, ApiError, fetchWithAuth, request, resolveResponse } from "./core";
+import { API_BASE, API_PREFIX, ApiError, fetchStreamWithAuth, request } from "./core";
 
 export const datasetApi = {
   async previewDataset(params: DatasetRecipe): Promise<DatasetPreviewRsp> {
@@ -42,16 +42,11 @@ export const datasetApi = {
     if (params.startTime) sp.set("startTime", params.startTime);
     if (params.endTime) sp.set("endTime", params.endTime);
 
-    const res = await fetchWithAuth((headers) =>
-      fetch(`${API_BASE}${API_PREFIX}/dataset/export?${sp}`, { headers, signal }),
+    const res = await fetchStreamWithAuth(
+      (headers) => fetch(`${API_BASE}${API_PREFIX}/dataset/export?${sp}`, { headers, signal }),
+      (contentType) => contentType.includes("application/x-ndjson"),
     );
 
-    // 统一错误契约：筛选无结果、权限不足等在开始流式输出前以 200 + {error} JSON 返回。
-    const contentType = res.headers.get("content-type") ?? "";
-    if (!contentType.includes("application/x-ndjson")) {
-      await resolveResponse(res);
-      throw new ApiError(res.status, "Unexpected export response");
-    }
     if (!res.body) throw new ApiError(500, "No response body");
 
     return { body: res.body, total: Number(res.headers.get("X-Total-Sessions") ?? 0) };

@@ -1,4 +1,4 @@
-import { API_BASE, API_PREFIX, ApiError, fetchWithAuth, resolveResponse } from "./core";
+import { API_BASE, API_PREFIX, ApiError, fetchStreamWithAuth } from "./core";
 
 export const playgroundApi = {
   /** Playground 流式调试调用：逐 SSE 行回调（"data: ..." 原行），返回最终响应状态 */
@@ -8,22 +8,18 @@ export const playgroundApi = {
     onLine: (line: string) => void,
     signal?: AbortSignal,
   ): Promise<void> {
-    const res = await fetchWithAuth((headers) =>
-      fetch(`${API_BASE}${API_PREFIX}/playground/chat?apiKeyID=${apiKeyID}`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ ...body, stream: true }),
-        signal,
-      }),
+    // 计费调用不可重放：鉴权失败时只刷新凭据，由用户显式重发。
+    const res = await fetchStreamWithAuth(
+      (headers) =>
+        fetch(`${API_BASE}${API_PREFIX}/playground/chat?apiKeyID=${apiKeyID}`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ ...body, stream: true }),
+          signal,
+        }),
+      (contentType) => contentType.includes("text/event-stream"),
+      false,
     );
-
-    // 统一错误契约：业务错误以 200 + {error} JSON 返回而非 SSE 帧；
-    // 非 text/event-stream 的响应说明握手阶段即失败，直接抛错。
-    const contentType = res.headers.get("content-type") ?? "";
-    if (!contentType.includes("text/event-stream")) {
-      await resolveResponse(res);
-      return;
-    }
     if (!res.body) throw new ApiError(500, "No response body");
 
     const reader = res.body.getReader();

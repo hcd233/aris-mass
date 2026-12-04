@@ -32,26 +32,51 @@ export class ApiError extends Error {
     this.body = body;
 
     // 自动尝试解析 body 中的结构化错误（兼容顶层 {code,message} 与统一 {error:{code,message}}）
-    try {
-      const parsed = JSON.parse(body);
-      if (parsed && typeof parsed === "object") {
-        const biz =
-          parsed.code !== undefined
-            ? (parsed as { code: number; message: string })
-            : (parsed as { error?: { code?: number; message?: string } }).error;
-        if (biz && biz.code !== undefined && biz.message !== undefined) {
-          this.structured = parseError({ code: biz.code, message: biz.message });
-          this.structured.httpStatus = status;
-          this.structured.rawBody = body;
-        }
+    const parsed = safeParseJson(body);
+    if (parsed && typeof parsed === "object") {
+      const record = parsed as {
+        code?: number;
+        message?: string;
+        error?: { code?: number; message?: string };
+      };
+      const biz = record.code !== undefined ? record : record.error;
+      if (biz && biz.code !== undefined && biz.message !== undefined) {
+        this.structured = parseError({ code: biz.code, message: biz.message });
+        this.structured.httpStatus = status;
+        this.structured.rawBody = body;
       }
-    } catch {
-      // body 不是 JSON，不处理
     }
   }
 }
 
-let refreshing: Promise<boolean> | null = null;
+/** 构造一个文案已本地化的 ApiError（用于本地判定出的失败，如刷新暂时不可用）。 */
+function localizedError(status: number, code: number, messageKey: string): ApiError {
+  const err = new ApiError(status, "");
+  err.structured = {
+    code,
+    message: translate(messageKey),
+    severity: "warning",
+    messageKey,
+    httpStatus: status,
+  };
+  return err;
+}
+
+function safeParseJson(text: string): unknown {
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 刷新结果三态：只有 `invalid` 才代表凭据确实失效、可以登出；
+ * `transient`（限流 / 5xx / 网络故障）必须保留凭据，否则一次抖动就把用户踢下线。
+ */
+type RefreshOutcome = "refreshed" | "invalid" | "transient";
+
+let refreshing: Promise<RefreshOutcome> | null = null;
 
 function getHeaders(): HeadersInit {
   const headers: HeadersInit = {
@@ -65,12 +90,12 @@ function getHeaders(): HeadersInit {
   return headers;
 }
 
-async function tryRefreshToken(): Promise<boolean> {
+async function tryRefreshToken(): Promise<RefreshOutcome> {
   if (refreshing) return refreshing;
 
   refreshing = (async () => {
     const refreshToken = getRefreshToken();
-    if (!refreshToken) return false;
+    if (!refreshToken) return "invalid";
 
     try {
       const res = await fetch(`${API_BASE}${API_PREFIX}/token/refresh`, {
@@ -79,29 +104,26 @@ async function tryRefreshToken(): Promise<boolean> {
         body: JSON.stringify({ refreshToken }),
       });
       // 统一错误契约：刷新接口错误也以 200 + {error} 返回，成功与否只看 accessToken 字段。
-      const text = await res.text();
-      let data: unknown = null;
-      try {
-        data = text ? JSON.parse(text) : null;
-      } catch {
-        data = null;
-      }
+      const data = safeParseJson(await res.text());
       const accessToken =
         data && typeof data === "object" ? (data as { accessToken?: unknown }).accessToken : null;
       if (typeof accessToken === "string" && accessToken) {
-        const refreshToken =
+        const nextRefresh =
           data && typeof data === "object"
             ? (data as { refreshToken?: unknown }).refreshToken
             : null;
         saveTokens({
           accessToken,
-          refreshToken: typeof refreshToken === "string" ? refreshToken : null,
+          refreshToken: typeof nextRefresh === "string" ? nextRefresh : null,
         });
-        return true;
+        return "refreshed";
       }
-      return false;
+      if (!res.ok) return "transient";
+      return extractBizError(data)?.code === BusinessErrorCode.Unauthorized
+        ? "invalid"
+        : "transient";
     } catch {
-      return false;
+      return "transient";
     } finally {
       refreshing = null;
     }
@@ -110,17 +132,31 @@ async function tryRefreshToken(): Promise<boolean> {
   return refreshing;
 }
 
+const IDEMPOTENT_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/** 自动重放只对幂等方法安全：非幂等请求重试会造成重复创建 / 删除 / 计费。 */
+function isIdempotent(options?: RequestInit): boolean {
+  return IDEMPOTENT_METHODS.has((options?.method ?? "GET").toUpperCase());
+}
+
 /**
  * 401/未授权处理：等待（或触发）一次 token 刷新后重试原请求。
  * tryRefreshToken 内部以 Promise 做并发去重，因此并发未授权会共享同一次刷新，
- * 不会出现“一个请求刷新成功、另一个请求误判已重试而强制登出”的竞态。
+ * 不会出现"一个请求刷新成功、另一个请求误判已重试而强制登出"的竞态。
  * 刷新后仍未授权（refresh token 已失效）才清空凭据并提示重新登录。
  */
 async function handleAuthFailure<T>(path: string, options?: RequestInit): Promise<T> {
-  const refreshed = await tryRefreshToken();
-  if (!refreshed) {
+  const outcome = await tryRefreshToken();
+  if (outcome === "invalid") {
     clearAuthAndPromptLogin();
     throw new ApiError(401, "Authentication required");
+  }
+  if (outcome === "transient") {
+    throw localizedError(503, 0, "error.http_503");
+  }
+  if (!isIdempotent(options)) {
+    // 凭据已续期但请求不能重放：让用户显式重试，避免副作用被执行两次。
+    throw localizedError(401, BusinessErrorCode.Unauthorized, "error.retry_after_refresh");
   }
 
   const retryRes = await fetch(`${API_BASE}${path}`, {
@@ -184,30 +220,82 @@ export async function request<T>(path: string, options?: RequestInit): Promise<T
  * 公开只读接口（无需鉴权），仅携带 Accept-Language。
  * 同样遵循统一错误契约：body 携带 error 结构即抛错。
  */
-export async function publicGet<T>(path: string): Promise<T> {
+export async function publicGet<T>(path: string, signal?: AbortSignal): Promise<T> {
   const headers: HeadersInit = {
     "Content-Type": "application/json",
     "Accept-Language": detectBrowserLocale(),
   };
-  const res = await fetch(`${API_BASE}${path}`, { method: "GET", headers });
+  const res = await fetch(`${API_BASE}${path}`, { method: "GET", headers, signal });
   const body = await resolveResponse(res);
   return body as T;
 }
 
+/** 主动取消（AbortController）导致的失败不应弹错误提示。 */
+export function isAbortError(err: unknown): boolean {
+  return err instanceof Error && err.name === "AbortError";
+}
+
+type StreamAttempt =
+  { kind: "stream"; res: Response } | { kind: "unauthorized" } | { kind: "error"; error: ApiError };
+
 /**
- * 流式接口的鉴权包装：首次 401 时刷新一次 token 再重发，刷新失败则清凭据并提示重新登录。
- * 流式响应不走 request()：响应体要交给调用方逐块读取，不能先整体解析。
+ * 发起一次流式请求并判定握手结果。
+ *
+ * 统一错误契约下鉴权失败是 200 + {error:{code:10001}} 而非真 401，且响应体不是流；
+ * 只有「响应体确实是期望的流类型」才算握手成功，其余情况读出错误体统一解析。
  */
-export async function fetchWithAuth(
+async function streamAttempt(
   doFetch: (headers: HeadersInit) => Promise<Response>,
-): Promise<Response> {
+  expectStream: (contentType: string) => boolean,
+): Promise<StreamAttempt> {
   const res = await doFetch(getHeaders());
-  if (res.status !== 401) return res;
-  if (!(await tryRefreshToken())) {
+  if (res.status === 401) return { kind: "unauthorized" };
+
+  const contentType = res.headers.get("content-type") ?? "";
+  if (expectStream(contentType)) return { kind: "stream", res };
+
+  const text = await res.text();
+  const biz = extractBizError(safeParseJson(text));
+  if (biz?.code === BusinessErrorCode.Unauthorized) return { kind: "unauthorized" };
+  if (biz || !res.ok) return { kind: "error", error: new ApiError(res.status, text) };
+  return { kind: "error", error: new ApiError(res.status, "Unexpected non-stream response") };
+}
+
+/**
+ * 流式接口的鉴权包装：握手阶段鉴权失败时刷新一次 token 再重发。
+ *
+ * 流式响应不能先整体解析，因此不走 request()；`expectStream` 由调用方按自身协议给出
+ * （NDJSON / SSE），用于区分「流已开始」与「握手即失败」。
+ * `retryable=false`（非幂等流，如会计费的 Playground 调用）只刷新凭据、不重发请求。
+ */
+export async function fetchStreamWithAuth(
+  doFetch: (headers: HeadersInit) => Promise<Response>,
+  expectStream: (contentType: string) => boolean,
+  retryable = true,
+): Promise<Response> {
+  const first = await streamAttempt(doFetch, expectStream);
+  if (first.kind === "stream") return first.res;
+  if (first.kind === "error") throw first.error;
+
+  const outcome = await tryRefreshToken();
+  if (outcome === "invalid") {
     clearAuthAndPromptLogin();
     throw new ApiError(401, "Authentication required");
   }
-  return doFetch(getHeaders());
+  if (outcome === "transient") {
+    throw localizedError(503, 0, "error.http_503");
+  }
+  if (!retryable) {
+    throw localizedError(401, BusinessErrorCode.Unauthorized, "error.retry_after_refresh");
+  }
+
+  const second = await streamAttempt(doFetch, expectStream);
+  if (second.kind === "stream") return second.res;
+  if (second.kind === "unauthorized") {
+    clearAuthAndPromptLogin();
+    throw new ApiError(401, "Authentication required");
+  }
+  throw second.error;
 }
 
 /**
@@ -231,14 +319,9 @@ function extractBizError(body: unknown): { code: number; message: string } | nul
  * - 非 2xx 且无 error 结构（理论仅在异常路径出现）→ 抛 ApiError
  * - 其余情况返回解析后的 body（可能为 null，如空 body / 非 JSON）
  */
-export async function resolveResponse(res: Response): Promise<unknown> {
+async function resolveResponse(res: Response): Promise<unknown> {
   const text = await res.text();
-  let body: unknown = null;
-  try {
-    body = text ? JSON.parse(text) : null;
-  } catch {
-    body = null;
-  }
+  const body = safeParseJson(text);
   const bizErr = extractBizError(body);
   if (bizErr && bizErr.code !== BusinessErrorCode.Unauthorized) {
     throw new ApiError(res.status, text);

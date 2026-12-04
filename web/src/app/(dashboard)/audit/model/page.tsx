@@ -146,19 +146,27 @@ export default function AuditPage() {
     load,
   } = usePaginatedList({
     errorTitle: t("common.error"),
-    fetchPage: async (page, pageSize, q: Omit<AuditLogsQuery, "page" | "pageSize">) => {
+    fetchPage: async (
+      page,
+      pageSize,
+      q: Omit<AuditLogsQuery, "page" | "pageSize">,
+      signal: AbortSignal,
+    ) => {
       const { startTime, endTime } = computeRange(q.range, q.cs, q.ce);
-      const rsp = await api.listAuditLogs({
-        page,
-        pageSize,
-        query: q.qp.freeText || undefined,
-        sort: "desc",
-        sortField: "created_at",
-        startTime,
-        endTime,
-        filter: q.qp.filter,
-      });
-      return { items: rsp.logs, pageInfo: rsp.pageInfo, error: rsp.error };
+      const rsp = await api.listAuditLogs(
+        {
+          page,
+          pageSize,
+          query: q.qp.freeText || undefined,
+          sort: "desc",
+          sortField: "created_at",
+          startTime,
+          endTime,
+          filter: q.qp.filter,
+        },
+        signal,
+      );
+      return { items: rsp.logs, pageInfo: rsp.pageInfo };
     },
   });
   const fetchLogs = ({ page, pageSize, ...q }: AuditLogsQuery) => load(page, pageSize, q);

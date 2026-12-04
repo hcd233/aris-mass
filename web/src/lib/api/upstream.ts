@@ -25,28 +25,32 @@ export const upstreamApi = {
     pageSize: number = 10,
     query?: string,
     username?: string,
+    signal?: AbortSignal,
   ): Promise<ListUpstreamRsp> {
     const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
     if (query) params.set("query", query);
     if (username) params.set("username", username);
-    return request<ListUpstreamRsp>(`${API_PREFIX}/upstream/list?${params}`);
+    return request<ListUpstreamRsp>(`${API_PREFIX}/upstream/list?${params}`, { signal });
   },
 
   /**
    * 平铺模型列表（独立于分组视图的真分页）。
    * sortField 必须在 ModelListSortField 白名单内；后端对非法值静默回退默认列。
    */
-  async listModelsPage(params: {
-    page: number;
-    pageSize: number;
-    query?: string;
-    sortField?: ModelListSortField;
-    sort?: "asc" | "desc";
-    status?: "enabled" | "disabled";
-    endpointID?: number;
-    capability?: ModelCapability;
-    username?: string;
-  }): Promise<ListModelsPageRsp> {
+  async listModelsPage(
+    params: {
+      page: number;
+      pageSize: number;
+      query?: string;
+      sortField?: ModelListSortField;
+      sort?: "asc" | "desc";
+      status?: "enabled" | "disabled";
+      endpointID?: number;
+      capability?: ModelCapability;
+      username?: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<ListModelsPageRsp> {
     const sp = new URLSearchParams({
       page: String(params.page),
       pageSize: String(params.pageSize),
@@ -58,7 +62,7 @@ export const upstreamApi = {
     if (params.endpointID) sp.set("endpointID", String(params.endpointID));
     if (params.capability) sp.set("capability", params.capability);
     if (params.username) sp.set("username", params.username);
-    return request<ListModelsPageRsp>(`${API_PREFIX}/model/list?${sp}`);
+    return request<ListModelsPageRsp>(`${API_PREFIX}/model/list?${sp}`, { signal });
   },
 
   async createEndpoint(body: CreateEndpointReqBody): Promise<void> {

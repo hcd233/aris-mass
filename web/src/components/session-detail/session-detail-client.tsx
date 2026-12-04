@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, History, Share2, Wrench } from "lucide-react";
 import { api } from "@/lib/api-client";
-import { showErrorToast } from "@/lib/api-error-handler";
+import { BusinessErrorCode, parseError, showErrorToast } from "@/lib/api-error-handler";
 import type { SessionMetadata, MessageItem } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -41,6 +41,7 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
   const { loginEnabled, isInDemo, isPending, toggle } = useDemoWhitelist();
   const [metadata, setMetadata] = useState<SessionMetadata | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<"not-found" | "failed" | null>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -73,14 +74,18 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
   const fetchMetadata = useCallback(async () => {
     if (!sessionId || Number.isNaN(sessionId)) return;
     setLoading(true);
+    setLoadError(null);
     try {
       const rsp = await api.getSessionMetadata(sessionId);
       if (rsp.session) {
         setMetadata(rsp.session);
         setScore(rsp.session.score);
+      } else {
+        setLoadError("not-found");
       }
-    } catch {
-      // handled silently
+    } catch (err) {
+      // 只有业务码 10003 才是真的不存在；网络 / 鉴权 / 限流失败不能伪装成「会话不存在」。
+      setLoadError(parseError(err).code === BusinessErrorCode.NotFound ? "not-found" : "failed");
     } finally {
       setLoading(false);
     }
@@ -137,14 +142,15 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
   }, [fetchMetadata]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  const listEnabled = !!sessionId && !Number.isNaN(sessionId) && metadata !== null;
+  // 消息列表与 metadata 并发拉取：串行会让首屏多等一个 RTT。
+  const listEnabled = !!sessionId && !Number.isNaN(sessionId);
   const toolsListEnabled = listEnabled && (metadata?.toolCount ?? 0) > 0 && toolsOpen;
 
   const messagesList = useInfiniteList<MessageItem>({
     fetcher: useCallback(
-      async (offset, limit) => {
+      async (offset, limit, signal) => {
         const page = Math.floor(offset / limit) + 1;
-        const rsp = await api.listSessionMessages(sessionId, page, limit);
+        const rsp = await api.listSessionMessages(sessionId, page, limit, signal);
         return {
           items: rsp.messages ?? [],
           total: Number(rsp.pageInfo?.total ?? 0),
@@ -157,8 +163,8 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
   });
 
   const fetchToolsPage = useCallback<FetchToolsPage>(
-    async (page, pageSize, query) => {
-      const rsp = await api.listSessionTools(sessionId, page, pageSize, query);
+    async (page, pageSize, query, signal) => {
+      const rsp = await api.listSessionTools(sessionId, page, pageSize, query, signal);
       return { items: rsp.tools ?? [], total: Number(rsp.pageInfo?.total ?? 0) };
     },
     [sessionId],
@@ -211,10 +217,21 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
   if (!metadata) {
     return (
       <div className="flex flex-col items-center justify-center py-20">
-        <p className="text-muted-foreground">{t("session_detail.session_not_found")}</p>
-        <Button variant="outline" className="mt-4" onClick={() => router.push("/sessions/")}>
-          {t("session_detail.back_to_sessions")}
-        </Button>
+        <p className="text-muted-foreground">
+          {loadError === "failed"
+            ? t("session_detail.load_failed")
+            : t("session_detail.session_not_found")}
+        </p>
+        <div className="mt-4 flex gap-2">
+          {loadError === "failed" && (
+            <Button variant="outline" onClick={() => void fetchMetadata()}>
+              {t("common.retry")}
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => router.push("/sessions/")}>
+            {t("session_detail.back_to_sessions")}
+          </Button>
+        </div>
       </div>
     );
   }

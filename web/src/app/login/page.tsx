@@ -63,11 +63,6 @@ export default function LoginPage() {
         code: params.code,
         state: params.state,
       });
-      if (rsp.error) {
-        setError(rsp.error.message);
-        setProcessing(false);
-        return;
-      }
       if (rsp.accessToken && rsp.refreshToken) {
         await handleCallback(rsp.accessToken, rsp.refreshToken);
         window.location.href = DASHBOARD_HOME_URL;
@@ -110,11 +105,6 @@ export default function LoginPage() {
     setProcessing(true);
     try {
       const rsp = await api.demoLogin();
-      if (rsp.error) {
-        setError(rsp.error.message);
-        setProcessing(false);
-        return;
-      }
       if (rsp.accessToken && rsp.refreshToken) {
         await handleCallback(rsp.accessToken, rsp.refreshToken);
         window.location.href = DASHBOARD_HOME_URL;

@@ -29,7 +29,7 @@ interface QueryState<T> {
  */
 export function useDashboardQuery<T>(
   key: string,
-  fetcher: () => Promise<T>,
+  fetcher: (signal: AbortSignal) => Promise<T>,
   scope = "",
 ): DashboardQuery<T> {
   const fetcherRef = useRef(fetcher);
@@ -44,9 +44,11 @@ export function useDashboardQuery<T>(
   /* eslint-disable react-hooks/set-state-in-effect -- Data fetching requires setting state from async effects */
   useEffect(() => {
     const seq = ++seqRef.current;
+    // 换 key / 重试时中止上一轮，避免旧响应继续占用带宽与后端资源
+    const controller = new AbortController();
     setState((s) => ({ ...s, loading: true, error: false }));
     fetcherRef
-      .current()
+      .current(controller.signal)
       .then((data) => {
         if (seq !== seqRef.current) return;
         setState((s) => ({
@@ -59,6 +61,7 @@ export function useDashboardQuery<T>(
       .catch(() => {
         if (seq === seqRef.current) setState((s) => ({ ...s, loading: false, error: true }));
       });
+    return () => controller.abort();
     // scope 只随 key 一起变化（调用方保证 key 包含 scope 的组成部分）
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, attempt]);

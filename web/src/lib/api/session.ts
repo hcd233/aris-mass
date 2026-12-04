@@ -20,16 +20,19 @@ import type {
 import { API_PREFIX, publicGet, request } from "./core";
 
 export const sessionApi = {
-  async listSessions(params: {
-    page: number;
-    pageSize: number;
-    sort?: string;
-    sortField?: string;
-    startTime?: string;
-    endTime?: string;
-    keyword?: string;
-    filter?: string;
-  }): Promise<ListSessionsRsp> {
+  async listSessions(
+    params: {
+      page: number;
+      pageSize: number;
+      sort?: string;
+      sortField?: string;
+      startTime?: string;
+      endTime?: string;
+      keyword?: string;
+      filter?: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<ListSessionsRsp> {
     const sp = new URLSearchParams({
       page: String(params.page),
       pageSize: String(params.pageSize),
@@ -40,16 +43,19 @@ export const sessionApi = {
     if (params.endTime) sp.set("endTime", params.endTime);
     if (params.keyword) sp.set("keyword", params.keyword);
     if (params.filter) sp.set("filter", params.filter);
-    return request<ListSessionsRsp>(`${API_PREFIX}/session/list?${sp}`);
+    return request<ListSessionsRsp>(`${API_PREFIX}/session/list?${sp}`, { signal });
   },
 
-  async listSessionOptions(params: SessionOptionListReq): Promise<SessionOptionListRsp> {
+  async listSessionOptions(
+    params: SessionOptionListReq,
+    signal?: AbortSignal,
+  ): Promise<SessionOptionListRsp> {
     const sp = new URLSearchParams();
     sp.set("field", params.field);
     if (params.keyword) sp.set("keyword", params.keyword);
     if (params.startTime) sp.set("startTime", params.startTime);
     if (params.endTime) sp.set("endTime", params.endTime);
-    return request<SessionOptionListRsp>(`${API_PREFIX}/session/option/list?${sp}`);
+    return request<SessionOptionListRsp>(`${API_PREFIX}/session/option/list?${sp}`, { signal });
   },
 
   async getSessionMetadata(sessionId: number): Promise<GetSessionMetadataRsp> {
@@ -60,9 +66,11 @@ export const sessionApi = {
     sessionId: number,
     page: number = 1,
     pageSize: number = 50,
+    signal?: AbortSignal,
   ): Promise<ListSessionMessagesRsp> {
     return request<ListSessionMessagesRsp>(
       `${API_PREFIX}/session/message/list?id=${sessionId}&page=${page}&pageSize=${pageSize}`,
+      { signal },
     );
   },
 
@@ -77,10 +85,12 @@ export const sessionApi = {
     page: number = 1,
     pageSize: number = 20,
     query: string = "",
+    signal?: AbortSignal,
   ): Promise<ListSessionToolsRsp> {
     const q = query ? `&query=${encodeURIComponent(query)}` : "";
     return request<ListSessionToolsRsp>(
       `${API_PREFIX}/session/tool/list?id=${sessionId}&page=${page}&pageSize=${pageSize}${q}`,
+      { signal },
     );
   },
 
@@ -104,9 +114,14 @@ export const sessionApi = {
     });
   },
 
-  async listShares(page: number = 1, pageSize: number = 20): Promise<ListSharesRsp> {
+  async listShares(
+    page: number = 1,
+    pageSize: number = 20,
+    signal?: AbortSignal,
+  ): Promise<ListSharesRsp> {
     return request<ListSharesRsp>(
       `${API_PREFIX}/session/share/list?page=${page}&pageSize=${pageSize}`,
+      { signal },
     );
   },
 
@@ -144,9 +159,11 @@ export const sessionApi = {
     shareId: string,
     page: number = 1,
     pageSize: number = 50,
+    signal?: AbortSignal,
   ): Promise<ListShareMessagesRsp> {
     return publicGet<ListShareMessagesRsp>(
       `${API_PREFIX}/session/share/message/list?id=${encodeURIComponent(shareId)}&page=${page}&pageSize=${pageSize}`,
+      signal,
     );
   },
 
@@ -158,10 +175,12 @@ export const sessionApi = {
     page: number = 1,
     pageSize: number = 20,
     query: string = "",
+    signal?: AbortSignal,
   ): Promise<ListShareToolsRsp> {
     const q = query ? `&query=${encodeURIComponent(query)}` : "";
     return publicGet<ListShareToolsRsp>(
       `${API_PREFIX}/session/share/tool/list?id=${encodeURIComponent(shareId)}&page=${page}&pageSize=${pageSize}${q}`,
+      signal,
     );
   },
 };

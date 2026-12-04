@@ -97,10 +97,6 @@ export default function DatasetPage() {
       .previewDataset(params)
       .then((rsp) => {
         if (!active) return;
-        if (rsp.error) {
-          showErrorToast(rsp.error, { title: t("dataset.preview_error") });
-          return;
-        }
         setPreview({ key: params, data: rsp });
       })
       .catch((err) => {
@@ -123,10 +119,6 @@ export default function DatasetPage() {
       .previewDatasetFormat({ ...params, offset })
       .then((rsp) => {
         if (!active) return;
-        if (rsp.error) {
-          fail(rsp.error);
-          return;
-        }
         setSample({ key: sampleKey, data: rsp });
       })
       .catch(fail);

@@ -1,9 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isAbortError } from "@/lib/api/core";
 
 export interface UseInfiniteListOptions<T> {
-  fetcher: (offset: number, limit: number) => Promise<{ items: T[]; total: number }>;
+  fetcher: (
+    offset: number,
+    limit: number,
+    signal: AbortSignal,
+  ) => Promise<{ items: T[]; total: number }>;
   pageSize: number;
   enabled: boolean;
 }
@@ -22,7 +27,7 @@ export interface UseInfiniteListResult<T> {
  *
  * 行为契约：
  * - enabled=false 时不发起任何请求
- * - reset() 清空 state 并重新从 offset=0 拉首页
+ * - reset() 中止在途请求、清空 state 并重新从 offset=0 拉首页
  * - loadMore() 内部用 inFlight ref 保证并发安全
  * - 请求失败不抛错，console.warn 后保持现状（与项目现有 try/catch 静默风格一致）
  */
@@ -37,18 +42,27 @@ export function useInfiniteList<T>(opts: UseInfiniteListOptions<T>): UseInfinite
   const inFlightRef = useRef(false);
   // generationRef：reset 作废在途请求的凭据，避免旧响应污染新列表
   const generationRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
   const [generation, setGeneration] = useState(0);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   const loadMore = useCallback(async () => {
     if (!enabled) return;
     if (inFlightRef.current) return;
 
     const gen = generationRef.current;
+    const controller = new AbortController();
+    abortRef.current = controller;
     inFlightRef.current = true;
     setLoading(true);
     try {
       // 用闭包读取最新 offset 不可靠，loadMore 已经被 setOffset 触发的 deps 重算
-      const { items: newItems, total: newTotal } = await fetcher(offset, pageSize);
+      const { items: newItems, total: newTotal } = await fetcher(
+        offset,
+        pageSize,
+        controller.signal,
+      );
       // reset 已发生 → 丢弃本次响应
       if (gen !== generationRef.current) return;
       // 已 loaded 且没有新条目 → 不再触发 setItems 以避免新引用
@@ -60,7 +74,7 @@ export function useInfiniteList<T>(opts: UseInfiniteListOptions<T>): UseInfinite
       setLoaded(true);
     } catch (e) {
       if (gen !== generationRef.current) return;
-      console.warn("[useInfiniteList] load failed", e);
+      if (!isAbortError(e)) console.warn("[useInfiniteList] load failed", e);
     } finally {
       // 仅当没有发生 reset 时才复位 loading/inFlight，避免清掉新一轮请求的状态
       if (gen === generationRef.current) {
@@ -72,13 +86,14 @@ export function useInfiniteList<T>(opts: UseInfiniteListOptions<T>): UseInfinite
 
   const reset = useCallback(() => {
     generationRef.current += 1;
+    abortRef.current?.abort();
     inFlightRef.current = false;
     setLoading(false);
     setItems([]);
     setTotal(0);
     setOffset(0);
     setLoaded(false);
-    // 强制 effect 重跑：补偿“reset 时旧请求仍 in-flight 而被作废”的首屏拉取
+    // 强制 effect 重跑：补偿"reset 时旧请求仍 in-flight 而被作废"的首屏拉取
     setGeneration((g) => g + 1);
   }, []);
 

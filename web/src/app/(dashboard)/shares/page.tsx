@@ -48,9 +48,9 @@ export default function SharesPage() {
   } = usePaginatedList({
     persistKey: "dashboard.shares",
     errorTitle: t("common.error"),
-    fetchPage: async (page, pageSize) => {
-      const rsp = await api.listShares(page, pageSize);
-      return { items: rsp.shares, pageInfo: rsp.pageInfo, error: rsp.error };
+    fetchPage: async (page, pageSize, _query: void, signal: AbortSignal) => {
+      const rsp = await api.listShares(page, pageSize, signal);
+      return { items: rsp.shares, pageInfo: rsp.pageInfo };
     },
   });
   const { copiedKey: copiedID, copy } = useCopyFeedback();
@@ -85,11 +85,7 @@ export default function SharesPage() {
 
   const deleteConfirm = useDeleteConfirm<ShareItem>({
     onConfirm: async (share) => {
-      const rsp = await api.deleteShare(share.shareId);
-      if (rsp.error) {
-        showErrorToast(rsp.error, { title: t("shares.revoke_error") });
-        return;
-      }
+      await api.deleteShare(share.shareId);
       toast.success(t("shares.revoke_success"));
       fetchShares(pageInfo.page, pageInfo.pageSize);
     },

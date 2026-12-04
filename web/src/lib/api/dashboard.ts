@@ -12,67 +12,95 @@ import type {
 import { API_PREFIX, request } from "./core";
 
 export const dashboardApi = {
-  async fetchDashboardOverview(params: {
-    startTime: string;
-    endTime: string;
-    granularity: Granularity;
-    uptimeBuckets: number;
-  }): Promise<DashboardOverviewRsp> {
+  async fetchDashboardOverview(
+    params: {
+      startTime: string;
+      endTime: string;
+      granularity: Granularity;
+      uptimeBuckets: number;
+    },
+    signal?: AbortSignal,
+  ): Promise<DashboardOverviewRsp> {
     const sp = new URLSearchParams({ ...params, uptimeBuckets: String(params.uptimeBuckets) });
-    return request<DashboardOverviewRsp>(`${API_PREFIX}/audit/stats/dashboard/overview?${sp}`);
+    return request<DashboardOverviewRsp>(`${API_PREFIX}/audit/stats/dashboard/overview?${sp}`, {
+      signal,
+    });
   },
 
-  async fetchDashboardModelSeries(params: {
-    startTime: string;
-    endTime: string;
-    granularity: Granularity;
-  }): Promise<DashboardModelSeriesRsp> {
+  async fetchDashboardModelSeries(
+    params: {
+      startTime: string;
+      endTime: string;
+      granularity: Granularity;
+    },
+    signal?: AbortSignal,
+  ): Promise<DashboardModelSeriesRsp> {
     const sp = new URLSearchParams(params);
     return request<DashboardModelSeriesRsp>(
       `${API_PREFIX}/audit/stats/dashboard/model/series?${sp}`,
+      { signal },
     );
   },
 
-  async fetchDashboardErrors(params: {
-    startTime: string;
-    endTime: string;
-    limit: number;
-  }): Promise<DashboardErrorListRsp> {
+  async fetchDashboardErrors(
+    params: {
+      startTime: string;
+      endTime: string;
+      limit: number;
+    },
+    signal?: AbortSignal,
+  ): Promise<DashboardErrorListRsp> {
     const sp = new URLSearchParams({ ...params, limit: String(params.limit) });
-    return request<DashboardErrorListRsp>(`${API_PREFIX}/audit/stats/dashboard/error/list?${sp}`);
+    return request<DashboardErrorListRsp>(`${API_PREFIX}/audit/stats/dashboard/error/list?${sp}`, {
+      signal,
+    });
   },
 
-  async fetchDashboardEndpoints(params: {
-    startTime: string;
-    endTime: string;
-    limit: number;
-  }): Promise<DashboardEndpointListRsp> {
+  async fetchDashboardEndpoints(
+    params: {
+      startTime: string;
+      endTime: string;
+      limit: number;
+    },
+    signal?: AbortSignal,
+  ): Promise<DashboardEndpointListRsp> {
     const sp = new URLSearchParams({ ...params, limit: String(params.limit) });
     return request<DashboardEndpointListRsp>(
       `${API_PREFIX}/audit/stats/dashboard/endpoint/list?${sp}`,
+      { signal },
     );
   },
 
-  async fetchDashboardTop(params: {
-    startTime: string;
-    endTime: string;
-    dimension: DashboardDimension;
-    limit: number;
-    /** 排序指标，缺省时后端按费用 */
-    sortBy?: DashboardTopSort;
-  }): Promise<DashboardTopListRsp> {
+  async fetchDashboardTop(
+    params: {
+      startTime: string;
+      endTime: string;
+      dimension: DashboardDimension;
+      limit: number;
+      /** 排序指标，缺省时后端按费用 */
+      sortBy?: DashboardTopSort;
+    },
+    signal?: AbortSignal,
+  ): Promise<DashboardTopListRsp> {
     const { startTime, endTime, dimension, limit, sortBy } = params;
     const sp = new URLSearchParams({ startTime, endTime, dimension, limit: String(limit) });
     if (sortBy) sp.set("sortBy", sortBy);
-    return request<DashboardTopListRsp>(`${API_PREFIX}/audit/stats/dashboard/top/list?${sp}`);
+    return request<DashboardTopListRsp>(`${API_PREFIX}/audit/stats/dashboard/top/list?${sp}`, {
+      signal,
+    });
   },
 
-  async fetchDashboardHeatmap(params: {
-    startTime: string;
-    endTime: string;
-    tz: string;
-  }): Promise<DashboardHeatmapRsp> {
+  async fetchDashboardHeatmap(
+    params: {
+      startTime: string;
+      endTime: string;
+      tz: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<DashboardHeatmapRsp> {
     const sp = new URLSearchParams(params);
-    return request<DashboardHeatmapRsp>(`${API_PREFIX}/audit/stats/dashboard/heatmap?${sp}`);
+    return request<DashboardHeatmapRsp>(`${API_PREFIX}/audit/stats/dashboard/heatmap?${sp}`, {
+      signal,
+    });
   },
 };

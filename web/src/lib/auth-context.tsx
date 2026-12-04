@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { AUTH_EXPIRED_EVENT, api } from "./api-client";
+import { BusinessErrorCode, parseError } from "./api-error-handler";
 import { normalizeDemoModules } from "./demo-modules";
 import { clearTokens, getAccessToken, getRefreshToken, saveTokens } from "./token-store";
 import type { DemoModule, DetailedUser, OAuth2Provider } from "./types";
@@ -41,9 +42,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const fetchUser = useCallback(async () => {
     try {
       const rsp = await api.getCurrentUser();
-      if (rsp.error) {
-        throw new Error(rsp.error.message);
-      }
       setUser(rsp.user ?? null);
       // demo 用户加载模块配置（导航/守卫渲染用）；失败按空模块处理（fail-closed）
       if (rsp.user?.permission === "demo") {
@@ -76,17 +74,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       api
         .refreshToken({ refreshToken: storedRefresh })
         .then((rsp) => {
-          if (rsp.error) {
-            throw new Error(rsp.error.message);
-          }
           saveTokens({ accessToken: rsp.accessToken, refreshToken: rsp.refreshToken });
           if (rsp.accessToken) {
             setAccessToken(rsp.accessToken);
           }
           return fetchUser();
         })
-        .catch(() => {
-          clearTokens();
+        .catch((err) => {
+          // 只有凭据确实失效才清空；限流 / 网络抖动保留 refresh token，下次进站还能恢复。
+          if (parseError(err).code === BusinessErrorCode.Unauthorized) {
+            clearTokens();
+          }
           setAccessToken(null);
           setUser(null);
         })
@@ -100,10 +98,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (provider: OAuth2Provider) => {
     try {
       const rsp = await api.oauth2Login(provider);
-      if (rsp.error) {
-        console.error("[Auth] Login failed", rsp.error);
-        return;
-      }
       if (rsp.redirectURL) {
         window.location.href = rsp.redirectURL;
       }

@@ -40,10 +40,13 @@ export function UsageTrendPanel({ range }: { range: DashboardRange }) {
   const { data: overview, scope: overviewScope } = useOverview();
   const { startTime, endTime, granularity, refreshToken, scope } = range;
 
-  const fetcher = useCallback(async () => {
-    const rsp = await api.fetchDashboardModelSeries({ startTime, endTime, granularity });
-    return rsp.data ?? [];
-  }, [startTime, endTime, granularity]);
+  const fetcher = useCallback(
+    async (signal: AbortSignal) => {
+      const rsp = await api.fetchDashboardModelSeries({ startTime, endTime, granularity }, signal);
+      return rsp.data ?? [];
+    },
+    [startTime, endTime, granularity],
+  );
   const {
     data: rows,
     loading,

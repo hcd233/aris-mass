@@ -23,17 +23,29 @@ export function ActivityPanel({ range }: { range: DashboardRange }) {
   const colors = useChartSeriesColors();
   const { startTime, endTime, refreshToken } = range;
 
-  const heatFetcher = useCallback(async () => {
-    const rsp = await api.fetchDashboardHeatmap({ startTime, endTime, tz: localTimeZone() });
-    return rsp.data ?? [];
-  }, [startTime, endTime]);
+  const heatFetcher = useCallback(
+    async (signal: AbortSignal) => {
+      const rsp = await api.fetchDashboardHeatmap(
+        { startTime, endTime, tz: localTimeZone() },
+        signal,
+      );
+      return rsp.data ?? [];
+    },
+    [startTime, endTime],
+  );
   const heat = useDashboardQuery(`${startTime}|${endTime}|${refreshToken}`, heatFetcher);
 
-  const clientFetcher = useCallback(async () => {
-    const rsp = await api.fetchDashboardTop({ startTime, endTime, dimension: "harness", limit: 3 });
-    if (!rsp.data) throw new Error("empty top");
-    return rsp.data;
-  }, [startTime, endTime]);
+  const clientFetcher = useCallback(
+    async (signal: AbortSignal) => {
+      const rsp = await api.fetchDashboardTop(
+        { startTime, endTime, dimension: "harness", limit: 3 },
+        signal,
+      );
+      if (!rsp.data) throw new Error("empty top");
+      return rsp.data;
+    },
+    [startTime, endTime],
+  );
   const clients = useDashboardQuery(`${startTime}|${endTime}|${refreshToken}`, clientFetcher);
 
   const [hover, setHover] = useState<{ d: number; h: number; count: number } | null>(null);

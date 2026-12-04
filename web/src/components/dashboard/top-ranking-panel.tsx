@@ -99,11 +99,17 @@ export function TopRankingPanel({ range }: { range: DashboardRange }) {
   const { data: overview } = useOverview();
   const { startTime, endTime, refreshToken } = range;
 
-  const fetcher = useCallback(async () => {
-    const rsp = await api.fetchDashboardTop({ startTime, endTime, dimension, sortBy, limit: 5 });
-    if (!rsp.data) throw new Error("empty top");
-    return rsp.data;
-  }, [startTime, endTime, dimension, sortBy]);
+  const fetcher = useCallback(
+    async (signal: AbortSignal) => {
+      const rsp = await api.fetchDashboardTop(
+        { startTime, endTime, dimension, sortBy, limit: 5 },
+        signal,
+      );
+      if (!rsp.data) throw new Error("empty top");
+      return rsp.data;
+    },
+    [startTime, endTime, dimension, sortBy],
+  );
   const { data, loading, error, retry } = useDashboardQuery(
     `${startTime}|${endTime}|${dimension}|${sortBy}|${refreshToken}`,
     fetcher,
