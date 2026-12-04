@@ -31,4 +31,8 @@ const (
 
 	PeriodListShareTools = 1 * time.Minute
 	LimitListShareTools  = 60
+
+	// 分享页图片按张请求，限流放宽到覆盖一屏多图会话的点击加载。
+	PeriodGetShareImage = 1 * time.Minute
+	LimitGetShareImage  = 120
 )

@@ -18,6 +18,7 @@ import {
   TooltipContent,
 } from "@/components/ui/tooltip";
 import { SessionTranscript } from "@/components/session-detail/session-transcript";
+import { SessionImageProvider } from "@/components/chat/session-image-context";
 import { ToolsRail, type FetchToolsPage } from "@/components/session-detail/tools-rail";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useInfiniteList } from "@/hooks/use-infinite-list";
@@ -104,6 +105,11 @@ function SharedSessionView() {
   const headerSentinelRef = useRef<HTMLDivElement | null>(null);
   const messagesSentinelRef = useRef<HTMLDivElement | null>(null);
   const messagesScrollRootRef = useRef<HTMLDivElement | null>(null);
+
+  const loadShareImage = useCallback(
+    async (sha256: string) => (await api.getShareImage(shareID, sha256)).image,
+    [shareID],
+  );
 
   const fetchMetadata = useCallback(async () => {
     if (!shareID) {
@@ -286,13 +292,15 @@ function SharedSessionView() {
   );
 
   const readingContent = (
-    <SessionTranscript
-      messages={messages}
-      hasMore={messagesList.hasMore}
-      sentinelRef={messagesSentinelRef}
-      emptyText={t("share.no_messages")}
-      endText={t("share.end_of_conversation")}
-    />
+    <SessionImageProvider loadImage={loadShareImage}>
+      <SessionTranscript
+        messages={messages}
+        hasMore={messagesList.hasMore}
+        sentinelRef={messagesSentinelRef}
+        emptyText={t("share.no_messages")}
+        endText={t("share.end_of_conversation")}
+      />
+    </SessionImageProvider>
   );
 
   const toolsPanelContent = <ToolsRail fetchPage={fetchToolsPage} enabled={toolsListEnabled} />;

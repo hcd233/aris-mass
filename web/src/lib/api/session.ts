@@ -168,6 +168,15 @@ export const sessionApi = {
   },
 
   /**
+   * Get an image referenced by a shared session (public, no auth).
+   */
+  async getShareImage(shareId: string, sha256: string): Promise<GetSessionImageRsp> {
+    return publicGet<GetSessionImageRsp>(
+      `${API_PREFIX}/session/share/image?id=${encodeURIComponent(shareId)}&sha256=${encodeURIComponent(sha256)}`,
+    );
+  },
+
+  /**
    * List shared session tools with pagination (public, no auth).
    */
   async listShareTools(

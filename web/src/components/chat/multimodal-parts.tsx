@@ -9,14 +9,13 @@ import {
   AttachmentTitle,
   AttachmentTrigger,
 } from "@/components/ui/attachment";
-import { api } from "@/lib/api-client";
 import { useT } from "@/lib/i18n";
 import { isSafeUrl } from "@/lib/utils";
 import { TooltipRoot, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import type { ContentPart } from "./content-extract";
 import { imageURLOf } from "./content-extract";
 import { formatImageMeta, parseBlobRef, pickImageSrc } from "./blob-image";
-import { useSessionImageId } from "./session-image-context";
+import { useSessionImageLoader } from "./session-image-context";
 
 /** 图片附件：缩略图卡片，点击在新标签页打开原图（仅 http/https）。 */
 function PartImage({ url }: { url: string }) {
@@ -48,29 +47,29 @@ type BlobImageState =
 
 /**
  * 已外置图片：默认只显示「类型 · 大小」占位卡片，点击后才请求接口并加载图片。
- * 没有 SessionImageProvider（如分享页）时卡片不可点击。
+ * 没有 SessionImageProvider 时卡片不可点击。
  */
 function PartBlobImage({ sha, mime, size }: { sha: string; mime?: string; size?: number }) {
   const t = useT();
-  const sessionId = useSessionImageId();
+  const loadImage = useSessionImageLoader();
   const [state, setState] = useState<BlobImageState>({ status: "idle" });
 
   const load = async () => {
-    if (sessionId === null || state.status === "loading" || state.status === "no_preview") return;
+    if (!loadImage || state.status === "loading" || state.status === "no_preview") return;
     setState({ status: "loading" });
     try {
-      const rsp = await api.getSessionImage(sessionId, sha);
-      if (!rsp.image) {
+      const image = await loadImage(sha);
+      if (!image) {
         setState({ status: "failed" });
         return;
       }
       // 接口正常返回但既无 url 也无 dataUrl：服务端判定不可预览（如超过存储上限的原图）
-      if (!rsp.image.url && !rsp.image.dataUrl) {
+      if (!image.url && !image.dataUrl) {
         setState({ status: "no_preview" });
         return;
       }
-      const src = pickImageSrc(rsp.image);
-      setState(src ? { status: "ready", src, href: rsp.image.url } : { status: "failed" });
+      const src = pickImageSrc(image);
+      setState(src ? { status: "ready", src, href: image.url } : { status: "failed" });
     } catch {
       setState({ status: "failed" });
     }
@@ -99,18 +98,17 @@ function PartBlobImage({ sha, mime, size }: { sha: string; mime?: string; size?:
     );
   }
 
-  const hint =
-    sessionId === null
-      ? t("chat.image_unavailable")
-      : state.status === "loading"
-        ? t("chat.image_loading")
-        : state.status === "failed"
-          ? t("chat.image_load_failed")
-          : state.status === "no_preview"
-            ? t("chat.image_no_preview")
-            : t("chat.image_click_to_view");
+  const hint = !loadImage
+    ? t("chat.image_unavailable")
+    : state.status === "loading"
+      ? t("chat.image_loading")
+      : state.status === "failed"
+        ? t("chat.image_load_failed")
+        : state.status === "no_preview"
+          ? t("chat.image_no_preview")
+          : t("chat.image_click_to_view");
   const meta = formatImageMeta(mime, size) || t("chat.image_untitled");
-  const clickable = sessionId !== null && state.status !== "no_preview";
+  const clickable = !!loadImage && state.status !== "no_preview";
 
   return (
     <Attachment>

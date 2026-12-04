@@ -170,6 +170,11 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
     [sessionId],
   );
 
+  const loadSessionImage = useCallback(
+    async (sha256: string) => (await api.getSessionImage(sessionId, sha256)).image,
+    [sessionId],
+  );
+
   useEffect(() => {
     const root = messagesScrollRootRef.current;
     const sentinel = messagesSentinelRef.current;
@@ -452,7 +457,7 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
   );
 
   const readingContent = (
-    <SessionImageProvider sessionId={sessionId}>
+    <SessionImageProvider loadImage={loadSessionImage}>
       <SessionTranscript
         messages={messages}
         hasMore={messagesList.hasMore}

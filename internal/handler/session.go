@@ -38,6 +38,7 @@ type SessionHandler interface {
 	HandleGetShareMetadata(ctx context.Context, req *dto.GetShareMetadataReq) (*dto.HTTPResponse[*dto.GetShareMetadataRsp], error)
 	HandleListShareMessages(ctx context.Context, req *dto.ListShareMessagesReq) (*dto.HTTPResponse[*dto.ListShareMessagesRsp], error)
 	HandleListShareTools(ctx context.Context, req *dto.ListShareToolsReq) (*dto.HTTPResponse[*dto.ListShareToolsRsp], error)
+	HandleGetShareImage(ctx context.Context, req *dto.GetShareImageReq) (*dto.HTTPResponse[*dto.GetSessionImageRsp], error)
 	HandleDeleteSession(ctx context.Context, req *dto.DeleteSessionReq) (*dto.HTTPResponse[*dto.DeleteSessionRsp], error)
 	HandleScoreSession(ctx context.Context, req *dto.ScoreSessionReq) (*dto.HTTPResponse[*dto.ScoreSessionRsp], error)
 	HandleDeleteScoreSession(ctx context.Context, req *dto.DeleteScoreSessionReq) (*dto.HTTPResponse[*dto.EmptyRsp], error)
@@ -610,6 +611,43 @@ func (h *sessionHandler) HandleListShareTools(ctx context.Context, req *dto.List
 		Page:     req.Page,
 		PageSize: req.PageSize,
 		Total:    result.Total,
+	}
+	return response.WrapHTTPResponse(rsp, nil)
+}
+
+// HandleGetShareImage 获取分享 Session 中一张已外置图片的读取方式（公开，IP 限流）
+//
+//	权限与分享消息接口一致：凭分享码解析出的 session 视为已授权，图片仍必须被该会话引用。
+func (h *sessionHandler) HandleGetShareImage(ctx context.Context, req *dto.GetShareImageReq) (*dto.HTTPResponse[*dto.GetSessionImageRsp], error) {
+	rsp := &dto.GetSessionImageRsp{}
+
+	sessionID, err := h.shareCache.GetShareSessionID(ctx, req.ShareID)
+	if err != nil {
+		logger.WithCtx(ctx).Warn("[SessionHandler] Get share image: share not found",
+			zap.String("shareID", req.ShareID), zap.Error(err))
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrDataNotExists.BizError())
+	}
+
+	view, viewErr := h.getImage.Handle(ctx, port.GetSessionImageQuery{
+		UserID:    0,
+		IsAdmin:   true,
+		SessionID: sessionID,
+		SHA256:    req.SHA256,
+	})
+	if viewErr != nil {
+		logger.WithCtx(ctx).Warn("[SessionHandler] Get share image failed",
+			zap.Uint("sessionID", sessionID), zap.String("sha256", req.SHA256), zap.Error(viewErr))
+		return nil, response.NewHumaBizError(ctx, viewErr, ierr.ErrInternal.BizError())
+	}
+
+	rsp.Image = &dto.SessionImage{
+		URL:       view.URL,
+		DataURL:   view.DataURL,
+		ExpiresAt: view.ExpiresAt,
+		Mime:      view.Mime,
+		Size:      view.Size,
+		Width:     view.Width,
+		Height:    view.Height,
 	}
 	return response.WrapHTTPResponse(rsp, nil)
 }
