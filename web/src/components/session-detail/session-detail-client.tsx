@@ -5,8 +5,8 @@ import { useAuth } from "@/lib/auth-context";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, History, Share2, Wrench } from "lucide-react";
-import { api } from "@/lib/api-client";
-import { showErrorToast } from "@/lib/api-error-handler";
+import { api, ApiError } from "@/lib/api-client";
+import { BusinessErrorCode, parseError, showErrorToast } from "@/lib/api-error-handler";
 import type { SessionMetadata, MessageItem } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,6 +33,43 @@ import { DemoAddButton } from "@/components/demo-add-button";
 import { useDemoWhitelist } from "@/hooks/use-demo-whitelist";
 import { toast } from "sonner";
 
+export function SessionMetadataFailure({
+  error,
+  onRetry,
+  onBack,
+}: {
+  error: unknown;
+  onRetry: () => void;
+  onBack: () => void;
+}) {
+  const t = useT();
+  const parsed = (error instanceof ApiError && error.structured) || parseError(error);
+  // 统一响应使用业务码；只有没有业务错误时，才按 HTTP 状态兜底。
+  const notFound =
+    parsed.code === BusinessErrorCode.NotFound || (!parsed.code && parsed.httpStatus === 404);
+  const forbidden =
+    parsed.code === BusinessErrorCode.PermissionDenied ||
+    (!parsed.code && parsed.httpStatus === 403);
+  const messageKey = notFound
+    ? "session_detail.session_not_found"
+    : forbidden
+      ? "error.no_permission"
+      : (parsed.messageKey ?? "charts.failed_to_load");
+  return (
+    <div className="flex flex-col items-center justify-center gap-4 px-4 py-20 text-center">
+      <p role="alert" className="text-muted-foreground">
+        {t(messageKey)}
+      </p>
+      <div className="flex flex-wrap justify-center gap-2">
+        {!notFound && !forbidden && <Button onClick={onRetry}>{t("common.retry")}</Button>}
+        <Button variant="outline" onClick={onBack}>
+          {t("session_detail.back_to_sessions")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export default function SessionDetailClient({ sessionId }: { sessionId: number }) {
   const router = useRouter();
   const isMobile = useIsMobile();
@@ -40,6 +77,7 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
   const { isDemo } = useAuth();
   const { loginEnabled, isInDemo, isPending, toggle } = useDemoWhitelist();
   const [metadata, setMetadata] = useState<SessionMetadata | null>(null);
+  const [metadataError, setMetadataError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -75,12 +113,14 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
     setLoading(true);
     try {
       const rsp = await api.getSessionMetadata(sessionId);
-      if (rsp.session) {
-        setMetadata(rsp.session);
-        setScore(rsp.session.score);
+      if (!rsp?.session) {
+        setMetadataError(rsp?.error ?? new Error("Missing session metadata"));
+        return;
       }
-    } catch {
-      // handled silently
+      setMetadata(rsp.session);
+      setScore(rsp.session.score);
+    } catch (err) {
+      setMetadataError(err);
     } finally {
       setLoading(false);
     }
@@ -164,22 +204,22 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
     [sessionId],
   );
 
+  const { hasMore, loadMore, failed } = messagesList;
   useEffect(() => {
     const root = messagesScrollRootRef.current;
     const sentinel = messagesSentinelRef.current;
-    if (!sentinel || !messagesList.hasMore) return;
+    if (!sentinel || !hasMore || failed) return;
     const io = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
-          void messagesList.loadMore();
+          void loadMore();
         }
       },
       { root, rootMargin: "200px" },
     );
     io.observe(sentinel);
     return () => io.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isMobile, messagesList.hasMore, messagesList.loadMore]);
+  }, [isMobile, hasMore, loadMore, failed]);
 
   const messages = messagesList.items;
 
@@ -210,12 +250,11 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
 
   if (!metadata) {
     return (
-      <div className="flex flex-col items-center justify-center py-20">
-        <p className="text-muted-foreground">{t("session_detail.session_not_found")}</p>
-        <Button variant="outline" className="mt-4" onClick={() => router.push("/sessions/")}>
-          {t("session_detail.back_to_sessions")}
-        </Button>
-      </div>
+      <SessionMetadataFailure
+        error={metadataError}
+        onRetry={fetchMetadata}
+        onBack={() => router.push("/sessions/")}
+      />
     );
   }
 
@@ -438,7 +477,11 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
     <SessionImageProvider sessionId={sessionId}>
       <SessionTranscript
         messages={messages}
-        hasMore={messagesList.hasMore}
+        hasMore={hasMore}
+        failed={failed}
+        lastPageEmpty={messagesList.lastPageEmpty}
+        loading={messagesList.loading}
+        onLoadMore={loadMore}
         sentinelRef={messagesSentinelRef}
         emptyText={t("session_detail.no_messages")}
         endText={t("session_detail.end_of_conversation")}

@@ -117,9 +117,11 @@ export const sessionApi = {
   },
 
   async deleteSession(sessionId: number): Promise<DeleteSessionRsp> {
-    return request<DeleteSessionRsp>(`${API_PREFIX}/session?ids=${sessionId}`, {
-      method: "DELETE",
-    });
+    const rsp = await sessionApi.batchDeleteSessions([sessionId]);
+    if (rsp.failures?.length || rsp.deletedCount !== 1) {
+      throw new Error(rsp.failures?.[0]?.error || "Server did not confirm the session was deleted");
+    }
+    return rsp;
   },
 
   async batchDeleteSessions(ids: number[]): Promise<DeleteSessionRsp> {

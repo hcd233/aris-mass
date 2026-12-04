@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type CSSProperties } from "react";
+import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { useT } from "@/lib/i18n";
 import { PORTAL_CLIENTS, PORTAL_SECTION_IDS, PORTAL_STEPS, type PortalStepKey } from "@/lib/portal";
@@ -8,9 +8,7 @@ import { cn } from "@/lib/utils";
 import { PortalSectionHead } from "./portal-hero";
 import { Reveal } from "./reveal";
 import { ApiKeyScene, SessionScene, TerminalScene, UpstreamScene } from "./step-scenes";
-import { usePortalLoop } from "./use-portal-loop";
 
-const STEP_MS = 7000;
 const STEP_CHIP_COUNT: Record<PortalStepKey, number> = {
   login: 3,
   upstream: 4,
@@ -44,10 +42,6 @@ function StepChips({ k }: { k: PortalStepKey }) {
 export function PortalGetStarted() {
   const t = useT();
   const [current, setCurrent] = useState(0);
-  const [userPicked, setUserPicked] = useState(false);
-  usePortalLoop(() => {
-    if (!userPicked) setCurrent((c) => (c + 1) % PORTAL_STEPS.length);
-  }, STEP_MS);
   const key = PORTAL_STEPS[current];
   const Scene = SCENES[key];
 
@@ -66,24 +60,20 @@ export function PortalGetStarted() {
             {PORTAL_STEPS.map((k, i) => {
               const on = i === current;
               return (
-                <li key={k} className="relative border-t border-border last:border-b">
+                <li key={k} className="border-t border-border last:border-b">
                   <button
                     type="button"
                     aria-expanded={on}
                     aria-controls="portal-step-window"
-                    onClick={() => {
-                      setUserPicked(true);
-                      setCurrent(i);
-                    }}
-                    className={cn(
-                      "grid w-full grid-cols-[2.75rem_1fr] gap-1 py-5 text-left transition-opacity duration-300 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none",
-                      !on && "opacity-55 hover:opacity-100",
-                    )}
+                    onClick={() => setCurrent(i)}
+                    className="group grid w-full grid-cols-[2.75rem_1fr] gap-1 py-5 text-left focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
                   >
                     <span
                       className={cn(
                         "pt-1 font-mono text-sm",
-                        on ? "text-primary" : "text-muted-foreground",
+                        on
+                          ? "font-semibold text-primary-ink underline decoration-2 underline-offset-4"
+                          : "text-muted-foreground group-hover:text-foreground",
                       )}
                     >
                       {String(i + 1).padStart(2, "0")}
@@ -104,14 +94,6 @@ export function PortalGetStarted() {
                         <StepChips k={k} />
                       </div>
                     </div>
-                  )}
-                  {on && !userPicked && (
-                    <span
-                      key={current}
-                      aria-hidden="true"
-                      className="portal-step-bar absolute inset-x-0 -bottom-px h-0.5 bg-primary"
-                      style={{ "--step-ms": `${STEP_MS}ms` } as CSSProperties}
-                    />
                   )}
                 </li>
               );
