@@ -37,7 +37,7 @@ func TestTransportUsesOnlyEndpointKeyAndNeverFollowsRedirect(t *testing.T) {
 		if r.Method != "POST" || r.URL.RequestURI() != "/version/interactions" {
 			t.Errorf("unexpected target: %s %s", r.Method, r.URL)
 		}
-		if r.Header.Get("x-goog-api-key") != "upstream-test" || r.Header.Get("Authorization") != "" || r.Header.Get("X-Api-Key") != "" {
+		if r.Header.Get("X-Goog-Api-Key") != "upstream-test" || r.Header.Get("Authorization") != "" || r.Header.Get("X-Api-Key") != "" {
 			t.Error("wrong outbound credentials")
 		}
 		w.Header().Set("Location", other.URL)
