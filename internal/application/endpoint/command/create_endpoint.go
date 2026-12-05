@@ -35,7 +35,7 @@ func (h *createEndpointHandler) Handle(ctx context.Context, cmd port.CreateEndpo
 	}
 
 	// baseURL SSRF 校验放应用层（domain 不做网络 IO）；空值表示该协议未配置，交给聚合根非空规则。
-	for _, raw := range []string{cmd.OpenaiBaseURL, cmd.AnthropicBaseURL} {
+	for _, raw := range []string{cmd.OpenaiBaseURL, cmd.AnthropicBaseURL, cmd.GoogleBaseURL} {
 		if raw == "" {
 			continue
 		}
@@ -47,7 +47,7 @@ func (h *createEndpointHandler) Handle(ctx context.Context, cmd port.CreateEndpo
 	ep, err := aggregate.CreateEndpoint(
 		0, cmd.Name, cmd.OpenaiBaseURL, cmd.AnthropicBaseURL, cmd.APIKey,
 		cmd.SupportOpenAIChatCompletion, cmd.SupportOpenAIResponse, cmd.SupportAnthropicMessage, cmd.SupportOpenAIDecision,
-		enum.EndpointAuthAPIKey,
+		enum.EndpointAuthAPIKey, aggregate.GoogleConfig{BaseURL: cmd.GoogleBaseURL, Enabled: cmd.SupportGoogleInteraction},
 	)
 	if err != nil {
 		return nil, ierr.Wrap(ierr.ErrValidation, err, "validate endpoint")

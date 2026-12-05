@@ -34,7 +34,7 @@ func (h *updateEndpointHandler) Handle(ctx context.Context, cmd port.UpdateEndpo
 	// baseURL SSRF 校验放应用层且先于仓储查询：既避免非法 URL 触达 repo，
 	// 也避免"URL 非法"与"端点不存在"的报错差异被用来探测端点 ID。
 	// nil/空串表示不改或清空，不产生服务端请求目标，交由聚合根既有规则。
-	for _, raw := range []*string{cmd.OpenaiBaseURL, cmd.AnthropicBaseURL} {
+	for _, raw := range []*string{cmd.OpenaiBaseURL, cmd.AnthropicBaseURL, cmd.GoogleBaseURL} {
 		if raw == nil || *raw == "" {
 			continue
 		}
@@ -51,7 +51,7 @@ func (h *updateEndpointHandler) Handle(ctx context.Context, cmd port.UpdateEndpo
 		if cmd.Visibility != nil && ep.UserID() != cmd.OperatorUserID {
 			return ierr.New(ierr.ErrUnauthorized, "only the owner can change endpoint visibility")
 		}
-		if err := ep.Update(cmd.Name, cmd.OpenaiBaseURL, cmd.AnthropicBaseURL, cmd.APIKey, cmd.SupportOpenAIChatCompletion, cmd.SupportOpenAIResponse, cmd.SupportAnthropicMessage, cmd.SupportOpenAIDecision); err != nil {
+		if err := ep.UpdateGoogle(cmd.Name, cmd.OpenaiBaseURL, cmd.AnthropicBaseURL, cmd.APIKey, cmd.SupportOpenAIChatCompletion, cmd.SupportOpenAIResponse, cmd.SupportAnthropicMessage, cmd.SupportOpenAIDecision, cmd.GoogleBaseURL, cmd.SupportGoogleInteraction); err != nil {
 			return err
 		}
 		if cmd.Visibility != nil {

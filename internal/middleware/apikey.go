@@ -153,9 +153,18 @@ func APIKeyAuthFailureStatus(err error) int {
 //
 //   - cache：可为 nil（退化为每请求直查 DB）
 func APIKeyMiddleware(db *gorm.DB, cache *redis.Client) func(ctx huma.Context, next func(huma.Context)) {
+	return apiKeyAuthMiddleware(db, cache, func(ctx huma.Context) string {
+		return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(ctx.Header(constant.HTTPHeaderAuthorization)), constant.HTTPAuthBearerPrefix))
+	})
+}
+
+// GoogleAPIKeyMiddleware 仅 Google 原生路由读取此请求头；URL 中的 key 不参与认证。
+func GoogleAPIKeyMiddleware(db *gorm.DB, cache *redis.Client) func(huma.Context, func(huma.Context)) {
+	return apiKeyAuthMiddleware(db, cache, func(ctx huma.Context) string { return strings.TrimSpace(ctx.Header(constant.HTTPHeaderGoogleAPIKey)) })
+}
+func apiKeyAuthMiddleware(db *gorm.DB, cache *redis.Client, token func(huma.Context) string) func(huma.Context, func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
-		tokenString := ctx.Header(constant.HTTPHeaderAuthorization)
-		tokenString = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(tokenString), constant.HTTPAuthBearerPrefix))
+		tokenString := token(ctx)
 
 		if tokenString == "" {
 			logger.WithCtx(ctx.Context()).Info("[APIKeyMiddleware] API key is empty")

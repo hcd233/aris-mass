@@ -24,6 +24,7 @@ type UpstreamEndpointView struct {
 	Name                        string
 	OpenaiBaseURL               string
 	AnthropicBaseURL            string
+	GoogleBaseURL               string
 	MaskedAPIKey                string
 	AuthType                    string             // api_key / oauth_anthropic / oauth_openai
 	Visibility                  string             // private / public
@@ -31,6 +32,7 @@ type UpstreamEndpointView struct {
 	SupportOpenAIChatCompletion bool
 	SupportOpenAIResponse       bool
 	SupportAnthropicMessage     bool
+	SupportGoogleInteraction    bool
 	SupportOpenAIDecision       bool
 	CreatedAt                   time.Time
 	UpdatedAt                   time.Time

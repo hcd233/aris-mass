@@ -86,10 +86,12 @@ func (h *endpointHandler) HandleCreateEndpoint(ctx context.Context, req *dto.Cre
 		Name:                        req.Body.Name,
 		OpenaiBaseURL:               lo.FromPtr(req.Body.OpenaiBaseURL),
 		AnthropicBaseURL:            lo.FromPtr(req.Body.AnthropicBaseURL),
+		GoogleBaseURL:               lo.FromPtr(req.Body.GoogleBaseURL),
 		APIKey:                      req.Body.APIKey,
 		SupportOpenAIChatCompletion: lo.FromPtr(req.Body.SupportOpenAIChatCompletion),
 		SupportOpenAIResponse:       lo.FromPtr(req.Body.SupportOpenAIResponse),
 		SupportAnthropicMessage:     lo.FromPtr(req.Body.SupportAnthropicMessage),
+		SupportGoogleInteraction:    lo.FromPtr(req.Body.SupportGoogleInteraction),
 		SupportOpenAIDecision:       lo.FromPtr(req.Body.SupportOpenAIDecision),
 	})
 	if err != nil {
@@ -128,10 +130,12 @@ func (h *endpointHandler) HandleUpdateEndpoint(ctx context.Context, req *dto.Upd
 		Name:                        req.Body.Name,
 		OpenaiBaseURL:               req.Body.OpenaiBaseURL,
 		AnthropicBaseURL:            req.Body.AnthropicBaseURL,
+		GoogleBaseURL:               req.Body.GoogleBaseURL,
 		APIKey:                      req.Body.APIKey,
 		SupportOpenAIChatCompletion: req.Body.SupportOpenAIChatCompletion,
 		SupportOpenAIResponse:       req.Body.SupportOpenAIResponse,
 		SupportAnthropicMessage:     req.Body.SupportAnthropicMessage,
+		SupportGoogleInteraction:    req.Body.SupportGoogleInteraction,
 		SupportOpenAIDecision:       req.Body.SupportOpenAIDecision,
 	})
 	if err != nil {

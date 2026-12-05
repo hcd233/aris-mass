@@ -1,6 +1,7 @@
 package aggregate
 
 import (
+	"strings"
 	"time"
 
 	"github.com/hcd233/aris-mass/internal/common/enum"
@@ -9,11 +10,15 @@ import (
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/vo"
 )
 
-// Endpoint 上游端点聚合根
-//
-// 表示一个上游 LLM 服务的连接配置，包含 OpenAI 和 Anthropic 两个协议的 base URL、
-// 共享 API Key、以及各接口的支持标记。
+// GoogleConfig 配置一个 Google 原生端点；零值表示未启用。
+type GoogleConfig struct {
+	BaseURL string
+	Enabled bool
+}
+
+// Endpoint 上游端点聚合根：各协议的独立地址与能力和一个共享上游凭据。
 type Endpoint struct {
+	google GoogleConfig
 	commonagg.Base
 
 	name                        string
@@ -41,9 +46,12 @@ func CreateEndpoint(
 	id uint,
 	name, openaiBaseURL, anthropicBaseURL, apiKey string,
 	supportChatCompletion, supportResponse, supportMessage, supportDecision bool,
-	authType enum.EndpointAuthType,
+	authType enum.EndpointAuthType, google ...GoogleConfig,
 ) (*Endpoint, error) {
 	ep := newEndpoint(id, name, openaiBaseURL, anthropicBaseURL, apiKey, supportChatCompletion, supportResponse, supportMessage, supportDecision, authType)
+	if len(google) > 0 {
+		ep.google = google[0]
+	}
 	if err := ep.validate(); err != nil {
 		return nil, err
 	}
@@ -108,13 +116,19 @@ func (e *Endpoint) validate() error {
 		}
 	default:
 	}
+	if strings.ContainsRune(e.google.BaseURL, '?') || strings.ContainsRune(e.google.BaseURL, '#') {
+		return ierr.New(ierr.ErrValidation, "Google base URL must not contain a query or fragment")
+	}
+	if e.google.Enabled && (e.google.BaseURL == "" || e.authType.IsOAuth()) {
+		return ierr.New(ierr.ErrValidation, "Google Interactions requires an API key endpoint and Google base URL")
+	}
 	if e.apiKey == "" && !e.authType.IsOAuth() {
 		return ierr.New(ierr.ErrValidation, "endpoint apiKey cannot be empty")
 	}
-	if e.openaiBaseURL == "" && e.anthropicBaseURL == "" {
+	if e.openaiBaseURL == "" && e.anthropicBaseURL == "" && e.google.BaseURL == "" {
 		return ierr.New(ierr.ErrValidation, "at least one base URL must be provided")
 	}
-	if !e.supportOpenAIChatCompletion && !e.supportOpenAIResponse && !e.supportAnthropicMessage && !e.supportOpenAIDecision {
+	if !e.supportOpenAIChatCompletion && !e.supportOpenAIResponse && !e.supportAnthropicMessage && !e.supportOpenAIDecision && !e.google.Enabled {
 		return ierr.New(ierr.ErrValidation, "at least one capability must be enabled")
 	}
 	if (e.supportOpenAIChatCompletion || e.supportOpenAIResponse || e.supportOpenAIDecision) && e.openaiBaseURL == "" {
@@ -125,6 +139,12 @@ func (e *Endpoint) validate() error {
 	}
 	return nil
 }
+
+func (e *Endpoint) RestoreGoogle(cfg GoogleConfig) { e.google = cfg }
+func (e *Endpoint) SupportGoogleInteraction() bool {
+	return e.google.Enabled && !e.authType.IsOAuth() && e.google.BaseURL != ""
+}
+func (e *Endpoint) GoogleBaseURL() string { return e.google.BaseURL }
 
 func (e *Endpoint) Name() string                        { return e.name }
 func (e *Endpoint) UserID() uint                        { return e.userID }
@@ -186,16 +206,27 @@ func (e *Endpoint) SetTimestamps(createdAt, updatedAt time.Time) {
 // 「能力已开、对应 baseURL 为空」写进库的地方——2026-10-12 tokenhub 事故
 // 正是从这条缺校验的路径进入，之后该 endpoint 的每次读取都失败。
 func (e *Endpoint) Update(name, openaiBaseURL, anthropicBaseURL, apiKey *string, supportChatCompletion, supportResponse, supportMessage, supportDecision *bool) error {
+	return e.UpdateGoogle(name, openaiBaseURL, anthropicBaseURL, apiKey, supportChatCompletion, supportResponse, supportMessage, supportDecision, nil, nil)
+}
+
+// UpdateGoogle 在同一份快照中验证全部协议字段，允许原子切换能力。
+func (e *Endpoint) UpdateGoogle(name, openaiBaseURL, anthropicBaseURL, apiKey *string, supportChatCompletion, supportResponse, supportMessage, supportDecision *bool, googleBaseURL *string, googleEnabled *bool) error {
 	// OAuth 端点（订阅账号）的连接字段是服务端固定值：凭据在 credentials 表，
 	// baseURL 指向官方端点，能力标记决定转发路由。放开修改会让端点静默失联。
 	if e.authType.IsOAuth() {
 		touchesConnection := openaiBaseURL != nil || anthropicBaseURL != nil || apiKey != nil
 		touchesCapability := supportChatCompletion != nil || supportResponse != nil || supportMessage != nil || supportDecision != nil
-		if touchesConnection || touchesCapability {
+		if touchesConnection || touchesCapability || googleBaseURL != nil || googleEnabled != nil {
 			return ierr.New(ierr.ErrValidation, "oauth endpoint connection fields are immutable")
 		}
 	}
 	next := *e
+	if googleBaseURL != nil {
+		next.google.BaseURL = *googleBaseURL
+	}
+	if googleEnabled != nil {
+		next.google.Enabled = *googleEnabled
+	}
 	if name != nil {
 		next.name = *name
 	}

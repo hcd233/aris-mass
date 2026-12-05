@@ -17,6 +17,7 @@ import (
 	"gorm.io/gorm"
 
 	demoport "github.com/hcd233/aris-mass/internal/application/demo/port"
+	"github.com/hcd233/aris-mass/internal/application/llmproxy/usecase"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/handler"
 	"github.com/hcd233/aris-mass/internal/infrastructure/jwt"
@@ -42,6 +43,7 @@ type APIRouterDependencies struct {
 	CronHandler        handler.CronHandler
 	OpenAIHandler      handler.OpenAIHandler
 	PlaygroundHandler  handler.PlaygroundHandler
+	GoogleNative       usecase.GoogleNative
 	AnthropicHandler   handler.AnthropicHandler
 	TriggerHandler     handler.TriggerHandler
 	MetricsHandler     handler.MetricsHandler
@@ -70,4 +72,5 @@ func RegisterAPIRouter(humaAPI huma.API, deps APIRouterDependencies) {
 
 	anthropicGroup := huma.NewGroup(humaAPI, constant.AnthropicProxyPrefix)
 	initAnthropicRouter(anthropicGroup, deps.AnthropicHandler, deps.DB, deps.Cache)
+	RegisterGoogleRoutes(humaAPI, deps.GoogleNative, deps.DB, deps.Cache)
 }

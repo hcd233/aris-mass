@@ -108,6 +108,7 @@ function EndpointDetailPopover({
         <div className="grid grid-cols-1 gap-1.5">
           {field("OpenAI", endpoint.openaiBaseURL)}
           {field("Anthropic", endpoint.anthropicBaseURL)}
+          {endpoint.googleBaseURL && field(t("endpoints.google_base_url"), endpoint.googleBaseURL)}
           {endpoint.authType === "api_key" &&
             field(t("endpoints.api_key"), endpoint.maskedAPIKey, false)}
           {endpoint.oauth && (
@@ -518,6 +519,12 @@ export function GroupedView({
                           <ProtocolBadge
                             protocol="anthropic-message"
                             label={t("endpoints.anthropic_messages_label")}
+                          />
+                        )}
+                        {ep.supportGoogleInteraction && (
+                          <ProtocolBadge
+                            protocol="google-interaction"
+                            label={t("endpoints.google_interactions_label")}
                           />
                         )}
                         {ep.supportOpenAIDecision && (

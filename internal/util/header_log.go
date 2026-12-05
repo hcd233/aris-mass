@@ -10,6 +10,7 @@ import (
 
 var sensitiveHeadersForLog = []string{
 	constant.HTTPHeaderAuthorization,
+	constant.HTTPHeaderGoogleAPIKey,
 	constant.HTTPHeaderAPIKey,
 	constant.HTTPHeaderProxyAuthorization,
 	constant.HTTPHeaderCookie,

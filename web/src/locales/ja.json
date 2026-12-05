@@ -181,6 +181,8 @@
   "apikeys.copied": "クリップボードにコピーしました",
   "endpoints.title": "エンドポイント",
   "endpoints.name": "名前",
+  "endpoints.google_base_url": "Google ベース URL",
+  "endpoints.google_interactions_label": "Google Interactions",
   "endpoints.openai_base_url": "OpenAI Base URL",
   "endpoints.anthropic_base_url": "Anthropic Base URL",
   "endpoints.api_key": "API キー",

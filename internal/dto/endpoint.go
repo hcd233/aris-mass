@@ -16,11 +16,13 @@ type CreateEndpointReqBody struct {
 	Name                        string                   `json:"name" required:"true" minLength:"1" maxLength:"64" doc:"Endpoint 名称"`
 	OpenaiBaseURL               *string                  `json:"openaiBaseURL,omitempty" doc:"OpenAI Base URL"`
 	AnthropicBaseURL            *string                  `json:"anthropicBaseURL,omitempty" doc:"Anthropic Base URL"`
+	GoogleBaseURL               *string                  `json:"googleBaseURL,omitempty" doc:"Google Base URL"`
 	APIKey                      string                   `json:"apiKey" required:"true" doc:"上游 API Key"`
 	Visibility                  *enum.EndpointVisibility `json:"visibility,omitempty" enum:"private,public" doc:"可见性(仅管理员可设为 public，缺省 private)"`
 	SupportOpenAIChatCompletion *bool                    `json:"supportOpenAIChatCompletion,omitempty" doc:"是否支持 OpenAI Chat Completion"`
 	SupportOpenAIResponse       *bool                    `json:"supportOpenAIResponse,omitempty" doc:"是否支持 OpenAI Response"`
 	SupportAnthropicMessage     *bool                    `json:"supportAnthropicMessage,omitempty" doc:"是否支持 Anthropic Message"`
+	SupportGoogleInteraction    *bool                    `json:"supportGoogleInteraction,omitempty" doc:"是否支持 Google Interactions"`
 	SupportOpenAIDecision       *bool                    `json:"supportOpenAIDecision,omitempty" doc:"是否支持 OpenAI Decision"`
 }
 
@@ -35,11 +37,13 @@ type UpdateEndpointReqBody struct {
 	Name                        *string                  `json:"name,omitempty" doc:"Endpoint 名称"`
 	OpenaiBaseURL               *string                  `json:"openaiBaseURL,omitempty" doc:"OpenAI Base URL"`
 	AnthropicBaseURL            *string                  `json:"anthropicBaseURL,omitempty" doc:"Anthropic Base URL"`
+	GoogleBaseURL               *string                  `json:"googleBaseURL,omitempty" doc:"Google Base URL"`
 	APIKey                      *string                  `json:"apiKey,omitempty" doc:"上游 API Key"`
 	Visibility                  *enum.EndpointVisibility `json:"visibility,omitempty" enum:"private,public" doc:"可见性(仅管理员可改)"`
 	SupportOpenAIChatCompletion *bool                    `json:"supportOpenAIChatCompletion,omitempty" doc:"是否支持 OpenAI Chat Completion"`
 	SupportOpenAIResponse       *bool                    `json:"supportOpenAIResponse,omitempty" doc:"是否支持 OpenAI Response"`
 	SupportAnthropicMessage     *bool                    `json:"supportAnthropicMessage,omitempty" doc:"是否支持 Anthropic Message"`
+	SupportGoogleInteraction    *bool                    `json:"supportGoogleInteraction,omitempty" doc:"是否支持 Google Interactions"`
 	SupportOpenAIDecision       *bool                    `json:"supportOpenAIDecision,omitempty" doc:"是否支持 OpenAI Decision"`
 }
 

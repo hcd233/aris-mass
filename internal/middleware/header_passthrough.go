@@ -9,6 +9,7 @@ import (
 // Fiber 已标准化 header name，使用 HTTPHeader 常量直接匹配。
 // 鉴权、Content-Type、Anthropic 版本等在 transport 层会强制覆盖，不再在此排除。
 var passthroughExcludedHeaders = map[string]struct{}{
+	constant.HTTPHeaderGoogleAPIKey:       {},
 	constant.HTTPHeaderContentLength:      {},
 	constant.HTTPHeaderAcceptEncoding:     {},
 	constant.HTTPHeaderHost:               {},
