@@ -55,7 +55,7 @@ func TestRelayPreservesNativeBytesAndAccountsOnce(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var raw map[string]any
 				b, _ := io.ReadAll(r.Body)
-				if sonic.Unmarshal(b, &raw) != nil || raw["model"] != "real-model" || raw["extension"] != "keep" || r.Header.Get("x-goog-api-key") != "up-key" {
+				if sonic.Unmarshal(b, &raw) != nil || raw["model"] != "real-model" || raw["extension"] != "keep" || r.Header.Get("X-Goog-Api-Key") != "up-key" {
 					t.Error("upstream contract broken")
 				}
 				w.Header().Set("Content-Type", tc.ct)
