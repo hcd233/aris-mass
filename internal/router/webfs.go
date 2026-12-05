@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/logger"
 	"go.uber.org/zap"
 )
@@ -28,6 +29,10 @@ var commonMIME = map[string]string{
 	".txt":   "text/plain",
 }
 
+// webImmutablePrefix Next 静态导出的 JS / CSS / 字体都在此目录下且文件名带内容 hash，
+// 内容变了路径必然变，可以放心长期强缓存。
+const webImmutablePrefix = "_next/static/"
+
 // RegisterWebRouter 注册前端静态资源路由
 //
 // dist 目录内的文件在构建时（make web-build / CI）已 gzip 预压缩为 <原名>.gz。
@@ -37,6 +42,9 @@ var commonMIME = map[string]string{
 //
 // /web 与 /web/ 一律直接返回门户首页，不再 301 补尾斜杠：静态导出的资源引用都是
 // /web 绝对路径，补斜杠只会让首屏多一跳空屏。
+//
+// 缓存策略：_next/static/ 下带 hash 的产物 immutable 强缓存一年，重复访问不再重新下载
+// 整套 JS/CSS；HTML 等入口一律 no-cache，发版后立即拿到引用新 hash 的页面。
 //
 //   - webFS：嵌入的前端静态文件系统
 func RegisterWebRouter(app *fiber.App, webFS fs.FS) {
@@ -56,6 +64,7 @@ func RegisterWebRouter(app *fiber.App, webFS fs.FS) {
 	// 既省掉每次入口请求的文件读取，也不再为补尾斜杠多发一跳 301。
 	sendIndex := func(c fiber.Ctx) error {
 		c.Set("Content-Type", "text/html; charset=utf-8")
+		c.Set(constant.HTTPHeaderCacheControl, constant.HTTPCacheControlNoCache)
 		if indexIsGzip {
 			return sendPrecompressed(c, indexContent)
 		}
@@ -79,6 +88,7 @@ func RegisterWebRouter(app *fiber.App, webFS fs.FS) {
 		data, isGzip := readStatic(subFS, filePath)
 		if data != nil {
 			setStaticContentType(c, filepath.Ext(filePath))
+			c.Set(constant.HTTPHeaderCacheControl, cacheControlFor(filePath))
 			if isGzip {
 				return sendPrecompressed(c, data)
 			}
@@ -106,6 +116,14 @@ func readStatic(subFS fs.FS, name string) ([]byte, bool) {
 		return data, false
 	}
 	return nil, false
+}
+
+// cacheControlFor 带内容 hash 的构建产物长期强缓存，其余文件（HTML、RSC 载荷、favicon 等）每次回源。
+func cacheControlFor(filePath string) string {
+	if strings.HasPrefix(filePath, webImmutablePrefix) {
+		return constant.HTTPCacheControlImmutable
+	}
+	return constant.HTTPCacheControlNoCache
 }
 
 func setStaticContentType(c fiber.Ctx, ext string) {

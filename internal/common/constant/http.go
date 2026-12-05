@@ -67,6 +67,7 @@ const (
 	HTTPAttachmentFilenameTemplate = "attachment; filename=%q"
 	HTTPCacheControlNoCache        = "no-cache"
 	HTTPCacheControlNoStore        = "no-store"
+	HTTPCacheControlImmutable      = "public, max-age=31536000, immutable"
 	HTTPConnectionKeepAlive        = "keep-alive"
 	HTTPTransferEncodingChunked    = "chunked"
 	HTTPHeaderDisabled             = "no"

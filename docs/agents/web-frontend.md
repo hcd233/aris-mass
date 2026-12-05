@@ -17,7 +17,8 @@
   - 组件在 `src/components/portal/`，按区块拆分；动效守卫用 `use-portal-loop.ts`（档位为 `still` 或页面隐藏时暂停），滚动揭示用 `reveal.tsx`。
   - 演示数据与文案 key 集中在 `src/lib/portal.ts`，模型名一律小写；纯动效逻辑放在 `src/lib/portal-motion.ts`；样式写在 `src/styles/portal.css`。
   - 不挂 `PermissionGuard`，已登录也不自动跳转。
-  - 厂商与客户端图标都走 `ProviderIcon`；旁边已有文字时传 `decorative`，对读屏器隐藏图标自带的 `<title>`。
+  - 厂商与客户端图标都走 `ProviderIcon`；旁边已有文字时传 `decorative`，对读屏器隐藏图标自带的 `<title>`。`ProviderIcon` 只按品牌深路径引入 `@lobehub/icons/es/<Brand>/components/Mono`，**不要从包入口 `@lobehub/icons` 导入**：入口的命名导出是挂着 Avatar / Combine / Text 的复合组件，会把约 110 KB gzip 的变体与 antd-style 打进门户、登录、会话等首屏（`provider-icon.test.ts` 守护）。
+  - 门户演示循环 `usePortalLoop` 返回 callback ref，挂到演示根节点后滚出视口（±200px）即暂停；新增演示必须挂上，否则长页上不可见的演示会持续 setState 与 `getPointAtLength` 逐帧重排。
 - `src/app/login/`、`src/app/callback/`：OAuth2 登录入口与回调，登录成功落到 `DASHBOARD_HOME_URL`（`/web/dashboard/`，见 `src/lib/nav.ts`）。
 - `src/app/(dashboard)/`：登录后的管理后台路由组，仪表盘首页在 `dashboard/page.tsx`（`/web/dashboard/`），其余子页面（`sessions/`、`apikeys/`、`upstream/` 等）路径不带 `dashboard` 前缀；导航高亮统一用 `isNavItemActive`。
   - **Dashboard 与 Monitor 分工**：`dashboard/` 只放业务指标（用量、费用、成功率、缓存命中、模型/Top 排行）；`monitor/` 只放后台运维指标（QPS、5xx 错误率、P95、状态码构成、CPU/内存/协程/线程、SSE 连接、实例在线）。新增指标先按这条线归页，token 吞吐、费用这类业务量不要放进 Monitor。
@@ -74,6 +75,7 @@
 - **侧栏激活态由 `NavIndicator` 承担**：导航项只输出 `data-nav-item` / `data-active`，激活背景是那个随弹簧移动的指示器；新增导航项不要再给激活项加背景色。
 - **recharts 系列要展开 `useChartMotion()`**：`<Line>` / `<Area>` 的 `isAnimationActive` / 时长 / 缓动 / `animationMatchBy`（按 `time` 配对）统一来自 `@/lib/motion/chart-motion`，数据行必须带 `time` 字段。recharts 在 JS 里做动画，CSS 的 reduced-motion 守卫管不到，`still` 档只能靠这个 hook 关掉。
 - **刷新不重绘没变的图**：recharts 只要 points 换引用就重放动画，而 points 依赖 data 与坐标轴配置。① 图表 data 用 `useMemo` 按各自的源曲线派生，源数据经 `replaceEqualDeep`（`@/lib/structural-share`）结构共享，内容不变则引用不变；② `XAxis`/`YAxis` 的 `tickFormatter`、`domain` 不要写内联函数/数组（每次渲染新引用会让坐标轴选择器失效、整图重放），用 `useCallback` 或模块级常量；③ 换时间范围属于换视图，用 scope 作 `ChartContainer` 的 key 整图重新入场。
+- **静态资源缓存**：Go 端 `internal/router/webfs.go` 对 `_next/static/`（文件名带内容 hash）返回 `public, max-age=31536000, immutable`，HTML 等入口返回 `no-cache`。不要往 `_next/static/` 之外放需要长缓存的资源，也不要给 HTML 加强缓存。
 - **定时刷新**：统一用 `@/hooks/use-auto-refresh` + `AutoRefreshButton`，档位在 `@/lib/refresh-interval`（`0` = 关闭）；不要在页面里自建 `setInterval`。
 - **指标数字用 `MetricNumber`**：直接写 DOM 做里程表 / 解码动画，只动变化的位；不要再新增 `CountUp` 一类逐帧 setState 的计数器。
 - **逐字入场标题（`SplitText`）按词断行**：字符被包进 `.split-word`（`inline-block` + `nowrap`），一行只能在词与词之间断，否则每个 inline-block 字符两侧都是换行机会，中文会拆出「接 / 入」、英文会断出 `mod / el`。英文按 `Intl.Segmenter` 词边界即可；中日文没有空格，ICU 词典认不出「接入」这类词，所以**文案里用 U+200B（JSON 写 `\u200b`）显式标出允许断行的位置**，有标记时 CJK 连续文字只在标记处断（`lib/split-words.ts`）。新增 / 修改 `portal.tagline` 这类用 `SplitText` 的文案时，zh / ja 都要补标记，并实测三语 × 桌面 / 手机无断词、无溢出。
@@ -128,7 +130,7 @@
 
 ### 首屏字体替换不位移
 
-**字体来源**：Maple Mono CN 的 456 个 woff2（400/700 各 228 个 `unicode-range` 分片）托管在 Cloudflare R2 —— 自定义域 `static.lvlvko.top`、桶 `web-storage`、键前缀 `fonts/maple-mono-cn/{regular,bold}/`，上传时带 `Cache-Control: public, max-age=31536000, immutable`（边缘命中后 `cf-cache-status: HIT`）。构建只产出 `web/src/styles/maple-mono-cn.css`（由 `npm run fonts:css` 从 `@chinese-fonts/maple-mono-cn` 生成，**勿手改**，prettier 已忽略），根布局再 `preconnect` 到该域；`_next/static/media` 只剩 Source Serif 4 的 6 个子集。换字体版本或换域名：`npm run fonts:css` + `script/upload-fonts-r2.sh`；**不要把包里的 `result.css` 直接 import 回来**，那会把 18 MB 字体重新打进 `_next/static/media` 与 Go 二进制。`src/lib/maple-mono-cn-css.test.ts` 守护以上约束。
+**字体来源**：Maple Mono CN 的 456 个 woff2（400/700 各 228 个 `unicode-range` 分片）托管在 Cloudflare R2 —— 自定义域 `static.lvlvko.top`、桶 `web-storage`、键前缀 `fonts/maple-mono-cn/{regular,bold}/`，上传时带 `Cache-Control: public, max-age=31536000, immutable`（边缘命中后 `cf-cache-status: HIT`）。构建只产出 `web/src/styles/maple-mono-cn.css`（由 `npm run fonts:css` 从 `@chinese-fonts/maple-mono-cn` 生成，**勿手改**，prettier 已忽略），根布局再 `preconnect` 到该域；这份声明约 100 KB gzip，由 `components/maple-font-loader.tsx` 在挂载后动态 `import()`，**不要改回根布局的静态 import**，否则它会成为每个页面阻塞首帧的样式表；`_next/static/media` 只剩 Source Serif 4 的 6 个子集。换字体版本或换域名：`npm run fonts:css` + `script/upload-fonts-r2.sh`；**不要把包里的 `result.css` 直接 import 回来**，那会把 18 MB 字体重新打进 `_next/static/media` 与 Go 二进制。`src/lib/maple-mono-cn-css.test.ts` 守护以上约束。
 
 Maple Mono CN 每个字重 228 个 `unicode-range` 分片、`font-display: swap`，首屏一定先用回退字体渲染、分片到达后再替换。回退链必须**按度量对齐**，否则替换瞬间整页宽度回流（曾用 `Avenir Next` + 系统 PingFang 作回退，实测 30 字符的行宽差 15–64px）。
 

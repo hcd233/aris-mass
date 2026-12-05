@@ -1,9 +1,9 @@
 /** 门户动效的纯逻辑：循环守卫、链路曲线、熔断演示脚本。组件只负责把它们画出来。 */
 import type { MotionTier } from "./motion/tier";
 
-/** still 档或页面不可见时，JS 驱动的演示循环一律停下。 */
-export function shouldRunLoop(tier: MotionTier, hidden: boolean): boolean {
-  return tier !== "still" && !hidden;
+/** still 档、页面不可见或演示滚出视口时，JS 驱动的演示循环一律停下。 */
+export function shouldRunLoop(tier: MotionTier, hidden: boolean, onScreen = true): boolean {
+  return tier !== "still" && !hidden && onScreen;
 }
 
 /** 两端切线水平的三次贝塞尔，用于链路虚线。 */

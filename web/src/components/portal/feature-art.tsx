@@ -209,10 +209,10 @@ function SelfHealArt() {
 function DatasetArt() {
   const t = useT();
   const [pct, setPct] = useState(68);
-  usePortalLoop(() => setPct((p) => (p >= 100 ? 8 : Math.min(100, p + 12))), 600);
+  const loopRef = usePortalLoop(() => setPct((p) => (p >= 100 ? 8 : Math.min(100, p + 12))), 600);
   return (
     <>
-      <div className="flex flex-wrap gap-1.5">
+      <div ref={loopRef} className="flex flex-wrap gap-1.5">
         <Badge variant="secondary">{t("portal.cap.curation.filter_score")}</Badge>
         <Badge variant="secondary">claude-opus-5-5</Badge>
         <Badge variant="secondary">{t("portal.cap.curation.filter_range")}</Badge>
