@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	demoport "github.com/hcd233/aris-mass/internal/application/demo/port"
+	"github.com/hcd233/aris-mass/internal/application/llmproxy/usecase"
 	identityservice "github.com/hcd233/aris-mass/internal/domain/identity/service"
 	"github.com/hcd233/aris-mass/internal/handler"
 	"github.com/hcd233/aris-mass/internal/router"
@@ -37,6 +38,7 @@ type routeParams struct {
 	CronHandler        handler.CronHandler
 	OpenAIHandler      handler.OpenAIHandler
 	PlaygroundHandler  handler.PlaygroundHandler
+	GoogleNative       usecase.GoogleNative
 	AnthropicHandler   handler.AnthropicHandler
 	TriggerHandler     handler.TriggerHandler
 	HarnessHandler     handler.HarnessHandler
@@ -67,6 +69,7 @@ func registerRoutes(params routeParams) {
 		CronHandler:        params.CronHandler,
 		OpenAIHandler:      params.OpenAIHandler,
 		PlaygroundHandler:  params.PlaygroundHandler,
+		GoogleNative:       params.GoogleNative,
 		AnthropicHandler:   params.AnthropicHandler,
 		TriggerHandler:     params.TriggerHandler,
 		HarnessHandler:     params.HarnessHandler,

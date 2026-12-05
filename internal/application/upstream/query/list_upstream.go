@@ -196,9 +196,11 @@ func toEndpointView(ep *llmagg.Endpoint, usersByID map[uint]*identityaggregate.U
 	name := ep.Name()
 	openaiBaseURL := ep.OpenaiBaseURL()
 	anthropicBaseURL := ep.AnthropicBaseURL()
+	googleBaseURL := ep.GoogleBaseURL()
 	if isDemo {
 		openaiBaseURL = commonutil.MaskSecret(openaiBaseURL)
 		anthropicBaseURL = commonutil.MaskSecret(anthropicBaseURL)
+		googleBaseURL = commonutil.MaskSecret(googleBaseURL)
 	}
 	return &port.UpstreamEndpointView{
 		ID:                          ep.AggregateID(),
@@ -206,6 +208,7 @@ func toEndpointView(ep *llmagg.Endpoint, usersByID map[uint]*identityaggregate.U
 		Name:                        name,
 		OpenaiBaseURL:               openaiBaseURL,
 		AnthropicBaseURL:            anthropicBaseURL,
+		GoogleBaseURL:               googleBaseURL,
 		MaskedAPIKey:                commonutil.MaskSecret(ep.APIKey()),
 		AuthType:                    string(ep.AuthType()),
 		Visibility:                  string(ep.Visibility()),
@@ -213,6 +216,7 @@ func toEndpointView(ep *llmagg.Endpoint, usersByID map[uint]*identityaggregate.U
 		SupportOpenAIChatCompletion: ep.SupportOpenAIChatCompletion(),
 		SupportOpenAIResponse:       ep.SupportOpenAIResponse(),
 		SupportAnthropicMessage:     ep.SupportAnthropicMessage(),
+		SupportGoogleInteraction:    ep.SupportGoogleInteraction(),
 		SupportOpenAIDecision:       ep.SupportOpenAIDecision(),
 		CreatedAt:                   ep.CreatedAt(),
 		UpdatedAt:                   ep.UpdatedAt(),

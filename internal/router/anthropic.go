@@ -18,7 +18,7 @@ func initAnthropicRouter(anthropicGroup huma.API, anthropicHandler handler.Anthr
 	huma.Register(anthropicGroup, huma.Operation{
 		OperationID: "anthropicListModels",
 		Method:      http.MethodGet,
-		Path:        "/models",
+		Path:        proxyModelsPath,
 		Summary:     "List models",
 		Description: "List available Anthropic models.",
 		Tags:        []string{constant.TagAnthropic},

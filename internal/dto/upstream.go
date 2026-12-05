@@ -70,6 +70,7 @@ type UpstreamEndpointItem struct {
 	Name                        string             `json:"name" doc:"Endpoint 名称"`
 	OpenaiBaseURL               string             `json:"openaiBaseURL" doc:"OpenAI Base URL"`
 	AnthropicBaseURL            string             `json:"anthropicBaseURL" doc:"Anthropic Base URL"`
+	GoogleBaseURL               string             `json:"googleBaseURL" doc:"Google Base URL"`
 	MaskedAPIKey                string             `json:"maskedAPIKey" doc:"Masked API Key"`
 	AuthType                    string             `json:"authType" doc:"认证类型(api_key/oauth_anthropic/oauth_openai)"`
 	Visibility                  string             `json:"visibility" doc:"可见性(private/public)"`
@@ -77,6 +78,7 @@ type UpstreamEndpointItem struct {
 	SupportOpenAIChatCompletion bool               `json:"supportOpenAIChatCompletion" doc:"是否支持 OpenAI Chat Completion"`
 	SupportOpenAIResponse       bool               `json:"supportOpenAIResponse" doc:"是否支持 OpenAI Response"`
 	SupportAnthropicMessage     bool               `json:"supportAnthropicMessage" doc:"是否支持 Anthropic Message"`
+	SupportGoogleInteraction    bool               `json:"supportGoogleInteraction" doc:"是否支持 Google Interactions"`
 	SupportOpenAIDecision       bool               `json:"supportOpenAIDecision" doc:"是否支持 OpenAI Decision"`
 	CreatedAt                   time.Time          `json:"createdAt" doc:"创建时间"`
 	UpdatedAt                   time.Time          `json:"updatedAt" doc:"更新时间"`

@@ -125,3 +125,6 @@ const (
 	InflightStateDraining    int32 = 1
 	ServerShuttingDownMsg          = "server is shutting down"
 )
+
+// HTTPHeaderGoogleAPIKey is never logged or forwarded from the incoming request.
+const HTTPHeaderGoogleAPIKey = "X-Goog-Api-Key"

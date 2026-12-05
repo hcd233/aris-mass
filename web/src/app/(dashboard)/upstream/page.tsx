@@ -45,6 +45,7 @@ import type { ModelCapability, PricingDTO, ReasoningEffort } from "@/lib/types";
 import type { EndpointAuthType } from "@/lib/types";
 import { ArisCliInstall } from "./aris-cli-install";
 import { EndpointDialog } from "./endpoint-dialog";
+import { createEndpointPayload, endpointEditForm, updateEndpointPayload } from "./endpoint-form";
 import { authSelectionForDialog, normalizeOAuthCodeInput } from "./oauth-form";
 import { reasoningEffortsPatch } from "./model-efforts";
 import { ModelDialog } from "./model-dialog";
@@ -239,19 +240,7 @@ export default function UpstreamPage() {
   const openEditEndpoint = (ep: UpstreamEndpointItem) => {
     setEditingEndpointId(ep.id);
     setEditingEndpointAuthType(ep.authType);
-    setEndpointForm({
-      name: ep.name,
-      visibility: ep.visibility,
-      // 归属者用于锁定可见性选择：只有本人能改公开/私有。
-      ownerUserID: ep.user?.id,
-      openaiBaseURL: ep.openaiBaseURL,
-      anthropicBaseURL: ep.anthropicBaseURL,
-      apiKey: "",
-      supportOpenAIChatCompletion: ep.supportOpenAIChatCompletion,
-      supportOpenAIResponse: ep.supportOpenAIResponse,
-      supportAnthropicMessage: ep.supportAnthropicMessage,
-      supportOpenAIDecision: ep.supportOpenAIDecision,
-    });
+    setEndpointForm(endpointEditForm(ep));
     setEndpointDialogOpen(true);
   };
 
@@ -263,28 +252,9 @@ export default function UpstreamPage() {
     setSaving(true);
     try {
       if (editingEndpointId) {
-        // OAuth 端点的连接字段/能力标记由服务端固定：仅提交 name，
-        // 否则会命中「connection fields are immutable」校验（评审 I4）
-        const isOAuthEndpoint =
-          editingEndpointAuthType !== null && editingEndpointAuthType !== "api_key";
         await api.updateEndpoint(
           editingEndpointId,
-          isOAuthEndpoint
-            ? {
-                name: endpointForm.name,
-                visibility: isAdmin() ? endpointForm.visibility : undefined,
-              }
-            : {
-                name: endpointForm.name,
-                visibility: isAdmin() ? endpointForm.visibility : undefined,
-                openaiBaseURL: endpointForm.openaiBaseURL || undefined,
-                anthropicBaseURL: endpointForm.anthropicBaseURL || undefined,
-                apiKey: endpointForm.apiKey || undefined,
-                supportOpenAIChatCompletion: endpointForm.supportOpenAIChatCompletion,
-                supportOpenAIResponse: endpointForm.supportOpenAIResponse,
-                supportAnthropicMessage: endpointForm.supportAnthropicMessage,
-                supportOpenAIDecision: endpointForm.supportOpenAIDecision,
-              },
+          updateEndpointPayload(endpointForm, isAdmin(), editingEndpointAuthType),
         );
         // 已选候选标签独立于分页结果持久化，改名成功后也要同步显示名。
         const activeEndpoint = flatFilterBar.tokens.find(
@@ -298,18 +268,7 @@ export default function UpstreamPage() {
         }
         toast.success(t("endpoints.updated_success"));
       } else {
-        await api.createEndpoint({
-          name: endpointForm.name,
-          ownerUserID: isAdmin() && endpointForm.ownerUserID ? endpointForm.ownerUserID : undefined,
-          visibility: isAdmin() ? endpointForm.visibility : undefined,
-          openaiBaseURL: endpointForm.openaiBaseURL || undefined,
-          anthropicBaseURL: endpointForm.anthropicBaseURL || undefined,
-          apiKey: endpointForm.apiKey,
-          supportOpenAIChatCompletion: endpointForm.supportOpenAIChatCompletion,
-          supportOpenAIResponse: endpointForm.supportOpenAIResponse,
-          supportAnthropicMessage: endpointForm.supportAnthropicMessage,
-          supportOpenAIDecision: endpointForm.supportOpenAIDecision,
-        });
+        await api.createEndpoint(createEndpointPayload(endpointForm, isAdmin()));
         toast.success(t("endpoints.created_success"));
       }
       setEndpointDialogOpen(false);

@@ -18,7 +18,7 @@ func initOpenAIRouter(openaiGroup huma.API, openaiHandler handler.OpenAIHandler,
 	huma.Register(openaiGroup, huma.Operation{
 		OperationID: "listModels",
 		Method:      http.MethodGet,
-		Path:        "/models",
+		Path:        proxyModelsPath,
 		Summary:     "List models",
 		Description: "Lists the currently available models, and provides basic information about each one such as the owner and availability.",
 		Tags:        []string{constant.TagOpenAI},

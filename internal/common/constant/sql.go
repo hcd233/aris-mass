@@ -21,9 +21,11 @@ const (
 	FieldAlias                       = "alias"
 	FieldOpenaiBaseURL               = "openai_base_url"
 	FieldAnthropicBaseURL            = "anthropic_base_url"
+	FieldGoogleBaseURL               = "google_base_url"
 	FieldSupportOpenAIChatCompletion = "support_openai_chat_completion"
 	FieldSupportOpenAIResponse       = "support_openai_response"
 	FieldSupportAnthropicMessage     = "support_anthropic_message"
+	FieldSupportGoogleInteraction    = "support_google_interaction"
 	FieldSupportOpenAIDecision       = "support_openai_decision"
 	FieldEndpointID                  = "endpoint_id"
 	FieldLastLogin                   = "last_login"
@@ -156,7 +158,7 @@ var (
 	// 消息数桶固定边界（不含动态上限），与 SessionMessageCountBucketCase 对齐；末桶上限由动态 max 截断
 	SessionMessageCountBucketEdges = []int{10, 50, 100, 200, 500}
 
-	EndpointRepoFieldsFull = []string{FieldID, FieldUserID, FieldName, FieldOpenaiBaseURL, FieldAnthropicBaseURL, FieldAPIKey, FieldEndpointAuthType, FieldEndpointVisibility,
+	EndpointRepoFieldsFull = []string{FieldID, FieldUserID, FieldName, FieldOpenaiBaseURL, FieldAnthropicBaseURL, FieldGoogleBaseURL, FieldSupportGoogleInteraction, FieldAPIKey, FieldEndpointAuthType, FieldEndpointVisibility,
 		FieldSupportOpenAIChatCompletion, FieldSupportOpenAIResponse, FieldSupportAnthropicMessage, FieldSupportOpenAIDecision,
 		FieldCreatedAt, FieldUpdatedAt}
 

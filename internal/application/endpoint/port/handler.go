@@ -16,10 +16,12 @@ type CreateEndpointCommand struct {
 	Name                        string
 	OpenaiBaseURL               string
 	AnthropicBaseURL            string
+	GoogleBaseURL               string
 	APIKey                      string
 	SupportOpenAIChatCompletion bool
 	SupportOpenAIResponse       bool
 	SupportAnthropicMessage     bool
+	SupportGoogleInteraction    bool
 	SupportOpenAIDecision       bool
 }
 
@@ -48,10 +50,12 @@ type UpdateEndpointCommand struct {
 	Name                        *string
 	OpenaiBaseURL               *string
 	AnthropicBaseURL            *string
+	GoogleBaseURL               *string
 	APIKey                      *string
 	SupportOpenAIChatCompletion *bool
 	SupportOpenAIResponse       *bool
 	SupportAnthropicMessage     *bool
+	SupportGoogleInteraction    *bool
 	SupportOpenAIDecision       *bool
 }
 
