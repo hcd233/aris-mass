@@ -8,6 +8,11 @@ describe("shouldRunLoop", () => {
     expect(shouldRunLoop("still", false)).toBe(false);
     expect(shouldRunLoop("immersive", true)).toBe(false);
   });
+  it("stops loops whose demo has scrolled off screen", () => {
+    expect(shouldRunLoop("immersive", false, true)).toBe(true);
+    expect(shouldRunLoop("immersive", false, false)).toBe(false);
+    expect(shouldRunLoop("lite", false, false)).toBe(false);
+  });
 });
 
 describe("curvePath", () => {
