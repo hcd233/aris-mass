@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	clientui "github.com/hcd233/aris-mass/internal/client/ui"
@@ -44,18 +43,14 @@ func TestRunCommitHonorsCancellationBoundary(t *testing.T) {
 
 func TestRunCommitInterruptDuringWrite(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows cannot send os.Interrupt to a process")
+	if !canInterruptCurrentThread {
+		t.Skip("仅 Linux 能把 SIGINT 同步投递给当前线程，其他平台无法确定性复现提交中途中断")
 	}
 	const child = "ARIS_TEST_COMMIT_CHILD"
 	const filename = "settings"
 	if os.Getenv(child) == "1" {
-		self, err := os.FindProcess(os.Getpid())
-		if err != nil {
-			t.Fatal(err)
-		}
 		if err := clientui.RunCommit(t.Context(), func() error {
-			if err := self.Signal(os.Interrupt); err != nil {
+			if err := interruptCurrentThread(); err != nil {
 				return err
 			}
 			return os.WriteFile(filename, []byte("complete"), 0o600)
