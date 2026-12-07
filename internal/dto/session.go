@@ -41,10 +41,11 @@ type SessionDetail struct {
 
 // MessageItem 消息列表项
 type MessageItem struct {
-	ID        uint               `json:"id" doc:"消息ID"`
-	ModelID   string             `json:"modelId" doc:"业务模型ID"`
-	Message   *vo.UnifiedMessage `json:"message" doc:"消息内容"`
-	CreatedAt time.Time          `json:"createdAt" doc:"创建时间"`
+	ID           uint               `json:"id" doc:"消息ID"`
+	ModelID      string             `json:"modelId" doc:"业务模型ID"`
+	Message      *vo.UnifiedMessage `json:"message" doc:"消息内容"`
+	CreatedAt    time.Time          `json:"createdAt" doc:"创建时间"`
+	MessageIndex *int               `json:"messageIndex,omitempty" doc:"消息在完整会话中的零起始位置（仅私有详情分页）"`
 }
 
 // ToolItem 工具列表项
@@ -131,6 +132,24 @@ type SessionImage struct {
 type GetSessionImageRsp struct {
 	CommonRsp
 	Image *SessionImage `json:"image,omitempty" doc:"图片读取方式"`
+}
+
+// ListSessionQuestionsReq 查询已授权会话的提问目录。
+type ListSessionQuestionsReq struct {
+	SessionID uint `query:"id" required:"true" minimum:"1" doc:"Session ID"`
+}
+
+// SessionQuestionItem 区分同一条去重消息在会话中多次出现的位置。
+type SessionQuestionItem struct {
+	MessageID    uint   `json:"messageId" doc:"消息 ID"`
+	MessageIndex int    `json:"messageIndex" doc:"在完整消息序列中的零起始位置"`
+	Preview      string `json:"preview" doc:"至多 100 个字符的纯文本，无文本时为空字符串"`
+}
+
+// ListSessionQuestionsRsp 提问目录，不包含消息正文或附件。
+type ListSessionQuestionsRsp struct {
+	CommonRsp
+	Questions []SessionQuestionItem `json:"questions" doc:"按会话顺序排列的提问"`
 }
 
 // ListSessionMessagesReq 分页获取 Session 消息请求

@@ -2,12 +2,15 @@
 
 import { useT } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth-context";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, History, Share2, Wrench } from "lucide-react";
+import { ArrowLeft, History, ListTree, Share2, Wrench } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { showErrorToast } from "@/lib/api-error-handler";
-import type { MessageItem } from "@/lib/types";
+import type { SessionQuestionItem } from "@/lib/types";
+import { QuestionMenu, QuestionRail } from "./session-questions";
+import { SESSION_MESSAGE_PAGE_SIZE, type FetchSessionMessagePage } from "./session-question-page";
+import { useSessionMessageWindow } from "./use-session-message-window";
 import { loadSessionMetadata, type MetadataResult } from "./session-metadata-load";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,7 +24,6 @@ import {
 import { ShareDialog } from "@/components/share/share-dialog";
 import { TruncatedText } from "@/components/truncated-text";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { useInfiniteList } from "@/hooks/use-infinite-list";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { DeleteIconButton } from "@/components/delete-button";
 import { DeleteConfirmDialog } from "@/components/delete-confirm-dialog";
@@ -89,7 +91,8 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
   const [headerCompact, setHeaderCompact] = useState(false);
   const headerSentinelRef = useRef<HTMLDivElement | null>(null);
   const messagesScrollRootRef = useRef<HTMLDivElement | null>(null);
-  const messagesSentinelRef = useRef<HTMLDivElement | null>(null);
+  const [questionList, setQuestionList] = useState<SessionQuestionItem[] | "failed" | null>(null);
+  const [questionAttempt, setQuestionAttempt] = useState(0);
 
   /* eslint-disable react-hooks/set-state-in-effect -- IntersectionObserver callback inherently sets state on visibility changes */
   useEffect(() => {
@@ -169,21 +172,35 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
 
   const toolsCount = metadata?.toolCount ?? 0;
 
-  const messagesList = useInfiniteList<MessageItem>({
-    fetcher: useCallback(
-      async (offset, limit, signal) => {
-        const page = Math.floor(offset / limit) + 1;
-        const rsp = await api.listSessionMessages(sessionId, page, limit, signal);
-        return {
-          items: rsp.messages ?? [],
-          total: Number(rsp.pageInfo?.total ?? 0),
-        };
+  const fetchMessagesPage = useCallback<FetchSessionMessagePage>(
+    async (page, signal) => {
+      const rsp = await api.listSessionMessages(sessionId, page, SESSION_MESSAGE_PAGE_SIZE, signal);
+      return { messages: rsp.messages ?? [], total: Number(rsp.pageInfo?.total ?? 0) };
+    },
+    [sessionId],
+  );
+
+  const messagesList = useSessionMessageWindow(
+    fetchMessagesPage,
+    valid,
+    useCallback(() => toast.error(t("charts.failed_to_load")), [t]),
+    useCallback(() => toast.error(t("session_detail.question_jump_failed")), [t]),
+  );
+
+  useEffect(() => {
+    if (!valid) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void api.listSessionQuestions(sessionId, signal).then(
+      (rsp) => {
+        if (!signal.aborted) setQuestionList(rsp.questions ?? []);
       },
-      [sessionId],
-    ),
-    pageSize: 50,
-    enabled: valid,
-  });
+      () => {
+        if (!signal.aborted) setQuestionList("failed");
+      },
+    );
+    return () => controller.abort();
+  }, [valid, questionAttempt, sessionId]);
 
   const fetchToolsPage = useCallback<FetchToolsPage>(
     async (page, pageSize, query, signal) => {
@@ -198,22 +215,49 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
     [sessionId],
   );
 
-  const { hasMore, loadMore, failed, reset: resetMessages } = messagesList;
-  useEffect(() => {
+  const {
+    hasMore,
+    failed,
+    loadNext,
+    lastPageEmpty,
+    jumpTarget,
+    pendingQuestion,
+    reset: resetMessages,
+  } = messagesList;
+
+  useLayoutEffect(() => {
+    if (!jumpTarget) return;
     const root = messagesScrollRootRef.current;
-    const sentinel = messagesSentinelRef.current;
-    if (!sentinel || !hasMore || failed) return;
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          void loadMore();
-        }
-      },
-      { root, rootMargin: "200px" },
+    const target = root?.querySelector<HTMLElement>(
+      `[data-message-index="${jumpTarget.messageIndex}"]`,
     );
-    io.observe(sentinel);
-    return () => io.disconnect();
-  }, [isMobile, hasMore, loadMore, failed]);
+    if (!root || !target) return;
+    target.focus({ preventScroll: true });
+    const offset = target.getBoundingClientRect().top - root.getBoundingClientRect().top;
+    root.scrollTo({ top: root.scrollTop + offset - 24, behavior: "instant" });
+  }, [jumpTarget, isMobile]);
+
+  // Reset the scroll baseline in the same commit as a question jump.
+  useLayoutEffect(() => {
+    const root = messagesScrollRootRef.current;
+    if (!root || !metadata || !hasMore || failed || lastPageEmpty || pendingQuestion !== null)
+      return;
+    let lastTop = root.scrollTop;
+    const onScroll = () => {
+      const top = root.scrollTop;
+      if (top > lastTop && root.scrollHeight - top - root.clientHeight < 200) void loadNext();
+      lastTop = top;
+    };
+    root.addEventListener("scroll", onScroll, { passive: true });
+    return () => root.removeEventListener("scroll", onScroll);
+  }, [metadata, hasMore, loadNext, failed, lastPageEmpty, pendingQuestion, jumpTarget]);
+
+  const questionControls = {
+    questions: Array.isArray(questionList) ? questionList : [],
+    selectedIndex: jumpTarget?.messageIndex,
+    pendingIndex: pendingQuestion,
+    onSelect: messagesList.jumpToQuestion,
+  };
 
   const back = () => router.push("/sessions/");
 
@@ -417,6 +461,30 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
             </TooltipRoot>
           </TooltipProvider>
 
+          {questionControls.questions.length > 0 && <QuestionMenu {...questionControls} />}
+
+          {questionList === "failed" && (
+            <TooltipRoot>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-lg"
+                    aria-label={t("session_detail.questions_retry")}
+                    onClick={() => {
+                      setQuestionList(null);
+                      setQuestionAttempt((value) => value + 1);
+                    }}
+                  />
+                }
+              >
+                <ListTree aria-hidden />
+              </TooltipTrigger>
+              <TooltipContent>{t("session_detail.questions_retry")}</TooltipContent>
+            </TooltipRoot>
+          )}
+
           {metadata.toolCount > 0 && (
             <TooltipProvider>
               <TooltipRoot>
@@ -471,13 +539,30 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
   ) : (
     <SessionImageProvider loadImage={loadSessionImage}>
       <SessionTranscript
-        messages={messagesList.items}
+        messages={messagesList.messages}
         hasMore={hasMore}
         failed={failed}
-        lastPageEmpty={messagesList.lastPageEmpty}
-        loading={messagesList.loading}
-        onLoadMore={loadMore}
-        sentinelRef={messagesSentinelRef}
+        lastPageEmpty={lastPageEmpty}
+        loading={messagesList.loadingNext || pendingQuestion !== null}
+        onLoadMore={loadNext}
+        showLoadMoreButton
+        targetIndex={jumpTarget?.messageIndex}
+        beforeMessages={
+          messagesList.hasPrevious && (
+            <div className="flex justify-center">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={messagesList.loadingPrevious || pendingQuestion !== null}
+                onClick={messagesList.loadPrevious}
+              >
+                {t(
+                  messagesList.loadingPrevious ? "common.loading" : "session_detail.load_previous",
+                )}
+              </Button>
+            </div>
+          )
+        }
         emptyText={t("session_detail.no_messages")}
         endText={t("session_detail.end_of_conversation")}
       />
@@ -495,6 +580,9 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
         headerCompact={isMobile && headerCompact}
         headerSentinelRef={headerSentinelRef}
         messagesScrollRootRef={messagesScrollRootRef}
+        transcriptAside={
+          questionControls.questions.length > 0 ? <QuestionRail {...questionControls} /> : null
+        }
       >
         {readingContent}
       </ReadingLayout>

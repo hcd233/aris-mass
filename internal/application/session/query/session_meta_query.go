@@ -81,17 +81,18 @@ func (h *getSessionMetaByUserHandler) Handle(ctx context.Context, q sessionport.
 		}
 
 		record = &sessionport.SessionMetaCacheRecord{
-			ID:         projection.ID,
-			APIKeyName: projection.APIKeyName,
-			APIKeyID:   projection.APIKeyID,
-			CreatedAt:  projection.CreatedAt,
-			UpdatedAt:  projection.UpdatedAt,
-			Metadata:   projection.Metadata,
-			Score:      projection.Score,
-			ScoredAt:   projection.ScoredAt,
-			MessageIDs: projection.MessageIDs,
-			ToolIDs:    projection.ToolIDs,
-			ClientUA:   projection.ClientUA,
+			ID:          projection.ID,
+			APIKeyName:  projection.APIKeyName,
+			APIKeyID:    projection.APIKeyID,
+			CreatedAt:   projection.CreatedAt,
+			UpdatedAt:   projection.UpdatedAt,
+			Metadata:    projection.Metadata,
+			Score:       projection.Score,
+			ScoredAt:    projection.ScoredAt,
+			MessageIDs:  projection.MessageIDs,
+			QuestionIDs: projection.QuestionIDs,
+			ToolIDs:     projection.ToolIDs,
+			ClientUA:    projection.ClientUA,
 		}
 
 		if setErr := h.cache.SetSessionMeta(ctx, record); setErr != nil {
@@ -121,6 +122,7 @@ func (h *getSessionMetaByUserHandler) Handle(ctx context.Context, q sessionport.
 		Score:        record.Score,
 		ScoredAt:     record.ScoredAt,
 		MessageIDs:   record.MessageIDs,
+		QuestionIDs:  record.QuestionIDs,
 		ToolIDs:      record.ToolIDs,
 		MessageCount: len(record.MessageIDs),
 		ToolCount:    len(record.ToolIDs),

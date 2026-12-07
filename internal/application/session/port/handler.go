@@ -26,10 +26,11 @@ type SessionSummaryView struct {
 
 // MessageView 消息视图
 type MessageView struct {
-	ID        uint
-	ModelID   string
-	Message   *vo.UnifiedMessage
-	CreatedAt time.Time
+	ID           uint
+	ModelID      string
+	Message      *vo.UnifiedMessage
+	CreatedAt    time.Time
+	MessageIndex *int
 }
 
 // ToolView 工具视图
@@ -66,6 +67,7 @@ type SessionMetaView struct {
 	Score        *int
 	ScoredAt     *time.Time
 	MessageIDs   []uint
+	QuestionIDs  []uint
 	ToolIDs      []uint
 	MessageCount int
 	ToolCount    int
@@ -126,6 +128,18 @@ type GetSessionMetaByUserQuery struct {
 // GetSessionMetaByUserHandler 元数据查询 handler 接口
 type GetSessionMetaByUserHandler interface {
 	Handle(ctx context.Context, q GetSessionMetaByUserQuery) (*SessionMetaView, error)
+}
+
+// SessionQuestionView 会话提问的一次出现，位置按完整消息序列计算。
+type SessionQuestionView struct {
+	MessageID    uint
+	MessageIndex int
+	Preview      string
+}
+
+// ListSessionQuestionsHandler 使用与会话元数据相同的访问范围读取提问目录。
+type ListSessionQuestionsHandler interface {
+	Handle(ctx context.Context, q GetSessionMetaByUserQuery) ([]SessionQuestionView, error)
 }
 
 // GetSessionImageQuery 获取会话中一张已外置图片的查询参数

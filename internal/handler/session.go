@@ -33,6 +33,7 @@ type SessionHandler interface {
 	// 新增（详情接口性能优化）
 	HandleGetSessionMetadata(ctx context.Context, req *dto.GetSessionMetadataReq) (*dto.HTTPResponse[*dto.GetSessionMetadataRsp], error)
 	HandleListSessionMessages(ctx context.Context, req *dto.ListSessionMessagesReq) (*dto.HTTPResponse[*dto.ListSessionMessagesRsp], error)
+	HandleListSessionQuestions(ctx context.Context, req *dto.ListSessionQuestionsReq) (*dto.HTTPResponse[*dto.ListSessionQuestionsRsp], error)
 	HandleGetSessionImage(ctx context.Context, req *dto.GetSessionImageReq) (*dto.HTTPResponse[*dto.GetSessionImageRsp], error)
 	HandleListSessionTools(ctx context.Context, req *dto.ListSessionToolsReq) (*dto.HTTPResponse[*dto.ListSessionToolsRsp], error)
 	HandleGetShareMetadata(ctx context.Context, req *dto.GetShareMetadataReq) (*dto.HTTPResponse[*dto.GetShareMetadataRsp], error)
@@ -53,6 +54,7 @@ type SessionDependencies struct {
 	CreateShare        port.CreateShareHandler
 	GetMetaByUser      port.GetSessionMetaByUserHandler
 	ListMessages       port.ListSessionMessagesHandler
+	ListQuestions      port.ListSessionQuestionsHandler
 	GetImage           port.GetSessionImageHandler
 	ListTools          port.ListSessionToolsHandler
 	DeleteSession      port.DeleteSessionHandler
@@ -70,6 +72,7 @@ type sessionHandler struct {
 	createShare        port.CreateShareHandler
 	getMetaByUser      port.GetSessionMetaByUserHandler
 	listMessages       port.ListSessionMessagesHandler
+	listQuestions      port.ListSessionQuestionsHandler
 	getImage           port.GetSessionImageHandler
 	listTools          port.ListSessionToolsHandler
 	deleteSession      port.DeleteSessionHandler
@@ -91,6 +94,7 @@ func NewSessionHandler(deps SessionDependencies) SessionHandler {
 		createShare:        deps.CreateShare,
 		getMetaByUser:      deps.GetMetaByUser,
 		listMessages:       deps.ListMessages,
+		listQuestions:      deps.ListQuestions,
 		getImage:           deps.GetImage,
 		listTools:          deps.ListTools,
 		deleteSession:      deps.DeleteSession,
@@ -429,10 +433,39 @@ func (h *sessionHandler) HandleListSessionMessages(ctx context.Context, req *dto
 	}
 
 	rsp.Messages = toMessageItems(result.Messages)
+	for i, item := range rsp.Messages {
+		item.MessageIndex = result.Messages[i].MessageIndex
+	}
 	rsp.PageInfo = &model.PageInfo{
 		Page:     req.Page,
 		PageSize: req.PageSize,
 		Total:    result.Total,
+	}
+	return response.WrapHTTPResponse(rsp, nil)
+}
+
+// HandleListSessionQuestions 返回已授权会话的提问目录。
+func (h *sessionHandler) HandleListSessionQuestions(ctx context.Context, req *dto.ListSessionQuestionsReq) (*dto.HTTPResponse[*dto.ListSessionQuestionsRsp], error) {
+	access, err := h.resolveAccess(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	items, err := h.listQuestions.Handle(ctx, port.GetSessionMetaByUserQuery{
+		UserID:            access.userID,
+		IsAdmin:           access.bypassOwner(),
+		IsDemo:            access.isDemo,
+		AllowedSessionIDs: access.allowedIDs,
+		SessionID:         req.SessionID,
+	})
+	if err != nil {
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+	}
+
+	rsp := &dto.ListSessionQuestionsRsp{
+		Questions: lo.Map(items, func(item port.SessionQuestionView, _ int) dto.SessionQuestionItem {
+			return dto.SessionQuestionItem(item)
+		}),
 	}
 	return response.WrapHTTPResponse(rsp, nil)
 }

@@ -87,16 +87,18 @@ func (h *listSessionMessagesHandler) Handle(ctx context.Context, q sessionport.L
 		}
 	}
 
-	views := lo.FilterMap(pageIDs, func(id uint, _ int) (*sessionport.MessageView, bool) {
+	views := lo.FilterMap(pageIDs, func(id uint, i int) (*sessionport.MessageView, bool) {
 		rec, ok := hits[id]
 		if !ok {
 			return nil, false
 		}
+		position := start + i
 		return &sessionport.MessageView{
-			ID:        rec.ID,
-			ModelID:   rec.ModelID,
-			Message:   rec.Message,
-			CreatedAt: rec.CreatedAt,
+			ID:           rec.ID,
+			ModelID:      rec.ModelID,
+			Message:      rec.Message,
+			CreatedAt:    rec.CreatedAt,
+			MessageIndex: &position,
 		}, true
 	})
 	return &sessionport.ListSessionMessagesResult{Messages: views, Total: total}, nil

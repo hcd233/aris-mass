@@ -486,6 +486,20 @@ func (r *sessionReadRepository) FindMessagesByIDs(ctx context.Context, ids []uin
 	return out, nil
 }
 
+func (r *sessionReadRepository) FindQuestionPreviews(ctx context.Context, ids []uint) ([]session.QuestionPreviewProjection, error) {
+	out := []session.QuestionPreviewProjection{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	err := r.db.WithContext(ctx).
+		Raw(constant.SessionQuestionPreviewSQL, constant.SessionQuestionPreviewMaxLength, FormatBigIntArray(ids)).
+		Scan(&out).Error
+	if err != nil {
+		return nil, ierr.Wrap(ierr.ErrDBQuery, err, "find question previews")
+	}
+	return out, nil
+}
+
 func (r *sessionReadRepository) FindToolsByIDs(ctx context.Context, ids []uint) ([]*session.ToolDetailProjection, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -539,7 +553,7 @@ func (r *sessionReadRepository) SearchToolsByName(ctx context.Context, ids []uin
 
 func (r *sessionReadRepository) GetSessionMeta(ctx context.Context, id uint) (*session.SessionMetaProjection, error) {
 	db := r.db.WithContext(ctx)
-	sessionRecord, err := r.sessionDAO.Get(db, &dbmodel.Session{ID: id}, constant.SessionRepoFieldsReadDetail)
+	sessionRecord, err := r.sessionDAO.Get(db, &dbmodel.Session{ID: id}, constant.SessionRepoFieldsReadMeta)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -547,17 +561,18 @@ func (r *sessionReadRepository) GetSessionMeta(ctx context.Context, id uint) (*s
 		return nil, ierr.Wrap(ierr.ErrDBQuery, err, "get session meta")
 	}
 	return &session.SessionMetaProjection{
-		ID:         sessionRecord.ID,
-		APIKeyName: sessionRecord.APIKeyName,
-		APIKeyID:   sessionRecord.APIKeyID,
-		CreatedAt:  sessionRecord.CreatedAt,
-		UpdatedAt:  sessionRecord.UpdatedAt,
-		Metadata:   sessionRecord.Metadata,
-		Score:      sessionRecord.Score,
-		ScoredAt:   sessionRecord.ScoredAt,
-		MessageIDs: sessionRecord.MessageIDs,
-		ToolIDs:    sessionRecord.ToolIDs,
-		ClientUA:   sessionRecord.ClientUA,
+		ID:          sessionRecord.ID,
+		APIKeyName:  sessionRecord.APIKeyName,
+		APIKeyID:    sessionRecord.APIKeyID,
+		CreatedAt:   sessionRecord.CreatedAt,
+		UpdatedAt:   sessionRecord.UpdatedAt,
+		Metadata:    sessionRecord.Metadata,
+		Score:       sessionRecord.Score,
+		ScoredAt:    sessionRecord.ScoredAt,
+		MessageIDs:  sessionRecord.MessageIDs,
+		QuestionIDs: sessionRecord.Questions,
+		ToolIDs:     sessionRecord.ToolIDs,
+		ClientUA:    sessionRecord.ClientUA,
 	}, nil
 }
 

@@ -182,6 +182,18 @@ export interface MessageItem {
   modelId: string;
   message: UnifiedMessage;
   createdAt: string;
+  /** 在完整会话中的零起始位置，私有详情分页才有。 */
+  messageIndex?: number;
+}
+
+export interface SessionQuestionItem {
+  messageId: number;
+  messageIndex: number;
+  preview: string;
+}
+
+export interface ListSessionQuestionsRsp extends CommonRsp {
+  questions: SessionQuestionItem[];
 }
 
 export interface UnifiedTool {

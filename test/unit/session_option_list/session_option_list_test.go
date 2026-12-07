@@ -47,6 +47,10 @@ func (r *fakeSessionReadRepo) FindMessagesByIDs(ctx context.Context, ids []uint)
 	return nil, nil
 }
 
+func (r *fakeSessionReadRepo) FindQuestionPreviews(context.Context, []uint) ([]session.QuestionPreviewProjection, error) {
+	return nil, nil
+}
+
 func (r *fakeSessionReadRepo) FindToolsByIDs(ctx context.Context, ids []uint) ([]*session.ToolDetailProjection, error) {
 	return nil, nil
 }

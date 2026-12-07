@@ -59,6 +59,17 @@ func initSessionJWTRouter(sessionGroup huma.API, sessionHandler handler.SessionH
 	}, sessionHandler.HandleListSessionMessages)
 
 	huma.Register(sessionGroup, huma.Operation{
+		OperationID: "listSessionQuestions",
+		Method:      http.MethodGet,
+		Path:        "/question/list",
+		Summary:     "ListSessionQuestions",
+		Description: "List user question previews and their positions in the session",
+		Tags:        []string{constant.TagSession},
+		Security:    []map[string][]string{{constant.SecuritySchemeJWT: {}}},
+		Middlewares: huma.Middlewares{middleware.LimitUserPermissionWithDemoMiddleware("listSessionQuestions", enum.PermissionUser, enum.DemoModuleSessions, demoAccessor, auditSubmitter)},
+	}, sessionHandler.HandleListSessionQuestions)
+
+	huma.Register(sessionGroup, huma.Operation{
 		OperationID: "getSessionImage",
 		Method:      http.MethodGet,
 		Path:        "/image",

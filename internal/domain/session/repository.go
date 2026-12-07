@@ -55,6 +55,12 @@ type MessageDetailProjection struct {
 	CreatedAt time.Time
 }
 
+// QuestionPreviewProjection 提问消息的纯文本预览投影。
+type QuestionPreviewProjection struct {
+	ID      uint
+	Preview string
+}
+
 // ToolDetailProjection 工具详情只读投影
 type ToolDetailProjection struct {
 	ID        uint
@@ -64,17 +70,18 @@ type ToolDetailProjection struct {
 
 // SessionMetaProjection Session 元数据只读投影（不含 messages/tools 内容）
 type SessionMetaProjection struct {
-	ID         uint
-	APIKeyName string
-	APIKeyID   uint
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	Metadata   map[string]string
-	Score      *int
-	ScoredAt   *time.Time
-	MessageIDs []uint
-	ToolIDs    []uint
-	ClientUA   string
+	ID          uint
+	APIKeyName  string
+	APIKeyID    uint
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	Metadata    map[string]string
+	Score       *int
+	ScoredAt    *time.Time
+	MessageIDs  []uint
+	QuestionIDs []uint
+	ToolIDs     []uint
+	ClientUA    string
 }
 
 // SessionDetailProjection Session 详情只读投影
@@ -154,6 +161,8 @@ type SessionReadRepository interface {
 	GetSessionMeta(ctx context.Context, id uint) (*SessionMetaProjection, error)
 	// FindMessagesByIDs 批量查询消息投影
 	FindMessagesByIDs(ctx context.Context, ids []uint) ([]*MessageDetailProjection, error)
+	// FindQuestionPreviews 只投影指定 ID 范围内仍可见的用户提问纯文本。
+	FindQuestionPreviews(ctx context.Context, ids []uint) ([]QuestionPreviewProjection, error)
 	// FindToolsByIDs 批量查询工具投影
 	FindToolsByIDs(ctx context.Context, ids []uint) ([]*ToolDetailProjection, error)
 	// SearchToolsByName 在 ids 范围内按工具名不区分大小写子串匹配并分页，结果保持 ids 原序；返回当前页与匹配总数

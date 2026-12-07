@@ -84,6 +84,11 @@ _Avoid_: single-item group, top-level item
 文案里用 U+200B（零宽空格）显式标出的允许断行位置。逐字入场标题（SplitText）在有提示时，中日文连续文字只在提示处断行；没有空格的 CJK 无法可靠分词，所以由文案作者决定。
 _Avoid_: soft hyphen, wbr
 
+## Session Detail（会话详情）
+
+**Question Index（提问目录）**:
+按会话顺序列出每次用户提问的短文本及其在完整消息序列中的位置。相同内容重复出现时各有独立位置；助手回复和工具结果不属于提问目录。目录可用于预览和跳转，不代表正文已经加载。
+
 ## Dataset Page（训练数据页）
 
 **Dataset Workbench（数据集工作台）**:

@@ -7,6 +7,7 @@ import type {
   GetSessionMetadataRsp,
   GetShareMetadataRsp,
   ListSessionMessagesRsp,
+  ListSessionQuestionsRsp,
   ListSessionToolsRsp,
   ListSessionsRsp,
   ListShareMessagesRsp,
@@ -72,6 +73,15 @@ export const sessionApi = {
       `${API_PREFIX}/session/message/list?id=${sessionId}&page=${page}&pageSize=${pageSize}`,
       { signal },
     );
+  },
+
+  async listSessionQuestions(
+    sessionId: number,
+    signal?: AbortSignal,
+  ): Promise<ListSessionQuestionsRsp> {
+    return request<ListSessionQuestionsRsp>(`${API_PREFIX}/session/question/list?id=${sessionId}`, {
+      signal,
+    });
   },
 
   async getSessionImage(sessionId: number, sha256: string): Promise<GetSessionImageRsp> {
