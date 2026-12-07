@@ -65,11 +65,10 @@ export function ChainOfThought({ entry, toolResultsByID }: ChainOfThoughtProps) 
           </TraceLine>
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent keepMounted className="flex flex-col gap-5 pt-1 text-foreground">
-          {entry.messages.map((message, i) => (
+          {entry.messages.map((message) => (
             <AssistantMessage
               key={message.id}
               message={message}
-              index={i}
               toolResultsByID={toolResultsByID}
             />
           ))}

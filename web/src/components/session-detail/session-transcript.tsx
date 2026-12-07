@@ -62,7 +62,7 @@ export function SessionTranscript({
     }
     if (!lastPageEmpty) {
       return (
-        <div role="status" className="space-y-5 py-3">
+        <div role="status" className="placeholder-defer space-y-5 py-3">
           <span className="sr-only">{t("common.loading")}</span>
           <Skeleton aria-hidden className="ml-auto h-16 w-2/3 rounded-[20px]" />
           <Skeleton aria-hidden className="h-24 w-3/4 rounded-xl" />
@@ -96,7 +96,7 @@ export function SessionTranscript({
             tabIndex={isTarget ? -1 : undefined}
             className="data-[question-target=true]:[content-visibility:visible] data-[question-target=true]:**:data-[slot=bubble-content]:ring-2 data-[question-target=true]:**:data-[slot=bubble-content]:ring-ring/60"
           >
-            <ChatMessage message={message} index={index} toolResultsByID={toolResultsByID} />
+            <ChatMessage message={message} toolResultsByID={toolResultsByID} />
           </MessageScrollerItem>
         );
       })}

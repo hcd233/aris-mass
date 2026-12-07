@@ -35,7 +35,7 @@ _Avoid_: jwt token, session token
 ## LLM Proxy（LLM 代理）
 
 **Endpoint（上游端点）**:
-一个上游 LLM 服务连接配置，包含名称、OpenAI 和 Anthropic 两个协议的 Base URL、共享 API Key，以及各接口（OpenAI Chat Completion / OpenAI Response / Anthropic Message / OpenAI Decision）的支持标记。归属某个 User（多租户隔离），通过 `EndpointResolver` 按模型别名在当前用户的配置范围内解析出目标端点。管理后台对所有 user 级用户开放自管；admin 可查看全量并按用户名过滤、代建。每个端点带 `visibility`（见 EndpointVisibility）：private 仅归属者与 admin 可见，public 对全体登录用户只读可见、可调用。
+一个上游 LLM 服务连接配置，包含名称、OpenAI / Anthropic / Google 的 Base URL、共享 API Key，以及各接口（OpenAI Chat Completion / OpenAI Response / Anthropic Message / OpenAI Decision）的支持标记。归属某个 User（多租户隔离），通过 `EndpointResolver` 按模型别名在当前用户的配置范围内解析出目标端点。管理后台对所有 user 级用户开放自管；admin 可查看全量并按用户名过滤、代建。每个端点带 `visibility`（见 EndpointVisibility）：private 仅归属者与 admin 可见，public 对全体登录用户只读可见、可调用。
 _Avoid_: upstream, provider, backend
 
 **EndpointVisibility（端点可见性）**:
@@ -56,7 +56,7 @@ _Avoid_: model mapping, model route, alias record
 _Avoid_: model name, exposed name
 
 **UpstreamCreds（上游凭证）**:
-调用上游 LLM 所需的 BaseURL 与 APIKey。由 EndpointResolver 根据请求协议（OpenAI / Anthropic）从 `Endpoint` 表取对应协议的 Base URL + 共享 API Key 组合而成，与 `Model`（上游真实模型名）一同返回给 UseCase。
+调用上游 LLM 所需的 BaseURL 与 APIKey。由 EndpointResolver 根据请求协议（OpenAI / Anthropic / Google）从 `Endpoint` 表取对应协议的 Base URL + 共享 API Key 组合而成，与 `Model`（上游真实模型名）一同返回给 UseCase。
 _Avoid_: connection info, auth config
 
 **SubscriptionCredential（订阅凭据）**:
@@ -64,7 +64,7 @@ Claude Code / Codex 订阅账号经 OAuth 授权得到的 access + refresh token
 _Avoid_: oauth token, api key, access key
 
 **ProtocolType（协议类型）**:
-网关支持的四种上游 LLM 协议：`openai-chat-completion`（OpenAI Chat Completions）、`openai-response`（OpenAI Response API）、`anthropic-message`（Anthropic Messages）、`openai-decision`（OpenAI Decision API）。决定请求的序列化/反序列化方式和传输通道。网关支持跨协议转换（如 OpenAI 接口调用 Anthropic 上游），但 **Decision 仅支持原生转发**：predicate/choice/score 在 Chat/Anthropic 协议中没有等价语义。
+既有四种上游 LLM 协议：`openai-chat-completion`（OpenAI Chat Completions）、`openai-response`（OpenAI Response API）、`anthropic-message`（Anthropic Messages）、`openai-decision`（OpenAI Decision API）。决定请求的序列化/反序列化方式和传输通道。网关支持跨协议转换（如 OpenAI 接口调用 Anthropic 上游），但 **Decision 仅支持原生转发**：predicate/choice/score 在 Chat/Anthropic 协议中没有等价语义。
 _Avoid_: provider type, api type
 
 **DecisionAPI（决策接口）**:
@@ -102,6 +102,10 @@ _Avoid_: blacklist, cooldown
 **SubscriptionScheduling（订阅调度）**:
 `EndpointResolver` 在 priority 分档与加权洗牌之后，只在同一档内重排订阅候选并填回它们原来的位置（api_key 位置不变）：已沉底、已用尽（用量 ≥ 98%）的移到档尾；其余按「未满优先 → 额度未知 → 健康（< 90%）按最大窗口起的重置时间先后 → 偏低（90%~98%）按用量 → 在途数少」排序。额度按候选上游模型解读（`seven_day_sonnet` 这类带后缀的窗口只对对应模型计入，已过重置时间的窗口视为已重置）。每个订阅账号每 Pod 最多 `upstream.oauth.max_concurrent`（默认 2）个在途请求，满载排队最多 `upstream.oauth.queue_timeout`（默认 30s），超时走 503 + Retry-After。
 _Avoid_: load balancing, quota routing
+
+**Google 原生转发（Interactions）**：
+
+Google API Key 端点有独立的 Google Base URL 和 Interactions 能力。网关使用调用方可见的模型别名选择 Google 原生端点，以端点密钥向上游转发 Interactions JSON 或 SSE；模型列表展示可调用的 Google 别名，countTokens 使用所选上游的分词器。这里的 Google 对话接口不是 generateContent，Google 不参与下述任何跨协议转换。
 
 **Cross-Protocol Conversion（跨协议转换）**:
 网关覆盖 8 条转发路径，包括 3 条原生路径（OpenAI Chat、OpenAI Responses、Anthropic Messages）及 5 条转换路径（Chat→Anthropic、Chat→Responses、Responses→Chat、Responses→Anthropic、Messages→Chat）。Chat→Responses 以 `CompatRouteViaOpenAIResponse` 兜底（native → viaAnthropic → viaResponse）。Chat 的 `n > 1` 仅选择原生端点，所有候选都需转换时返回参数错误。Chat→Responses 合并 system/developer 为 `instructions`，丢弃 assistant 历史的 reasoning，按历史调用的 `call_id` 区分 `function_call_output` 和 `custom_tool_call_output`，并保留 Chat 缺省 `store=false` 的语义。上游统一走 SSE，响应使用每次请求唯一的 Chat completion ID，并行工具调用按 `item_id` 分配 index，推理分段（summary part / reasoning item）之间以空行连接为单一 `reasoning_content`。流式客户端通过 `stream_options.include_usage` 订阅独立的用量帧，非流式客户端由 ChatCompletionStreamAggregator 聚合完整响应和用量。缺失终态和上游错误均按失败处理，终局审计按实际转发协议记录。

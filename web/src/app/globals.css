@@ -424,6 +424,16 @@ html.theme-transition *::after {
   animation-delay: 360ms;
 }
 
+/* 延迟显现的加载占位：前 150ms 保持透明，快响应时骨架不会一闪而过。 */
+.placeholder-defer {
+  animation: placeholder-defer 160ms ease-out 150ms backwards;
+}
+@keyframes placeholder-defer {
+  from {
+    opacity: 0;
+  }
+}
+
 /* Skeleton shimmer: a soft highlight sweeping across the placeholder,
  * tinted from --foreground so it reads on light/dark/moonshot alike. */
 .skeleton-shimmer {

@@ -131,6 +131,7 @@ var ApplicationModule = fx.Module(constant.DigNameApplicationModule,
 		sessioncommand.NewCreateShareHandler,
 		NewSessionOptionHandler,
 		usecase.NewListOpenAIModels,
+		usecase.NewGoogleNative,
 		usecase.NewListAnthropicModels,
 		fx.Annotate(
 			usecase.NewListClientModels,

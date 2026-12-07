@@ -47,12 +47,15 @@ const ROUTE_SEQUENCE = [0, 0, 1, 0, 0, 1, 0] as const;
 export function RouteDemo() {
   const t = useT();
   const [step, setStep] = useState(0);
-  usePortalLoop(() => setStep((s) => (s + 1) % ROUTE_SEQUENCE.length), 1700);
+  const loopRef = usePortalLoop(() => setStep((s) => (s + 1) % ROUTE_SEQUENCE.length), 1700);
   const selected = ROUTE_SEQUENCE[step];
   // 窄屏没有横向余量：别名卡与优先级列表改上下堆叠，端点卡按 basis 自动折行，
   // 否则两个端点各分半行时只剩十几像素，"Anthropic" 会被切掉。
   return (
-    <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[5.5rem_1fr] sm:gap-5">
+    <div
+      ref={loopRef}
+      className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[5.5rem_1fr] sm:gap-5"
+    >
       <div className="relative flex items-center justify-between rounded-xl bg-foreground px-2 py-3 text-center font-mono text-sm font-medium text-background sm:block">
         {PORTAL_ROUTE.alias}
         <span className="font-sans text-[0.6875rem] font-normal opacity-70 sm:block">
@@ -116,6 +119,7 @@ export function ProtocolDemo() {
       >
         ⇄
       </span>
+
       <Code>
         <span className="text-muted-foreground">{t("portal.cap.access.protocol_upstream")}</span>
         {"\n"}
@@ -156,9 +160,9 @@ export function SessionDemo() {
 export function DatasetDemo() {
   const t = useT();
   const [pct, setPct] = useState(72);
-  usePortalLoop(() => setPct((p) => (p >= 100 ? 6 : Math.min(100, p + 9))), 500);
+  const loopRef = usePortalLoop(() => setPct((p) => (p >= 100 ? 6 : Math.min(100, p + 9))), 500);
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={loopRef} className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-1.5">
         <Badge variant="secondary">{t("portal.cap.curation.filter_score")}</Badge>
         <Badge variant="secondary">{PORTAL_MODELS.opus}</Badge>
@@ -182,13 +186,13 @@ const AUDIT_VISIBLE = 4;
 
 export function AuditStreamDemo() {
   const [head, setHead] = useState(0);
-  usePortalLoop(() => setHead((h) => (h + 1) % PORTAL_AUDIT_ROWS.length), 1900);
+  const loopRef = usePortalLoop(() => setHead((h) => (h + 1) % PORTAL_AUDIT_ROWS.length), 1900);
   const rows = Array.from({ length: AUDIT_VISIBLE }, (_, i) => {
     const idx = (head - i + PORTAL_AUDIT_ROWS.length * 2) % PORTAL_AUDIT_ROWS.length;
     return PORTAL_AUDIT_ROWS[idx];
   });
   return (
-    <ol className="flex flex-col gap-1.5" aria-live="off">
+    <ol ref={loopRef} className="flex flex-col gap-1.5" aria-live="off">
       {rows.map((row, i) => (
         <li
           key={head - i}
@@ -222,6 +226,7 @@ export function AuditStreamDemo() {
 }
 
 const TIERS = ["pending", "demo", "user", "admin"] as const;
+
 const TIER_HEIGHT = ["h-[36%]", "h-[54%]", "h-[76%]", "h-full"] as const;
 
 export function PermissionLadder() {
@@ -299,13 +304,13 @@ export function BreakerDemo() {
   const t = useT();
   const tier = useMotionTier();
   const [i, setI] = useState(0);
-  usePortalLoop(
+  const loopRef = usePortalLoop(
     () => setI((x) => (x + 1) % FRAMES.length),
     () => FRAMES[i].holdMs,
   );
   const f = FRAMES[tier === "still" ? OPEN_FRAME : i];
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={loopRef} className="flex flex-col gap-3">
       <ol className="grid grid-cols-[1fr_1.5rem_1fr_1.5rem_1fr] items-center gap-1">
         {STATES.map((s, si) => (
           <li key={s.key} className="contents">
@@ -365,12 +370,12 @@ export function BreakerDemo() {
 export function BulkheadDemo() {
   const t = useT();
   const [used, setUsed] = useState(9);
-  usePortalLoop(
+  const loopRef = usePortalLoop(
     () => setUsed((u) => Math.max(3, Math.min(32, u + Math.round((Math.random() - 0.42) * 7)))),
     900,
   );
   return (
-    <div className="flex flex-col gap-2.5">
+    <div ref={loopRef} className="flex flex-col gap-2.5">
       <div className="grid grid-cols-16 gap-[3px]" aria-hidden="true">
         {Array.from({ length: 32 }, (_, i) => (
           <span

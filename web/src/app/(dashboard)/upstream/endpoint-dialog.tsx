@@ -257,6 +257,17 @@ export function EndpointDialog({
               />
             </Field>
           )}
+          {oauthMode === null && !editingOAuth && form.supportGoogleInteraction && (
+            <Field>
+              <FieldLabel htmlFor="ep-google-url">{t("endpoints.google_base_url")}</FieldLabel>
+              <Input
+                id="ep-google-url"
+                placeholder="https://generativelanguage.googleapis.com/v1beta"
+                value={form.googleBaseURL}
+                onChange={(e) => setForm((f) => ({ ...f, googleBaseURL: e.target.value }))}
+              />
+            </Field>
+          )}
           {oauthMode === null && !editingOAuth && (
             <Field>
               <FieldLabel htmlFor="ep-apikey">{t("endpoints.api_key")}</FieldLabel>
@@ -319,6 +330,18 @@ export function EndpointDialog({
                   />
                   <FieldLabel htmlFor="ep-supportOpenAIDecision" className="font-normal">
                     {t("endpoints.openai_decision_label")}
+                  </FieldLabel>
+                </Field>
+                <Field orientation="horizontal">
+                  <Checkbox
+                    id="ep-supportGoogleInteraction"
+                    checked={form.supportGoogleInteraction}
+                    onCheckedChange={(checked) =>
+                      setForm((f) => ({ ...f, supportGoogleInteraction: checked }))
+                    }
+                  />
+                  <FieldLabel htmlFor="ep-supportGoogleInteraction" className="font-normal">
+                    {t("endpoints.google_interactions_label")}
                   </FieldLabel>
                 </Field>
               </FieldGroup>

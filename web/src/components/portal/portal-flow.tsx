@@ -157,7 +157,7 @@ export function PortalFlow() {
     setPhase(next);
   }, [tier, travel]);
 
-  usePortalLoop(advance, () => {
+  const loopRef = usePortalLoop(advance, () => {
     if (phase.kind === "stage") return STAGE_MS;
     if (phase.kind === "idle") return 260;
     if (phase.kind === "out") return TRAVEL_MS + 460;
@@ -170,7 +170,11 @@ export function PortalFlow() {
   const coreHot = active?.kind === "stage";
 
   return (
-    <section id={PORTAL_SECTION_IDS.flow} className="scroll-mt-24 px-5 pt-24 pb-10 sm:px-8">
+    <section
+      ref={loopRef}
+      id={PORTAL_SECTION_IDS.flow}
+      className="scroll-mt-24 px-5 pt-24 pb-10 sm:px-8"
+    >
       <div className="mx-auto max-w-6xl">
         <Reveal>
           <PortalSectionHead

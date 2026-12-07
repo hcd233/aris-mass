@@ -200,6 +200,39 @@ func TestRegisterWebRouter_ServesPrecompressedByNegotiation(t *testing.T) {
 	}
 }
 
+// TestRegisterWebRouter_CacheControl 带 hash 的 _next/static 产物强缓存，入口 HTML 必须回源，
+// 否则发版后浏览器会继续用旧 HTML 引用已不存在的旧 chunk。
+func TestRegisterWebRouter_CacheControl(t *testing.T) {
+	t.Parallel()
+	app := fiber.New()
+	router.RegisterWebRouter(app, testWebFS(t))
+
+	cases := []struct {
+		name string
+		path string
+		want string
+	}{
+		{name: "hashed static asset", path: "/web/_next/static/chunks/app.js", want: "public, max-age=31536000, immutable"},
+		{name: "web root", path: "/web", want: "no-cache"},
+		{name: "page html", path: "/web/login/", want: "no-cache"},
+		{name: "client route fallback", path: "/web/sessions", want: "no-cache"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rsp := doRequest(t, app, tc.path, "gzip")
+			defer rsp.Body.Close()
+			if rsp.StatusCode != http.StatusOK {
+				t.Fatalf("GET %s status = %d, want %d", tc.path, rsp.StatusCode, http.StatusOK)
+			}
+			if got := rsp.Header.Get("Cache-Control"); got != tc.want {
+				t.Fatalf("GET %s Cache-Control = %q, want %q", tc.path, got, tc.want)
+			}
+		})
+	}
+}
+
 type trackingFS struct {
 	base   fstest.MapFS
 	opened []string
@@ -218,6 +251,9 @@ func testWebFS(t *testing.T) fstest.MapFS {
 		},
 		"dist/_next/static/chunks/app.js.gz": {
 			Data: gzipData(t, []byte("console.log('ok')")),
+		},
+		"dist/login/index.html.gz": {
+			Data: gzipData(t, []byte("login")),
 		},
 	}
 }

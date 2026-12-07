@@ -27,6 +27,9 @@ const (
 	// ProtocolAnthropicMessage Anthropic Messages 协议
 	ProtocolAnthropicMessage ProtocolType = "anthropic-message"
 
+	// ProtocolGoogleInteraction Google 原生 Interactions API。
+	ProtocolGoogleInteraction ProtocolType = "google-interaction"
+
 	// ProtocolOpenAIDecision OpenAI Decision API 协议
 	ProtocolOpenAIDecision ProtocolType = "openai-decision"
 )

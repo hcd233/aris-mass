@@ -7,14 +7,16 @@ import { Source_Serif_4 } from "next/font/google";
 // reachable through the "Maple Mono CN" family name are registered: the package
 // keeps Medium/SemiBold under their own family names and src's local() matches
 // on that same name, so nothing can select them; font-medium/font-semibold
-// therefore resolve to the 400/700 faces. Subsets swap in after first paint;
-// styles/font-fallback.css keeps the pre-swap text at identical widths.
-import "../styles/maple-mono-cn.css";
+// therefore resolve to the 400/700 faces. The declarations themselves (~100 KB
+// gzip) are loaded by <MapleFontLoader /> after mount instead of being a
+// render-blocking stylesheet; styles/font-fallback.css keeps the pre-swap text
+// at identical widths.
 import { AuthProvider } from "@/lib/auth-context";
 import { I18nProvider } from "@/lib/i18n";
 import { THEME_INIT_SCRIPT, ThemeProvider } from "@/lib/theme";
 import { MOTION_TIER_INIT_SCRIPT } from "@/lib/motion/tier";
 import { HtmlLangUpdater } from "@/components/html-lang-updater";
+import { MapleFontLoader } from "@/components/maple-font-loader";
 import { Toaster } from "@/components/ui/sonner";
 import { InteractionLayer } from "@/components/motion/interaction-layer";
 import "./globals.css";
@@ -63,6 +65,7 @@ export default function RootLayout({
         <I18nProvider>
           <ThemeProvider>
             <HtmlLangUpdater />
+            <MapleFontLoader />
             <AuthProvider>{children}</AuthProvider>
             <InteractionLayer />
             <Toaster />

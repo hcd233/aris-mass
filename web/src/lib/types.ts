@@ -450,10 +450,12 @@ export interface CreateEndpointReqBody {
   visibility?: EndpointVisibility;
   openaiBaseURL?: string;
   anthropicBaseURL?: string;
+  googleBaseURL?: string;
   apiKey: string;
   supportOpenAIChatCompletion?: boolean;
   supportOpenAIResponse?: boolean;
   supportAnthropicMessage?: boolean;
+  supportGoogleInteraction?: boolean;
   supportOpenAIDecision?: boolean;
 }
 
@@ -462,10 +464,12 @@ export interface UpdateEndpointReqBody {
   visibility?: EndpointVisibility;
   openaiBaseURL?: string;
   anthropicBaseURL?: string;
+  googleBaseURL?: string;
   apiKey?: string;
   supportOpenAIChatCompletion?: boolean;
   supportOpenAIResponse?: boolean;
   supportAnthropicMessage?: boolean;
+  supportGoogleInteraction?: boolean;
   supportOpenAIDecision?: boolean;
 }
 
@@ -483,6 +487,7 @@ export interface UpstreamEndpointItem {
   name: string;
   openaiBaseURL: string;
   anthropicBaseURL: string;
+  googleBaseURL: string;
   maskedAPIKey: string;
   /** 认证类型（api_key / oauth_anthropic / oauth_openai） */
   authType: EndpointAuthType;
@@ -493,6 +498,7 @@ export interface UpstreamEndpointItem {
   supportOpenAIChatCompletion: boolean;
   supportOpenAIResponse: boolean;
   supportAnthropicMessage: boolean;
+  supportGoogleInteraction: boolean;
   supportOpenAIDecision: boolean;
   createdAt: string;
   updatedAt: string;

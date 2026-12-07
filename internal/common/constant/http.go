@@ -67,6 +67,7 @@ const (
 	HTTPAttachmentFilenameTemplate = "attachment; filename=%q"
 	HTTPCacheControlNoCache        = "no-cache"
 	HTTPCacheControlNoStore        = "no-store"
+	HTTPCacheControlImmutable      = "public, max-age=31536000, immutable"
 	HTTPConnectionKeepAlive        = "keep-alive"
 	HTTPTransferEncodingChunked    = "chunked"
 	HTTPHeaderDisabled             = "no"
@@ -125,3 +126,6 @@ const (
 	InflightStateDraining    int32 = 1
 	ServerShuttingDownMsg          = "server is shutting down"
 )
+
+// HTTPHeaderGoogleAPIKey is never logged or forwarded from the incoming request.
+const HTTPHeaderGoogleAPIKey = "X-Goog-Api-Key"

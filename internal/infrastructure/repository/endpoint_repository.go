@@ -151,6 +151,7 @@ func toEndpointAggregate(m *dbmodel.Endpoint) *aggregate.Endpoint {
 		enum.EndpointAuthType(m.AuthType),
 	)
 	ep.SetUserID(m.UserID)
+	ep.RestoreGoogle(aggregate.GoogleConfig{BaseURL: m.GoogleBaseURL, Enabled: m.SupportGoogleInteraction})
 	ep.RestoreVisibility(enum.EndpointVisibility(m.Visibility))
 	ep.SetTimestamps(m.CreatedAt, m.UpdatedAt)
 	return ep
@@ -162,10 +163,12 @@ func toEndpointModel(ep *aggregate.Endpoint) *dbmodel.Endpoint {
 		Name:                        ep.Name(),
 		OpenaiBaseURL:               ep.OpenaiBaseURL(),
 		AnthropicBaseURL:            ep.AnthropicBaseURL(),
+		GoogleBaseURL:               ep.GoogleBaseURL(),
 		APIKey:                      ep.APIKey(),
 		SupportOpenAIChatCompletion: ep.SupportOpenAIChatCompletion(),
 		SupportOpenAIResponse:       ep.SupportOpenAIResponse(),
 		SupportAnthropicMessage:     ep.SupportAnthropicMessage(),
+		SupportGoogleInteraction:    ep.SupportGoogleInteraction(),
 		SupportOpenAIDecision:       ep.SupportOpenAIDecision(),
 		AuthType:                    string(ep.AuthType()),
 		Visibility:                  string(ep.Visibility()),
@@ -240,10 +243,12 @@ func updateEndpoint(db *gorm.DB, ep *aggregate.Endpoint, updateVisibility bool) 
 		constant.FieldEndpointName:                        ep.Name(),
 		constant.FieldEndpointOpenaiBaseURL:               ep.OpenaiBaseURL(),
 		constant.FieldEndpointAnthropicBaseURL:            ep.AnthropicBaseURL(),
+		constant.FieldGoogleBaseURL:                       ep.GoogleBaseURL(),
 		constant.FieldEndpointAPIKey:                      ep.APIKey(),
 		constant.FieldEndpointSupportOpenAIChatCompletion: ep.SupportOpenAIChatCompletion(),
 		constant.FieldEndpointSupportOpenAIResponse:       ep.SupportOpenAIResponse(),
 		constant.FieldEndpointSupportAnthropicMessage:     ep.SupportAnthropicMessage(),
+		constant.FieldSupportGoogleInteraction:            ep.SupportGoogleInteraction(),
 		constant.FieldEndpointSupportOpenAIDecision:       ep.SupportOpenAIDecision(),
 	}
 	if updateVisibility {

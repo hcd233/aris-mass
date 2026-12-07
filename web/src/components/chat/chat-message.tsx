@@ -24,24 +24,23 @@ export { buildToolResultsByID } from "./content-extract";
 
 interface ChatMessageProps {
   message: MessageItem;
-  index: number;
   toolResultsByID: Record<string, ToolResultInfo>;
 }
 
-export function ChatMessage({ message, index, toolResultsByID }: ChatMessageProps) {
+export function ChatMessage({ message, toolResultsByID }: ChatMessageProps) {
   const { role } = message.message;
 
   if (isToolResultMessage(message)) return null;
 
   if (role === "user") {
-    return <UserMessage message={message} index={index} />;
+    return <UserMessage message={message} />;
   }
 
   if (role === "system") {
     const { text } = extractContent(message.message.content);
     const time = formatClockTime(message.createdAt);
-    return <SystemMessage text={text} time={time} index={index} />;
+    return <SystemMessage text={text} time={time} />;
   }
 
-  return <AssistantMessage message={message} index={index} toolResultsByID={toolResultsByID} />;
+  return <AssistantMessage message={message} toolResultsByID={toolResultsByID} />;
 }

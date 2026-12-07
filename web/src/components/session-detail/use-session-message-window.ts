@@ -133,6 +133,16 @@ export function useSessionMessageWindow(
     : enabled;
   const loadNext = useCallback(() => loadAdjacent(lastPage + 1, "next"), [lastPage, loadAdjacent]);
   const loadPrevious = () => loadAdjacent(firstPage - 1, "previous");
+  const reset = useCallback(() => {
+    inFlight.current?.controller.abort();
+    inFlight.current = null;
+    setLoading(null);
+    setFailed(false);
+    setJumpTarget(null);
+    setPendingQuestion(null);
+    setMessageWindow(null);
+    void loadAdjacent(1, "next");
+  }, [loadAdjacent]);
 
   return {
     messages: messageWindow?.messages ?? [],
@@ -144,6 +154,7 @@ export function useSessionMessageWindow(
     loadingPrevious: loading === "previous",
     loadNext,
     loadPrevious,
+    reset,
     pendingQuestion,
     jumpTarget,
     jumpToQuestion,
