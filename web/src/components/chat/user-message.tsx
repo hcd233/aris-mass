@@ -10,22 +10,15 @@ import { MarkdownLite } from "./markdown-lite";
 
 interface UserMessageProps {
   message: MessageItem;
-  index: number;
 }
 
-export function UserMessage({ message, index }: UserMessageProps) {
+export function UserMessage({ message }: UserMessageProps) {
   const t = useT();
   const { content } = message.message;
   const { text, parts } = extractContent(content);
 
-  const style = { animationDelay: `${Math.min(index, 12) * 40}ms` };
-
   return (
-    <Message
-      align="end"
-      style={style}
-      className="group/msg animate-in fade-in slide-in-from-bottom-1 duration-300"
-    >
+    <Message align="end" className="group/msg">
       <MessageContent>
         <Bubble variant="secondary" align="end">
           <BubbleContent>

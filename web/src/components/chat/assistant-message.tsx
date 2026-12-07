@@ -29,11 +29,10 @@ function modelIcon(model: string) {
 
 interface AssistantMessageProps {
   message: MessageItem;
-  index: number;
   toolResultsByID: Record<string, ToolResultInfo>;
 }
 
-export function AssistantMessage({ message, index, toolResultsByID }: AssistantMessageProps) {
+export function AssistantMessage({ message, toolResultsByID }: AssistantMessageProps) {
   const t = useT();
   const { role, content, tool_calls, reasoning_content, refusal } = message.message;
   const { modelId } = message;
@@ -42,13 +41,8 @@ export function AssistantMessage({ message, index, toolResultsByID }: AssistantM
 
   const time = formatClockTime(message.createdAt);
 
-  const style = { animationDelay: `${Math.min(index, 12) * 40}ms` };
-
   return (
-    <Message
-      style={style}
-      className="group/msg animate-in fade-in slide-in-from-bottom-1 duration-300"
-    >
+    <Message className="group/msg">
       <MessageAvatar className="size-8">
         {isAssistant ? (
           modelId ? (

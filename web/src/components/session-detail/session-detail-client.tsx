@@ -19,6 +19,7 @@ import {
   TooltipContent,
 } from "@/components/ui/tooltip";
 import { ShareDialog } from "@/components/share/share-dialog";
+import { TruncatedText } from "@/components/truncated-text";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useInfiniteList } from "@/hooks/use-infinite-list";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -65,6 +66,8 @@ export function SessionMetadataFailure({
   );
 }
 
+// 阅读外壳（页头骨架 + 正文滚动区）首帧即按最终几何渲染：
+// 元数据只填页头，消息第一页并行拉取只填正文，二者互不等待，加载过程不发生布局切换。
 export default function SessionDetailClient({ sessionId }: { sessionId: number }) {
   const router = useRouter();
   const isMobile = useIsMobile();
@@ -72,10 +75,11 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
   const { isDemo, isAdmin } = useAuth();
   const admin = isAdmin();
   const { loginEnabled, isInDemo, isPending, toggle } = useDemoWhitelist();
+  const valid = Number.isSafeInteger(sessionId) && sessionId > 0;
   const [result, setResult] = useState<MetadataResult | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const loadedMetadata = result?.status === "ready" ? result.session : null;
-  const loading = result === null;
+  const metadata = result?.status === "ready" ? result.session : null;
+  const metadataFailure = result && result.status !== "ready" ? result : null;
   const [toolsOpen, setToolsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -102,11 +106,11 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
     });
     io.observe(sentinel);
     return () => io.disconnect();
-  }, [isMobile, loading, loadedMetadata]);
+  }, [isMobile]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   useEffect(() => {
-    if (!sessionId || Number.isNaN(sessionId)) return;
+    if (!valid) return;
     let active = true;
     void loadSessionMetadata(sessionId, admin).then((next) => {
       if (!active) return;
@@ -116,7 +120,7 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
     return () => {
       active = false;
     };
-  }, [sessionId, admin, attempt]);
+  }, [valid, sessionId, admin, attempt]);
 
   const handleDelete = useCallback(async () => {
     setDeleting(true);
@@ -163,8 +167,7 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
     }
   }, [sessionId, scoring, t]);
 
-  const listEnabled = !!sessionId && !Number.isNaN(sessionId);
-  const toolsListEnabled = listEnabled && (loadedMetadata?.toolCount ?? 0) > 0 && toolsOpen;
+  const toolsCount = metadata?.toolCount ?? 0;
 
   const messagesList = useInfiniteList<MessageItem>({
     fetcher: useCallback(
@@ -179,7 +182,7 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
       [sessionId],
     ),
     pageSize: 50,
-    enabled: listEnabled,
+    enabled: valid,
   });
 
   const fetchToolsPage = useCallback<FetchToolsPage>(
@@ -195,7 +198,7 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
     [sessionId],
   );
 
-  const { hasMore, loadMore, failed } = messagesList;
+  const { hasMore, loadMore, failed, reset: resetMessages } = messagesList;
   useEffect(() => {
     const root = messagesScrollRootRef.current;
     const sentinel = messagesSentinelRef.current;
@@ -212,55 +215,36 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
     return () => io.disconnect();
   }, [isMobile, hasMore, loadMore, failed]);
 
-  const messages = messagesList.items;
+  const back = () => router.push("/sessions/");
 
-  if (!sessionId || Number.isNaN(sessionId)) {
+  if (!valid) {
     return (
       <div className="flex flex-col items-center justify-center py-20">
         <p className="text-muted-foreground">{t("session_detail.invalid_id")}</p>
-        <Button variant="outline" className="mt-4" onClick={() => router.push("/sessions/")}>
+        <Button variant="outline" className="mt-4" onClick={back}>
           {t("session_detail.back_to_sessions")}
         </Button>
       </div>
     );
   }
 
-  if (loading) {
-    return (
-      <div className="mx-auto w-full max-w-[768px] space-y-5 py-6">
-        <Skeleton className="h-8 w-48" />
-        <div className="space-y-5">
-          <Skeleton className="ml-auto h-20 w-3/4 rounded-[20px]" />
-          <Skeleton className="h-32 w-full rounded-xl" />
-          <Skeleton className="ml-auto h-16 w-2/3 rounded-[20px]" />
-          <Skeleton className="h-24 w-full rounded-xl" />
-        </div>
-      </div>
-    );
-  }
-
-  if (result.status !== "ready") {
-    return (
-      <SessionMetadataFailure
-        result={result}
-        onRetry={() => {
-          setResult(null);
-          setAttempt((value) => value + 1);
-        }}
-        onBack={() => router.push("/sessions/")}
-      />
-    );
-  }
-
-  const metadata = result.session;
-  const messageCount = metadata.messageCount;
+  const messageCount = metadata?.messageCount ?? 0;
+  const scoreDots = (
+    <ScoreDots
+      score={score}
+      scoring={scoring}
+      onScore={handleScore}
+      onClear={handleDeleteScore}
+      size={16}
+    />
+  );
 
   const headerContent = (
     <>
       <Button
         variant="ghost"
         size="icon-sm"
-        onClick={() => router.push("/sessions/")}
+        onClick={back}
         className="size-10 text-foreground/70 hover:text-foreground"
         aria-label={t("session_detail.back_aria")}
       >
@@ -312,166 +296,182 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
               .filter(Boolean)
               .join(" ")}
           >
-            {t("session_history.session_label").replace("{id}", String(metadata.id))}
+            {t("session_history.session_label").replace("{id}", String(sessionId))}
           </h1>
           {/* Agent 徽标跟标题同行：放在副标题下面会单独占一行，把头部塑成三层、
               还会把两行文字间的行距拉得像空隙。 */}
-          <TooltipRoot>
-            <TooltipTrigger
-              render={
-                <Badge
-                  variant={
-                    metadata.agentHarness && metadata.agentHarness !== "Other"
-                      ? "secondary"
-                      : "outline"
-                  }
-                  className="shrink-0 text-[11px]"
-                >
-                  {metadata.agentHarness || "Other"}
-                </Badge>
-              }
-            />
-            <TooltipContent side="bottom" className="max-w-xs break-all">
-              {metadata.clientUA || t("sessions.ua_missing")}
-            </TooltipContent>
-          </TooltipRoot>
+          {metadata ? (
+            <TooltipRoot>
+              <TooltipTrigger
+                render={
+                  <Badge
+                    variant={
+                      metadata.agentHarness && metadata.agentHarness !== "Other"
+                        ? "secondary"
+                        : "outline"
+                    }
+                    className="shrink-0 text-[11px]"
+                  >
+                    {metadata.agentHarness || "Other"}
+                  </Badge>
+                }
+              />
+              <TooltipContent side="bottom" className="max-w-xs break-all">
+                {metadata.clientUA || t("sessions.ua_missing")}
+              </TooltipContent>
+            </TooltipRoot>
+          ) : (
+            !metadataFailure && (
+              <Skeleton aria-hidden className="placeholder-defer h-5 w-14 shrink-0 rounded-full" />
+            )
+          )}
         </div>
-        <p
+        {/* 副标题槽位常驻：占位与真实文本同高，元数据到达时页头不跳。 */}
+        <div
           className={[
-            "truncate text-[11px] text-muted-foreground",
+            "flex h-4 max-w-full min-w-0 items-center text-[11px] text-muted-foreground",
             "transition-[max-height,opacity] duration-200 ease-out overflow-hidden",
             isMobile && headerCompact ? "max-h-0 opacity-0" : "max-h-4 opacity-100",
           ]
             .filter(Boolean)
             .join(" ")}
         >
-          {t("session_history.message_count")
-            .replace("{count}", String(messageCount))
-            .replace("{s}", messageCount === 1 ? "" : "s")}
-          {metadata.apiKeyName ? ` · ${metadata.apiKeyName}` : ""}
-        </p>
-        {isMobile && !isDemo() && (
-          <div className="mt-1">
-            <ScoreDots
-              score={score}
-              scoring={scoring}
-              onScore={handleScore}
-              onClear={handleDeleteScore}
-              size={16}
-            />
-          </div>
-        )}
+          {metadata ? (
+            <TruncatedText side="bottom">
+              {t("session_history.message_count")
+                .replace("{count}", String(messageCount))
+                .replace("{s}", messageCount === 1 ? "" : "s")}
+              {metadata.apiKeyName ? ` · ${metadata.apiKeyName}` : ""}
+            </TruncatedText>
+          ) : (
+            !metadataFailure && <Skeleton aria-hidden className="placeholder-defer h-2.5 w-28" />
+          )}
+        </div>
+        {isMobile && metadata && !isDemo() && <div className="mt-1">{scoreDots}</div>}
       </div>
 
-      {!isDemo() && !isMobile && (
-        <ScoreDots
-          score={score}
-          scoring={scoring}
-          onScore={handleScore}
-          onClear={handleDeleteScore}
-          size={16}
-        />
-      )}
+      {metadata ? (
+        <>
+          {!isDemo() && !isMobile && scoreDots}
 
-      {!isDemo() && (
-        <TooltipProvider>
-          <TooltipRoot>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant={metadata.shareID ? "secondary" : "ghost"}
-                  size="icon-sm"
-                  onClick={() => setShareOpen(true)}
-                  className={[
-                    "size-10",
-                    metadata.shareID ? "text-primary" : "text-foreground/70 hover:text-foreground",
-                  ].join(" ")}
-                  aria-label={
-                    metadata.shareID
-                      ? t("session_detail.manage_share_aria")
-                      : t("session_detail.share_aria")
+          {!isDemo() && (
+            <TooltipProvider>
+              <TooltipRoot>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant={metadata.shareID ? "secondary" : "ghost"}
+                      size="icon-sm"
+                      onClick={() => setShareOpen(true)}
+                      className={[
+                        "size-10",
+                        metadata.shareID
+                          ? "text-primary"
+                          : "text-foreground/70 hover:text-foreground",
+                      ].join(" ")}
+                      aria-label={
+                        metadata.shareID
+                          ? t("session_detail.manage_share_aria")
+                          : t("session_detail.share_aria")
+                      }
+                    >
+                      <Share2 className="size-5" />
+                    </Button>
                   }
-                >
-                  <Share2 className="size-5" />
-                </Button>
-              }
-            />
-            <TooltipContent side="top">
-              {metadata.shareID
-                ? t("session_detail.shared_title")
-                : t("session_detail.share_title")}
-            </TooltipContent>
-          </TooltipRoot>
-        </TooltipProvider>
-      )}
+                />
+                <TooltipContent side="top">
+                  {metadata.shareID
+                    ? t("session_detail.shared_title")
+                    : t("session_detail.share_title")}
+                </TooltipContent>
+              </TooltipRoot>
+            </TooltipProvider>
+          )}
 
-      <DemoAddButton
-        sessionId={metadata.id}
-        inDemo={isInDemo(metadata.id)}
-        pending={isPending(metadata.id)}
-        loginEnabled={loginEnabled}
-        onToggle={toggle}
-        className="size-10"
-        iconClassName="size-5"
-      />
-
-      <TooltipProvider>
-        <TooltipRoot>
-          <TooltipTrigger
-            render={
-              <DeleteIconButton
-                locked={isDemo()}
-                className="size-10 text-foreground/70"
-                iconClassName="size-5"
-                onClick={() => setDeleteConfirmOpen(true)}
-                aria-label={t("session_detail.delete_aria")}
-              />
-            }
+          <DemoAddButton
+            sessionId={metadata.id}
+            inDemo={isInDemo(metadata.id)}
+            pending={isPending(metadata.id)}
+            loginEnabled={loginEnabled}
+            onToggle={toggle}
+            className="size-10"
+            iconClassName="size-5"
           />
-          <TooltipContent side="top">
-            {isDemo() ? t("common.demo_locked") : t("session_detail.delete_title")}
-          </TooltipContent>
-        </TooltipRoot>
-      </TooltipProvider>
 
-      {metadata.toolCount > 0 && (
-        <TooltipProvider>
-          <TooltipRoot>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  onClick={() => setToolsOpen((v) => !v)}
-                  className={[
-                    "relative size-10",
-                    toolsOpen
-                      ? "bg-secondary text-foreground"
-                      : "text-foreground/70 hover:text-foreground",
-                  ].join(" ")}
-                  aria-label={t("session_detail.toggle_tools_aria")}
-                >
-                  <Wrench className="size-5" />
-                  <Badge
-                    className="absolute -top-1 -right-1 h-4 min-w-4 px-1 text-[11px] tabular-nums"
-                    aria-hidden
-                  >
-                    {metadata.toolCount}
-                  </Badge>
-                </Button>
-              }
-            />
-            <TooltipContent side="top">{t("session_detail.tools_title")}</TooltipContent>
-          </TooltipRoot>
-        </TooltipProvider>
+          <TooltipProvider>
+            <TooltipRoot>
+              <TooltipTrigger
+                render={
+                  <DeleteIconButton
+                    locked={isDemo()}
+                    className="size-10 text-foreground/70"
+                    iconClassName="size-5"
+                    onClick={() => setDeleteConfirmOpen(true)}
+                    aria-label={t("session_detail.delete_aria")}
+                  />
+                }
+              />
+              <TooltipContent side="top">
+                {isDemo() ? t("common.demo_locked") : t("session_detail.delete_title")}
+              </TooltipContent>
+            </TooltipRoot>
+          </TooltipProvider>
+
+          {metadata.toolCount > 0 && (
+            <TooltipProvider>
+              <TooltipRoot>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => setToolsOpen((v) => !v)}
+                      className={[
+                        "relative size-10",
+                        toolsOpen
+                          ? "bg-secondary text-foreground"
+                          : "text-foreground/70 hover:text-foreground",
+                      ].join(" ")}
+                      aria-label={t("session_detail.toggle_tools_aria")}
+                    >
+                      <Wrench className="size-5" />
+                      <Badge
+                        className="absolute -top-1 -right-1 h-4 min-w-4 px-1 text-[11px] tabular-nums"
+                        aria-hidden
+                      >
+                        {metadata.toolCount}
+                      </Badge>
+                    </Button>
+                  }
+                />
+                <TooltipContent side="top">{t("session_detail.tools_title")}</TooltipContent>
+              </TooltipRoot>
+            </TooltipProvider>
+          )}
+        </>
+      ) : (
+        // 操作区占位：宽度接近常见操作组合，元数据到达时标题不被挤动
+        !metadataFailure && (
+          <Skeleton aria-hidden className="placeholder-defer ml-auto h-8 w-28 md:ml-0 md:w-48" />
+        )
       )}
     </>
   );
 
-  const readingContent = (
+  const readingContent = metadataFailure ? (
+    <SessionMetadataFailure
+      result={metadataFailure}
+      onRetry={() => {
+        setResult(null);
+        setAttempt((value) => value + 1);
+        resetMessages();
+      }}
+      onBack={back}
+    />
+  ) : (
     <SessionImageProvider loadImage={loadSessionImage}>
       <SessionTranscript
-        messages={messages}
+        messages={messagesList.items}
         hasMore={hasMore}
         failed={failed}
         lastPageEmpty={messagesList.lastPageEmpty}
@@ -484,16 +484,14 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
     </SessionImageProvider>
   );
 
-  const toolsPanelContent = <ToolsRail fetchPage={fetchToolsPage} enabled={toolsListEnabled} />;
-
   return (
     <>
       <ReadingLayout
         header={headerContent}
-        toolsPanel={toolsPanelContent}
+        toolsPanel={<ToolsRail fetchPage={fetchToolsPage} enabled={toolsOpen && toolsCount > 0} />}
         toolsOpen={toolsOpen}
         onToolsOpenChange={setToolsOpen}
-        toolsCount={metadata.toolCount}
+        toolsCount={toolsCount}
         headerCompact={isMobile && headerCompact}
         headerSentinelRef={headerSentinelRef}
         messagesScrollRootRef={messagesScrollRootRef}
@@ -501,23 +499,29 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
         {readingContent}
       </ReadingLayout>
 
-      <ShareDialog
-        sessionId={metadata.id}
-        existingShareID={metadata.shareID}
-        open={shareOpen}
-        onOpenChange={setShareOpen}
-      />
-
-      <DeleteConfirmDialog
-        open={deleteConfirmOpen}
-        onOpenChange={setDeleteConfirmOpen}
-        title={t("session_detail.delete_dialog_title")}
-        description={t("session_detail.delete_dialog_desc").replace("{id}", String(metadata.id))}
-        confirmLabel={t("common.delete")}
-        loadingLabel={t("common.deleting")}
-        loading={deleting}
-        onConfirm={handleDelete}
-      />
+      {metadata && (
+        <>
+          <ShareDialog
+            sessionId={metadata.id}
+            existingShareID={metadata.shareID}
+            open={shareOpen}
+            onOpenChange={setShareOpen}
+          />
+          <DeleteConfirmDialog
+            open={deleteConfirmOpen}
+            onOpenChange={setDeleteConfirmOpen}
+            title={t("session_detail.delete_dialog_title")}
+            description={t("session_detail.delete_dialog_desc").replace(
+              "{id}",
+              String(metadata.id),
+            )}
+            confirmLabel={t("common.delete")}
+            loadingLabel={t("common.deleting")}
+            loading={deleting}
+            onConfirm={handleDelete}
+          />
+        </>
+      )}
     </>
   );
 }

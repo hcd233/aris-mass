@@ -56,7 +56,7 @@ export function SessionTranscript({
     }
     if (!lastPageEmpty) {
       return (
-        <div role="status" className="space-y-5 py-3">
+        <div role="status" className="placeholder-defer space-y-5 py-3">
           <span className="sr-only">{t("common.loading")}</span>
           <Skeleton aria-hidden className="ml-auto h-16 w-2/3 rounded-[20px]" />
           <Skeleton aria-hidden className="h-24 w-3/4 rounded-xl" />
@@ -74,11 +74,7 @@ export function SessionTranscript({
           </MessageScrollerItem>
         ) : (
           <MessageScrollerItem key={entry.message.id} messageId={String(entry.message.id)}>
-            <ChatMessage
-              message={entry.message}
-              index={entry.index}
-              toolResultsByID={toolResultsByID}
-            />
+            <ChatMessage message={entry.message} toolResultsByID={toolResultsByID} />
           </MessageScrollerItem>
         ),
       )}

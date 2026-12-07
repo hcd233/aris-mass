@@ -8,20 +8,14 @@ import { useT } from "@/lib/i18n";
 interface SystemMessageProps {
   text: string;
   time?: string;
-  index: number;
 }
 
-export function SystemMessage({ text, time, index }: SystemMessageProps) {
+export function SystemMessage({ text, time }: SystemMessageProps) {
   const t = useT();
   const trimmed = text.trim();
 
-  const style = { animationDelay: `${Math.min(index, 12) * 40}ms` };
-
   return (
-    <div
-      style={style}
-      className="group/msg animate-in fade-in slide-in-from-bottom-1 flex flex-col gap-2 duration-300"
-    >
+    <div className="group/msg flex flex-col gap-2">
       <div className="flex items-center gap-2">
         <Marker variant="separator" className="text-xs">
           <MarkerContent>
