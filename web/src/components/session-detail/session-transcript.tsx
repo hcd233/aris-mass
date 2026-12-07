@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, type Ref } from "react";
+import { useMemo, type ReactNode, type Ref } from "react";
 import { MessagesSquare } from "lucide-react";
 import type { MessageItem } from "@/lib/types";
 import { useT } from "@/lib/i18n";
@@ -21,9 +21,12 @@ interface SessionTranscriptProps {
   lastPageEmpty: boolean;
   onLoadMore: () => void;
   /** 无限加载哨兵（IntersectionObserver 的 root 是 ReadingLayout 的 MessageScrollerViewport） */
-  sentinelRef: Ref<HTMLDivElement>;
+  sentinelRef?: Ref<HTMLDivElement>;
   emptyText: string;
   endText: string;
+  beforeMessages?: ReactNode;
+  targetIndex?: number;
+  showLoadMoreButton?: boolean;
 }
 
 /**
@@ -40,12 +43,15 @@ export function SessionTranscript({
   sentinelRef,
   emptyText,
   endText,
+  beforeMessages,
+  targetIndex,
+  showLoadMoreButton,
 }: SessionTranscriptProps) {
   const t = useT();
   const toolResultsByID = useMemo(() => buildToolResultsByID(messages), [messages]);
   const entries = useMemo(() => groupTranscript(messages), [messages]);
 
-  if (messages.length === 0 && !failed) {
+  if (messages.length === 0 && !failed && !beforeMessages) {
     if (!hasMore) {
       return (
         <div className="flex flex-col items-center justify-center py-20 text-center">
@@ -67,21 +73,33 @@ export function SessionTranscript({
 
   return (
     <>
-      {entries.map((entry) =>
-        entry.kind === "steps" ? (
-          <MessageScrollerItem key={`steps-${entry.id}`} messageId={`steps-${entry.id}`}>
-            <ChainOfThought entry={entry} toolResultsByID={toolResultsByID} />
+      {beforeMessages}
+      {entries.map((entry, entryIndex) => {
+        if (entry.kind === "steps") {
+          const key = `steps-${entry.messages[0].messageIndex ?? entryIndex}`;
+          return (
+            <MessageScrollerItem key={key} messageId={key}>
+              <ChainOfThought entry={entry} toolResultsByID={toolResultsByID} />
+            </MessageScrollerItem>
+          );
+        }
+
+        const { message, index } = entry;
+        const key = `message-${message.messageIndex ?? index}`;
+        const isTarget = targetIndex !== undefined && message.messageIndex === targetIndex;
+        return (
+          <MessageScrollerItem
+            key={key}
+            messageId={key}
+            data-message-index={message.messageIndex}
+            data-question-target={isTarget || undefined}
+            tabIndex={isTarget ? -1 : undefined}
+            className="data-[question-target=true]:[content-visibility:visible] data-[question-target=true]:**:data-[slot=bubble-content]:ring-2 data-[question-target=true]:**:data-[slot=bubble-content]:ring-ring/60"
+          >
+            <ChatMessage message={message} index={index} toolResultsByID={toolResultsByID} />
           </MessageScrollerItem>
-        ) : (
-          <MessageScrollerItem key={entry.message.id} messageId={String(entry.message.id)}>
-            <ChatMessage
-              message={entry.message}
-              index={entry.index}
-              toolResultsByID={toolResultsByID}
-            />
-          </MessageScrollerItem>
-        ),
-      )}
+        );
+      })}
       {failed ? (
         <Alert className="mx-auto flex w-fit flex-wrap items-center justify-center gap-3">
           <AlertTitle>{t("charts.failed_to_load")}</AlertTitle>
@@ -89,7 +107,7 @@ export function SessionTranscript({
             {t("common.retry")}
           </Button>
         </Alert>
-      ) : hasMore && lastPageEmpty ? (
+      ) : hasMore && (lastPageEmpty || showLoadMoreButton) ? (
         <div className="flex justify-center py-3">
           <Button variant="outline" size="sm" disabled={loading} onClick={onLoadMore}>
             {t(loading ? "common.loading" : "collapsible.show_more")}

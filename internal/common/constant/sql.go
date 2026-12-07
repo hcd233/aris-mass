@@ -1,5 +1,7 @@
 package constant
 
+import "slices"
+
 const (
 	FieldID                          = "id"
 	FieldDeletedAt                   = "deleted_at"
@@ -136,6 +138,7 @@ var (
 	SessionRepoFieldsDetail     = []string{FieldID, FieldAPIKeyName, FieldAPIKeyID, FieldCreatedAt, FieldUpdatedAt, FieldMessageIDs, FieldToolIDs, FieldMetadata, FieldScore, FieldScoredAt}
 	SessionRepoFieldsReadList   = []string{FieldID, FieldCreatedAt, FieldUpdatedAt, FieldScore, FieldClientUA}
 	SessionRepoFieldsReadDetail = []string{FieldID, FieldAPIKeyName, FieldAPIKeyID, FieldCreatedAt, FieldUpdatedAt, FieldMessageIDs, FieldToolIDs, FieldMetadata, FieldScore, FieldScoredAt, FieldClientUA}
+	SessionRepoFieldsReadMeta   = append(slices.Clone(SessionRepoFieldsReadDetail), FieldQuestions)
 	// SessionRepoFieldsDedup 含 FieldAPIKeyID：FindSessionTarget 按归属二次校验，
 	// 漏列读出 0 会让续写永远找不到 keeper，旧行被当前缀删掉、会话 ID 每轮漂移。
 	SessionRepoFieldsDedup     = []string{FieldID, FieldAPIKeyID, FieldMessageIDs, FieldToolIDs}
@@ -318,6 +321,25 @@ var (
 
 	// SessionKeywordMatchIDsLimit keyword 第一段命中 id 数量上限（内存安全阀，见上）。
 	SessionKeywordMatchIDsLimit = 20000
+
+	SessionQuestionPreviewMaxLength = 100
+
+	// SessionQuestionPreviewSQL 只传回有界文本，不把工具结果或多模态载荷带出数据库。
+	SessionQuestionPreviewSQL = `
+SELECT id, LEFT(COALESCE(BTRIM(CASE jsonb_typeof(message::jsonb->'content')
+    WHEN 'string' THEN message::jsonb->>'content'
+    WHEN 'array' THEN (
+        SELECT part->>'text'
+        FROM jsonb_array_elements(message::jsonb->'content') WITH ORDINALITY AS parts(part, ordinal)
+        WHERE part->>'type' = 'text' AND jsonb_typeof(part->'text') = 'string'
+          AND BTRIM(part->>'text', E' \t\r\n') <> ''
+        ORDER BY ordinal LIMIT 1
+    )
+END, E' \t\r\n'), ''), ?) AS preview
+FROM messages
+WHERE id = ANY(?::bigint[]) AND deleted_at = 0
+  AND message::jsonb->>'role' = 'user'
+  AND COALESCE(message::jsonb->>'tool_call_id', '') = ''`
 
 	// PgTrgmExtensionDDL keyword 表达式索引依赖的操作符类扩展
 	PgTrgmExtensionDDL = "CREATE EXTENSION IF NOT EXISTS pg_trgm"

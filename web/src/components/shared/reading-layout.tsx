@@ -35,6 +35,7 @@ export interface ReadingLayoutProps {
   headerSentinelRef?: Ref<HTMLDivElement>;
   /** 指向 MessageScrollerViewport（无限加载 / 标题收缩的 IntersectionObserver root） */
   messagesScrollRootRef?: Ref<HTMLDivElement>;
+  transcriptAside?: ReactNode;
   /** 独立页面（分享页）：不在控制台内容区内，不抵消其 padding，高度占满视口 */
   standalone?: boolean;
 }
@@ -56,7 +57,7 @@ function TranscriptScroller({
   const t = useT();
   return (
     <MessageScrollerProvider autoScroll={false} defaultScrollPosition="start">
-      <MessageScroller className="h-auto min-h-0 flex-1">
+      <MessageScroller className="h-auto min-h-0 min-w-0 flex-1">
         <MessageScrollerViewport
           ref={scrollRootRef}
           className={cn("[-webkit-overflow-scrolling:touch]", viewportClassName)}
@@ -90,6 +91,7 @@ export function ReadingLayout({
   headerCompact,
   headerSentinelRef,
   messagesScrollRootRef,
+  transcriptAside,
   standalone = false,
 }: ReadingLayoutProps) {
   const t = useT();
@@ -171,14 +173,17 @@ export function ReadingLayout({
           </div>
         </header>
 
-        <TranscriptScroller
-          scrollRootRef={messagesScrollRootRef}
-          // scrollbar-gutter：滚动条出现与否不改变内容列宽（语言切换布局不变约定）
-          viewportClassName="overflow-x-hidden [scrollbar-gutter:stable]"
-          contentClassName="mx-auto w-full max-w-[768px] min-w-0 gap-5 px-4 py-6 sm:px-6"
-        >
-          {children}
-        </TranscriptScroller>
+        <div className="flex min-h-0 flex-1">
+          <TranscriptScroller
+            scrollRootRef={messagesScrollRootRef}
+            // scrollbar-gutter：滚动条出现与否不改变内容列宽（语言切换布局不变约定）
+            viewportClassName="overflow-x-hidden [scrollbar-gutter:stable]"
+            contentClassName="mx-auto w-full max-w-[768px] min-w-0 gap-5 px-4 py-6 sm:px-6"
+          >
+            {children}
+          </TranscriptScroller>
+          {transcriptAside}
+        </div>
       </div>
 
       {toolsCount > 0 && (
