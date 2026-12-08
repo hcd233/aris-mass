@@ -55,7 +55,7 @@ func TestDrainWaitsForDetachedStreamCleanup(t *testing.T) {
 	allowSubmit := make(chan struct{})
 	submitted := make(chan error, 1)
 	stored := make(chan struct{})
-	parent, cancel := context.WithCancel(t.Context())
+	parent, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
 	app := fiber.New()
@@ -142,7 +142,7 @@ func TestAdmittedGoogleRequestMayOpenUpstreamDuringDrain(t *testing.T) {
 			return nil, err
 		}
 		return &huma.StreamResponse{Body: func(c huma.Context) {
-			defer r.Body.Close()
+			defer func() { _ = r.Body.Close() }()
 			_, _ = io.Copy(c.BodyWriter(), r.Body)
 		}}, nil
 	})

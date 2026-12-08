@@ -24,19 +24,24 @@ func NewTracker() *Tracker {
 }
 
 func (t *Tracker) Track() bool {
-	return t.track(false)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.draining {
+		return false
+	}
+	t.active++
+	return true
 }
 
 // TrackRequest 在同步 handler 内为其后续工作保留名额；独立调用仍须通过正常准入。
 func (t *Tracker) TrackRequest(ctx context.Context) bool {
-	return t.track(ctx.Value(constant.CtxKeyInflightTracker) == t)
-}
-
-func (t *Tracker) track(admitted bool) bool {
+	if ctx.Value(constant.CtxKeyInflightTracker) != t {
+		return t.Track()
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.draining && (!admitted || t.active == 0) {
-		return false
+	if t.active == 0 {
+		return false // 不能用已结束请求的上下文重新打开已排空的 tracker。
 	}
 	t.active++
 	return true
