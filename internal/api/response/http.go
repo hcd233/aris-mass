@@ -2,14 +2,17 @@
 package response
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
+	"sync"
 
 	"github.com/bytedance/sonic"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/gofiber/fiber/v3"
 	"github.com/hcd233/aris-mass/internal/common/constant"
+	"github.com/hcd233/aris-mass/internal/common/inflight"
 	"github.com/hcd233/aris-mass/internal/common/model"
 	"github.com/hcd233/aris-mass/internal/dto"
 	"github.com/hcd233/aris-mass/internal/logger"
@@ -31,6 +34,28 @@ func WriteErrorHTTPResponse(ctx huma.Context, statusCode int, err *model.Error) 
 	ctx.SetStatus(statusCode)
 	ctx.SetHeader(constant.HTTPHeaderContentType, constant.HTTPContentTypeJSON)
 	return WriteErrorResponse(ctx.BodyWriter(), err)
+}
+
+// SendStreamWriter 在已准入的 handler 内保留计数，直到 writer 及其 defer 全部结束。
+// 不能包装已注册的 BodyStream：fasthttp 替换流时会关闭原 reader，且 reader 关闭并不等待 writer。
+func SendStreamWriter(c fiber.Ctx, write func(*bufio.Writer)) error {
+	tracker := fiber.Locals[*inflight.Tracker](c, constant.CtxKeyInflightTracker)
+	if tracker == nil {
+		return c.SendStreamWriter(write)
+	}
+	// 此时 middleware 仍持有请求计数，不是一次新的请求准入。
+	if !tracker.TrackRequest(c) {
+		return fiber.ErrServiceUnavailable
+	}
+	release := sync.OnceFunc(tracker.Untrack)
+	err := c.SendStreamWriter(func(w *bufio.Writer) {
+		defer release()
+		write(w)
+	})
+	if err != nil {
+		release()
+	}
+	return err
 }
 
 // streamLifecycle 承载包裹"真实流式写入"的起止回调。

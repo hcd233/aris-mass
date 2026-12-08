@@ -36,7 +36,7 @@ func TestGoogleOnlyEndpointRoundTripAndPatch(t *testing.T) {
 	}
 	url := "https://new.example.com/v1beta"
 	err = r.Patch(t.Context(), id, &owner, false, func(ep *aggregate.Endpoint) error {
-		return ep.UpdateGoogle(nil, nil, nil, nil, nil, nil, nil, nil, &url, nil)
+		return ep.Update(aggregate.EndpointPatch{GoogleBaseURL: &url})
 	})
 	if err != nil {
 		t.Fatal(err)

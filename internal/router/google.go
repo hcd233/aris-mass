@@ -8,6 +8,7 @@ import (
 	"github.com/bytedance/sonic"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humafiber"
+	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/application/llmproxy/port"
 	"github.com/hcd233/aris-mass/internal/application/llmproxy/usecase"
 	"github.com/hcd233/aris-mass/internal/common/constant"
@@ -108,7 +109,10 @@ func googleStream(c huma.Context, r *port.GoogleRelay) {
 	c.SetHeader("X-Accel-Buffering", "no")
 	fc := humafiber.Unwrap(c)
 	fc.Response().ImmediateHeaderFlush = true
-	if err := fc.SendStreamWriter(func(w *bufio.Writer) { defer finishGoogleRelay(r); copyGoogleStream(w, r.Body) }); err != nil {
+	if err := response.SendStreamWriter(fc, func(w *bufio.Writer) {
+		defer finishGoogleRelay(r)
+		copyGoogleStream(w, r.Body)
+	}); err != nil {
 		finishGoogleRelay(r)
 	}
 }

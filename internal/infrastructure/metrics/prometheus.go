@@ -60,16 +60,16 @@ type TokenUsageCounter struct {
 	counter *prometheus.CounterVec
 }
 
-// AddInput 累加输入 token。
+// AddInput 累加输入 token；nil 计数器不采集。
 func (c *TokenUsageCounter) AddInput(n int64) {
-	if n > 0 {
+	if c != nil && n > 0 {
 		c.counter.WithLabelValues(constant.TokenUsageDirectionInput).Add(float64(n))
 	}
 }
 
-// AddOutput 累加输出 token。
+// AddOutput 累加输出 token；nil 计数器不采集。
 func (c *TokenUsageCounter) AddOutput(n int64) {
-	if n > 0 {
+	if c != nil && n > 0 {
 		c.counter.WithLabelValues(constant.TokenUsageDirectionOutput).Add(float64(n))
 	}
 }

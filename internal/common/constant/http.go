@@ -115,16 +115,15 @@ const (
 	CORSAllowOrigins    = "http://localhost:3000"
 	CORSPreflightMaxAge = 12 * time.Hour
 
-	IdleTimeout                    = 2 * time.Minute
-	ShutdownTimeout                = 10 * time.Minute
-	CronStopTimeout                = 3 * time.Minute
-	PoolStopTimeout                = 3 * time.Minute
-	InflightDrainSoftTimeout       = 5 * time.Minute
-	InflightDrainHardTimeout       = 30 * time.Second
-	FiberShutdownTimeout           = 30 * time.Second
-	InflightStateRunning     int32 = 0
-	InflightStateDraining    int32 = 1
-	ServerShuttingDownMsg          = "server is shutting down"
+	IdleTimeout = 2 * time.Minute
+	// 阶段合计 435s，Fx 留 15s 给指标、触发器、日志和数据连接收尾。
+	ShutdownTimeout          = 450 * time.Second
+	CronStopTimeout          = 30 * time.Second
+	PoolStopTimeout          = 45 * time.Second
+	InflightDrainSoftTimeout = 5 * time.Minute
+	InflightDrainHardTimeout = 30 * time.Second
+	FiberShutdownTimeout     = 30 * time.Second
+	ServerShuttingDownMsg    = "server is shutting down"
 )
 
 // HTTPHeaderGoogleAPIKey is never logged or forwarded from the incoming request.

@@ -16,9 +16,10 @@
 ## K8s 部署
 
 - Deployment：`k8s/deployment.yaml`，副本数 2，`maxUnavailable: 0` 蓝绿更新。
-- 优雅关闭：`terminationGracePeriodSeconds: 660`（11 分钟），`preStop: sleep 10` 等待 `/ready` 探针失效；应用内部 8 步关闭（`cmd/server/server.go`），超时后强制退出。
+- 下线预算：Pod 总宽限期 `terminationGracePeriodSeconds: 480`。删除 Pod 后先执行 10s preStop，为 Service 端点摘除传播留时间；应用在之后收到 SIGTERM 才标记 draining，不是 preStop 改变了 readiness。
+- Fx `StopTimeout` 为 450s（`internal/bootstrap/container.go`）。下线顺序与 `internal/bootstrap/lifecycle.go` 一致：拒流 → cron 30s → 在途请求 300s + 30s → HTTP 30s → 池 45s，剩余 15s 给其余清理；Pod 另留 20s 供进程退出。各阶段取自己的上限和 Fx 剩余时间的较小者，父期限到期不再等待。
 - 存活探针：`GET /health`（15s 初始延迟，20s 间隔，失败 3 次重启）。
-- 就绪探针：`GET /ready`（5s 初始延迟，10s 间隔，失败 6 次下线），draining 期间返回 503。
+- 就绪探针：`GET /ready`（无初始延迟，2s 间隔，失败 30 次判为未就绪）。应用开始 draining 即返回 503，不依赖探针先观察到状态变化。
 
 ## 周期性技术债清理
 

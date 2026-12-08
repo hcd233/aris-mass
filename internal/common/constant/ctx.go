@@ -5,6 +5,9 @@ import "github.com/hcd233/aris-mass/internal/common/enum"
 
 const (
 
+	// CtxKeyInflightTracker 标记已由 HTTP 中间件准入的请求。
+	CtxKeyInflightTracker enum.CtxKey = "inflightTracker"
+
 	// CtxKeyUserID undefined
 	CtxKeyUserID enum.CtxKey = "userID"
 

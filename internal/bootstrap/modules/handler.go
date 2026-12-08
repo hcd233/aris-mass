@@ -132,7 +132,6 @@ func NewSessionDependencies(
 	deleteSession sessionport.DeleteSessionHandler,
 	scoreSession sessionport.ScoreSessionHandler,
 	deleteScoreSession sessionport.DeleteScoreSessionHandler,
-	sessionCache sessionport.SessionDetailCache,
 	listOption sessionport.ListSessionOptionHandler,
 	demoAccess demoport.DemoSessionAccessor,
 ) handler.SessionDependencies {
@@ -149,7 +148,6 @@ func NewSessionDependencies(
 		DeleteSession:      deleteSession,
 		ScoreSession:       scoreSession,
 		DeleteScoreSession: deleteScoreSession,
-		SessionCache:       sessionCache,
 		ListOption:         listOption,
 		DemoAccess:         demoAccess,
 	}

@@ -41,6 +41,7 @@ import (
 	apikeyquery "github.com/hcd233/aris-mass/internal/application/apikey/query"
 	datasetquery "github.com/hcd233/aris-mass/internal/application/dataset/query"
 	sessioncommand "github.com/hcd233/aris-mass/internal/application/session/command"
+	"github.com/hcd233/aris-mass/internal/application/session/port"
 	sessionquery "github.com/hcd233/aris-mass/internal/application/session/query"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
@@ -108,6 +109,7 @@ type crossTenantSessionFixture struct {
 	tokenAdmin string
 
 	objectStore *e2eObjectStore
+	detailCache port.SessionDetailCache
 }
 
 // sharedKeyName 两个用户共用的 API Key 名称——缺陷 A 的攻击面。
@@ -209,6 +211,7 @@ func (f *crossTenantSessionFixture) buildApp(t *testing.T, db *gorm.DB, rdb *red
 
 	shareCache := cache.NewShareCache(rdb)
 	detailCache := cache.NewSessionDetailCache(rdb)
+	f.detailCache = detailCache
 
 	imageReader := blobstore.NewReader(db, f.objectStore)
 	getByUser := sessionquery.NewGetSessionByUserHandler(readRepo, apiKeyRepo, rulesRepo)
@@ -225,9 +228,8 @@ func (f *crossTenantSessionFixture) buildApp(t *testing.T, db *gorm.DB, rdb *red
 		GetImage:           sessionquery.NewGetSessionImageHandler(getMetaByUser, imageReader),
 		ListTools:          sessionquery.NewListSessionToolsHandler(readRepo, getMetaByUser, detailCache),
 		DeleteSession:      sessioncommand.NewDeleteSessionHandler(sessionRepo, apiKeyRepo),
-		ScoreSession:       sessioncommand.NewScoreSessionHandler(sessionRepo, apiKeyRepo),
-		DeleteScoreSession: sessioncommand.NewDeleteScoreSessionHandler(sessionRepo, apiKeyRepo),
-		SessionCache:       detailCache,
+		ScoreSession:       sessioncommand.NewScoreSessionHandler(sessionRepo, apiKeyRepo, detailCache),
+		DeleteScoreSession: sessioncommand.NewDeleteScoreSessionHandler(sessionRepo, apiKeyRepo, detailCache),
 		ListOption:         sessionquery.NewListSessionOptionHandler(readRepo, apiKeyRepo, rulesRepo),
 	})
 

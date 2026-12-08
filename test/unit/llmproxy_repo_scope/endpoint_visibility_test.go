@@ -42,7 +42,7 @@ func TestEndpointRepo_VisibilityRoundTrip(t *testing.T) {
 	}
 
 	name := "ep-public-renamed"
-	if err := got.Update(&name, nil, nil, nil, nil, nil, nil, nil); err != nil {
+	if err := got.Update(aggregate.EndpointPatch{Name: &name}); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.Update(ctx, got); err != nil {

@@ -9,6 +9,12 @@ import (
 	"github.com/hcd233/aris-mass/internal/dto"
 )
 
+// TokenUsageRecorder 累加每次上游调用的输入、输出 token 数量。
+type TokenUsageRecorder interface {
+	AddInput(n int64)
+	AddOutput(n int64)
+}
+
 // TaskSubmitter 异步任务提交端口
 //
 // 由 infrastructure/pool.PoolManager 实现，避免 application 层直接依赖 infrastructure。

@@ -11,4 +11,5 @@
 - LLM 代理分层：`application/llmproxy/usecase` 编排端点查找、转换、代理和存储；`infrastructure/transport` 做 HTTP/SSE 传输；`application/llmproxy/converter` 做 DTO 映射。
 - 模型路由和代理 Key 由数据库驱动；运行配置来自 Viper 和 `env/api.env`。
 - 消息图片外置：落库任务（`pool/store_pool.go`）先用 `vo.NeutralizeImageRefs` 清洗客户端自带的内部引用。外置器在 `blobs` 持久化原图后才生成 `aris-blob:sha256:<hex>` 引用，消息事务锁定可引用的记录后提交。独立上传池按 ID 读取图片并压缩上传到 S3 兼容对象存储，失败由 `BlobUploadRetryCron` 补传。`SoftDeletePurgeCron` 在硬删 message 的事务中记录清理候选，复查无引用后删除对象，可重试已认领的记录。存量由 `server object migrate` 同步迁移，图片通过 `blob.ImageReader` 供详情页和 NDJSON 导出读取。
-- 优雅关闭：接收 SIGINT/SIGTERM → 8 步顺序关闭（停止 cron → 停止协程池 → draining 拒绝新请求 → 等待进行中请求 → 关闭 HTTP Server → 同步日志 → 关闭 DB → 关闭 Redis）。K8s 部署用 `terminationGracePeriodSeconds: 660` + `preStop: sleep 10` 配合 `/ready` 探针实现无损下线。
+- HTTP 监听在 Fx 的最后一个启动钩子中同步绑定；端口占用直接使启动失败并回滚。监听器运行中意外退出会请求 Fx 以非零状态关闭。
+- 收到 SIGINT/SIGTERM 后先标记 draining（`/ready` 和新业务请求返回 503），再停 cron（最多 30s）。已获准的请求有 300s 自然结束；到点取消上游，再留 30s 写尾帧并提交计量。随后关 HTTP（最多 30s），再停池（最多 45s），以保证请求收尾可提交落库任务；最后停指标、同步日志、停触发器同步并关闭 DB 与 Redis。等待阶段共同受 Fx 的 450s 硬截止约束，超时不承诺无损。Pod 的 480s 包含信号前的 10s preStop 和信号后的 20s 余量。

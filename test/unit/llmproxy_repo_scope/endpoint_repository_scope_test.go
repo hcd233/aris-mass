@@ -277,7 +277,7 @@ func TestEndpointRepo_ReadsInconsistentRow(t *testing.T) {
 	}
 
 	// 修复路径：读出来 → 补 anthropic baseURL → 落库，应自愈
-	if err := ep.Update(nil, nil, lo.ToPtr("https://a.example.com"), nil, nil, nil, nil, nil); err != nil {
+	if err := ep.Update(aggregate.EndpointPatch{AnthropicBaseURL: lo.ToPtr("https://a.example.com")}); err != nil {
 		t.Fatalf("repair update rejected: %v", err)
 	}
 	if err := repo.Update(t.Context(), ep); err != nil {

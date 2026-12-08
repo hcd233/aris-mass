@@ -99,7 +99,7 @@ func (h *datasetHandler) HandleExport(ctx context.Context, req *dto.DatasetExpor
 			fiberCtx.Set(constant.HTTPHeaderXTotalSessions, strconv.Itoa(stream.Total))
 			fiberCtx.Status(http.StatusOK)
 
-			_ = fiberCtx.SendStreamWriter(func(w *bufio.Writer) { //nolint:errcheck // stream write errors propagate via Fiber
+			_ = response.SendStreamWriter(fiberCtx, func(w *bufio.Writer) { //nolint:errcheck // stream write errors propagate via Fiber
 				if err := stream.Write(w); err != nil {
 					logger.WithCtx(ctx).Error("[DatasetHandler] Export stream aborted", zap.Error(err))
 				}

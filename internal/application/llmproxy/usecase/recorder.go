@@ -11,7 +11,6 @@ import (
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/service"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/vo"
 	"github.com/hcd233/aris-mass/internal/dto"
-	"github.com/hcd233/aris-mass/internal/infrastructure/metrics"
 	"github.com/hcd233/aris-mass/internal/logger"
 	"github.com/hcd233/aris-mass/internal/util"
 	"go.uber.org/zap"
@@ -129,7 +128,7 @@ type callOutcome struct {
 }
 
 // recordModelCall 立即上报每次上游尝试的 token 用量，回退时只提交终局审计。
-func recordModelCall(ctx context.Context, submitter TaskSubmitter, tokenMetrics *metrics.TokenUsageCounter, out callOutcome) {
+func recordModelCall(ctx context.Context, submitter TaskSubmitter, tokenMetrics TokenUsageRecorder, out callOutcome) {
 	task := &dto.ModelCallAuditTask{
 		Ctx:                 util.CopyContextValues(ctx),
 		ModelID:             out.model.ModelID(),

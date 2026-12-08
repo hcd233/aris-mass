@@ -76,7 +76,7 @@ func TestOpenAIProxy_DrainCancelInterruptsStream(t *testing.T) {
 
 	drained := make(chan bool, 1)
 	go func() {
-		drained <- tracker.Drain(50*time.Millisecond, 2*time.Second)
+		drained <- tracker.Drain(t.Context(), 50*time.Millisecond, 2*time.Second)
 	}()
 
 	select {
@@ -286,7 +286,7 @@ func TestAnthropicProxy_DrainCancelInterruptsStream(t *testing.T) {
 
 	drained := make(chan bool, 1)
 	go func() {
-		drained <- tracker.Drain(50*time.Millisecond, 2*time.Second)
+		drained <- tracker.Drain(t.Context(), 50*time.Millisecond, 2*time.Second)
 	}()
 
 	select {
