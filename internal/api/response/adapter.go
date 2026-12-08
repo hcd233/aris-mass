@@ -133,7 +133,7 @@ func wrapStreamResult(ctx context.Context, r *port.StreamResult, fallbackBody []
 			// 以独立 goroutine 执行（NewStreamReader），若在 body callback 里 defer Close，
 			// 会在 Read 开始前就关闭上游 body，把正在进行的流转断。
 			logCtx := util.CopyContextValues(ctx)
-			if sendErr := fiberCtx.SendStreamWriter(func(w *bufio.Writer) {
+			if sendErr := SendStreamWriter(fiberCtx, func(w *bufio.Writer) {
 				started := time.Now()
 				defer func() { _ = stream.Close() }() //nolint:errcheck // stream close errors are best-effort during shutdown
 				if lc.onStart != nil {

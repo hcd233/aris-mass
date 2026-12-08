@@ -58,7 +58,7 @@ func TestEndpoint_UpdatePreservesVisibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	name := "renamed"
-	if err := ep.Update(&name, nil, nil, nil, nil, nil, nil, nil); err != nil {
+	if err := ep.Update(aggregate.EndpointPatch{Name: &name}); err != nil {
 		t.Fatal(err)
 	}
 	if ep.Visibility() != enum.EndpointVisibilityPublic {

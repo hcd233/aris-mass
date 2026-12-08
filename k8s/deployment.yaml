@@ -23,7 +23,7 @@ spec:
     spec:
       securityContext:
         fsGroup: 65532
-      # 终止预算：preStop 10s + drain soft 5min + hard 30s + HTTP/DB/Redis 收尾 ≈ 400s
+      # 终止预算：preStop 10s（端点摘除传播）+ Fx 硬截止 450s + 进程退出余量 20s。
       terminationGracePeriodSeconds: 480
       containers:
       - name: app

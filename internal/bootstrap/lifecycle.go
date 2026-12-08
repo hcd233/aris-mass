@@ -2,7 +2,8 @@ package bootstrap
 
 import (
 	"context"
-	"fmt"
+	"errors"
+	"net"
 
 	"github.com/gofiber/fiber/v3"
 	triggerapp "github.com/hcd233/aris-mass/internal/application/trigger"
@@ -24,6 +25,7 @@ type lifecycleParams struct {
 	fx.In
 
 	Lifecycle       fx.Lifecycle
+	Shutdowner      fx.Shutdowner
 	App             *fiber.App
 	DB              *gorm.DB
 	Cache           *redis.Client
@@ -38,11 +40,8 @@ type lifecycleParams struct {
 }
 
 func registerLifecycleHooks(params lifecycleParams) {
-	// OnStop hooks run in REVERSE order of registration.
-	// Desired stop order: Cron → Inflight → Pool → HTTP → Logger → DB → Redis
-	// (Inflight 先于 Pool：drain 期间协程池必须存活，被截断流的计量/存储才能落库)
-	// So register in reverse: Redis → DB → Logger → HTTP → Pool → Inflight → Cron
-
+	// Fx 逆序执行 OnStop。HTTP 启动钩子最后注册，绑定失败时 Fx 会回滚
+	// 已启动的指标、任务池、cron 等资源，而不运行失败的 HTTP 钩子。
 	params.Lifecycle.Append(fx.Hook{
 		OnStart: func(ctx context.Context) error { return nil },
 		OnStop: func(ctx context.Context) error {
@@ -77,67 +76,64 @@ func registerLifecycleHooks(params lifecycleParams) {
 	})
 
 	params.Lifecycle.Append(fx.Hook{
-		OnStart: func(ctx context.Context) error {
-			listenAddr := fmt.Sprintf(constant.HostPortTemplate, params.ListenHost, params.ListenPort)
-			go func() {
-				if listenErr := params.App.Listen(listenAddr); listenErr != nil {
-					logger.Logger().Error("[Server] HTTP server listen error", zap.Error(listenErr))
-				}
-			}()
-			return nil
-		},
-		OnStop: func(ctx context.Context) error {
-			shutdownCtx, cancel := context.WithTimeout(context.Background(), constant.FiberShutdownTimeout)
-			defer cancel()
-			if err := params.App.ShutdownWithContext(shutdownCtx); err != nil {
-				logger.Logger().Error("[Server] HTTP server shutdown error", zap.Error(err))
-			}
-			return nil
-		},
-	})
-
-	params.Lifecycle.Append(fx.Hook{
-		OnStart: func(ctx context.Context) error {
+		OnStart: func(context.Context) error {
 			params.MetricsFlusher.Start()
 			return nil
 		},
-		OnStop: func(ctx context.Context) error {
+		OnStop: func(context.Context) error {
 			params.MetricsFlusher.Stop()
 			return nil
 		},
 	})
-
-	params.Lifecycle.Append(fx.Hook{
-		OnStart: func(ctx context.Context) error { return nil },
-		OnStop: func(ctx context.Context) error {
-			poolCtx, cancel := context.WithTimeout(context.Background(), constant.PoolStopTimeout)
-			defer cancel()
-			if err := params.PoolManager.StopWithContext(poolCtx); err != nil {
-				logger.Logger().Warn("[Server] Pool stop error", zap.Error(err))
+	params.Lifecycle.Append(fx.StopHook(func(ctx context.Context) error {
+		poolCtx, cancel := context.WithTimeout(ctx, constant.PoolStopTimeout)
+		defer cancel()
+		return params.PoolManager.StopWithContext(poolCtx)
+	}))
+	// 单独注册：绑定失败时仍须停止已在构造阶段启动的 cron；正常下线则先摘流。
+	var listener net.Listener
+	params.Lifecycle.Append(fx.StopHook(func(ctx context.Context) error {
+		params.InflightTracker.BeginDrain()
+		cronCtx, cancelCron := context.WithTimeout(ctx, constant.CronStopTimeout)
+		cronErr := params.CronManager.StopAll(cronCtx)
+		cancelCron()
+		var drainErr error
+		if !params.InflightTracker.Drain(ctx, constant.InflightDrainSoftTimeout, constant.InflightDrainHardTimeout) {
+			drainErr = context.DeadlineExceeded
+			if ctx.Err() != nil {
+				drainErr = ctx.Err()
 			}
-			return nil
-		},
-	})
-
-	params.Lifecycle.Append(fx.Hook{
-		OnStart: func(ctx context.Context) error { return nil },
-		OnStop: func(ctx context.Context) error {
-			params.InflightTracker.Drain(constant.InflightDrainSoftTimeout, constant.InflightDrainHardTimeout)
-			return nil
-		},
-	})
-
-	params.Lifecycle.Append(fx.Hook{
-		OnStart: func(ctx context.Context) error {
-			return nil
-		},
-		OnStop: func(ctx context.Context) error {
-			cronCtx, cancel := context.WithTimeout(context.Background(), constant.CronStopTimeout)
-			defer cancel()
-			if err := params.CronManager.StopAll(cronCtx); err != nil {
-				logger.Logger().Warn("[Server] Cron stop error", zap.Error(err))
+		}
+		if listener == nil {
+			return errors.Join(cronErr, drainErr)
+		}
+		shutdownCtx, cancelHTTP := context.WithTimeout(ctx, constant.FiberShutdownTimeout)
+		defer cancelHTTP()
+		httpErr := params.App.ShutdownWithContext(shutdownCtx)
+		// 即使紧接 OnStart 就停止（Fiber 尚未接管 socket），也要释放绑定的端口。
+		if err := listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			httpErr = errors.Join(httpErr, err)
+		}
+		return errors.Join(cronErr, drainErr, httpErr)
+	}))
+	params.Lifecycle.Append(fx.StartHook(func(ctx context.Context) error {
+		var cfg net.ListenConfig
+		addr := net.JoinHostPort(params.ListenHost, params.ListenPort)
+		ln, err := cfg.Listen(ctx, fiber.NetworkTCP4, addr)
+		if err != nil {
+			return err
+		}
+		listener = ln
+		go func() {
+			err := params.App.Listener(ln)
+			if params.InflightTracker.IsDraining() {
+				return
 			}
-			return nil
-		},
-	})
+			logger.Logger().Error("[Server] HTTP server exited unexpectedly", zap.Error(err))
+			if err := params.Shutdowner.Shutdown(fx.ExitCode(1)); err != nil {
+				logger.Logger().Error("[Server] Cannot request shutdown", zap.Error(err))
+			}
+		}()
+		return nil
+	}))
 }

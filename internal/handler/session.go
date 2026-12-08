@@ -60,7 +60,6 @@ type SessionDependencies struct {
 	DeleteSession      port.DeleteSessionHandler
 	ScoreSession       port.ScoreSessionHandler
 	DeleteScoreSession port.DeleteScoreSessionHandler
-	SessionCache       port.SessionDetailCache
 	ListOption         port.ListSessionOptionHandler
 	DemoAccess         demoport.DemoSessionAccessor
 }
@@ -78,7 +77,6 @@ type sessionHandler struct {
 	deleteSession      port.DeleteSessionHandler
 	scoreSession       port.ScoreSessionHandler
 	deleteScoreSession port.DeleteScoreSessionHandler
-	sessionCache       port.SessionDetailCache
 	listOption         port.ListSessionOptionHandler
 	demoAccess         demoport.DemoSessionAccessor
 }
@@ -100,7 +98,6 @@ func NewSessionHandler(deps SessionDependencies) SessionHandler {
 		deleteSession:      deps.DeleteSession,
 		scoreSession:       deps.ScoreSession,
 		deleteScoreSession: deps.DeleteScoreSession,
-		sessionCache:       deps.SessionCache,
 		listOption:         deps.ListOption,
 		demoAccess:         deps.DemoAccess,
 	}
@@ -691,21 +688,6 @@ func (h *sessionHandler) HandleScoreSession(ctx context.Context, req *dto.ScoreS
 
 	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
 	permission := util.CtxValuePermission(ctx)
-	isAdmin := permission.Level() >= enum.PermissionAdmin.Level()
-
-	view, viewErr := h.getMetaByUser.Handle(ctx, port.GetSessionMetaByUserQuery{
-		UserID:    userID,
-		IsAdmin:   isAdmin,
-		SessionID: req.Body.SessionID,
-	})
-	if viewErr != nil {
-		logger.WithCtx(ctx).Error("[SessionHandler] Score session: fetch meta failed",
-			zap.Uint("sessionID", req.Body.SessionID), zap.Error(viewErr))
-		return nil, response.NewHumaBizError(ctx, viewErr, ierr.ErrInternal.BizError())
-	}
-	if view == nil {
-		return nil, response.NewHumaBizErrorFromModel(ctx, ierr.ErrDataNotExists.BizError())
-	}
 
 	scoredAt, err := h.scoreSession.Handle(ctx, port.ScoreSessionCommand{
 		SessionID:           req.Body.SessionID,
@@ -717,11 +699,6 @@ func (h *sessionHandler) HandleScoreSession(ctx context.Context, req *dto.ScoreS
 		logger.WithCtx(ctx).Error("[SessionHandler] Score session: update failed",
 			zap.Uint("sessionID", req.Body.SessionID), zap.Error(err))
 		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
-	}
-
-	if delErr := h.sessionCache.DeleteSessionMeta(ctx, req.Body.SessionID); delErr != nil {
-		logger.WithCtx(ctx).Warn("[SessionHandler] Score session: cache delete failed",
-			zap.Uint("sessionID", req.Body.SessionID), zap.Error(delErr))
 	}
 
 	rsp.SessionID = req.Body.SessionID
@@ -740,21 +717,6 @@ func (h *sessionHandler) HandleDeleteScoreSession(ctx context.Context, req *dto.
 
 	userID := util.CtxValueUint(ctx, constant.CtxKeyUserID)
 	permission := util.CtxValuePermission(ctx)
-	isAdmin := permission.Level() >= enum.PermissionAdmin.Level()
-
-	view, viewErr := h.getMetaByUser.Handle(ctx, port.GetSessionMetaByUserQuery{
-		UserID:    userID,
-		IsAdmin:   isAdmin,
-		SessionID: req.SessionID,
-	})
-	if viewErr != nil {
-		logger.WithCtx(ctx).Error("[SessionHandler] Delete score: fetch meta failed",
-			zap.Uint("sessionID", req.SessionID), zap.Error(viewErr))
-		return nil, response.NewHumaBizError(ctx, viewErr, ierr.ErrInternal.BizError())
-	}
-	if view == nil {
-		return nil, response.NewHumaBizErrorFromModel(ctx, ierr.ErrDataNotExists.BizError())
-	}
 
 	if err := h.deleteScoreSession.Handle(ctx, port.DeleteScoreSessionCommand{
 		SessionID:           req.SessionID,
@@ -764,11 +726,6 @@ func (h *sessionHandler) HandleDeleteScoreSession(ctx context.Context, req *dto.
 		logger.WithCtx(ctx).Error("[SessionHandler] Delete score: delete failed",
 			zap.Uint("sessionID", req.SessionID), zap.Error(err))
 		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
-	}
-
-	if delErr := h.sessionCache.DeleteSessionMeta(ctx, req.SessionID); delErr != nil {
-		logger.WithCtx(ctx).Warn("[SessionHandler] Delete score: cache delete failed",
-			zap.Uint("sessionID", req.SessionID), zap.Error(delErr))
 	}
 
 	logger.WithCtx(ctx).Info("[SessionHandler] Score deleted",

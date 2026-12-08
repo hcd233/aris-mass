@@ -16,7 +16,6 @@ import (
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/service"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/vo"
 	"github.com/hcd233/aris-mass/internal/dto"
-	"github.com/hcd233/aris-mass/internal/infrastructure/metrics"
 	"github.com/hcd233/aris-mass/internal/logger"
 	"github.com/hcd233/aris-mass/internal/util"
 )
@@ -34,7 +33,7 @@ type anthropicUseCase struct {
 	openAIProxy      OpenAIProxyPort
 	taskSubmitter    TaskSubmitter
 	triggerChecker   TriggerChecker
-	tokenMetrics     *metrics.TokenUsageCounter
+	tokenMetrics     TokenUsageRecorder
 	feedback         *SchedulingFeedback
 	tokenProvider    service.OAuthTokenProvider
 }
@@ -47,7 +46,7 @@ func NewAnthropicUseCase(
 	openAIProxy OpenAIProxyPort,
 	taskSubmitter TaskSubmitter,
 	triggerChecker TriggerChecker,
-	tokenMetrics *metrics.TokenUsageCounter,
+	tokenMetrics TokenUsageRecorder,
 	feedback *SchedulingFeedback,
 	tokenProvider service.OAuthTokenProvider,
 ) port.AnthropicUseCase {

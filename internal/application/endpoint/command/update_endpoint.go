@@ -51,7 +51,18 @@ func (h *updateEndpointHandler) Handle(ctx context.Context, cmd port.UpdateEndpo
 		if cmd.Visibility != nil && ep.UserID() != cmd.OperatorUserID {
 			return ierr.New(ierr.ErrUnauthorized, "only the owner can change endpoint visibility")
 		}
-		if err := ep.UpdateGoogle(cmd.Name, cmd.OpenaiBaseURL, cmd.AnthropicBaseURL, cmd.APIKey, cmd.SupportOpenAIChatCompletion, cmd.SupportOpenAIResponse, cmd.SupportAnthropicMessage, cmd.SupportOpenAIDecision, cmd.GoogleBaseURL, cmd.SupportGoogleInteraction); err != nil {
+		if err := ep.Update(aggregate.EndpointPatch{
+			Name:                        cmd.Name,
+			OpenAIBaseURL:               cmd.OpenaiBaseURL,
+			AnthropicBaseURL:            cmd.AnthropicBaseURL,
+			APIKey:                      cmd.APIKey,
+			SupportOpenAIChatCompletion: cmd.SupportOpenAIChatCompletion,
+			SupportOpenAIResponse:       cmd.SupportOpenAIResponse,
+			SupportAnthropicMessage:     cmd.SupportAnthropicMessage,
+			SupportOpenAIDecision:       cmd.SupportOpenAIDecision,
+			GoogleBaseURL:               cmd.GoogleBaseURL,
+			SupportGoogleInteraction:    cmd.SupportGoogleInteraction,
+		}); err != nil {
 			return err
 		}
 		if cmd.Visibility != nil {

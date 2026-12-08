@@ -33,11 +33,15 @@ type managedEntry struct {
 
 // CronManager cron 实例热重载管理器
 type CronManager struct {
-	mu      sync.RWMutex
-	entries map[string]*managedEntry
-	deps    CronDeps
-	podID   string
-	pubSub  *redis.PubSub
+	mu           sync.RWMutex
+	entries      map[string]*managedEntry
+	deps         CronDeps
+	podID        string
+	runCtx       context.Context
+	cancel       context.CancelFunc
+	listenerDone chan struct{}
+	stopOnce     sync.Once
+	stopDone     chan struct{}
 }
 
 // NewCronManager 构造 CronManager
@@ -46,16 +50,24 @@ func NewCronManager(deps CronDeps) *CronManager {
 	if err != nil {
 		podID = constant.CronDefaultModule
 	}
+	runCtx, cancel := context.WithCancel(context.Background())
 	return &CronManager{
-		entries: make(map[string]*managedEntry),
-		deps:    deps,
-		podID:   podID,
+		runCtx:   runCtx,
+		cancel:   cancel,
+		stopDone: make(chan struct{}),
+		entries:  make(map[string]*managedEntry),
+		deps:     deps,
+		podID:    podID,
 	}
 }
 
 // Register 注册运行中的 cron 实例
 func (m *CronManager) Register(name string, c Cron, spec string, factory func(db *gorm.DB, poolManager *pool.PoolManager, cache *redis.Client, thinkRepo conversation.ThinkExtractRepository) Cron) {
-	m.mu.Lock()
+	if err := m.lockRunning(&m.mu); err != nil {
+		// Register 接收的是已经启动的实例；不能把它留在停机快照之外。
+		c.Stop()
+		return
+	}
 	defer m.mu.Unlock()
 	m.entries[name] = &managedEntry{
 		cron:    c,
@@ -69,10 +81,35 @@ func (m *CronManager) StartListener(parentCtx context.Context) {
 	if m.deps.Cache == nil {
 		return
 	}
-	m.pubSub = m.deps.Cache.Subscribe(parentCtx, constant.CronReloadChannel)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.runCtx.Err() != nil || m.listenerDone != nil {
+		return
+	}
+	m.listenerDone = make(chan struct{})
 	go func() {
-		for msg := range m.pubSub.Channel() {
-			m.handleMessage(msg)
+		defer close(m.listenerDone)
+		ctx, cancel := context.WithCancel(parentCtx)
+		defer cancel()
+		detach := context.AfterFunc(m.runCtx, cancel)
+		defer detach()
+		sub := m.deps.Cache.Subscribe(ctx, constant.CronReloadChannel)
+		defer func() {
+			if err := sub.Close(); err != nil {
+				logger.WithCtx(ctx).Warn("[CronManager] Close reload subscription failed", zap.Error(err))
+			}
+		}()
+		messages := sub.Channel()
+		for ctx.Err() == nil {
+			select {
+			case <-ctx.Done():
+				return
+			case msg, ok := <-messages:
+				if !ok {
+					return
+				}
+				m.handleMessage(ctx, msg)
+			}
 		}
 	}()
 	logger.Logger().Info("[CronManager] Started pub/sub listener", zap.String("channel", constant.CronReloadChannel))
@@ -86,7 +123,7 @@ type cronReloadMsg struct {
 }
 
 // handleMessage 处理来自 Redis pub/sub 的 cron 变更消息
-func (m *CronManager) handleMessage(msg *redis.Message) {
+func (m *CronManager) handleMessage(ctx context.Context, msg *redis.Message) {
 	var payload cronReloadMsg
 	if err := sonic.Unmarshal([]byte(msg.Payload), &payload); err != nil {
 		logger.Logger().Error("[CronManager] Failed to unmarshal reload message", zap.Error(err))
@@ -96,7 +133,7 @@ func (m *CronManager) handleMessage(msg *redis.Message) {
 		return
 	}
 
-	job, err := cronJobStore.Get(context.Background(), payload.Name)
+	job, err := cronJobStore.Get(ctx, payload.Name)
 	if err != nil {
 		logger.Logger().Error("[CronManager] Failed to get cron job for reload",
 			zap.String("name", payload.Name), zap.Error(err))
@@ -153,7 +190,9 @@ func (m *CronManager) Restart(name, newSpec string) error {
 }
 
 func (m *CronManager) restartLocked(name, newSpec string) error {
-	m.mu.Lock()
+	if err := m.lockRunning(&m.mu); err != nil {
+		return err
+	}
 	defer m.mu.Unlock()
 
 	entry, ok := m.entries[name]
@@ -164,22 +203,7 @@ func (m *CronManager) restartLocked(name, newSpec string) error {
 	entry.cron.StopGracefully()
 	logger.Logger().Info("[CronManager] Stopped old cron instance", zap.String("name", name))
 
-	newCron := entry.factory(m.deps.DB, m.deps.PoolManager, m.deps.Cache, m.deps.ThinkRepo)
-	if err := newCron.Start(newSpec); err != nil {
-		logger.Logger().Error("[CronManager] Failed to start new cron instance",
-			zap.String("name", name), zap.Error(err))
-		return err
-	}
-
-	m.entries[name] = &managedEntry{
-		cron:    newCron,
-		spec:    newSpec,
-		factory: entry.factory,
-	}
-
-	logger.Logger().Info("[CronManager] Restarted cron instance with new spec",
-		zap.String("name", name), zap.String("spec", newSpec))
-	return nil
+	return m.startReplacement(name, newSpec, entry)
 }
 
 // Disable 停止指定任务（只停不启），成功后广播到其他 Pod
@@ -192,7 +216,9 @@ func (m *CronManager) Disable(name string) error {
 }
 
 func (m *CronManager) disableLocked(name string) error {
-	m.mu.Lock()
+	if err := m.lockRunning(&m.mu); err != nil {
+		return err
+	}
 	defer m.mu.Unlock()
 
 	entry, ok := m.entries[name]
@@ -216,7 +242,9 @@ func (m *CronManager) Enable(name, spec string) error {
 }
 
 func (m *CronManager) enableLocked(name, spec string) error {
-	m.mu.Lock()
+	if err := m.lockRunning(&m.mu); err != nil {
+		return err
+	}
 	defer m.mu.Unlock()
 
 	entry, ok := m.entries[name]
@@ -224,9 +252,17 @@ func (m *CronManager) enableLocked(name, spec string) error {
 		return ierr.New(ierr.ErrDataNotExists, "cron job "+name+" not found in manager")
 	}
 
+	return m.startReplacement(name, spec, entry)
+}
+
+// startReplacement 在持写锁下安装新实例。停旧或构造期间也可能已触发 StopAll。
+func (m *CronManager) startReplacement(name, spec string, entry *managedEntry) error {
 	newCron := entry.factory(m.deps.DB, m.deps.PoolManager, m.deps.Cache, m.deps.ThinkRepo)
+	if err := m.runCtx.Err(); err != nil {
+		return err
+	}
 	if err := newCron.Start(spec); err != nil {
-		logger.Logger().Error("[CronManager] Failed to enable cron instance",
+		logger.Logger().Error("[CronManager] Failed to start cron instance",
 			zap.String("name", name), zap.Error(err))
 		return err
 	}
@@ -237,7 +273,7 @@ func (m *CronManager) enableLocked(name, spec string) error {
 		factory: entry.factory,
 	}
 
-	logger.Logger().Info("[CronManager] Enabled cron instance", zap.String("name", name))
+	logger.Logger().Info("[CronManager] Started cron instance", zap.String("name", name))
 	return nil
 }
 
@@ -245,7 +281,9 @@ func (m *CronManager) enableLocked(name, spec string) error {
 // 任务未注册返回 ErrDataNotExists；目标正在执行（拿不到锁）返回 ErrResourceLocked。
 // 触发不是配置变更，不做 pub/sub 广播；锁保证单实例执行。
 func (m *CronManager) Trigger(name string) error {
-	m.mu.RLock()
+	if err := m.lockRunning(m.mu.RLocker()); err != nil {
+		return err
+	}
 	entry, ok := m.entries[name]
 	// 持读锁期间调用 Trigger，避免读到 stale 实例后锁被 Restart/Disable 替换
 	executed := ok && entry.cron.Trigger()
@@ -260,25 +298,51 @@ func (m *CronManager) Trigger(name string) error {
 	return nil
 }
 
-// StopAll 优雅关闭所有 cron 实例
+// lockRunning 在排队前和取得锁后都检查停机状态。
+func (m *CronManager) lockRunning(lock sync.Locker) error {
+	if err := m.runCtx.Err(); err != nil {
+		return err
+	}
+	lock.Lock()
+	if err := m.runCtx.Err(); err != nil {
+		lock.Unlock()
+		return err
+	}
+	return nil
+}
+
+// StopAll 关闭热重载和手动触发入口；调用方超时不会中断已启动的清理。
 func (m *CronManager) StopAll(ctx context.Context) error {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for name, entry := range m.entries {
-			entry.cron.Stop()
-			logger.Logger().Info("[CronManager] Stopped cron instance", zap.String("name", name))
-		}
-	}()
-
+	m.stopOnce.Do(func() {
+		m.cancel()
+		go m.stopAll()
+	})
 	select {
-	case <-done:
-		logger.Logger().Info("[CronManager] All cron jobs stopped")
+	case <-m.stopDone:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+func (m *CronManager) stopAll() {
+	defer close(m.stopDone)
+	// 将 map 的所有权交给清理协程；锁等待和慢任务均不占用调用方的截止时间。
+	m.mu.Lock()
+	entries, listenerDone := m.entries, m.listenerDone
+	m.entries = nil
+	m.mu.Unlock()
+
+	var wg sync.WaitGroup
+	for name, entry := range entries {
+		wg.Go(func() {
+			entry.cron.Stop()
+			logger.Logger().Info("[CronManager] Stopped cron instance", zap.String("name", name))
+		})
+	}
+	wg.Wait()
+	if listenerDone != nil {
+		<-listenerDone
+	}
+	logger.Logger().Info("[CronManager] All cron jobs stopped")
 }

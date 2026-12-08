@@ -73,22 +73,29 @@ func TestEndpointOAuthUpdateRejectsConnectionFields(t *testing.T) {
 	ep := newClaudeOAuthEndpoint(t)
 
 	baseURL := "https://evil.example.com"
-	if err := ep.Update(nil, nil, &baseURL, nil, nil, nil, nil, nil); !errors.Is(err, ierr.ErrValidation) {
+	if err := ep.Update(aggregate.EndpointPatch{AnthropicBaseURL: &baseURL}); !errors.Is(err, ierr.ErrValidation) {
 		t.Fatalf("oauth endpoint must reject anthropic baseURL update, got %v", err)
 	}
 
 	apiKey := "sk-injected"
-	if err := ep.Update(nil, nil, nil, &apiKey, nil, nil, nil, nil); !errors.Is(err, ierr.ErrValidation) {
+	if err := ep.Update(aggregate.EndpointPatch{APIKey: &apiKey}); !errors.Is(err, ierr.ErrValidation) {
 		t.Fatalf("oauth endpoint must reject api key update, got %v", err)
 	}
 
 	enable := true
-	if err := ep.Update(nil, nil, nil, nil, &enable, nil, nil, nil); !errors.Is(err, ierr.ErrValidation) {
+	if err := ep.Update(aggregate.EndpointPatch{SupportOpenAIChatCompletion: &enable}); !errors.Is(err, ierr.ErrValidation) {
 		t.Fatalf("oauth endpoint must reject capability update, got %v", err)
 	}
 
 	name := "renamed"
-	if err := ep.Update(&name, nil, nil, nil, nil, nil, nil, nil); err != nil {
+	disabled := false
+	if err := ep.Update(aggregate.EndpointPatch{Name: &name, SupportGoogleInteraction: &disabled}); !errors.Is(err, ierr.ErrValidation) {
+		t.Fatalf("oauth endpoint must reject even an explicit false capability, got %v", err)
+	}
+	if ep.Name() == name {
+		t.Fatal("rejected connection patch must not apply the rename")
+	}
+	if err := ep.Update(aggregate.EndpointPatch{Name: &name}); err != nil {
 		t.Fatalf("oauth endpoint should allow name update, got %v", err)
 	}
 	if ep.Name() != name {
@@ -103,7 +110,10 @@ func TestEndpointAPIKeyUpdateKeepsLegacyBehavior(t *testing.T) {
 
 	baseURL := "https://api.anthropic.com/v1"
 	enable := true
-	if err := ep.Update(nil, nil, &baseURL, nil, nil, nil, &enable, nil); err != nil {
+	if err := ep.Update(aggregate.EndpointPatch{
+		AnthropicBaseURL:        &baseURL,
+		SupportAnthropicMessage: &enable,
+	}); err != nil {
 		t.Fatalf("api_key endpoint update must keep working, got %v", err)
 	}
 	if ep.AnthropicBaseURL() != baseURL || !ep.SupportAnthropicMessage() {

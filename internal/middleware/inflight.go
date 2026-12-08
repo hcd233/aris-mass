@@ -33,6 +33,7 @@ func InflightMiddleware(tracker *inflight.Tracker) fiber.Handler {
 			})
 			return c.Send(body)
 		}
+		c.Locals(constant.CtxKeyInflightTracker, tracker)
 		defer tracker.Untrack()
 		return c.Next()
 	}

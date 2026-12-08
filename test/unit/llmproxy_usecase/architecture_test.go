@@ -8,12 +8,11 @@ import (
 	"testing"
 )
 
-// TestLLMProxyApplicationDoesNotImportHTTPTransport 锁定 application 层依赖边界：
-// internal/application/llmproxy/usecase 和 port 不得导入 Huma、Fiber 或 internal/api/response。
+// TestLLMProxyApplicationImportBoundaries 校验传输和指标基础设施不泄漏到用例或端口。
 //
 // 通过源码扫描而非编译器错误信息判定，确保后续迁移过程中能够即时暴露越界依赖。
 // 路径基于测试文件本身定位（runtime.Caller），不依赖 go test 的 CWD。
-func TestLLMProxyApplicationDoesNotImportHTTPTransport(t *testing.T) {
+func TestLLMProxyApplicationImportBoundaries(t *testing.T) {
 	t.Parallel()
 
 	_, testFile, _, ok := runtime.Caller(0)
@@ -27,6 +26,7 @@ func TestLLMProxyApplicationDoesNotImportHTTPTransport(t *testing.T) {
 		"github.com/danielgtaylor/huma/v2",
 		"github.com/gofiber/fiber/v3",
 		"internal/api/response",
+		"internal/infrastructure/metrics",
 	}
 
 	roots := []string{
@@ -64,7 +64,7 @@ func TestLLMProxyApplicationDoesNotImportHTTPTransport(t *testing.T) {
 	}
 
 	if len(failures) > 0 {
-		t.Fatalf("forbidden HTTP transport dependencies found in application layer:\n%s",
+		t.Fatalf("forbidden dependencies found in application layer:\n%s",
 			strings.Join(failures, "\n"))
 	}
 }

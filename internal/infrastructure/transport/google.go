@@ -38,7 +38,7 @@ func (p *googleProxy) ForwardGoogleCount(ctx context.Context, ep vo.UpstreamEndp
 	return p.send(ctx, ep, "/models/"+ep.Model+":countTokens", body)
 }
 func (p *googleProxy) send(ctx context.Context, ep vo.UpstreamEndpoint, path string, body []byte) (*port.GoogleRelay, error) {
-	if !p.tracker.Track() {
+	if !p.tracker.TrackRequest(ctx) {
 		return nil, ierr.New(ierr.ErrProxyRequest, "gateway draining")
 	}
 	ctx, cancel := p.tracker.CancelOnDrain(ctx)

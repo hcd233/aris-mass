@@ -141,6 +141,40 @@ func TestCreateEndpoint_RejectsNoCapability(t *testing.T) {
 	}
 }
 
+func TestEndpointPatch_IndependentFields(t *testing.T) {
+	t.Parallel()
+	const openAI = "https://openai.example.com"
+	const anthropic = "https://anthropic.example.com"
+	const google = "https://google.example.com"
+	ep, err := aggregate.CreateEndpoint(1, "ep", openAI, anthropic, "key", true, true, false, true,
+		enum.EndpointAuthAPIKey, aggregate.GoogleConfig{BaseURL: google, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := ep.Update(aggregate.EndpointPatch{SupportOpenAIResponse: lo.ToPtr(false)}); err != nil {
+		t.Fatal(err)
+	}
+	if ep.SupportOpenAIResponse() || !ep.SupportOpenAIChatCompletion() || !ep.SupportOpenAIDecision() ||
+		ep.SupportAnthropicMessage() || !ep.SupportGoogleInteraction() {
+		t.Fatal("disabling Responses must leave every other capability unchanged")
+	}
+	if ep.OpenaiBaseURL() != openAI || ep.AnthropicBaseURL() != anthropic || ep.GoogleBaseURL() != google {
+		t.Fatal("a capability-only patch must not change any base URL")
+	}
+
+	if err := ep.Update(aggregate.EndpointPatch{AnthropicBaseURL: lo.ToPtr("")}); err != nil {
+		t.Fatal(err)
+	}
+	if ep.AnthropicBaseURL() != "" || ep.OpenaiBaseURL() != openAI || ep.GoogleBaseURL() != google {
+		t.Fatal("clearing the unused Anthropic base URL must leave the other URLs unchanged")
+	}
+	if ep.SupportOpenAIResponse() || !ep.SupportOpenAIChatCompletion() || !ep.SupportOpenAIDecision() ||
+		ep.SupportAnthropicMessage() || !ep.SupportGoogleInteraction() {
+		t.Fatal("a URL-only patch must not change any capability")
+	}
+}
+
 // TestUpdate_RejectsCapabilityWithoutBaseURL 回归 2026-10-12 tokenhub 事故
 // （traceId f2646f81-6b07-4f29-967c-32e391661d1b / 764ef7d1-9956-4f30-aedb-1ae75bac7e28）：
 // anthropic baseURL 为空时打开 Anthropic 能力，更新必须被拒绝且不落到聚合根上。
@@ -149,7 +183,10 @@ func TestUpdate_RejectsCapabilityWithoutBaseURL(t *testing.T) {
 	t.Parallel()
 	ep := aggregate.RehydrateEndpoint(6, "tokenhub", "https://tokenhub.example.com/v1", "", "sk-test", true, true, false, false, enum.EndpointAuthAPIKey)
 
-	err := ep.Update(lo.ToPtr("tokenhub"), nil, nil, nil, nil, nil, lo.ToPtr(true), nil)
+	err := ep.Update(aggregate.EndpointPatch{
+		Name:                    lo.ToPtr("renamed"),
+		SupportAnthropicMessage: lo.ToPtr(true),
+	})
 	if !errors.Is(err, ierr.ErrValidation) {
 		t.Fatalf("Update() error = %v, want ErrValidation", err)
 	}
@@ -160,7 +197,10 @@ func TestUpdate_RejectsCapabilityWithoutBaseURL(t *testing.T) {
 		t.Fatalf("被拒绝的更新不得改动其他字段: name=%q openai=%q", ep.Name(), ep.OpenaiBaseURL())
 	}
 
-	if err := ep.Update(nil, nil, lo.ToPtr("https://tokenhub.example.com/v1"), nil, nil, nil, lo.ToPtr(true), nil); err != nil {
+	if err := ep.Update(aggregate.EndpointPatch{
+		AnthropicBaseURL:        lo.ToPtr("https://tokenhub.example.com/v1"),
+		SupportAnthropicMessage: lo.ToPtr(true),
+	}); err != nil {
 		t.Fatalf("补齐 anthropic baseURL 后应允许开启能力: %v", err)
 	}
 	if !ep.SupportAnthropicMessage() || ep.AnthropicBaseURL() != "https://tokenhub.example.com/v1" {
@@ -173,7 +213,7 @@ func TestUpdate_RejectsClearingBaseURLWhileCapabilityOn(t *testing.T) {
 	t.Parallel()
 	ep := aggregate.RehydrateEndpoint(1, "ep", "https://o.example.com", "https://a.example.com", "sk-test", true, false, true, false, enum.EndpointAuthAPIKey)
 
-	if err := ep.Update(nil, nil, lo.ToPtr(""), nil, nil, nil, nil, nil); !errors.Is(err, ierr.ErrValidation) {
+	if err := ep.Update(aggregate.EndpointPatch{AnthropicBaseURL: lo.ToPtr("")}); !errors.Is(err, ierr.ErrValidation) {
 		t.Fatalf("Update() error = %v, want ErrValidation", err)
 	}
 	if ep.AnthropicBaseURL() != "https://a.example.com" {

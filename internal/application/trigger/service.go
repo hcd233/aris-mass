@@ -9,6 +9,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/samber/lo"
 	"go.uber.org/zap"
+	"golang.org/x/sync/semaphore"
 
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
@@ -20,6 +21,7 @@ import (
 )
 
 type TriggerService struct {
+	rebuildGate  *semaphore.Weighted // 串行加载；等待期间可随同步服务一起取消。
 	mu           sync.RWMutex
 	matcher      *ACmatcher
 	wordByID     map[uint]string
@@ -27,7 +29,8 @@ type TriggerService struct {
 	repo         domain.TriggerRepository
 	hitRecorder  port.HitRecorder
 	cache        *redis.Client
-	pubSub       *redis.PubSub
+	syncMu       sync.Mutex
+	syncWorkers  sync.WaitGroup
 	syncInterval time.Duration
 	syncCancel   context.CancelFunc
 
@@ -40,20 +43,18 @@ type TriggerService struct {
 func NewTriggerService(repo domain.TriggerRepository, hitRecorder port.HitRecorder, cache *redis.Client) *TriggerService {
 	return &TriggerService{
 		repo: repo, matcher: NewACmatcher(make(map[uint]string)), hitRecorder: hitRecorder, cache: cache,
+		rebuildGate:  semaphore.NewWeighted(1),
 		actionByID:   make(map[uint]enum.TriggerAction),
 		syncInterval: defaultSyncInterval,
 	}
 }
 
-func (s *TriggerService) rebuild(words map[uint]string) {
-	s.matcher = NewACmatcher(words)
-	s.wordByID = words
-}
-
 // Rebuild 从 DB 全量重建内存 matcher；失败时保持原 matcher 不变并返回 error。
 func (s *TriggerService) Rebuild(ctx context.Context) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	if err := s.rebuildGate.Acquire(ctx, 1); err != nil {
+		return err
+	}
+	defer s.rebuildGate.Release(1)
 	all, err := s.repo.ListAll(ctx)
 	if err != nil {
 		logger.WithCtx(ctx).Error("[TriggerService] Rebuild failed, keep old matcher", zap.Error(err))
@@ -62,10 +63,13 @@ func (s *TriggerService) Rebuild(ctx context.Context) error {
 	words := lo.SliceToMap(all, func(b *aggregate.Trigger) (uint, string) {
 		return b.AggregateID(), b.Word()
 	})
-	s.rebuild(words)
-	s.actionByID = lo.SliceToMap(all, func(b *aggregate.Trigger) (uint, enum.TriggerAction) {
+	matcher := NewACmatcher(words)
+	actions := lo.SliceToMap(all, func(b *aggregate.Trigger) (uint, enum.TriggerAction) {
 		return b.AggregateID(), b.Action()
 	})
+	s.mu.Lock()
+	s.matcher, s.wordByID, s.actionByID = matcher, words, actions
+	s.mu.Unlock()
 	s.lastRebuildAt.Store(time.Now().UnixNano())
 	s.nextRebuildAt.Store(0)
 	return nil
@@ -100,33 +104,51 @@ var defaultSyncInterval = constant.TriggerVersionPollInterval
 
 // StartSync 启动 pub/sub 订阅与版本轮询（每 pod 启动时调用一次）。
 func (s *TriggerService) StartSync(ctx context.Context) {
-	if s.cache == nil {
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	if s.cache == nil || s.syncCancel != nil || ctx.Err() != nil {
 		return
 	}
-	ctx, s.syncCancel = context.WithCancel(ctx)
-	s.pubSub = s.cache.Subscribe(ctx, constant.TriggerChangeChannel)
-	go s.syncLoop(ctx)
-	go func() {
-		for range s.pubSub.Channel() {
-			_ = s.Rebuild(ctx) //nolint:errcheck // 失败由版本轮询/低频兜底重试
+	// OnStart 返回后其 context 即可过期；同步任务只由 StopSync 取消。
+	ctx, s.syncCancel = context.WithCancel(context.WithoutCancel(ctx))
+	s.syncWorkers.Go(func() { s.syncLoop(ctx) })
+	s.syncWorkers.Go(func() {
+		// Redis 建连可能阻塞；订阅由此协程建立和关闭，不占用启动钩子或 syncMu。
+		pubSub := s.cache.Subscribe(ctx, constant.TriggerChangeChannel)
+		defer pubSub.Close() //nolint:errcheck // 关闭订阅为 best-effort。
+		if ctx.Err() != nil {
+			return
 		}
-	}()
-	// 订阅建立后立即对比一次，消除"订阅前已发生的变更"竞态
-	s.checkVersion(ctx)
+		messages := pubSub.Channel()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case _, ok := <-messages:
+				if !ok {
+					return
+				}
+				_ = s.Rebuild(ctx) //nolint:errcheck // 失败由版本轮询/低频兜底重试
+			}
+		}
+	})
 }
 
 // StopSync 停止版本轮询与 pub/sub 订阅（lifecycle OnStop 调用）。
 func (s *TriggerService) StopSync() {
-	if s.syncCancel != nil {
-		s.syncCancel()
-		s.syncCancel = nil
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	if s.syncCancel == nil {
+		return
 	}
-	if s.pubSub != nil {
-		_ = s.pubSub.Close() //nolint:errcheck // 关闭失败无副作用，goroutine 随 ctx 结束
-	}
+	s.syncCancel()
+	s.syncWorkers.Wait()
+	s.syncCancel = nil
 }
 
 func (s *TriggerService) syncLoop(ctx context.Context) {
+	// 启动后立即对比一次，补上订阅建立前的版本变更。
+	s.checkVersion(ctx)
 	t := time.NewTicker(s.syncInterval)
 	defer t.Stop()
 	for {

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/hcd233/aris-mass/internal/application/llmproxy/usecase"
 	modelport "github.com/hcd233/aris-mass/internal/application/model/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/inflight"
@@ -35,7 +36,11 @@ var InfraModule = fx.Module(constant.DigNameInfraModule,
 		inflight.NewTracker,
 		metrics.NewRegistry,
 		metrics.NewSSEGauge,
-		metrics.NewTokenUsageCounter,
+		fx.Annotate(
+			metrics.NewTokenUsageCounter,
+			fx.As(new(usecase.TokenUsageRecorder)),
+			fx.As(fx.Self()),
+		),
 		metrics.NewHTTPCollector,
 		NewMetricsMiddleware,
 		cache.NewRuntimeMetricsCache,

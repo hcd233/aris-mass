@@ -3,7 +3,6 @@ package inflight
 import (
 	"context"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/hcd233/aris-mass/internal/common/constant"
@@ -12,68 +11,81 @@ import (
 )
 
 type Tracker struct {
-	wg         sync.WaitGroup
-	state      atomic.Int32
+	mu         sync.Mutex
+	active     int
+	draining   bool
+	done       chan struct{}
 	cancelCh   chan struct{}
 	cancelOnce sync.Once
 }
 
 func NewTracker() *Tracker {
-	t := &Tracker{}
-	t.state.Store(constant.InflightStateRunning)
-	t.cancelCh = make(chan struct{})
-	return t
+	return &Tracker{done: make(chan struct{}), cancelCh: make(chan struct{})}
 }
 
 func (t *Tracker) Track() bool {
-	if t.state.Load() == constant.InflightStateDraining {
+	return t.track(false)
+}
+
+// TrackRequest 在同步 handler 内为其后续工作保留名额；独立调用仍须通过正常准入。
+func (t *Tracker) TrackRequest(ctx context.Context) bool {
+	return t.track(ctx.Value(constant.CtxKeyInflightTracker) == t)
+}
+
+func (t *Tracker) track(admitted bool) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.draining && (!admitted || t.active == 0) {
 		return false
 	}
-	t.wg.Add(1)
-	if t.state.Load() == constant.InflightStateDraining {
-		t.wg.Done()
-		return false
-	}
+	t.active++
 	return true
 }
 
 func (t *Tracker) Untrack() {
-	t.wg.Done()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.active--
+	if t.draining && t.active == 0 {
+		close(t.done)
+	}
 }
 
-// Drain 两阶段排空：soft 窗口内等待所有请求自然完成；soft 到点广播取消信号
-// （CancelOnDrain 派生的 ctx 被取消，使阻塞的上游读返回 context canceled），
-// 再等 hard 窗口让被截断的请求写完错误帧、计量并 Untrack。
-//
-//   - soft：自然等待窗口
-//   - hard：广播后的收尾窗口
-//   - 返回 bool：所有请求是否已释放（hard 超时返回 false，由 HTTP shutdown 兜底）
-func (t *Tracker) Drain(soft, hard time.Duration) bool {
-	t.state.Store(constant.InflightStateDraining)
+// BeginDrain 原子地关闭准入；已经放行的请求仍可运行并提交收尾任务。
+func (t *Tracker) BeginDrain() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.draining {
+		return
+	}
+	t.draining = true
+	if t.active == 0 {
+		close(t.done)
+	}
+}
 
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		t.wg.Wait()
-	}()
-
+// Drain 先等请求自然结束，soft 到点取消上游，再等 hard 让在途请求收尾。
+// 父上下文取消立即广播并结束等待，不另起可能永久阻塞的等待协程。
+func (t *Tracker) Drain(ctx context.Context, soft, hard time.Duration) bool {
+	t.BeginDrain()
 	select {
-	case <-done:
-		logger.Logger().Info("[Inflight] All inflight requests completed")
+	case <-t.done:
 		return true
+	case <-ctx.Done():
+		t.broadcastCancel()
+		return false
 	case <-time.After(soft):
 		t.broadcastCancel()
-		logger.Logger().Warn("[Inflight] Drain soft deadline reached, canceling inflight requests",
-			zap.Duration("softTimeout", soft))
-		select {
-		case <-done:
-			logger.Logger().Info("[Inflight] All inflight requests completed after cancel")
-			return true
-		case <-time.After(hard):
-			logger.Logger().Warn("[Inflight] Drain hard deadline reached, some requests may not have completed",
-				zap.Duration("hardTimeout", hard))
-			return false
-		}
+		logger.WithCtx(ctx).Warn("[Inflight] Canceling inflight requests at soft deadline", zap.Duration("softTimeout", soft))
+	}
+	select {
+	case <-t.done:
+		return true
+	case <-ctx.Done():
+		return false
+	case <-time.After(hard):
+		logger.WithCtx(ctx).Warn("[Inflight] Requests still active at hard deadline", zap.Duration("hardTimeout", hard))
+		return false
 	}
 }
 
@@ -104,5 +116,7 @@ func (t *Tracker) broadcastCancel() {
 }
 
 func (t *Tracker) IsDraining() bool {
-	return t.state.Load() == constant.InflightStateDraining
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.draining
 }

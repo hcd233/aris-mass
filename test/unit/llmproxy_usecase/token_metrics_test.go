@@ -1,7 +1,6 @@
 package llmproxy_usecase
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -20,24 +19,7 @@ func TestRecordModelCall_ReportsTokenUsageToCounter(t *testing.T) {
 	registry := prometheus.NewRegistry()
 	tokenMetrics := metricspkg.NewTokenUsageCounter(registry)
 
-	proxy := &mockOpenAIProxy{} // ForwardChatCompletion 返回 Usage{PromptTokens: 1, CompletionTokens: 1}
-	resolver := &mockResolver{resolveEndpoint: buildTestEndpoint(), resolveModel: buildTestModel()}
-	uc := usecase.NewOpenAIUseCase(resolver, &mockListModels{}, proxy, &mockAnthropicProxyForOpenAI{}, &mockTaskSubmitter{}, nil, tokenMetrics, nil, nil)
-
-	req := &dto.OpenAIChatCompletionRequest{Body: &dto.OpenAIChatCompletionReq{
-		Model: "test-alias",
-		Messages: []*dto.OpenAIChatCompletionMessageParam{
-			{Role: enum.RoleUser, Content: &dto.OpenAIMessageContent{Text: "Hello"}},
-		},
-	}}
-
-	result, err := uc.CreateChatCompletion(context.Background(), req)
-	if err != nil {
-		t.Fatalf("CreateChatCompletion() error: %v", err)
-	}
-	if _, ok := result.(*port.JSONResult); !ok {
-		t.Fatalf("result = %T, want *port.JSONResult", result)
-	}
+	runChatCompletionWithCounter(t, tokenMetrics)
 
 	snap, err := metricspkg.BuildSnapshot(registry, time.Now())
 	if err != nil {
@@ -48,5 +30,43 @@ func TestRecordModelCall_ReportsTokenUsageToCounter(t *testing.T) {
 	}
 	if snap.TokenOutput != 1 {
 		t.Errorf("expected tokenOutput 1, got %f", snap.TokenOutput)
+	}
+}
+
+func TestRecordModelCall_TypedNilCounterSkipsMetrics(t *testing.T) {
+	t.Parallel()
+	var counter *metricspkg.TokenUsageCounter
+	runChatCompletionWithCounter(t, counter)
+}
+
+func runChatCompletionWithCounter(t *testing.T, tokenMetrics usecase.TokenUsageRecorder) {
+	t.Helper()
+	proxy := &mockOpenAIProxy{} // ForwardChatCompletion 返回 Usage{PromptTokens: 1, CompletionTokens: 1}
+	resolver := &mockResolver{resolveEndpoint: buildTestEndpoint(), resolveModel: buildTestModel()}
+	uc := usecase.NewOpenAIUseCase(
+		resolver,
+		&mockListModels{},
+		proxy,
+		&mockAnthropicProxyForOpenAI{},
+		&mockTaskSubmitter{},
+		nil,
+		tokenMetrics,
+		nil,
+		nil,
+	)
+
+	req := &dto.OpenAIChatCompletionRequest{Body: &dto.OpenAIChatCompletionReq{
+		Model: "test-alias",
+		Messages: []*dto.OpenAIChatCompletionMessageParam{
+			{Role: enum.RoleUser, Content: &dto.OpenAIMessageContent{Text: "Hello"}},
+		},
+	}}
+
+	result, err := uc.CreateChatCompletion(t.Context(), req)
+	if err != nil {
+		t.Fatalf("CreateChatCompletion() error: %v", err)
+	}
+	if _, ok := result.(*port.JSONResult); !ok {
+		t.Fatalf("result = %T, want *port.JSONResult", result)
 	}
 }

@@ -17,7 +17,7 @@ func TestGoogleOnlyEndpointCapability(t *testing.T) {
 		t.Fatal("wrong capabilities")
 	}
 	no := ""
-	if err := ep.UpdateGoogle(nil, nil, nil, nil, nil, nil, nil, nil, &no, nil); err == nil || ep.GoogleBaseURL() != cfg.BaseURL {
+	if err := ep.Update(aggregate.EndpointPatch{GoogleBaseURL: &no}); err == nil || ep.GoogleBaseURL() != cfg.BaseURL {
 		t.Fatal("invalid update not rejected atomically")
 	}
 }

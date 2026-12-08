@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hcd233/aris-mass/internal/application/session/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	dbmodel "github.com/hcd233/aris-mass/internal/infrastructure/database/model"
 )
@@ -50,11 +51,18 @@ func TestCrossTenantSameKeyNameCannotReachOthersSession(t *testing.T) {
 		requireRejected(t, status, data, "B must not read A's session detail")
 	})
 
-	t.Run("score rejected and has no effect", func(t *testing.T) {
-		body := fmt.Sprintf(`{"sessionId":%d,"score":1}`, sid)
-		status, data := f.do(t, http.MethodPost,
-			constant.WebAPIPrefix+"/session/score", f.tokenB, body)
-		requireRejected(t, status, data, "B must not score A's session")
+	t.Run("score and revoke hide foreign and missing sessions", func(t *testing.T) {
+		path := constant.WebAPIPrefix + "/session/score"
+		for _, id := range []uint{sid, f.sessionOrphan.ID + 1} {
+			status, data := f.do(t, http.MethodPost, path, f.tokenB, fmt.Sprintf(`{"sessionId":%d,"score":1}`, id))
+			if status != http.StatusOK || bizErrorCode(t, data) != bizCodeDataNotExists {
+				t.Fatalf("score id=%d: status=%d body=%s, want not found", id, status, data)
+			}
+			status, data = f.do(t, http.MethodDelete, fmt.Sprintf("%s?id=%d", path, id), f.tokenB, "")
+			if status != http.StatusOK || bizErrorCode(t, data) != bizCodeDataNotExists {
+				t.Fatalf("delete score id=%d: status=%d body=%s, want not found", id, status, data)
+			}
+		}
 
 		// 评分必须真的没发生：重新读库确认分数未被改写
 		// （fixture 内存对象不经请求链路更新，读它会得到恒真断言）
@@ -99,6 +107,31 @@ func TestCrossTenantSameKeyNameCannotReachOthersSession(t *testing.T) {
 			t.Fatalf("A's session must not be soft-deleted, deleted_at=%d", row.DeletedAt)
 		}
 	})
+}
+
+// TestScoreWritesIgnoreStaleMetadata 权限以写仓储为准，旧缓存不能阻止合法评分或撤销。
+func TestScoreWritesIgnoreStaleMetadata(t *testing.T) {
+	f := newCrossTenantSessionFixture(t)
+	id := f.sessionA.ID
+	path := constant.WebAPIPrefix + "/session/score"
+	for _, method := range []string{http.MethodPost, http.MethodDelete} {
+		if err := f.detailCache.SetSessionMeta(t.Context(), &port.SessionMetaCacheRecord{ID: id, APIKeyID: f.keyB.ID}); err != nil {
+			t.Fatalf("seed stale metadata: %v", err)
+		}
+		url, body := path, ""
+		if method == http.MethodPost {
+			body = fmt.Sprintf(`{"sessionId":%d,"score":3}`, id)
+		} else {
+			url = fmt.Sprintf("%s?id=%d", path, id)
+		}
+		status, data := f.do(t, method, url, f.tokenA, body)
+		if status != http.StatusOK || bizErrorCode(t, data) != 0 {
+			t.Fatalf("%s: owner rejected: status=%d body=%s", method, status, data)
+		}
+		if meta, err := f.detailCache.GetSessionMeta(t.Context(), id); err != nil || meta != nil {
+			t.Fatalf("%s: metadata after write = %v, error = %v", method, meta, err)
+		}
+	}
 }
 
 // TestOwnSessionStillReachable 正向守护：A 必须仍能访问自己的会话。

@@ -199,57 +199,61 @@ func (e *Endpoint) SetTimestamps(createdAt, updatedAt time.Time) {
 	e.updatedAt = updatedAt
 }
 
+// EndpointPatch 只更新非 nil 字段；指向空串或 false 表示显式设置该值。
+type EndpointPatch struct {
+	Name                        *string
+	OpenAIBaseURL               *string
+	AnthropicBaseURL            *string
+	APIKey                      *string
+	SupportOpenAIChatCompletion *bool
+	SupportOpenAIResponse       *bool
+	SupportAnthropicMessage     *bool
+	SupportOpenAIDecision       *bool
+	GoogleBaseURL               *string
+	SupportGoogleInteraction    *bool
+}
+
 // Update 更新 Endpoint 字段（仅非 nil 字段更新），并在落库前复核不变量。
 //
 // 先算出结果再校验、通过后才写回接收者：校验失败时不留下半更新实体。
 // 仓储的 Update 会一次性写入全部字段（含能力标记），所以这里是唯一可能把
 // 「能力已开、对应 baseURL 为空」写进库的地方——2026-10-12 tokenhub 事故
 // 正是从这条缺校验的路径进入，之后该 endpoint 的每次读取都失败。
-func (e *Endpoint) Update(name, openaiBaseURL, anthropicBaseURL, apiKey *string, supportChatCompletion, supportResponse, supportMessage, supportDecision *bool) error {
-	return e.UpdateGoogle(name, openaiBaseURL, anthropicBaseURL, apiKey, supportChatCompletion, supportResponse, supportMessage, supportDecision, nil, nil)
-}
-
-// UpdateGoogle 在同一份快照中验证全部协议字段，允许原子切换能力。
-func (e *Endpoint) UpdateGoogle(name, openaiBaseURL, anthropicBaseURL, apiKey *string, supportChatCompletion, supportResponse, supportMessage, supportDecision *bool, googleBaseURL *string, googleEnabled *bool) error {
-	// OAuth 端点（订阅账号）的连接字段是服务端固定值：凭据在 credentials 表，
-	// baseURL 指向官方端点，能力标记决定转发路由。放开修改会让端点静默失联。
-	if e.authType.IsOAuth() {
-		touchesConnection := openaiBaseURL != nil || anthropicBaseURL != nil || apiKey != nil
-		touchesCapability := supportChatCompletion != nil || supportResponse != nil || supportMessage != nil || supportDecision != nil
-		if touchesConnection || touchesCapability || googleBaseURL != nil || googleEnabled != nil {
-			return ierr.New(ierr.ErrValidation, "oauth endpoint connection fields are immutable")
-		}
+func (e *Endpoint) Update(patch EndpointPatch) error {
+	// OAuth 端点仅允许修改名称；连接配置和能力由服务端管理。
+	if e.authType.IsOAuth() && patch != (EndpointPatch{Name: patch.Name}) {
+		return ierr.New(ierr.ErrValidation, "oauth endpoint connection fields are immutable")
 	}
 	next := *e
-	if googleBaseURL != nil {
-		next.google.BaseURL = *googleBaseURL
+	if patch.Name != nil {
+		next.name = *patch.Name
 	}
-	if googleEnabled != nil {
-		next.google.Enabled = *googleEnabled
+	if patch.OpenAIBaseURL != nil {
+		next.openaiBaseURL = *patch.OpenAIBaseURL
 	}
-	if name != nil {
-		next.name = *name
+	if patch.AnthropicBaseURL != nil {
+		next.anthropicBaseURL = *patch.AnthropicBaseURL
 	}
-	if openaiBaseURL != nil {
-		next.openaiBaseURL = *openaiBaseURL
+	if patch.APIKey != nil {
+		next.apiKey = *patch.APIKey
 	}
-	if anthropicBaseURL != nil {
-		next.anthropicBaseURL = *anthropicBaseURL
+	if patch.SupportOpenAIChatCompletion != nil {
+		next.supportOpenAIChatCompletion = *patch.SupportOpenAIChatCompletion
 	}
-	if apiKey != nil {
-		next.apiKey = *apiKey
+	if patch.SupportOpenAIResponse != nil {
+		next.supportOpenAIResponse = *patch.SupportOpenAIResponse
 	}
-	if supportChatCompletion != nil {
-		next.supportOpenAIChatCompletion = *supportChatCompletion
+	if patch.SupportAnthropicMessage != nil {
+		next.supportAnthropicMessage = *patch.SupportAnthropicMessage
 	}
-	if supportResponse != nil {
-		next.supportOpenAIResponse = *supportResponse
+	if patch.SupportOpenAIDecision != nil {
+		next.supportOpenAIDecision = *patch.SupportOpenAIDecision
 	}
-	if supportMessage != nil {
-		next.supportAnthropicMessage = *supportMessage
+	if patch.GoogleBaseURL != nil {
+		next.google.BaseURL = *patch.GoogleBaseURL
 	}
-	if supportDecision != nil {
-		next.supportOpenAIDecision = *supportDecision
+	if patch.SupportGoogleInteraction != nil {
+		next.google.Enabled = *patch.SupportGoogleInteraction
 	}
 	if err := next.validate(); err != nil {
 		return err
