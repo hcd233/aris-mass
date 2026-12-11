@@ -16,6 +16,7 @@ import (
 	proxyutil "github.com/hcd233/aris-mass/internal/application/llmproxy/util"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
+	"github.com/hcd233/aris-mass/internal/config"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/aggregate"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/vo"
 	"github.com/hcd233/aris-mass/internal/dto"
@@ -37,6 +38,9 @@ func (u *openAIUseCase) forwardChatViaAnthropic(ctx context.Context, req *dto.Op
 	if convErr != nil {
 		logger.WithCtx(ctx).Error("[OpenAIUseCase] Failed to convert chat request to anthropic", logger.ErrorFields(convErr)...)
 		return nil, proxyutil.SendOpenAIModelNotFoundError(exposedModel)
+	}
+	if config.GatewayAutoCacheControl {
+		converter.ApplyAutoCacheControl(anthropicReq)
 	}
 	stream := req.Body.Stream != nil && *req.Body.Stream
 	upstream, err := u.buildTransportEndpoint(ctx, m, ep, true)

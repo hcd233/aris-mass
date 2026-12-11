@@ -17,6 +17,7 @@ import (
 	proxyutil "github.com/hcd233/aris-mass/internal/application/llmproxy/util"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
+	"github.com/hcd233/aris-mass/internal/config"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/aggregate"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/vo"
 	"github.com/hcd233/aris-mass/internal/dto"
@@ -56,6 +57,9 @@ func (u *openAIUseCase) forwardResponseViaAnthropic(ctx context.Context, req *dt
 	if convErr != nil {
 		logger.WithCtx(ctx).Error("[OpenAIUseCase] Failed to convert response request to anthropic", logger.ErrorFields(convErr)...)
 		return nil, proxyutil.SendOpenAIModelNotFoundError(lo.FromPtr(req.Body.Model))
+	}
+	if config.GatewayAutoCacheControl {
+		converter.ApplyAutoCacheControl(anthropicReq)
 	}
 	upstream, err := u.buildTransportEndpoint(ctx, m, ep, true)
 	if err != nil {

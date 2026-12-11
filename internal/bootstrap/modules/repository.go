@@ -60,6 +60,7 @@ var RepositoryModule = fx.Module(constant.DigNameRepositoryModule,
 		NewTaskSubmitter,
 		cache.NewEndpointAffinityCache,
 		cache.NewEndpointSinkCache,
+		cache.NewModelHealthCache,
 		NewSchedulingFeedback,
 		NewEndpointResolver,
 		repository.NewTriggerRepository,
@@ -116,15 +117,16 @@ func NewEndpointResolver(
 	modelRepo llmproxy.ModelRepository,
 	affinity llmproxyservice.EndpointAffinity,
 	sink llmproxyservice.EndpointSink,
+	health llmproxyservice.ModelHealth,
 	guard *transport.EndpointGuard,
 ) llmproxyservice.EndpointResolver {
-	signals := llmproxyservice.SchedulingSignals{Sink: sink, Load: guard}
+	signals := llmproxyservice.SchedulingSignals{Sink: sink, Load: guard, Health: health}
 	return llmproxyservice.NewEndpointResolver(endpointRepo, modelRepo, config.GatewaySharedPoolFallback, affinity, signals)
 }
 
-// NewSchedulingFeedback 将亲和、限流沉底和被动额度写入仅装配到转发路径。
-func NewSchedulingFeedback(affinity llmproxyservice.EndpointAffinity, sink llmproxyservice.EndpointSink, credRepo llmproxy.OAuthCredentialRepository) *usecase.SchedulingFeedback {
-	return &usecase.SchedulingFeedback{Affinity: affinity, Sink: sink, Quota: oauthquota.NewRecorder(credRepo)}
+// NewSchedulingFeedback 将亲和、限流沉底、被动额度与模型健康证据写入装配到转发路径。
+func NewSchedulingFeedback(affinity llmproxyservice.EndpointAffinity, sink llmproxyservice.EndpointSink, health llmproxyservice.ModelHealth, credRepo llmproxy.OAuthCredentialRepository) *usecase.SchedulingFeedback {
+	return &usecase.SchedulingFeedback{Affinity: affinity, Sink: sink, Health: health, Quota: oauthquota.NewRecorder(credRepo)}
 }
 
 func NewAccessTokenSignerImpl() identityservice.TokenSigner {

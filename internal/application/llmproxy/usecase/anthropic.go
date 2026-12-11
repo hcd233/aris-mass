@@ -147,6 +147,8 @@ func (u *anthropicUseCase) dispatchMessage(ctx context.Context, req *dto.Anthrop
 		return u.forwardMessageNative(ctx, req, m, ep, upstream, exposedModel, stream)
 	case enum.CompatRouteViaOpenAIChat:
 		return u.forwardMessageViaChat(ctx, req, m, ep, exposedModel)
+	case enum.CompatRouteViaOpenAIResponse:
+		return u.forwardMessageViaResponse(ctx, req, m, ep)
 	default:
 		return nil, proxyutil.SendAnthropicModelNotFoundError(req.Body.Model)
 	}

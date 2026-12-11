@@ -108,8 +108,20 @@ _Avoid_: load balancing, quota routing
 Google API Key 端点有独立的 Google Base URL 和 Interactions 能力。网关使用调用方可见的模型别名选择 Google 原生端点，以端点密钥向上游转发 Interactions JSON 或 SSE；模型列表展示可调用的 Google 别名，countTokens 使用所选上游的分词器。这里的 Google 对话接口不是 generateContent，Google 不参与下述任何跨协议转换。
 
 **Cross-Protocol Conversion（跨协议转换）**:
-网关覆盖 8 条转发路径，包括 3 条原生路径（OpenAI Chat、OpenAI Responses、Anthropic Messages）及 5 条转换路径（Chat→Anthropic、Chat→Responses、Responses→Chat、Responses→Anthropic、Messages→Chat）。Chat→Responses 以 `CompatRouteViaOpenAIResponse` 兜底（native → viaAnthropic → viaResponse）。Chat 的 `n > 1` 仅选择原生端点，所有候选都需转换时返回参数错误。Chat→Responses 合并 system/developer 为 `instructions`，丢弃 assistant 历史的 reasoning，按历史调用的 `call_id` 区分 `function_call_output` 和 `custom_tool_call_output`，并保留 Chat 缺省 `store=false` 的语义。上游统一走 SSE，响应使用每次请求唯一的 Chat completion ID，并行工具调用按 `item_id` 分配 index，推理分段（summary part / reasoning item）之间以空行连接为单一 `reasoning_content`。流式客户端通过 `stream_options.include_usage` 订阅独立的用量帧，非流式客户端由 ChatCompletionStreamAggregator 聚合完整响应和用量。缺失终态和上游错误均按失败处理，终局审计按实际转发协议记录。
+网关覆盖 9 条转发路径，包括 3 条原生路径（OpenAI Chat、OpenAI Responses、Anthropic Messages）及 6 条转换路径（Chat→Anthropic、Chat→Responses、Responses→Chat、Responses→Anthropic、Messages→Chat、Messages→Responses）。Chat→Responses 与 Messages→Responses 都以 `CompatRouteViaOpenAIResponse` 兜底（native → viaAnthropic → viaResponse，Anthropic 入口为 native → viaChat → viaResponse）。Messages→Responses 复用 Anthropic→Chat→Responses 组合转换：thinking 块在第二步丢弃，不产生 Anthropic thinking 事件；上游统一 stream=true，非流式客户端由聚合层还原完整 Anthropic Message。Chat 的 `n > 1` 仅选择原生端点，所有候选都需转换时返回参数错误。Chat→Responses 合并 system/developer 为 `instructions`，丢弃 assistant 历史的 reasoning，按历史调用的 `call_id` 区分 `function_call_output` 和 `custom_tool_call_output`，并保留 Chat 缺省 `store=false` 的语义。上游统一走 SSE，响应使用每次请求唯一的 Chat completion ID，并行工具调用按 `item_id` 分配 index，推理分段（summary part / reasoning item）之间以空行连接为单一 `reasoning_content`。流式客户端通过 `stream_options.include_usage` 订阅独立的用量帧，非流式客户端由 ChatCompletionStreamAggregator 聚合完整响应和用量。缺失终态和上游错误均按失败处理，终局审计按实际转发协议记录。
 _Avoid_: protocol translation, api bridge
+
+**AutoCacheControl（自动缓存注入）**:
+
+仅作用于 Chat/Responses → Anthropic 的翻译路径。开关 `GATEWAY_AUTO_CACHE_CONTROL` 默认关闭；开启后在 Anthropic 请求顶层写入 `cache_control: {"type":"ephemeral"}`，由上游自动放置缓存断点。客户端已带任意 `cache_control`（顶层、system、消息块或工具）时跳过；预估前缀不足约 1000 tokens 时跳过，避免一次性短请求承担缓存写入成本。原生 Anthropic 入口不注入，由 Claude Code 等客户端自行管理。
+
+_Avoid_: prompt cache injection, cache marker
+
+**ModelHealthEvidence（模型不可用证据）**:
+
+某 `(Endpoint, upstream model)` 被上游以 404 `model_not_found` / `not_found_error` 拒绝后写入 Redis 的短期证据（30 分钟，key 含端点 ID 与模型摘要）。解析候选时把有证据的候选稳定排到末尾；全部候选都有证据时保持原顺序（fail-open）。同一组合任一次成功即清除。后台 `ModelHealthProbeCron` 每 10 分钟只对已有证据的 api_key 端点发起 `max_tokens=1` 最小请求复验：2xx 清除、404 刷新、其他保持；OAuth 订阅端点不做主动探测，避免消耗订阅额度。证据不是熔断，不改变 429/5xx 熔断状态。
+
+_Avoid_: breaker, cooldown, blacklist
 
 **ModelCapabilities（模型能力）**:
 模型支持的输入模态集合，持久化为 `Model` 表 `capabilities` 列（text 列 + serializer:json，如 `["text","image"]`），成员为已知枚举 `InputModality`（`text` / `image` / `pdf` / `video` / `audio`，枚举序即规范输出序）。集合必须非空且包含 `text`。与 Endpoint 的协议能力（端点支持哪些 LLM 接口协议）是不同概念：前者描述模型能接收的输入模态，后者描述端点能讲什么协议。管理页以五枚 chips 多选配置（`text` 锁定不可取消）、徽标展示；ClientConfigExport 据此生成 OpenCode `modalities.input`（含 `image` 时附 `attachment: true`）与 Pi `input` 数组。存量行默认 `["text"]`。

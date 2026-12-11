@@ -69,3 +69,13 @@ const (
 	// CronDescriptionOAuthMaintenance 订阅账号维护任务描述
 	CronDescriptionOAuthMaintenance = "Refresh expiring subscription tokens and probe quota windows"
 )
+
+// 模型健康探测任务常量
+const (
+	// CronModuleModelHealthProbe 模型不可用证据复验任务的模块名
+	CronModuleModelHealthProbe = "ModelHealthProbeCron"
+	// CronSpecModelHealthProbe 模型不可用证据复验任务调度（每 10 分钟）
+	CronSpecModelHealthProbe = "*/10 * * * *"
+	// CronDescriptionModelHealthProbe 对已有 404 证据的 api_key 端点发起最小请求复验
+	CronDescriptionModelHealthProbe = "Revalidate model-not-found evidence with minimal upstream probes"
+)

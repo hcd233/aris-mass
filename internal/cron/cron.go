@@ -199,6 +199,16 @@ func buildRegistryEntries() []CronRegistryEntry {
 				return NewOAuthMaintenanceCron(credRepo, tokens, providers, cache)
 			},
 		},
+		{
+			Name:        constant.CronModuleModelHealthProbe,
+			Type:        constant.CronTypeFunctional,
+			Spec:        constant.CronSpecModelHealthProbe,
+			Description: constant.CronDescriptionModelHealthProbe,
+			Enabled:     func() bool { return config.CronModelHealthProbeEnabled },
+			Factory: func(db *gorm.DB, _ *pool.PoolManager, cache *redis.Client, _ conversation.ThinkExtractRepository) Cron {
+				return NewModelHealthProbeCron(db, cache)
+			},
+		},
 	}
 }
 
