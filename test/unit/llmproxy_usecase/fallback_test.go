@@ -19,6 +19,8 @@ func TestCanSwitchEndpoint(t *testing.T) {
 		{"上游 5xx", &model.UpstreamError{StatusCode: 502}, true},
 		{"上游 429", &model.UpstreamError{StatusCode: 429}, true},
 		{"上游 400 不可切换", &model.UpstreamError{StatusCode: 400}, false},
+		{"上游 404 普通不可切换", &model.UpstreamError{StatusCode: 404}, false},
+		{"上游 404 模型不存在可切换", &model.UpstreamError{StatusCode: 404, Body: `{"error":{"code":"model_not_found"}}`}, true},
 		{"熔断打开", &model.CircuitOpenError{}, true},
 		{"信号量满载", &model.BulkheadFullError{}, true},
 		{"nil 不可切换", nil, false},

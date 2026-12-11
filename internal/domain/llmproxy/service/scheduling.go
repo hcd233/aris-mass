@@ -36,6 +36,8 @@ type QuotaRecorder interface {
 type SchedulingSignals struct {
 	Sink EndpointSink
 	Load EndpointLoad
+	// Health 模型不可用证据（404）；nil 表示不启用。
+	Health ModelHealth
 }
 
 // CandidateSched 订阅候选的调度快照；api_key 候选恒为零值。

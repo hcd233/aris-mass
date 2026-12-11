@@ -11,6 +11,11 @@ const (
 	AnthropicMessageTypeMessage AnthropicMessageType = "message"
 )
 
+// ==================== Anthropic Cache Control ====================
+
+// AnthropicCacheControlTypeEphemeral Anthropic 自动提示词缓存的顶层 type 值
+const AnthropicCacheControlTypeEphemeral = "ephemeral"
+
 // ==================== Anthropic SSE Event Types ====================
 
 // AnthropicSSEEventType Anthropic SSE 事件类型

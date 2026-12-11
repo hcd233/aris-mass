@@ -32,7 +32,7 @@ func TestSelectCompatRoute_ChatResponseFallbackDoesNotChangeExistingPriority(t *
 	}
 }
 
-// 其余入口对 Responses-only 端点的选路保持不变。
+// 其余入口对 Responses-only 端点的选路：Messages 入口回退到 Responses 转换。
 func TestSelectCompatRoute_ResponseOnlyEndpointOtherAPIs(t *testing.T) {
 	t.Parallel()
 	ep := buildCompatEndpoint("response-only", false, true, false)
@@ -40,10 +40,25 @@ func TestSelectCompatRoute_ResponseOnlyEndpointOtherAPIs(t *testing.T) {
 	if route := usecase.SelectCompatRoute(enum.ProxyAPIOpenAIResponse, ep); route != enum.CompatRouteNative {
 		t.Fatalf("response route = %v, want native", route)
 	}
-	if route := usecase.SelectCompatRoute(enum.ProxyAPIAnthropicMessage, ep); route != enum.CompatRouteUnsupported {
-		t.Fatalf("anthropic route = %v, want unsupported", route)
+	if route := usecase.SelectCompatRoute(enum.ProxyAPIAnthropicMessage, ep); route != enum.CompatRouteViaOpenAIResponse {
+		t.Fatalf("anthropic route = %v, want via response", route)
 	}
 	if route := usecase.SelectCompatRoute(enum.ProxyAPIOpenAIDecision, ep); route != enum.CompatRouteUnsupported {
 		t.Fatalf("decision route = %v, want unsupported", route)
+	}
+}
+
+// Messages 入口的回退优先级：Native > Chat > Responses。
+func TestSelectCompatRoute_AnthropicPriority(t *testing.T) {
+	t.Parallel()
+
+	if route := usecase.SelectCompatRoute(enum.ProxyAPIAnthropicMessage, buildCompatEndpoint("all", true, true, true)); route != enum.CompatRouteNative {
+		t.Fatalf("all route = %v, want native", route)
+	}
+	if route := usecase.SelectCompatRoute(enum.ProxyAPIAnthropicMessage, buildCompatEndpoint("chat", true, false, false)); route != enum.CompatRouteViaOpenAIChat {
+		t.Fatalf("chat route = %v, want via chat", route)
+	}
+	if route := usecase.SelectCompatRoute(enum.ProxyAPIAnthropicMessage, buildCompatEndpoint("response", false, true, false)); route != enum.CompatRouteViaOpenAIResponse {
+		t.Fatalf("response route = %v, want via response", route)
 	}
 }

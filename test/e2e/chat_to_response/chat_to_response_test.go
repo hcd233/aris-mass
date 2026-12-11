@@ -51,23 +51,22 @@ func TestMain(m *testing.M) {
 }
 
 type (
-	stubPingHandler      struct{ handler.PingHandler }
-	stubTokenHandler     struct{ handler.TokenHandler }
-	stubOauth2Handler    struct{ handler.Oauth2Handler }
-	stubUserHandler      struct{ handler.UserHandler }
-	stubDemoHandler      struct{ handler.DemoHandler }
-	stubAPIKeyHandler    struct{ handler.APIKeyHandler }
-	stubSessionHandler   struct{ handler.SessionHandler }
-	stubEndpointHandler  struct{ handler.EndpointHandler }
-	stubModelHandler     struct{ handler.ModelHandler }
-	stubAuditHandler     struct{ handler.AuditHandler }
-	stubCronHandler      struct{ handler.CronHandler }
-	stubAnthropicHandler struct{ handler.AnthropicHandler }
-	stubTriggerHandler   struct{ handler.TriggerHandler }
-	stubMetricsHandler   struct{ handler.MetricsHandler }
-	stubDatasetHandler   struct{ handler.DatasetHandler }
-	stubClientHandler    struct{ handler.ClientHandler }
-	stubUpstreamHandler  struct{ handler.UpstreamHandler }
+	stubPingHandler     struct{ handler.PingHandler }
+	stubTokenHandler    struct{ handler.TokenHandler }
+	stubOauth2Handler   struct{ handler.Oauth2Handler }
+	stubUserHandler     struct{ handler.UserHandler }
+	stubDemoHandler     struct{ handler.DemoHandler }
+	stubAPIKeyHandler   struct{ handler.APIKeyHandler }
+	stubSessionHandler  struct{ handler.SessionHandler }
+	stubEndpointHandler struct{ handler.EndpointHandler }
+	stubModelHandler    struct{ handler.ModelHandler }
+	stubAuditHandler    struct{ handler.AuditHandler }
+	stubCronHandler     struct{ handler.CronHandler }
+	stubTriggerHandler  struct{ handler.TriggerHandler }
+	stubMetricsHandler  struct{ handler.MetricsHandler }
+	stubDatasetHandler  struct{ handler.DatasetHandler }
+	stubClientHandler   struct{ handler.ClientHandler }
+	stubUpstreamHandler struct{ handler.UpstreamHandler }
 )
 
 // capturingSubmitter 捕获审计与存储任务（异步池的同步替身）。
@@ -150,8 +149,9 @@ data: {"type":"response.completed","response":{"id":"resp_1","status":"completed
 
 `
 
-func newFixture(t *testing.T, supportChat bool, upstreamHandler http.HandlerFunc) *fixture {
+func newFixture(t *testing.T, supportChat bool, upstreamHandler http.HandlerFunc, extraSupport ...bool) *fixture {
 	t.Helper()
+	supportMessage := len(extraSupport) > 0 && extraSupport[0]
 	capture := &upstreamCapture{}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		capture.record(r)
@@ -185,10 +185,15 @@ func newFixture(t *testing.T, supportChat bool, upstreamHandler http.HandlerFunc
 	listModels := usecase.NewListOpenAIModels(repository.NewEndpointReadRepository(db))
 
 	submitter := &capturingSubmitter{}
+	tokenCounter := metrics.NewTokenUsageCounter(registry)
 	openAIUC := usecase.NewOpenAIUseCase(resolver, listModels, openAIProxy, anthropicProxy,
-		submitter, noopTriggerChecker{}, metrics.NewTokenUsageCounter(registry), nil, nil)
+		submitter, noopTriggerChecker{}, tokenCounter, nil, nil)
+	readRepo := repository.NewEndpointReadRepository(db)
+	anthropicUC := usecase.NewAnthropicUseCase(resolver, usecase.NewListAnthropicModels(readRepo), usecase.NewCountTokens(resolver, anthropicProxy, nil),
+		anthropicProxy, openAIProxy, submitter, noopTriggerChecker{}, tokenCounter, nil, nil)
 	sseGauge := metrics.NewSSEGauge(registry)
 	openAIHandler := handler.NewOpenAIHandler(handler.OpenAIDependencies{UseCase: openAIUC, SSEGauge: sseGauge})
+	anthropicHandler := handler.NewAnthropicHandler(handler.AnthropicDependencies{UseCase: anthropicUC, SSEGauge: sseGauge})
 	playgroundHandler := handler.NewPlaygroundHandler(handler.PlaygroundDependencies{UseCase: openAIUC, SSEGauge: sseGauge})
 
 	app := fiber.New()
@@ -209,7 +214,7 @@ func newFixture(t *testing.T, supportChat bool, upstreamHandler http.HandlerFunc
 		CronHandler:       &stubCronHandler{},
 		OpenAIHandler:     openAIHandler,
 		PlaygroundHandler: playgroundHandler,
-		AnthropicHandler:  &stubAnthropicHandler{},
+		AnthropicHandler:  anthropicHandler,
 		TriggerHandler:    &stubTriggerHandler{},
 		MetricsHandler:    &stubMetricsHandler{},
 		DatasetHandler:    &stubDatasetHandler{},
@@ -225,7 +230,7 @@ func newFixture(t *testing.T, supportChat bool, upstreamHandler http.HandlerFunc
 	if err := db.Create(key).Error; err != nil {
 		t.Fatalf("create api key: %v", err)
 	}
-	ep, err := aggregate.CreateEndpoint(0, "ep-c2r", upstream.URL, "", "sk-upstream", supportChat, true, false, false, enum.EndpointAuthAPIKey)
+	ep, err := aggregate.CreateEndpoint(0, "ep-c2r", upstream.URL, upstream.URL, "sk-upstream", supportChat, true, supportMessage, false, enum.EndpointAuthAPIKey)
 	if err != nil {
 		t.Fatalf("build endpoint: %v", err)
 	}

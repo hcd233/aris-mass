@@ -160,7 +160,9 @@ func CanSwitchEndpoint(err error) bool {
 	}
 	var upstreamErr *model.UpstreamError
 	if errors.As(err, &upstreamErr) {
-		return upstreamErr.Retryable()
+		// 404 model_not_found 是端点/模型级问题，其他端点可能有该模型，允许切换；
+		// 普通 404（地址错误等）仍按客户端错误处理。
+		return upstreamErr.Retryable() || service.IsModelNotFound(upstreamErr.StatusCode, []byte(upstreamErr.Body))
 	}
 	var circuitErr *model.CircuitOpenError
 	if errors.As(err, &circuitErr) {
@@ -175,8 +177,11 @@ func CanSwitchEndpoint(err error) bool {
 		return true
 	}
 	var proxyErr *port.ProxyError
-	if errors.As(err, &proxyErr) && proxyErr.Cause != nil {
-		return CanSwitchEndpoint(proxyErr.Cause)
+	if errors.As(err, &proxyErr) {
+		if proxyErr.Cause != nil {
+			return CanSwitchEndpoint(proxyErr.Cause)
+		}
+		return service.IsModelNotFound(proxyErr.StatusCode, proxyErr.Body)
 	}
 	return false
 }
@@ -214,6 +219,8 @@ type SchedulingFeedback struct {
 	}
 	Sink  interface{ Mark(context.Context, uint) }
 	Quota service.QuotaRecorder
+	// Health 模型不可用证据写入（404）；nil 表示不启用。
+	Health service.ModelHealth
 }
 
 // routeContext 一次请求的路由上下文：亲和输入与判定结果、亲和存储、调度反馈入口。
@@ -275,9 +282,11 @@ func runWithFallback(ctx context.Context, module string, rc routeContext, cands 
 		result, fwdErr := attempt(attemptCtx, candidate)
 		deferral.active = false
 		if fwdErr == nil {
+			clearModelHealth(ctx, rc.feedback, candidate)
 			return result, nil
 		}
 		lastErr = fwdErr
+		markModelHealth(ctx, rc.feedback, candidate, fwdErr)
 		if rc.feedback != nil && rc.feedback.Sink != nil && candidate.Endpoint.AuthType().IsOAuth() && isRateLimited(fwdErr) {
 			rc.feedback.Sink.Mark(ctx, candidate.Endpoint.AggregateID())
 		}
@@ -305,6 +314,34 @@ func runWithFallback(ctx context.Context, module string, rc routeContext, cands 
 		log.Warn("["+module+"] Upstream failed, switching endpoint", append(fields, logger.ErrorFields(fwdErr)...)...)
 	}
 	return nil, lastErr
+}
+
+// clearModelHealth 任意一次成功尝试后清除该 (端点, 上游模型) 的 404 证据。
+func clearModelHealth(ctx context.Context, feedback *SchedulingFeedback, candidate service.Candidate) {
+	if feedback == nil || feedback.Health == nil {
+		return
+	}
+	feedback.Health.Clear(ctx, candidate.Endpoint.AggregateID(), candidate.Model.UpstreamModel())
+}
+
+// markModelHealth 上游明确返回模型不存在时写入短期证据；其他错误（连接/5xx/429）不标记。
+func markModelHealth(ctx context.Context, feedback *SchedulingFeedback, candidate service.Candidate, err error) {
+	if feedback == nil || feedback.Health == nil || !isModelMissingError(err) {
+		return
+	}
+	feedback.Health.Mark(ctx, candidate.Endpoint.AggregateID(), candidate.Model.UpstreamModel())
+}
+
+func isModelMissingError(err error) bool {
+	var proxyErr *port.ProxyError
+	if errors.As(err, &proxyErr) {
+		return service.IsModelNotFound(proxyErr.StatusCode, proxyErr.Body)
+	}
+	var upstreamErr *model.UpstreamError
+	if errors.As(err, &upstreamErr) {
+		return service.IsModelNotFound(upstreamErr.StatusCode, []byte(upstreamErr.Body))
+	}
+	return false
 }
 
 // schedFields 订阅候选的调度快照日志字段；api_key 候选不输出。

@@ -145,6 +145,9 @@ var (
 	// CronOAuthMaintenanceEnabled bool 是否启用订阅账号维护定时任务（临期 token 刷新 + 额度探测）
 	CronOAuthMaintenanceEnabled bool
 
+	// CronModelHealthProbeEnabled bool 是否启用模型不可用证据复验定时任务
+	CronModelHealthProbeEnabled bool
+
 	// UpstreamRetryMaxAttempts int 上游请求重试最大次数（不含首次请求）
 	UpstreamRetryMaxAttempts int
 
@@ -214,6 +217,12 @@ var (
 	// 开启后：用户名下解析不到 alias 时，回退查共享池（user_id=0 的存量/共享配置）。
 	// 用于用户级多租户化（PR #162）上线后的平滑过渡，避免存量用户 LLM 调用即刻中断。
 	GatewaySharedPoolFallback bool
+
+	// GatewayAutoCacheControl bool 翻译到 Anthropic 时自动注入顶层缓存断点
+	//
+	// 仅作用于 Chat/Responses → Anthropic 的翻译路径；原生 Anthropic 请求不动。
+	// 客户端已带缓存标记或前缀过短时跳过。默认关闭。
+	GatewayAutoCacheControl bool
 )
 
 // PoolGroupConfig 协程池分组配置
@@ -281,6 +290,7 @@ func InitEnvironment() {
 	config.SetDefault("cron.session.terminal_cleanup.enabled", true)
 	config.SetDefault("cron.soft.delete.purge.enabled", true)
 	config.SetDefault("cron.oauth.maintenance.enabled", true)
+	config.SetDefault("cron.model.health_probe.enabled", true)
 	config.SetDefault("cron.blob.upload_retry.enabled", true)
 
 	config.SetDefault("upstream.retry.max_attempts", 5)
@@ -305,6 +315,7 @@ func InitEnvironment() {
 	config.SetDefault("upstream.oauth.queue_timeout", 30*time.Second)
 
 	config.SetDefault("gateway.shared_pool_fallback", false)
+	config.SetDefault("gateway.auto_cache_control", false)
 
 	config.SetDefault("object.storage.region", "auto")
 	config.SetDefault("object.storage.tls", true)
@@ -374,6 +385,7 @@ func InitEnvironment() {
 	CronSoftDeletePurgeEnabled = config.GetBool("cron.soft.delete.purge.enabled")
 	CronThinkExtractEnabled = config.GetBool("cron.think.extract.enabled")
 	CronOAuthMaintenanceEnabled = config.GetBool("cron.oauth.maintenance.enabled")
+	CronModelHealthProbeEnabled = config.GetBool("cron.model.health_probe.enabled")
 
 	UpstreamRetryMaxAttempts = config.GetInt("upstream.retry.max_attempts")
 	UpstreamRetryInitialBackoff = config.GetDuration("upstream.retry.initial_backoff")
@@ -400,6 +412,7 @@ func InitEnvironment() {
 	UpstreamOAuthQueueTimeout = max(config.GetDuration("upstream.oauth.queue_timeout"), constant.ResilienceMinAcquireTimeout)
 
 	GatewaySharedPoolFallback = config.GetBool("gateway.shared_pool_fallback")
+	GatewayAutoCacheControl = config.GetBool("gateway.auto_cache_control")
 
 	Pool = PoolConfig{
 		Store: PoolGroupConfig{

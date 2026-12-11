@@ -106,6 +106,9 @@ func (r *endpointResolver) ResolveCandidatesWithAffinity(ctx context.Context, us
 	if i < 0 {
 		return cands, enum.AffinityOutcomeMiss, nil
 	}
+	if r.signals.Health != nil && r.signals.Health.Unavailable(ctx, cands[i].Endpoint.AggregateID(), cands[i].Model.UpstreamModel()) {
+		return cands, enum.AffinityOutcomeMiss, nil
+	}
 	pinned := cands[i]
 	switch {
 	case pinned.Sched.Spent():
@@ -155,7 +158,29 @@ func (r *endpointResolver) ResolveCandidates(ctx context.Context, userID uint, a
 	orderByScheduling(cands)
 	r.attachSched(ctx, cands)
 	OrderSubscriptions(cands)
+	r.orderUnavailableLast(ctx, cands)
 	return cands, nil
+}
+
+// orderUnavailableLast 把有「模型不存在」证据的候选稳定排到末尾。
+// 全部候选都有证据时保持原顺序（fail-open），避免证据把流量完全掐断。
+func (r *endpointResolver) orderUnavailableLast(ctx context.Context, cands []Candidate) {
+	if r.signals.Health == nil {
+		return
+	}
+	available := make([]Candidate, 0, len(cands))
+	unavailable := make([]Candidate, 0, len(cands))
+	for _, cand := range cands {
+		if r.signals.Health.Unavailable(ctx, cand.Endpoint.AggregateID(), cand.Model.UpstreamModel()) {
+			unavailable = append(unavailable, cand)
+			continue
+		}
+		available = append(available, cand)
+	}
+	if len(available) == 0 || len(unavailable) == 0 {
+		return
+	}
+	copy(cands, append(available, unavailable...))
 }
 
 // attachSched 为订阅候选填充调度快照：额度来自端点投影，在途来自 Load，沉底来自 Sink（一次批量读取）。

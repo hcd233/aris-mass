@@ -38,6 +38,10 @@ func SelectCompatRoute(requestAPI enum.ProxyAPI, ep *aggregate.Endpoint) enum.Co
 		if ep.SupportOpenAIChatCompletion() {
 			return enum.CompatRouteViaOpenAIChat
 		}
+		// Responses-only 端点（如 Codex 订阅）兜底：Messages→Responses 组合转换。
+		if ep.SupportOpenAIResponse() {
+			return enum.CompatRouteViaOpenAIResponse
+		}
 	case enum.ProxyAPIOpenAIDecision:
 		// Decision 仅支持原生转发：predicate/choice/score 在 Chat/Anthropic 协议里
 		// 没有等价语义，跨协议转换等于自造一套 prompt 协议（见设计文档 §2.2）。

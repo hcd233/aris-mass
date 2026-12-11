@@ -223,6 +223,8 @@ func anthropicRouteUpstreamProtocol(compatRoute enum.CompatRoute) enum.ProtocolT
 	switch compatRoute {
 	case enum.CompatRouteViaOpenAIChat:
 		return enum.ProtocolOpenAIChatCompletion
+	case enum.CompatRouteViaOpenAIResponse:
+		return enum.ProtocolOpenAIResponse
 	default:
 		return enum.ProtocolAnthropicMessage
 	}
