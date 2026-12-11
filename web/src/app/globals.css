@@ -8,7 +8,9 @@
 @import "../styles/motion-signature.css";
 @import "../styles/portal.css";
 
-@custom-variant dark (&:is(.dark *));
+/* Liquid Glass 套件的深色样式走 dark: 变体，而本项目只用 <html data-theme>、从不设
+ * .dark；玻璃宿主（含 portal 里的对话框面板）及其子树在 moonshot 皮肤下补上深色变体。 */
+@custom-variant dark (&:is(.dark *, [data-theme="moonshot"] :is([data-glass-host], [data-glass-host] *)));
 @custom-variant moonshot (&:is([data-theme="moonshot"] *));
 
 @theme inline {

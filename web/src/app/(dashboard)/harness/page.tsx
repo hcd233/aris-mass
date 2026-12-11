@@ -149,7 +149,8 @@ function HarnessPageContent() {
               value={previewUA}
               onChange={(e) => setPreviewUA(e.target.value)}
               placeholder={t("harness.preview_placeholder")}
-              className="font-mono text-xs"
+              size="sm"
+              className="font-mono"
             />
             <Button size="sm" onClick={() => void preview()} disabled={previewing}>
               {t("harness.preview_action")}

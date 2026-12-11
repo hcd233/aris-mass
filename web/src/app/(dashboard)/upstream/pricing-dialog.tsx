@@ -74,8 +74,8 @@ export function PricingDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {/* 规则条数多时弹窗可能超出视口：正文整体可滚，勿依赖 DialogContent 默认居中裁切 */}
-      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
+      {/* 规则条数多时弹窗可能超出视口：正文整体可滚（DialogContent 内部的滚动容器） */}
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t("upstream.pricing.title")}</DialogTitle>
           <DialogDescription className="min-h-[2.5rem]">

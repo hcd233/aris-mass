@@ -87,10 +87,7 @@ export function NavCommandPalette({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        showCloseButton={false}
-        className="top-[16%] max-h-[min(30rem,calc(100dvh-6rem))] -translate-y-0 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:max-w-lg"
-      >
+      <DialogContent className="gap-0! p-0! sm:w-[min(32rem,calc(100%-2rem))]!">
         <DialogTitle className="sr-only">{t("nav.search.trigger")}</DialogTitle>
         <Autocomplete.Root
           open
@@ -111,7 +108,7 @@ export function NavCommandPalette({
               className="h-12 w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground any-pointer-coarse:text-base"
             />
           </div>
-          <div className="min-h-0 overflow-y-auto overscroll-contain py-1.5">
+          <div className="max-h-[min(24rem,calc(100dvh-12rem))] overflow-y-auto overscroll-contain py-1.5">
             <Autocomplete.Empty>
               <p className="px-4 py-8 text-center text-sm text-muted-foreground">
                 {t("nav.search.empty")}

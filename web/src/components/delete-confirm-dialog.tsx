@@ -11,7 +11,9 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { GlassSlideToConfirm } from "@/components/liquid-glass/glass-slide-to-confirm";
 import { useT } from "@/lib/i18n";
+import { useMotionTier } from "@/lib/motion/tier-store";
 
 interface DeleteConfirmDialogProps {
   open: boolean;
@@ -20,13 +22,14 @@ interface DeleteConfirmDialogProps {
   title: string;
   /** 警示描述文本 */
   description: string;
-  /** 确认按钮文字，如「删除」「撤销」 */
+  /** 确认动作名，如「删除」「撤销」；滑动条把它写成「滑动以{动作}」 */
   confirmLabel: string;
   /** 执行中按钮文字；缺省时执行中也显示 confirmLabel */
   loadingLabel?: string;
-  /** 异步执行进行中：禁用确认按钮并切换文字 */
+  /** 异步执行进行中：禁用取消并拦截关闭 */
   loading?: boolean;
-  onConfirm: () => void;
+  /** 返回 promise 时滑动条停在 pending，直到它落定；抛错则滑块弹回可重试 */
+  onConfirm: () => unknown;
 }
 
 /** 全站统一的删除/撤销二次确认对话框。 */
@@ -41,6 +44,8 @@ export function DeleteConfirmDialog({
   onConfirm,
 }: DeleteConfirmDialogProps) {
   const t = useT();
+  // 玻璃套件只认系统的 prefers-reduced-motion；应用内手动选 still 时退回普通按钮
+  const tier = useMotionTier();
   return (
     <AlertDialog
       open={open}
@@ -59,12 +64,26 @@ export function DeleteConfirmDialog({
           </AlertDialogTitle>
           <AlertDialogDescription className="break-words">{description}</AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter>
+        <AlertDialogFooter stack>
           <AlertDialogCancel disabled={loading}>{t("common.cancel")}</AlertDialogCancel>
-          {/* 不用 AlertDialogAction：它本质是 Close，点击即关闭，loading 态永远不可见 */}
-          <Button variant="destructive" onClick={onConfirm} disabled={loading}>
-            {loading && loadingLabel ? loadingLabel : confirmLabel}
-          </Button>
+          {tier === "still" ? (
+            <Button variant="destructive" onClick={onConfirm} disabled={loading}>
+              {loading && loadingLabel ? loadingLabel : confirmLabel}
+            </Button>
+          ) : (
+            <div className="w-full sm:max-w-56">
+              <GlassSlideToConfirm
+                size="sm"
+                disabled={loading}
+                fillClassName="bg-destructive text-white"
+                pendingLabel={loadingLabel ?? confirmLabel}
+                errorLabel={t("common.slide_retry")}
+                onConfirm={onConfirm}
+              >
+                {t("common.slide_to").replace("{action}", confirmLabel)}
+              </GlassSlideToConfirm>
+            </div>
+          )}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

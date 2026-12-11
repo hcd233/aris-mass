@@ -12,6 +12,8 @@
   "common.yes": "はい",
   "common.no": "いいえ",
   "common.confirm": "確認",
+  "common.slide_to": "スワイプして{action}",
+  "common.slide_retry": "失敗しました。スワイプして再試行",
   "common.back": "戻る",
   "common.copy": "コピー",
   "common.copied": "コピーしました！",

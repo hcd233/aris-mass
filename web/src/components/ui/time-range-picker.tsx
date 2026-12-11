@@ -245,9 +245,9 @@ export function TimeRangePicker({
                   </Label>
                   <Input
                     type="time"
+                    size="sm"
                     value={startTime}
                     onChange={(e) => setStartTime(e.target.value)}
-                    className="h-8 text-xs"
                   />
                 </div>
                 <div className="space-y-1">
@@ -256,9 +256,9 @@ export function TimeRangePicker({
                   </Label>
                   <Input
                     type="time"
+                    size="sm"
                     value={endTime}
                     onChange={(e) => setEndTime(e.target.value)}
-                    className="h-8 text-xs"
                   />
                 </div>
               </div>

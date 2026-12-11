@@ -61,6 +61,9 @@ export function useDeleteConfirm<T>(options: UseDeleteConfirmOptions<T>) {
       optionsRef.current.onError?.(err);
       if (optionsRef.current.closeOnError ?? true) {
         setTarget(null);
+      } else {
+        // 对话框留着：把错误交给确认控件，让它退回可重试态
+        throw err;
       }
     } finally {
       setLoading(false);

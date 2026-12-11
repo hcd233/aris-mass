@@ -249,9 +249,7 @@ export function ShareDialog({
         )}
 
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" type="button" />}>
-            {t("share_dialog.close")}
-          </DialogClose>
+          <DialogClose>{t("share_dialog.close")}</DialogClose>
           {!shareURL && (
             <Button type="button" onClick={createShare} disabled={creating}>
               <StateSwap

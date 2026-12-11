@@ -60,7 +60,8 @@ export function SessionSidebar({
                   <Input
                     value={draft}
                     autoFocus
-                    className="h-7 flex-1"
+                    size="sm"
+                    className="flex-1"
                     onChange={(e) => setDraft(e.target.value)}
                     onClick={(e) => e.stopPropagation()}
                     onBlur={() => commitRename(s.id)}

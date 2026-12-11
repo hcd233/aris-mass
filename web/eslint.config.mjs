@@ -69,6 +69,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // 构建产物（make web-build 输出），避免 lint 扫描压缩 JS 产生噪音
     "dist/**",
+    // 上游原样落盘的 Liquid Glass 套件：不改写、不格式化，只在调用点遵守项目规范
+    "src/components/liquid-glass/**",
   ]),
 ]);
 

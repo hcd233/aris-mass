@@ -150,9 +150,11 @@ export default function APIKeysPage() {
                 else setCreateOpen(true);
               }}
             >
-              <DialogTrigger render={<Button />}>
-                <Plus className="mr-1 size-4" />
-                {t("apikeys.create_key")}
+              <DialogTrigger asChild>
+                <Button>
+                  <Plus className="mr-1 size-4" />
+                  {t("apikeys.create_key")}
+                </Button>
               </DialogTrigger>
               <DialogContent>
                 {createdKey ? (
@@ -171,7 +173,7 @@ export default function APIKeysPage() {
                         <StateSwap active={copied} off={<Copy />} on={<Check />} />
                       </Button>
                     </div>
-                    <DialogFooter showCloseButton>
+                    <DialogFooter>
                       <Button onClick={closeCreateDialog}>{t("common.done")}</Button>
                     </DialogFooter>
                   </>

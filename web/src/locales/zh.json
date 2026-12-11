@@ -12,6 +12,8 @@
   "common.yes": "是",
   "common.no": "否",
   "common.confirm": "确认",
+  "common.slide_to": "滑动以{action}",
+  "common.slide_retry": "操作失败，滑动重试",
   "common.back": "返回",
   "common.copy": "复制",
   "common.copied": "已复制！",

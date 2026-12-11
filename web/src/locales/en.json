@@ -12,6 +12,8 @@
   "common.yes": "Yes",
   "common.no": "No",
   "common.confirm": "Confirm",
+  "common.slide_to": "Slide to {action}",
+  "common.slide_retry": "Failed, slide to retry",
   "common.back": "Back",
   "common.copy": "Copy",
   "common.copied": "Copied!",

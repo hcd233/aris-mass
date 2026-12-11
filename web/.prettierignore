@@ -11,6 +11,9 @@ next-env.d.ts
 tsconfig.tsbuildinfo
 package-lock.json
 
+# 上游原样落盘的 Liquid Glass 套件（无分号 + 单引号，与本项目 prettier 配置不同）
+src/components/liquid-glass/
+
 # 其他
 coverage/
 *.md
