@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, Menu } from "lucide-react";
+import { ArrowRight, Menu } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { useMoonshotGlass } from "@/components/glass/use-moonshot-glass";
 import { SplitText } from "@/components/motion/split-text";
 import { PreferenceControls } from "@/components/preference-controls";
 import { ProviderIcon } from "@/components/provider-icon";
@@ -18,6 +19,7 @@ import {
 import { useT } from "@/lib/i18n";
 import { GITHUB_REPO_URL, PORTAL_SECTION_IDS, type PortalCtaLabelKey } from "@/lib/portal";
 import { cn } from "@/lib/utils";
+import { PortalActions } from "./portal-actions";
 
 type Cta = { href: string; labelKey: PortalCtaLabelKey };
 
@@ -80,6 +82,7 @@ const NAV_LINKS = [
 export function PortalHeader({ cta }: { cta: Cta }) {
   const t = useT();
   const [menuOpen, setMenuOpen] = useState(false);
+  const glass = useMoonshotGlass();
 
   return (
     <header className="sticky top-0 z-30 px-4 pt-3.5">
@@ -90,9 +93,11 @@ export function PortalHeader({ cta }: { cta: Cta }) {
         className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-24 bg-gradient-to-b from-background via-background/80 to-transparent"
       />
       <nav
+        data-glass-host={glass ? "" : undefined}
         aria-label={t("portal.nav.primary")}
         className="mx-auto flex h-14 w-full max-w-[45rem] items-center gap-3 rounded-full border border-border/60 bg-card/80 pr-2 pl-4 shadow-lg backdrop-blur-md md:gap-5"
       >
+        {glass && <glass.GlassLayer material="clear" tint={0.65} blur={6} swell={false} />}
         <BrandLink />
         <div className="hidden items-center gap-5 md:flex">
           {NAV_LINKS.map((l) => (
@@ -210,28 +215,7 @@ export function PortalHero({ cta }: { cta: Cta }) {
         >
           {t("portal.subtitle")}
         </p>
-        <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
-          <Button
-            size="lg"
-            className="rounded-full"
-            nativeButton={false}
-            render={<Link href={cta.href} />}
-          >
-            {t(cta.labelKey)}
-            <ArrowRight data-icon="inline-end" />
-          </Button>
-          <Button
-            size="lg"
-            variant="outline"
-            className="rounded-full"
-            nativeButton={false}
-            render={<a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" />}
-          >
-            <ProviderIcon decorative protocol="github" size={16} />
-            {t("portal.cta.github")}
-            <ArrowUpRight data-icon="inline-end" />
-          </Button>
-        </div>
+        <PortalActions cta={cta} />
       </div>
     </section>
   );

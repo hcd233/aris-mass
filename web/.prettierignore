@@ -11,6 +11,9 @@ next-env.d.ts
 tsconfig.tsbuildinfo
 package-lock.json
 
+# 保持上游源码原样
+src/components/liquid-glass/
+
 # 其他
 coverage/
 *.md
