@@ -160,6 +160,17 @@ var (
 	// UpstreamRetryJitterFactor float64 上游请求重试退避抖动因子 (0~1)
 	UpstreamRetryJitterFactor float64
 
+	// UpstreamGzipRequestURLs []string 上游请求体使用 gzip 压缩的完整 HTTPS 目标地址清单
+	//
+	// 逗号分隔、默认空（关闭）。启动时由 transport.InitRequestCompression 解析校验：
+	// 非 HTTPS、通配、凭据、查询串、片段、同一 URL 双重编码都会中止启动。
+	UpstreamGzipRequestURLs []string
+
+	// UpstreamZstdRequestURLs []string 上游请求体使用 zstd 压缩的完整 HTTPS 目标地址清单
+	//
+	// 与 UpstreamGzipRequestURLs 同规则；两个清单出现同一规范化 URL 视为配置错误。
+	UpstreamZstdRequestURLs []string
+
 	// MockUpstreamEnabled bool 是否启用 mock 上游（压测用）
 	//	开启后 Model 表 upstream_model = mock-llm 的请求改由进程内随机流生成，
 	//	不向上游发起 HTTP；默认关闭，避免生产误配后拿到假响应。
@@ -298,6 +309,9 @@ func InitEnvironment() {
 	config.SetDefault("upstream.retry.max_backoff", 2*time.Second)
 	config.SetDefault("upstream.retry.jitter_factor", 0.3)
 
+	config.SetDefault("upstream.gzip.request.urls", "")
+	config.SetDefault("upstream.zstd.request.urls", "")
+
 	config.SetDefault("mock.upstream.enabled", false)
 
 	config.SetDefault("oauth.credential_key", "")
@@ -392,6 +406,9 @@ func InitEnvironment() {
 	UpstreamRetryMaxBackoff = config.GetDuration("upstream.retry.max_backoff")
 	UpstreamRetryJitterFactor = config.GetFloat64("upstream.retry.jitter_factor")
 
+	UpstreamGzipRequestURLs = splitConfigList(config.GetString("upstream.gzip.request.urls"))
+	UpstreamZstdRequestURLs = splitConfigList(config.GetString("upstream.zstd.request.urls"))
+
 	MockUpstreamEnabled = config.GetBool("mock.upstream.enabled")
 
 	OAuthCredentialKey = parseOAuthCredentialKey(config.GetString("oauth.credential_key"))
@@ -442,4 +459,17 @@ func InitEnvironment() {
 			return trimmed, trimmed != ""
 		})
 	}
+}
+
+// splitConfigList 把逗号分隔的配置值解析为去空白、去空项、去重（保留首次顺序）的切片。
+// 空串返回 nil；是否合法（如 HTTPS 目标）由使用方在启动时校验。
+func splitConfigList(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	items := lo.FilterMap(strings.Split(raw, ","), func(p string, _ int) (string, bool) {
+		trimmed := strings.TrimSpace(p)
+		return trimmed, trimmed != ""
+	})
+	return lo.Uniq(items)
 }

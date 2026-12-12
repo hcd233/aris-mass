@@ -40,6 +40,7 @@ import { useFilterBar } from "@/components/filter-bar/use-filter-bar";
 import type { FacetDef, FilterBarQueryParams } from "@/components/filter-bar/types";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { TruncatedText } from "@/components/truncated-text";
+import { AuditDetails, AuditDetailsButton } from "./audit-details";
 
 /* Table-Fit 列宽预算（1280 视口容器实测 902px，1512 视口 1134px）：
  * 表头宽度按三语最宽值给（px-3 已含）：USER 日文 85.4、STATUS 日文 100.8、
@@ -455,6 +456,11 @@ export default function AuditPage() {
                               </div>
                             </div>
 
+                            {isExpanded && (
+                              <div className="mt-3 empty:hidden">
+                                <AuditDetails log={log} />
+                              </div>
+                            )}
                             <div className="mt-3 border-t border-border pt-2 text-xs">
                               <span className="text-muted-foreground">{t("audit.ua_label")}</span>
                               <span className="break-all">{log.userAgent || "—"}</span>
@@ -528,36 +534,41 @@ export default function AuditPage() {
                         </TableCell>
                         <TableCell>
                           {/* 端点与协议并入模型列次行：原「端点」「协议」两列的信息一行说清，表格少两列 */}
-                          <div className="flex min-w-0 flex-col gap-0.5">
-                            <TooltipProvider>
-                              <TooltipRoot>
-                                <TooltipTrigger
-                                  render={
-                                    <button
-                                      type="button"
-                                      className="flex min-w-0 cursor-default items-center gap-1.5"
-                                    >
-                                      <ProviderIcon
-                                        protocol={log.modelId}
-                                        size={14}
-                                        className="shrink-0"
-                                      />
-                                      <span className="min-w-0 truncate">{log.modelId || "—"}</span>
-                                    </button>
-                                  }
-                                />
-                                <TooltipContent side="top" className="max-w-xs">
-                                  <span className="break-all">{log.modelId}</span>
-                                </TooltipContent>
-                              </TooltipRoot>
-                            </TooltipProvider>
-                            {metaText && (
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                               <TooltipProvider>
-                                <TruncatedText className="min-w-0 text-xs text-muted-foreground">
-                                  {metaText}
-                                </TruncatedText>
+                                <TooltipRoot>
+                                  <TooltipTrigger
+                                    render={
+                                      <button
+                                        type="button"
+                                        className="flex min-w-0 cursor-default items-center gap-1.5"
+                                      >
+                                        <ProviderIcon
+                                          protocol={log.modelId}
+                                          size={14}
+                                          className="shrink-0"
+                                        />
+                                        <span className="min-w-0 truncate">
+                                          {log.modelId || "—"}
+                                        </span>
+                                      </button>
+                                    }
+                                  />
+                                  <TooltipContent side="top" className="max-w-xs">
+                                    <span className="break-all">{log.modelId}</span>
+                                  </TooltipContent>
+                                </TooltipRoot>
                               </TooltipProvider>
-                            )}
+                              {metaText && (
+                                <TooltipProvider>
+                                  <TruncatedText className="min-w-0 text-xs text-muted-foreground">
+                                    {metaText}
+                                  </TruncatedText>
+                                </TooltipProvider>
+                              )}
+                            </div>
+                            <AuditDetailsButton log={log} />
                           </div>
                         </TableCell>
                         <TableCell>

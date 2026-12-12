@@ -44,14 +44,22 @@ type ResponseUsage struct {
 }
 
 // InputOutputTokens 返回 input_tokens + output_tokens；
-// Response API 的 input_tokens 已含 cached_tokens，故等于上游 total_tokens。
+// Response API 的 input_tokens 已含缓存读取与写入，故等于上游 total_tokens。
 func (u *ResponseUsage) InputOutputTokens() int64 {
 	return int64(u.InputTokens + u.OutputTokens)
 }
 
 // ResponseInputTokensDetail Response API 输入 token 明细
 type ResponseInputTokensDetail struct {
-	CachedTokens int `json:"cached_tokens" doc:"命中缓存的 token 数"`
+	CachedTokens            int                             `json:"cached_tokens" doc:"读取缓存的 token 数"`
+	CacheWriteTokens        *int                            `json:"cache_write_tokens,omitempty" doc:"缓存写入 token 总数"`
+	CacheWriteTokensDetails *ResponseCacheWriteTokensDetail `json:"cache_write_tokens_details,omitempty" doc:"按时长拆分的缓存写入用量"`
+}
+
+// ResponseCacheWriteTokensDetail 拆分 Responses 缓存写入的两种时长。
+type ResponseCacheWriteTokensDetail struct {
+	TTL30mTokens int `json:"ttl_30m_tokens" doc:"写入 30 分钟缓存的 token 数"`
+	TTL12hTokens int `json:"ttl_12h_tokens" doc:"写入 12 小时缓存的 token 数"`
 }
 
 // ResponseOutputTokensDetail Response API 输出 token 明细

@@ -145,6 +145,9 @@ _Avoid_: price column, cost column (那是审计费用列)
 模型弹窗「从 models.dev 获取规格」按钮：上游真名为空或请求进行中时禁用，命中即覆盖上下文 / 最大输出 / 输入模态三件套（不碰别名、模型 ID、上游真名），结果提示绑定触发时的上游真名（改名即失效）。命中结果缺 `text` 时补上——text 是保存校验的必选模态。与「从 models.dev 获取定价」是两个独立按钮（分属两个弹窗），触发均为显式点击。
 _Avoid_: autofill, debounce prefill, dirty tracking
 
+**Cache Cost Snapshot（缓存费用详情）**:
+调用审计详情弹窗中的缓存与费用区块：净输入、缓存读、缓存写入（可展开 30m/12h 或 5m/1h 分档）与输出四项 Token 及费用拆分、合计、无缓存基准、净节省与可信度徽标。旧记录只展示实际存在的字段，未计价显示 `—`；净节省为负时使用警示色。
+
 **Cost Column（费用列）**:
 审计列表的单次调用估算费用列（`formatCost` 渲染，`—` 表示未计价）。金额 wire 为展示单位浮点 + 币种，微单位只在后端与 DB。
 _Avoid_: price column
@@ -170,6 +173,9 @@ _Avoid_: availability table, uptime heatmap
 _Avoid_: money format
 
 ## Dashboard（仪表盘）
+
+**Cache Savings Panel（缓存成本面板）**:
+Dashboard 命中率卡旁的「查看缓存成本」入口，打开才发起查询（首次打开才请求）。默认按模型分组，可切端点；按净节省排序（默认升序让负节省优先），按币种分区展示总计与分组明细、节省率与覆盖率；无基准/无样本显示 `—`，不平均单次百分比。
 
 **Ranking Metric（排行指标）**:
 Top 排行取前 N 名与排列顺序所依据的指标，取值 `cost`（已计价费用，默认）或 `requests`（请求数），均降序。它决定榜单集合本身——后端按该指标全量排序后再截断（`sortBy` 查询参数），不是对费用前 N 名做二次重排。

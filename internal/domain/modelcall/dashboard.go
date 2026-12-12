@@ -160,6 +160,18 @@ type DashboardHeatmapCell struct {
 	Count   int64 `gorm:"column:count"`
 }
 
+// DashboardCacheSavingsRow 缓存净节省的分组聚合行（费用仅统计可比样本）
+type DashboardCacheSavingsRow struct {
+	Group                  string `gorm:"column:group_key"`
+	Currency               string `gorm:"column:pricing_currency"`
+	Success                int64  `gorm:"column:success"`
+	Comparable             int64  `gorm:"column:comparable"`
+	InputCostMicro         int64  `gorm:"column:input_cost_micro"`
+	CacheReadCostMicro     int64  `gorm:"column:cache_read_cost_micro"`
+	CacheWriteCostMicro    int64  `gorm:"column:cache_write_cost_micro"`
+	UncachedInputCostMicro int64  `gorm:"column:uncached_input_cost_micro"`
+}
+
 // DashboardRepository dashboard 聚合查询仓储（只读，基于 model_call_audit）
 //
 // 范围语义统一：apiKeyIDs 为 nil 表示不过滤（admin/demo）；非 nil 空切片表示名下无 Key，
@@ -182,4 +194,6 @@ type DashboardRepository interface {
 	QueryGroupUsage(ctx context.Context, apiKeyIDs []uint, start, end time.Time, dimension enum.DashboardDimension, rulesFingerprint string) ([]*DashboardGroupRow, error)
 	// QueryHeatmap 星期 × 小时调用量；location 必须是调用方已校验的 IANA 时区名
 	QueryHeatmap(ctx context.Context, apiKeyIDs []uint, start, end time.Time, location string) ([]*DashboardHeatmapCell, error)
+	// QueryCacheSavings 按模型或端点名称快照及币种汇总缓存费用与无缓存基准
+	QueryCacheSavings(ctx context.Context, apiKeyIDs []uint, start, end time.Time, group enum.CacheSavingsGroup) ([]*DashboardCacheSavingsRow, error)
 }

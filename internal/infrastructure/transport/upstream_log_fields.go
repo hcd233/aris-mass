@@ -60,25 +60,33 @@ func providerErrorFields(body []byte) []zap.Field {
 }
 
 // sendUpstreamHTTP observes exactly one HTTP attempt and preserves the provider response for callers.
-func sendUpstreamHTTP(ctx context.Context, module, operation string, ep vo.UpstreamEndpoint, attempt int, req *http.Request, body []byte) (*http.Response, error) {
+// body 为压缩前的最终 JSON（OAuth 改写后）：请求日志只从中提取既有白名单摘要，绝不记录压缩字节。
+func sendUpstreamHTTP(ctx context.Context, module, operation string, ep vo.UpstreamEndpoint, attempt int, req *http.Request, body []byte, compression upstreamCompressionSummary) (*http.Response, error) {
 	log := logger.WithCtx(ctx).With(upstreamFields(ctx, ep, operation)...).With(
 		zap.Int("upstreamAttempt", attempt),
 		zap.String("upstreamHost", logger.Identifier(req.URL.Hostname())),
 	)
-	log.Info("["+module+"] Sending upstream request", append(logger.RequestFields(body, true),
+	fields := append(logger.RequestFields(body, true), compression.zapFields(attempt)...)
+	fields = append(fields,
 		zap.String("event", "llm.upstream.request"),
 		zap.String("anthropicVersion", logger.Identifier(req.Header.Get(constant.HTTPHeaderAnthropicVersion))),
-	)...)
+	)
+	log.Info("["+module+"] Sending upstream request", fields...)
 
 	start := time.Now()
-	resp, err := httpclient.GetEndpointHTTPClient(ep.AuthType).Do(req)
+	client := httpclient.GetEndpointHTTPClient(ep.AuthType)
+	if compression.Encoding != "" {
+		// 压缩体重放语义未经上游协议验证，禁止跟随重定向，避免把编码体投递到未授权目标。
+		client = withoutRedirects(client)
+	}
+	resp, err := client.Do(req)
 	observedAt := time.Now()
-	fields := []zap.Field{
+	resultFields := []zap.Field{
 		zap.String("event", "llm.upstream.result"),
 		zap.Int64("durationMs", observedAt.Sub(start).Milliseconds()),
 	}
 	if err != nil {
-		log.Warn("["+module+"] Upstream connection failed", append(fields, logger.ErrorFields(err)...)...)
+		log.Warn("["+module+"] Upstream connection failed", append(resultFields, logger.ErrorFields(err)...)...)
 		return nil, &model.UpstreamConnectionError{Cause: err}
 	}
 
@@ -89,17 +97,17 @@ func sendUpstreamHTTP(ctx context.Context, module, operation string, ep vo.Upstr
 			observer.ObserveQuotaHeaders(ctx, resp.Header, observedAt)
 		}
 	}
-	fields = append(fields, zap.Int("upstreamStatusCode", resp.StatusCode))
+	resultFields = append(resultFields, zap.Int("upstreamStatusCode", resp.StatusCode))
 	for _, header := range constant.LogUpstreamRequestIDHeaders {
 		if id := logger.Identifier(resp.Header.Get(header)); id != "" {
-			fields = append(fields, zap.String("upstreamRequestID", id))
+			resultFields = append(resultFields, zap.String("upstreamRequestID", id))
 			break
 		}
 	}
 	if resp.StatusCode != http.StatusOK {
 		errorBody, _ := io.ReadAll(resp.Body) //nolint:errcheck // preserve the existing best-effort error response
 		_ = resp.Body.Close()                 //nolint:errcheck // close best effort on error path
-		log.Warn("["+module+"] Upstream rejected request", append(fields, providerErrorFields(errorBody)...)...)
+		log.Warn("["+module+"] Upstream rejected request", append(resultFields, providerErrorFields(errorBody)...)...)
 		return nil, &model.UpstreamError{
 			StatusCode: resp.StatusCode,
 			Headers:    capturePassthroughResponseHeaders(resp.Header),
@@ -107,7 +115,7 @@ func sendUpstreamHTTP(ctx context.Context, module, operation string, ep vo.Upstr
 		}
 	}
 
-	log.Info("["+module+"] Upstream response headers received", fields...)
+	log.Info("["+module+"] Upstream response headers received", resultFields...)
 	storePassthroughResponseHeaders(ctx, resp.Header)
 	return resp, nil
 }

@@ -1,4 +1,5 @@
 import type {
+  DashboardCacheSavingsRsp,
   DashboardDimension,
   DashboardEndpointListRsp,
   DashboardErrorListRsp,
@@ -12,6 +13,21 @@ import type {
 import { API_PREFIX, request } from "./core";
 
 export const dashboardApi = {
+  async fetchDashboardCacheSavings(
+    params: {
+      startTime: string;
+      endTime: string;
+      groupBy: "model" | "endpoint";
+    },
+    signal?: AbortSignal,
+  ): Promise<DashboardCacheSavingsRsp> {
+    const sp = new URLSearchParams(params);
+    return request<DashboardCacheSavingsRsp>(
+      `${API_PREFIX}/audit/stats/dashboard/cache/list?${sp}`,
+      { signal },
+    );
+  },
+
   async fetchDashboardOverview(
     params: {
       startTime: string;

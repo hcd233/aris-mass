@@ -6,6 +6,7 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/hcd233/aris-mass/internal/dto"
+	"github.com/hcd233/aris-mass/internal/dto/openai"
 )
 
 // TestSetTokensFromOpenAIUsage_NormalizesCachedInput 覆盖 OpenAI Chat 语义：
@@ -75,6 +76,78 @@ func TestSetTokensFromResponseUsage_NormalizesCachedInput(t *testing.T) {
 	}
 	if task.OutputTokens != 3 {
 		t.Errorf("OutputTokens = %d, want 3", task.OutputTokens)
+	}
+}
+
+func TestSetTokensFromResponseUsage_CacheWriteCompatibility(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name           string
+		input          int
+		details        dto.ResponseInputTokensDetail
+		netInput       int
+		write          int
+		write12h       int
+		wantIncomplete bool
+		wantTTLUnknown bool
+	}{
+		{
+			name:     "total only",
+			input:    1_000,
+			details:  dto.ResponseInputTokensDetail{CachedTokens: 100, CacheWriteTokens: lo.ToPtr(400)},
+			netInput: 500, write: 400, wantTTLUnknown: true,
+		},
+		{
+			name:  "details only",
+			input: 1_000,
+			details: dto.ResponseInputTokensDetail{
+				CachedTokens: 100, CacheWriteTokensDetails: &openai.ResponseCacheWriteTokensDetail{TTL30mTokens: 100, TTL12hTokens: 200},
+			},
+			netInput: 600, write: 300, write12h: 200,
+		},
+		{
+			name:  "inconsistent totals",
+			input: 1_000,
+			details: dto.ResponseInputTokensDetail{
+				CachedTokens: 600, CacheWriteTokens: lo.ToPtr(450),
+				CacheWriteTokensDetails: &openai.ResponseCacheWriteTokensDetail{TTL30mTokens: 100, TTL12hTokens: 500},
+			},
+			write: 400, write12h: 400, wantIncomplete: true,
+		},
+		{
+			name:           "read exceeds input",
+			input:          100,
+			details:        dto.ResponseInputTokensDetail{CachedTokens: 200},
+			netInput:       0,
+			wantIncomplete: true,
+		},
+		{
+			name:           "negative input",
+			input:          -5,
+			details:        dto.ResponseInputTokensDetail{CachedTokens: -1},
+			wantIncomplete: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			task := &dto.ModelCallAuditTask{}
+			task.SetTokensFromResponseUsage(&dto.OpenAICreateResponseRsp{
+				Usage: &dto.ResponseUsage{InputTokens: tc.input, InputTokensDetails: &tc.details},
+			})
+			if task.InputTokens != tc.netInput || task.CacheCreationInputTokens != tc.write ||
+				task.CacheCreation12hInputTokens != tc.write12h {
+				t.Errorf("net/write/12h = %d/%d/%d, want %d/%d/%d",
+					task.InputTokens, task.CacheCreationInputTokens, task.CacheCreation12hInputTokens,
+					tc.netInput, tc.write, tc.write12h)
+			}
+			if task.CacheUsageIncomplete != tc.wantIncomplete {
+				t.Errorf("incomplete = %v, want %v", task.CacheUsageIncomplete, tc.wantIncomplete)
+			}
+			if task.CacheWriteTTLUnknown != tc.wantTTLUnknown {
+				t.Errorf("ttlUnknown = %v, want %v", task.CacheWriteTTLUnknown, tc.wantTTLUnknown)
+			}
+		})
 	}
 }
 

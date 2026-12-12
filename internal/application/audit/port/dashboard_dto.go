@@ -148,3 +148,36 @@ func ToDashboardHeatmapDTO(cells []*modelcall.DashboardHeatmapCell) []*dto.Dashb
 		return &dto.DashboardHeatmapCell{Weekday: c.Weekday - 1, Hour: c.Hour, Count: c.Count}
 	})
 }
+
+// toCacheSavingsItem 缓存费用项 → DTO
+func toCacheSavingsItem(item *DashboardCacheSavingsItem) *dto.DashboardCacheSavingsItem {
+	if item == nil {
+		return nil
+	}
+	return &dto.DashboardCacheSavingsItem{
+		Key:               item.Key,
+		Name:              item.Name,
+		Success:           item.Success,
+		Comparable:        item.Comparable,
+		InputCost:         dto.PriceDisplayFromMicro(item.InputCostMicro),
+		CacheReadCost:     dto.PriceDisplayFromMicro(item.CacheReadCostMicro),
+		CacheWriteCost:    dto.PriceDisplayFromMicro(item.CacheWriteCostMicro),
+		UncachedInputCost: dto.PriceDisplayFromMicro(item.UncachedInputCostMicro),
+		NetSavings:        dto.PriceDisplayFromMicro(item.NetSavingsMicro),
+		SavingsRate:       item.SavingsRate,
+		Coverage:          item.Coverage,
+	}
+}
+
+// ToDashboardCacheSavingsDTO 缓存净节省 → DTO
+func ToDashboardCacheSavingsDTO(savings *DashboardCacheSavings) []*dto.DashboardCacheSavingsCurrency {
+	return lo.Map(savings.Currencies, func(c *DashboardCacheSavingsCurrency, _ int) *dto.DashboardCacheSavingsCurrency {
+		return &dto.DashboardCacheSavingsCurrency{
+			Currency: c.Currency,
+			Total:    toCacheSavingsItem(c.Total),
+			Groups: lo.Map(c.Groups, func(g *DashboardCacheSavingsItem, _ int) *dto.DashboardCacheSavingsItem {
+				return toCacheSavingsItem(g)
+			}),
+		}
+	})
+}

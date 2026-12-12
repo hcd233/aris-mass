@@ -576,6 +576,10 @@ export interface PricingRuleDTO {
   cache_creation_price: number;
   /** 1h 缓存创建单价（可选；0/缺省=回落 5m 档 cache_creation_price） */
   cache_creation_1h_price?: number;
+  /** Responses 30m 缓存写入单价（可选；缺省=回落 cache_creation_price，显式 0=免费） */
+  cache_creation_30m_price?: number;
+  /** Responses 12h 缓存写入单价（可选；缺省=回落 cache_creation_price，显式 0=免费） */
+  cache_creation_12h_price?: number;
   cache_read_price: number;
 }
 
@@ -689,6 +693,24 @@ export type ModelListSortField =
 
 // ─── Audit ─────────────────────────────────────────────────────────────────────
 
+export interface AuditRoutingEvent {
+  endpoint?: string;
+  endpointSeq?: number;
+  nextEndpoint?: string;
+  nextEndpointSeq?: number;
+  action: "retry" | "fallback";
+  reason:
+    | "http_error"
+    | "connection_error"
+    | "circuit_open"
+    | "endpoint_busy"
+    | "oauth_credential"
+    | "other";
+  statusCode?: number;
+  durationMs: number;
+  backoffMs?: number;
+}
+
 export interface AuditLogItem {
   id: number;
   createdAt: string;
@@ -699,6 +721,7 @@ export interface AuditLogItem {
   inputTokens: number;
   outputTokens: number;
   cacheCreationInputTokens: number;
+  cacheCreation12hInputTokens?: number;
   cacheReadInputTokens: number;
   firstTokenLatencyMs: number;
   streamDurationMs: number;
@@ -713,7 +736,19 @@ export interface AuditLogItem {
   userEmail: string;
   /** 估算费用（展示单位，null/缺省=未计价） */
   cost?: number | null;
+  /** 输入 / 输出 / 缓存读写费用拆分（展示单位） */
+  inputCost?: number | null;
+  outputCost?: number | null;
+  cacheCreationCost?: number | null;
+  cacheReadCost?: number | null;
+  /** 无缓存输入基准（仅可比样本有值） */
+  uncachedInputCost?: number | null;
+  /** 长档缓存写入费用（1h 或 12h） */
+  cacheWriteLongCost?: number | null;
+  /** 缓存费用可信度；空=旧数据 */
+  cacheCostStatus?: "comparable" | "reference" | "incomplete";
   pricingCurrency?: PricingCurrency;
+  routing?: { events: AuditRoutingEvent[]; omitted?: number };
 }
 
 export interface ListAuditLogsRsp extends CommonRsp {
@@ -1092,4 +1127,33 @@ export interface DashboardHeatmapCell {
 
 export interface DashboardHeatmapRsp extends CommonRsp {
   data?: DashboardHeatmapCell[];
+}
+
+export type DashboardCacheGroup = "model" | "endpoint";
+
+/** 缓存费用项：费用与比率仅基于可比样本；旧数据可能缺少 netSavings 之外的可选比率 */
+export interface DashboardCacheSavingsItem {
+  key: string;
+  name: string;
+  success: number;
+  comparable: number;
+  inputCost: number;
+  cacheReadCost: number;
+  cacheWriteCost: number;
+  uncachedInputCost: number;
+  netSavings: number;
+  /** 0-1；无缓存基准时省略 */
+  savingsRate?: number;
+  /** 0-1；无成功请求时省略 */
+  coverage?: number;
+}
+
+export interface DashboardCacheSavingsCurrency {
+  currency: PricingCurrency;
+  total: DashboardCacheSavingsItem;
+  groups: DashboardCacheSavingsItem[];
+}
+
+export interface DashboardCacheSavingsRsp extends CommonRsp {
+  data?: DashboardCacheSavingsCurrency[];
 }

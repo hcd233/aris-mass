@@ -3,8 +3,11 @@ package model_call_pricing
 
 import (
 	"net/http"
+	"os"
 	"testing"
+	"time"
 
+	"github.com/bytedance/sonic"
 	"github.com/samber/lo"
 
 	"github.com/hcd233/aris-mass/internal/application/llmproxy/usecase"
@@ -153,5 +156,146 @@ func TestPriceModelCall_PromptTotalDrivesTierWithCachedInput(t *testing.T) {
 	// 总量 280_000 > 200_000 → 第二档 2_000_000 微单位/1M；输入维 30_000×2 = 60_000
 	if task.CostMicro == nil || *task.CostMicro != 60_000 {
 		t.Fatalf("CostMicro = %v, want 60000", task.CostMicro)
+	}
+}
+
+func TestPriceModelCall_ResponsesCacheWriteTTLs(t *testing.T) {
+	t.Parallel()
+	body, err := os.ReadFile("fixtures/responses_cache_usage.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rsp dto.OpenAICreateResponseRsp
+	if err := sonic.Unmarshal(body, &rsp); err != nil {
+		t.Fatal(err)
+	}
+
+	task := &dto.ModelCallAuditTask{
+		UpstreamStatusCode: http.StatusOK,
+		UpstreamProtocol:   enum.ProtocolOpenAIResponse,
+	}
+	task.SetTokensFromResponseUsage(&rsp)
+	pricing, err := vo.NewPricing(enum.CurrencyUSD, []vo.PricingRule{{
+		InputMicro:          10_000_000,
+		CacheReadMicro:      1_000_000,
+		CacheCreateMicro:    10_000_000,
+		CacheCreate30mMicro: lo.ToPtr(int64(12_500_000)),
+		CacheCreate12hMicro: lo.ToPtr(int64(25_000_000)),
+	}})
+	if err != nil {
+		t.Fatalf("NewPricing: %v", err)
+	}
+	usecase.PriceModelCall(task, pricing)
+
+	if task.InputTokens != 1_000 || task.CacheCreationInputTokens != 7_000 || task.CacheReadInputTokens != 4_000 {
+		t.Fatalf("input/write/read = %d/%d/%d, want 1000/7000/4000",
+			task.InputTokens, task.CacheCreationInputTokens, task.CacheReadInputTokens)
+	}
+	// 输入 1000×10，30m 写入 3000×12.5，12h 写入 4000×25，缓存读 4000×1。
+	if got := lo.FromPtr(task.CacheCreateCostMicro); got != 137_500 {
+		t.Errorf("cache write cost = %d, want 137500", got)
+	}
+	if got := lo.FromPtr(task.CostMicro); got != 151_500 {
+		t.Errorf("total cost = %d, want 151500", got)
+	}
+	if lo.FromPtr(task.CacheWriteLongCostMicro) != 100_000 {
+		t.Errorf("long write cost = %v, want 100000", task.CacheWriteLongCostMicro)
+	}
+	if lo.FromPtr(task.UncachedInputCostMicro) != 120_000 {
+		t.Errorf("uncached baseline = %v, want 120000", task.UncachedInputCostMicro)
+	}
+	if task.CacheCostStatus != string(enum.CacheCostStatusComparable) {
+		t.Errorf("status = %q, want comparable", task.CacheCostStatus)
+	}
+}
+
+// TestCacheCostSnapshot 对齐设计稿对账样例，并覆盖参考价、档位缺失与用量冲突。
+func TestCacheCostSnapshot(t *testing.T) {
+	t.Parallel()
+	pricing, err := vo.NewPricing(enum.CurrencyUSD, []vo.PricingRule{{
+		InputMicro:          2_000_000,
+		CacheReadMicro:      200_000,
+		CacheCreate30mMicro: lo.ToPtr(int64(2_500_000)),
+		CacheCreate12hMicro: lo.ToPtr(int64(5_000_000)),
+	}})
+	if err != nil {
+		t.Fatalf("NewPricing: %v", err)
+	}
+	price := func(task *dto.ModelCallAuditTask) {
+		task.UpstreamStatusCode = http.StatusOK
+		task.UpstreamProtocol = enum.ProtocolOpenAIResponse
+		task.CreatedAt = time.Now()
+		usecase.PriceModelCall(task, pricing)
+	}
+
+	hit := &dto.ModelCallAuditTask{InputTokens: 3_000, CacheReadInputTokens: 6_000, CacheCreationInputTokens: 1_000}
+	price(hit)
+	if lo.FromPtr(hit.UncachedInputCostMicro) != 20_000 || lo.FromPtr(hit.CostMicro) != 9_700 {
+		t.Fatalf("多轮命中 B/A = %v/%v, want 20000/9700", hit.UncachedInputCostMicro, hit.CostMicro)
+	}
+	if hit.CacheCostStatus != string(enum.CacheCostStatusComparable) {
+		t.Fatalf("status = %q", hit.CacheCostStatus)
+	}
+
+	writeOnly := &dto.ModelCallAuditTask{CacheCreationInputTokens: 1_000, CacheCreation12hInputTokens: 1_000}
+	price(writeOnly)
+	if lo.FromPtr(writeOnly.UncachedInputCostMicro) != 2_000 || lo.FromPtr(writeOnly.CostMicro) != 5_000 {
+		t.Fatalf("只写未读 B/A = %v/%v, want 2000/5000", writeOnly.UncachedInputCostMicro, writeOnly.CostMicro)
+	}
+	if lo.FromPtr(writeOnly.CacheWriteLongCostMicro) != 5_000 {
+		t.Fatalf("long write = %v, want 5000", writeOnly.CacheWriteLongCostMicro)
+	}
+
+	unknownTTL := &dto.ModelCallAuditTask{CacheCreationInputTokens: 1_000, CacheWriteTTLUnknown: true}
+	price(unknownTTL)
+	if unknownTTL.CacheCostStatus != string(enum.CacheCostStatusReference) {
+		t.Fatalf("时长未知应标记参考, got %q", unknownTTL.CacheCostStatus)
+	}
+	if unknownTTL.UncachedInputCostMicro != nil {
+		t.Fatalf("参考价不写基准, got %v", unknownTTL.UncachedInputCostMicro)
+	}
+
+	conflict := &dto.ModelCallAuditTask{CacheCreationInputTokens: 1_000, CacheUsageIncomplete: true}
+	price(conflict)
+	if conflict.CacheCostStatus != string(enum.CacheCostStatusIncomplete) {
+		t.Fatalf("冲突用量应标记不完整, got %q", conflict.CacheCostStatus)
+	}
+	if conflict.UncachedInputCostMicro != nil {
+		t.Fatalf("不完整用量不写基准, got %v", conflict.UncachedInputCostMicro)
+	}
+
+	failed := &dto.ModelCallAuditTask{InputTokens: 100, UpstreamStatusCode: http.StatusBadGateway}
+	usecase.PriceModelCall(failed, pricing)
+	if failed.CostMicro != nil || failed.CacheCostStatus != "" {
+		t.Fatalf("失败调用不应计价: %+v", failed)
+	}
+	usecase.PriceModelCall(&dto.ModelCallAuditTask{UpstreamStatusCode: http.StatusOK}, vo.Pricing{})
+	if (&dto.ModelCallAuditTask{}).CostMicro != nil {
+		t.Fatal("unexpected")
+	}
+}
+
+// TestCacheCostMissingTierFallsBackToReference 分档价省略时回落通用写入价并标记参考。
+func TestCacheCostMissingTierFallsBackToReference(t *testing.T) {
+	t.Parallel()
+	pricing, err := vo.NewPricing(enum.CurrencyUSD, []vo.PricingRule{{
+		InputMicro: 2_000_000, CacheCreateMicro: 1_000_000, CacheReadMicro: 200_000,
+	}})
+	if err != nil {
+		t.Fatalf("NewPricing: %v", err)
+	}
+	task := &dto.ModelCallAuditTask{
+		UpstreamStatusCode: http.StatusOK, UpstreamProtocol: enum.ProtocolOpenAIResponse,
+		InputTokens: 1_000, CacheCreationInputTokens: 2_000, CacheCreation12hInputTokens: 500, CreatedAt: time.Now(),
+	}
+	usecase.PriceModelCall(task, pricing)
+	if task.CacheCostStatus != string(enum.CacheCostStatusReference) {
+		t.Fatalf("status = %q, want reference", task.CacheCostStatus)
+	}
+	if lo.FromPtr(task.CostMicro) != lo.FromPtr(task.InputCostMicro)+lo.FromPtr(task.CacheCreateCostMicro) {
+		t.Fatalf("cost = %v", task.CostMicro)
+	}
+	if lo.FromPtr(task.CacheWriteLongCostMicro) != 500 {
+		t.Fatalf("long write = %v, want 500", task.CacheWriteLongCostMicro)
 	}
 }

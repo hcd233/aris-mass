@@ -1,0 +1,16 @@
+{
+  "status": "completed",
+  "usage": {
+    "input_tokens": 12000,
+    "input_tokens_details": {
+      "cached_tokens": 4000,
+      "cache_write_tokens": 7000,
+      "cache_write_tokens_details": {
+        "ttl_30m_tokens": 3000,
+        "ttl_12h_tokens": 4000
+      }
+    },
+    "output_tokens": 500,
+    "total_tokens": 12500
+  }
+}

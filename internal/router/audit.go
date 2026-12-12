@@ -101,6 +101,17 @@ func initAuditRouter(auditGroup huma.API, auditHandler handler.AuditHandler, cro
 	}, auditHandler.HandleDashboardHeatmap)
 
 	huma.Register(auditGroup, huma.Operation{
+		OperationID: "queryDashboardCacheSavings",
+		Method:      http.MethodGet,
+		Path:        "/stats/dashboard/cache/list",
+		Summary:     "QueryDashboardCacheSavings",
+		Description: "Dashboard cache cost and net savings grouped by model or endpoint name snapshot and currency. Costs only aggregate comparable samples; demo endpoint names are masked.",
+		Tags:        []string{constant.TagAudit},
+		Security:    []map[string][]string{{constant.SecuritySchemeJWT: {}}},
+		Middlewares: huma.Middlewares{middleware.LimitUserPermissionWithDemoMiddleware("queryDashboardCacheSavings", enum.PermissionUser, enum.DemoModuleAudit, demoAccessor, auditSubmitter)},
+	}, auditHandler.HandleDashboardCacheSavings)
+
+	huma.Register(auditGroup, huma.Operation{
 		OperationID: "listCronCallAudits",
 		Method:      http.MethodGet,
 		Path:        "/cron/log" + constant.RoutePathList,

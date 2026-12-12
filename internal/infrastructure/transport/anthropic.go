@@ -160,8 +160,16 @@ func (p *anthropicProxy) sendRequest(ctx context.Context, ep vo.UpstreamEndpoint
 		return nil, err
 	}
 
+	// 以当前端点为作用域准备重试数据：OAuth 改写后的最终 JSON + 压缩结果。
+	plan, err := p.buildRequestPlan(ctx, ep, path, body)
+	if err != nil {
+		lease.Done(true)
+		cancelDrain()
+		return nil, err
+	}
+
 	sendFn := func(attempt int) (*http.Response, error) {
-		return p.sendRequestOnce(ctx, ep, path, body, attempt)
+		return p.sendRequestOnce(ctx, ep, plan, attempt)
 	}
 	resp, err := SendUpstreamWithRetryIf(ctx, constant.ModuleAnthropicProxy, retryableFor(ep), sendFn, upstreamFields(ctx, ep, path)...)
 	if err != nil || resp == nil {
@@ -176,12 +184,13 @@ func (p *anthropicProxy) sendRequest(ctx context.Context, ep vo.UpstreamEndpoint
 	return resp, nil
 }
 
-// sendRequestOnce 执行单次 Anthropic 协议上游请求发送（不含重试逻辑）
-func (p *anthropicProxy) sendRequestOnce(ctx context.Context, ep vo.UpstreamEndpoint, path string, body []byte, attempt int) (*http.Response, error) {
+// buildRequestPlan 构造端点作用域的重试发送数据。OAuth 改写先于压缩，
+// 压缩对象是实际发往上游的最终字节；计数路径由可重放白名单跳过。
+func (p *anthropicProxy) buildRequestPlan(ctx context.Context, ep vo.UpstreamEndpoint, path string, body []byte) (*upstreamRequestPlan, error) {
 	log := logger.WithCtx(ctx)
 
 	upstreamURL := strings.TrimRight(ep.BaseURL, "/") + path
-
+	finalBody := body
 	// OAuth 订阅端点：body 前置身份声明与 metadata（在构造请求前改写，日志记录真实上游请求）
 	if ep.AuthType == enum.EndpointAuthOAuthAnthropic {
 		transformed, terr := transformAnthropicOAuthBody(body, ep)
@@ -189,10 +198,37 @@ func (p *anthropicProxy) sendRequestOnce(ctx context.Context, ep vo.UpstreamEndp
 			log.Error("[AnthropicProxy] OAuth body transform error", logger.ErrorFields(terr)...)
 			return nil, terr
 		}
-		body = transformed
+		finalBody = transformed
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, upstreamURL, bytes.NewReader(body))
+	compressed := prepareRequestCompression(ctx, RequestCompressionCandidate{
+		TargetURL:        upstreamURL,
+		Operation:        path,
+		Method:           http.MethodPost,
+		ExistingEncoding: passthroughContentEncoding(ctx),
+		Body:             finalBody,
+	})
+	return &upstreamRequestPlan{
+		Operation: path,
+		URL:       upstreamURL,
+		JSONBody:  finalBody,
+		SendBody:  compressed.Body,
+		Compression: upstreamCompressionSummary{
+			Encoding:       compressed.Encoding,
+			OriginalBytes:  compressed.OriginalBytes,
+			SentBytes:      len(compressed.Body),
+			EncodeDuration: compressed.EncodeDuration,
+			SkipReason:     compressed.SkipReason,
+		},
+	}, nil
+}
+
+// sendRequestOnce 执行单次 Anthropic 协议上游请求发送（不含重试逻辑）。
+// 每次重试都基于 plan 重建独立的 http.Request 与可重放 Body/GetBody，长度与发送字节一致。
+func (p *anthropicProxy) sendRequestOnce(ctx context.Context, ep vo.UpstreamEndpoint, plan *upstreamRequestPlan, attempt int) (*http.Response, error) {
+	log := logger.WithCtx(ctx)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, plan.URL, bytes.NewReader(plan.SendBody))
 	if err != nil {
 		log.Error("[AnthropicProxy] New request error", logger.ErrorFields(err)...)
 		return nil, ierr.Wrap(ierr.ErrProxyRequest, err, "create request")
@@ -200,6 +236,8 @@ func (p *anthropicProxy) sendRequestOnce(ctx context.Context, ep vo.UpstreamEndp
 
 	// 透传客户端请求头
 	applyPassthroughRequestHeaders(ctx, req.Header)
+	// 压缩后长度与透传头可能冲突，统一由 ContentLength 表达
+	req.Header.Del(constant.HTTPHeaderContentLength)
 
 	if ep.AuthType == enum.EndpointAuthOAuthAnthropic {
 		// OAuth 分支：删除透传 x-api-key、覆盖 Authorization、合并 beta、伪装官方 CLI UA
@@ -210,6 +248,10 @@ func (p *anthropicProxy) sendRequestOnce(ctx context.Context, ep vo.UpstreamEndp
 	}
 	req.Header.Set(constant.HTTPHeaderContentType, constant.HTTPContentTypeJSON)
 	req.Header.Set(constant.HTTPHeaderAnthropicVersion, constant.AnthropicAPIVersion)
+	// 仅在实际采用新编码时覆盖 Content-Encoding；否则保留透传语义
+	if plan.Compression.Encoding != "" {
+		req.Header.Set(constant.HTTPHeaderContentEncoding, plan.Compression.Encoding)
+	}
 
-	return sendUpstreamHTTP(ctx, constant.ModuleAnthropicProxy, path, ep, attempt, req, body)
+	return sendUpstreamHTTP(ctx, constant.ModuleAnthropicProxy, plan.Operation, ep, attempt, req, plan.JSONBody, plan.Compression)
 }

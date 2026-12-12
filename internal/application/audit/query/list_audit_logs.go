@@ -50,28 +50,37 @@ var auditFieldConfigs = map[string]filter.FieldConfig{
 
 // AuditLogView 审计日志列表视图。
 type AuditLogView struct {
-	ID                       uint
-	CreatedAt                time.Time
-	ModelID                  string
-	UpstreamProtocol         string
-	APIProtocol              string
-	Endpoint                 string
-	InputTokens              int
-	OutputTokens             int
-	CacheCreationInputTokens int
-	CacheReadInputTokens     int
-	FirstTokenLatencyMs      int64
-	StreamDurationMs         int64
-	UserAgent                string
-	UpstreamStatusCode       int
-	ErrorMessage             string
-	IsError                  bool
-	TraceID                  string
-	APIKeyName               string
-	UserName                 string
-	UserEmail                string
-	CostMicro                *int64
-	PricingCurrency          enum.Currency
+	ID                          uint
+	CreatedAt                   time.Time
+	ModelID                     string
+	UpstreamProtocol            string
+	APIProtocol                 string
+	Endpoint                    string
+	InputTokens                 int
+	OutputTokens                int
+	CacheCreationInputTokens    int
+	CacheCreation12hInputTokens int
+	CacheReadInputTokens        int
+	FirstTokenLatencyMs         int64
+	StreamDurationMs            int64
+	UserAgent                   string
+	UpstreamStatusCode          int
+	ErrorMessage                string
+	IsError                     bool
+	TraceID                     string
+	APIKeyName                  string
+	UserName                    string
+	UserEmail                   string
+	CostMicro                   *int64
+	InputCostMicro              *int64
+	OutputCostMicro             *int64
+	CacheCreateCostMicro        *int64
+	CacheReadCostMicro          *int64
+	UncachedInputCostMicro      *int64
+	CacheWriteLongCostMicro     *int64
+	CacheCostStatus             enum.CacheCostStatus
+	PricingCurrency             enum.Currency
+	Routing                     *model.RoutingHistory
 }
 
 type listAuditLogsParam struct {
@@ -169,7 +178,7 @@ func (h *listAllAuditLogsHandler) Handle(ctx context.Context, q ListAllAuditLogs
 	if err != nil {
 		return nil, nil, err
 	}
-	views, err := buildAuditViews(ctx, h.repo, audits, q.IsDemo)
+	views, err := buildAuditViews(ctx, h.repo, audits, q.IsDemo, !q.IsDemo)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -225,14 +234,16 @@ func (h *listAuditLogsByUserHandler) Handle(ctx context.Context, q ListAuditLogs
 	if err != nil {
 		return nil, nil, err
 	}
-	views, err := buildAuditViews(ctx, h.repo, audits, false)
+	views, err := buildAuditViews(ctx, h.repo, audits, false, false)
 	if err != nil {
 		return nil, nil, err
 	}
 	return views, pageInfo, nil
 }
 
-func buildAuditViews(ctx context.Context, repo modelcall.AuditRepository, audits []*aggregate.ModelCallAudit, isDemo bool) ([]*AuditLogView, error) {
+// buildAuditViews 组装列表视图。isDemo 脱敏全部身份并省略路由历史；isAdmin 保留端点名，
+// 普通用户只保留本次请求内的端点序号。
+func buildAuditViews(ctx context.Context, repo modelcall.AuditRepository, audits []*aggregate.ModelCallAudit, isDemo, isAdmin bool) ([]*AuditLogView, error) {
 	apiKeyIDs := lo.Uniq(lo.Map(audits, func(audit *aggregate.ModelCallAudit, _ int) uint { return audit.APIKeyID() }))
 	relations, err := repo.BatchGetRelations(ctx, apiKeyIDs)
 	if err != nil {
@@ -241,37 +252,45 @@ func buildAuditViews(ctx context.Context, repo modelcall.AuditRepository, audits
 
 	views := lo.Map(audits, func(audit *aggregate.ModelCallAudit, _ int) *AuditLogView {
 		view := &AuditLogView{
-			ID:                       audit.AggregateID(),
-			CreatedAt:                audit.CreatedAt(),
-			ModelID:                  audit.ModelID(),
-			UpstreamProtocol:         audit.UpstreamProtocol(),
-			APIProtocol:              audit.APIProtocol(),
-			Endpoint:                 audit.Endpoint(),
-			InputTokens:              audit.Tokens().Input(),
-			OutputTokens:             audit.Tokens().Output(),
-			CacheCreationInputTokens: audit.Tokens().CacheCreation(),
-			CacheReadInputTokens:     audit.Tokens().CacheRead(),
-			FirstTokenLatencyMs:      audit.Latency().FirstTokenMs(),
-			StreamDurationMs:         audit.Latency().StreamMs(),
-			UserAgent:                audit.UserAgent(),
-			UpstreamStatusCode:       audit.Status().UpstreamStatusCode(),
-			ErrorMessage:             audit.Status().ErrorMessage(),
-			IsError:                  audit.Status().IsError(),
-			TraceID:                  audit.TraceID(),
-			CostMicro:                audit.CostMicro(),
-			PricingCurrency:          audit.PricingCurrency(),
+			ID:                          audit.AggregateID(),
+			CreatedAt:                   audit.CreatedAt(),
+			ModelID:                     audit.ModelID(),
+			UpstreamProtocol:            audit.UpstreamProtocol(),
+			APIProtocol:                 audit.APIProtocol(),
+			Endpoint:                    audit.Endpoint(),
+			InputTokens:                 audit.Tokens().Input(),
+			OutputTokens:                audit.Tokens().Output(),
+			CacheCreationInputTokens:    audit.Tokens().CacheCreation(),
+			CacheCreation12hInputTokens: audit.Tokens().CacheCreation12h(),
+			CacheReadInputTokens:        audit.Tokens().CacheRead(),
+			FirstTokenLatencyMs:         audit.Latency().FirstTokenMs(),
+			StreamDurationMs:            audit.Latency().StreamMs(),
+			UserAgent:                   audit.UserAgent(),
+			UpstreamStatusCode:          audit.Status().UpstreamStatusCode(),
+			ErrorMessage:                audit.Status().ErrorMessage(),
+			IsError:                     audit.Status().IsError(),
+			TraceID:                     audit.TraceID(),
+			CostMicro:                   audit.CostMicro(),
+			PricingCurrency:             audit.PricingCurrency(),
 		}
+		view.InputCostMicro, view.OutputCostMicro, view.CacheCreateCostMicro, view.CacheReadCostMicro = audit.CostBreakdownMicro()
+		view.UncachedInputCostMicro, view.CacheWriteLongCostMicro, view.CacheCostStatus = audit.CacheCostSnapshot()
 		if relation, ok := relations[audit.APIKeyID()]; ok {
 			view.APIKeyName = relation.APIKeyName
 			view.UserName = relation.UserName
 			view.UserEmail = relation.UserEmail
 		}
-		if isDemo {
+		switch {
+		case isDemo:
 			view.APIKeyName = commonutil.MaskSecret(view.APIKeyName)
 			view.UserName = commonutil.MaskIdentity(view.UserName)
 			view.UserEmail = commonutil.MaskIdentity(view.UserEmail)
 			view.Endpoint = commonutil.MaskSecret(view.Endpoint)
 			view.TraceID = commonutil.MaskSecret(view.TraceID)
+		case isAdmin:
+			view.Routing = audit.Routing()
+		default:
+			view.Routing = audit.Routing().WithoutEndpointNames()
 		}
 		return view
 	})

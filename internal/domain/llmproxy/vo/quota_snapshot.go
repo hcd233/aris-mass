@@ -38,12 +38,14 @@ type QuotaSnapshot struct {
 // 响应头只带部分窗口（Claude 5h/7d、Codex primary/secondary），整体覆盖会抹掉
 // 定时探测得到的 seven_day_sonnet 等窗口。
 func (s QuotaSnapshot) MergeWindows(ws []QuotaWindow, at time.Time) QuotaSnapshot {
-	return s.mergeObservation(QuotaSnapshot{Windows: ws, CapturedAt: at}, false)
+	observation := QuotaSnapshot{Windows: ws, CapturedAt: at}
+	return s.mergeObservation(observation, false)
 }
 
 // MergeProbe 以完整探测校准窗口集合和方案，更晚的响应头读数仍然有效。
 func (s QuotaSnapshot) MergeProbe(probe QuotaSnapshot) QuotaSnapshot {
-	return s.mergeObservation(probe, true)
+	observation := probe
+	return s.mergeObservation(observation, true)
 }
 
 func (s QuotaSnapshot) mergeObservation(observation QuotaSnapshot, full bool) QuotaSnapshot {

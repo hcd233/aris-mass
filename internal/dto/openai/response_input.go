@@ -27,6 +27,8 @@ type ResponseInputContent struct {
 	// input_text/output_text/reasoning_text/summary_text 共用
 	Text *string `json:"text,omitempty" doc:"文本内容"`
 
+	PromptCacheBreakpoint *ResponsePromptCacheBreakpoint `json:"prompt_cache_breakpoint,omitempty" doc:"提示词缓存断点"`
+
 	// input_image/input_file 共用
 	Detail *string `json:"detail,omitempty" doc:"精度: low/high/auto/original"`
 
@@ -47,6 +49,12 @@ type ResponseInputContent struct {
 
 	// refusal 专用
 	Refusal *string `json:"refusal,omitempty" doc:"拒答原因"`
+}
+
+// ResponsePromptCacheBreakpoint 在输入内容块末尾设置缓存断点。
+type ResponsePromptCacheBreakpoint struct {
+	Mode *string `json:"mode,omitempty" enum:"explicit" doc:"显式断点"`
+	TTL  *string `json:"ttl,omitempty" enum:"30m,12h" doc:"断点写入时长，默认继承请求配置"`
 }
 
 // ResponseOutputTextAnnotation 输出文本引用（file_citation/url_citation/

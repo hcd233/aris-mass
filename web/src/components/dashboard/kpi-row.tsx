@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { useI18n } from "@/lib/i18n";
 import { cn, formatDurationMs, formatInteger, formatTokenCount, formatDecimal } from "@/lib/utils";
 import {
@@ -27,6 +27,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { MetricNumber } from "@/components/motion/metric-number";
 import { Sparkline } from "@/components/dashboard/sparkline";
 import { useOverview } from "@/components/dashboard/overview-context";
+import { CacheSavingsDialog } from "@/components/dashboard/cache-savings-panel";
 import type { DashboardRange } from "@/components/dashboard/use-dashboard-range";
 
 const TONE_CLASS: Record<DeltaTone, string> = {
@@ -47,7 +48,15 @@ interface KpiSpec {
   lineClass: string;
 }
 
-function KpiCard({ spec, loading }: { spec: KpiSpec; loading: boolean }) {
+function KpiCard({
+  spec,
+  loading,
+  action,
+}: {
+  spec: KpiSpec;
+  loading: boolean;
+  action?: ReactNode;
+}) {
   const tone = deltaTone(spec.kind, spec.delta);
   return (
     <Card size="sm" className="gap-1 px-3 py-3" data-interactive>
@@ -55,16 +64,19 @@ function KpiCard({ spec, loading }: { spec: KpiSpec; loading: boolean }) {
         <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">
           {spec.label}
         </span>
-        {!loading && (
-          <span
-            className={cn(
-              "font-mono text-[11px] font-medium whitespace-nowrap tabular-nums",
-              TONE_CLASS[tone],
-            )}
-          >
-            {formatDelta(spec.kind, spec.delta)}
-          </span>
-        )}
+        <span className="flex items-center gap-1">
+          {action}
+          {!loading && (
+            <span
+              className={cn(
+                "font-mono text-[11px] font-medium whitespace-nowrap tabular-nums",
+                TONE_CLASS[tone],
+              )}
+            >
+              {formatDelta(spec.kind, spec.delta)}
+            </span>
+          )}
+        </span>
       </div>
       {loading ? (
         <>
@@ -219,7 +231,12 @@ export function KpiRow({ range }: { range: DashboardRange }) {
   return (
     <div className="stagger-rise grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
       {specs.map((spec) => (
-        <KpiCard key={spec.kind} spec={spec} loading={isLoading} />
+        <KpiCard
+          key={spec.kind}
+          spec={spec}
+          loading={isLoading}
+          action={spec.kind === "cacheHitRate" ? <CacheSavingsDialog range={range} /> : undefined}
+        />
       ))}
     </div>
   );

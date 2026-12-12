@@ -27,15 +27,34 @@ type TimeWindow struct {
 // PricingRule 定价规则。四价单位：微单位/1M tokens。
 // 区间命中：ContextMin ≤ promptTokens < ContextMax（ContextMax==0 表无上限）。
 // CacheCreateMicro 为 5m 档缓存创建价；CacheCreate1hMicro 为 1h 档价，0=回落 5m 档。
+// CacheCreate30mMicro / CacheCreate12hMicro 为 Responses 分档价；nil=未配置（回落通用写入价），显式 0=免费。
 type PricingRule struct {
-	TimeWindows        []TimeWindow
-	ContextMin         int64
-	ContextMax         int64
-	InputMicro         int64
-	OutputMicro        int64
-	CacheCreateMicro   int64
-	CacheCreate1hMicro int64
-	CacheReadMicro     int64
+	TimeWindows         []TimeWindow
+	ContextMin          int64
+	ContextMax          int64
+	InputMicro          int64
+	OutputMicro         int64
+	CacheCreateMicro    int64
+	CacheCreate1hMicro  int64
+	CacheCreate30mMicro *int64
+	CacheCreate12hMicro *int64
+	CacheReadMicro      int64
+}
+
+// CacheWriteTiers 缓存写入用量分档；Long 为长档子集，TTLUnknown 表示上游只给了总量。
+type CacheWriteTiers struct {
+	Total      int64
+	Long       int64
+	TTLUnknown bool
+	Incomplete bool
+}
+
+// CachePrice 缓存费用计算结果：四维拆分、无缓存基准与可信度。
+type CachePrice struct {
+	Breakdown          CostBreakdown
+	UncachedInputMicro int64
+	LongWriteMicro     int64
+	Status             enum.CacheCostStatus
 }
 
 // Pricing 模型定价：币种 + 规则表（顺序=匹配优先级）。
@@ -198,6 +217,76 @@ func (r PricingRule) CostBreakdown(input, output, cacheCreate5m, cacheCreate1h, 
 	}
 }
 
+// PriceWithCache 计算四维费用、长档写入费用与无缓存基准。
+//
+// 分档规则：Anthropic 长档为 1h（未配置时回落通用写入价）；Responses 长档为 12h、短档为 30m，
+// 未配置对应分档价时回落通用写入价并标记为参考。时长未知的写入全部按通用价计。
+// 仅 comparable 结果写入无缓存基准。
+//
+//   - input/output：净输入与输出 token
+//   - write：缓存写入总量与长档子集
+//   - read：缓存读取 token
+//   - tier：长档时长
+func (r PricingRule) PriceWithCache(input, output int64, write CacheWriteTiers, read int64, tier enum.CacheLongTier) CachePrice {
+	status := enum.CacheCostStatusComparable
+	longTokens := min(max(write.Long, 0), max(write.Total, 0))
+	shortTokens := max(write.Total, 0) - longTokens
+
+	shortPrice, shortConfigured, longPrice, longConfigured := r.cacheWritePrices(tier)
+	createCost := roundCost(shortPrice, shortTokens)
+	longCost := roundCost(longPrice, longTokens)
+	createCost += longCost
+	if shortTokens > 0 && !shortConfigured {
+		status = enum.CacheCostStatusReference
+	}
+	if longTokens > 0 && !longConfigured {
+		status = enum.CacheCostStatusReference
+	}
+	if write.TTLUnknown {
+		createCost = roundCost(r.CacheCreateMicro, max(write.Total, 0))
+		longCost = 0
+		status = enum.CacheCostStatusReference
+	}
+	if write.Incomplete {
+		status = enum.CacheCostStatusIncomplete
+	}
+
+	price := CachePrice{
+		Breakdown: CostBreakdown{
+			InputMicro:       roundCost(r.InputMicro, input),
+			OutputMicro:      roundCost(r.OutputMicro, output),
+			CacheCreateMicro: createCost,
+			CacheReadMicro:   roundCost(r.CacheReadMicro, read),
+		},
+		LongWriteMicro: longCost,
+		Status:         status,
+	}
+	if status == enum.CacheCostStatusComparable {
+		price.UncachedInputMicro = roundCost(r.InputMicro, input+max(write.Total, 0)+read)
+	}
+	return price
+}
+
+// cacheWritePrices 返回短档/长档单价及是否显式配置。
+func (r PricingRule) cacheWritePrices(tier enum.CacheLongTier) (shortPrice int64, shortConfigured bool, longPrice int64, longConfigured bool) {
+	if tier == enum.CacheLongTier12h {
+		shortPrice, shortConfigured = r.CacheCreateMicro, false
+		if r.CacheCreate30mMicro != nil {
+			shortPrice, shortConfigured = *r.CacheCreate30mMicro, true
+		}
+		longPrice, longConfigured = r.CacheCreateMicro, false
+		if r.CacheCreate12hMicro != nil {
+			longPrice, longConfigured = *r.CacheCreate12hMicro, true
+		}
+		return shortPrice, shortConfigured, longPrice, longConfigured
+	}
+	longPrice, longConfigured = r.CacheCreateMicro, false
+	if r.CacheCreate1hMicro != 0 {
+		longPrice, longConfigured = r.CacheCreate1hMicro, true
+	}
+	return r.CacheCreateMicro, true, longPrice, longConfigured
+}
+
 // isDefault 是否无条件默认规则（全时段 + 全区间）。
 func (r PricingRule) isDefault() bool {
 	return len(r.TimeWindows) == 0 && r.ContextMin == 0 && r.ContextMax == 0
@@ -242,8 +331,13 @@ func (w normWindow) contains(at time.Time) bool {
 
 // validateRule 单条规则字段校验（区间与单价范围；窗口由 normalizeWindows 校验）。
 func validateRule(r PricingRule) error {
-	for _, v := range []int64{r.InputMicro, r.OutputMicro, r.CacheCreateMicro, r.CacheReadMicro} {
+	for _, v := range []int64{r.InputMicro, r.OutputMicro, r.CacheCreateMicro, r.CacheCreate1hMicro, r.CacheReadMicro} {
 		if v < 0 || v > constant.PricingMaxPriceMicro {
+			return ierr.New(ierr.ErrValidation, "pricing out of range")
+		}
+	}
+	for _, p := range []*int64{r.CacheCreate30mMicro, r.CacheCreate12hMicro} {
+		if p != nil && (*p < 0 || *p > constant.PricingMaxPriceMicro) {
 			return ierr.New(ierr.ErrValidation, "pricing out of range")
 		}
 	}
@@ -358,7 +452,8 @@ func parseHHMM(s string) (int, error) {
 // roundCost priceMicro × tokens / 1e6 的四舍五入（非负域整数半入，等价 math.Round）。
 // 拆「整数段 + 余数段」两段计算，避免 (priceMicro × tokens) 直接乘法溢出。
 func roundCost(priceMicro, tokens int64) int64 {
-	whole := (priceMicro / constant.PricingTokensPerMillion) * tokens
-	frac := (priceMicro % constant.PricingTokensPerMillion) * tokens
-	return whole + (frac+constant.PricingTokensPerMillion/2)/constant.PricingTokensPerMillion
+	tokensPerUnit := constant.PricingTokensPerMillion
+	whole := (priceMicro / tokensPerUnit) * tokens
+	frac := (priceMicro % tokensPerUnit) * tokens
+	return whole + (frac+tokensPerUnit/2)/tokensPerUnit
 }

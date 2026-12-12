@@ -123,13 +123,15 @@ func pricingFromDB(modelID uint, rules []dbmodel.ModelPricingRule, currency stri
 			TimeWindows: lo.Map(r.TimeWindows, func(w dbmodel.ModelTimeWindow, _ int) vo.TimeWindow {
 				return vo.TimeWindow{Days: w.Days, Start: w.Start, End: w.End, Timezone: w.Timezone}
 			}),
-			ContextMin:         r.ContextMin,
-			ContextMax:         r.ContextMax,
-			InputMicro:         r.InputPriceMicro,
-			OutputMicro:        r.OutputPriceMicro,
-			CacheCreateMicro:   r.CacheCreationPriceMicro,
-			CacheCreate1hMicro: r.CacheCreation1hPriceMicro,
-			CacheReadMicro:     r.CacheReadPriceMicro,
+			ContextMin:          r.ContextMin,
+			ContextMax:          r.ContextMax,
+			InputMicro:          r.InputPriceMicro,
+			OutputMicro:         r.OutputPriceMicro,
+			CacheCreateMicro:    r.CacheCreationPriceMicro,
+			CacheCreate1hMicro:  r.CacheCreation1hPriceMicro,
+			CacheCreate30mMicro: r.CacheCreation30mPriceMicro,
+			CacheCreate12hMicro: r.CacheCreation12hPriceMicro,
+			CacheReadMicro:      r.CacheReadPriceMicro,
 		}
 	})
 	p, err := vo.NewPricing(enum.Currency(currency), vr)
@@ -148,13 +150,15 @@ func pricingToDB(p vo.Pricing) []dbmodel.ModelPricingRule {
 			TimeWindows: lo.Map(r.TimeWindows, func(w vo.TimeWindow, _ int) dbmodel.ModelTimeWindow {
 				return dbmodel.ModelTimeWindow{Days: w.Days, Start: w.Start, End: w.End, Timezone: w.Timezone}
 			}),
-			ContextMin:                r.ContextMin,
-			ContextMax:                r.ContextMax,
-			InputPriceMicro:           r.InputMicro,
-			OutputPriceMicro:          r.OutputMicro,
-			CacheCreationPriceMicro:   r.CacheCreateMicro,
-			CacheCreation1hPriceMicro: r.CacheCreate1hMicro,
-			CacheReadPriceMicro:       r.CacheReadMicro,
+			ContextMin:                 r.ContextMin,
+			ContextMax:                 r.ContextMax,
+			InputPriceMicro:            r.InputMicro,
+			OutputPriceMicro:           r.OutputMicro,
+			CacheCreationPriceMicro:    r.CacheCreateMicro,
+			CacheCreation1hPriceMicro:  r.CacheCreate1hMicro,
+			CacheCreation30mPriceMicro: r.CacheCreate30mMicro,
+			CacheCreation12hPriceMicro: r.CacheCreate12hMicro,
+			CacheReadPriceMicro:        r.CacheReadMicro,
 		}
 	})
 }

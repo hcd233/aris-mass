@@ -26,7 +26,8 @@ func NewGoogleProxy(t *inflight.Tracker, g *EndpointGuard) usecase.GoogleProxyPo
 	return &googleProxy{t, g}
 }
 func (p *googleProxy) ForwardInteraction(ctx context.Context, ep vo.UpstreamEndpoint, body []byte) (*port.GoogleRelay, error) {
-	return p.send(ctx, ep, googleInteractionsPath, body)
+	relay, err := p.send(ctx, ep, googleInteractionsPath, body)
+	return relay, err
 }
 
 var googleModelID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)

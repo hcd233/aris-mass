@@ -43,6 +43,9 @@ const ResilienceMinAcquireTimeout = 100 * time.Millisecond
 // （可重新积累），防 endpoint 高频增删场景下的无界增长。
 const ResilienceRegistryMaxKeys = 1024
 
+// AuditRoutingMaxEvents 单次调用保留的重试和切换事件上限。
+const AuditRoutingMaxEvents = 16
+
 // CircuitOpenErrorTemplate 熔断打开错误消息模板（参数：key、retry after 时长）。
 const CircuitOpenErrorTemplate = "circuit breaker open for upstream %s, retry after %s"
 

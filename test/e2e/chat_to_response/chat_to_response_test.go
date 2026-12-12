@@ -33,6 +33,7 @@ import (
 	"github.com/hcd233/aris-mass/internal/application/llmproxy/usecase"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/inflight"
+	"github.com/hcd233/aris-mass/internal/config"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/aggregate"
 	llmproxyservice "github.com/hcd233/aris-mass/internal/domain/llmproxy/service"
 	"github.com/hcd233/aris-mass/internal/dto"
@@ -46,6 +47,9 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	config.UpstreamRetryMaxAttempts = 1
+	config.UpstreamRetryInitialBackoff = time.Millisecond
+	config.UpstreamRetryMaxBackoff = time.Millisecond
 	httpclient.InitHTTPClient()
 	os.Exit(m.Run())
 }
@@ -128,6 +132,8 @@ func (c *upstreamCapture) lastBody(t *testing.T) []byte {
 const testAPIKey = "sk-chat-to-response"
 
 type fixture struct {
+	db        *gorm.DB
+	userID    uint
 	baseURL   string
 	client    *http.Client
 	capture   *upstreamCapture
@@ -257,6 +263,8 @@ func newFixture(t *testing.T, supportChat bool, upstreamHandler http.HandlerFunc
 	})
 
 	f := &fixture{
+		db:        db,
+		userID:    user.ID,
 		baseURL:   "http://" + ln.Addr().String(),
 		client:    &http.Client{Timeout: 30 * time.Second},
 		capture:   capture,

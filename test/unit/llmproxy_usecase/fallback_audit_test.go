@@ -83,25 +83,59 @@ func decisionCandidate(t *testing.T, id uint, name string) service.Candidate {
 	return service.Candidate{Endpoint: ep, Model: m}
 }
 
-// TestFallbackAuditsOnlyFinalOutcome spec §5：被切换掉的中间失败只记日志，审计只记终局结果。
+// oauthDecisionCandidate 构造订阅端点候选，用于验证 429 直接跨端点。
+func oauthDecisionCandidate(t *testing.T, id uint, name string) service.Candidate {
+	t.Helper()
+	ep, err := aggregate.CreateEndpoint(id, name, "https://api.openai.com", "", "", false, true, false, true, enum.EndpointAuthOAuthOpenAI)
+	if err != nil {
+		t.Fatalf("CreateEndpoint: %v", err)
+	}
+	m, err := aggregate.CreateModel(id, "decision-alias", "upstream-model", id, true, 128000, 64000, []enum.InputModality{enum.InputModalityText})
+	if err != nil {
+		t.Fatalf("CreateModel: %v", err)
+	}
+	return service.Candidate{Endpoint: ep, Model: m}
+}
+
+// staticTokenProvider 为订阅端点提供固定 access token。
+type staticTokenProvider struct{}
+
+func (staticTokenProvider) GetAccessToken(context.Context, uint) (service.OAuthAccess, error) {
+	return service.OAuthAccess{Token: "oauth-token"}, nil
+}
+
+func (staticTokenProvider) RefreshIfNeeded(context.Context, uint) error { return nil }
+
+// TestFallbackAuditsOnlyFinalOutcome 验证成功和终局失败均只提交一行，切换记录跟随终局。
 func TestFallbackAuditsOnlyFinalOutcome(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name         string
 		errs         []error
+		oauthFirst   bool
 		wantEndpoint string
 		wantSuccess  bool
 	}{
-		{"首端点 502 次端点成功", []error{&model.UpstreamError{StatusCode: 502}}, "ep-b", true},
-		{"全部 502 只记最后一次", []error{&model.UpstreamError{StatusCode: 502}, &model.UpstreamError{StatusCode: 502}}, "ep-b", false},
+		{"首端点 502 次端点成功", []error{&model.UpstreamError{StatusCode: 502}}, false, "ep-b", true},
+		{"订阅端点 429 直接切换", []error{&model.UpstreamError{StatusCode: 429}}, true, "ep-b", true},
+		{"模型不存在切换", []error{&model.UpstreamError{StatusCode: 404, Body: `{"error":{"code":"model_not_found"}}`}}, false, "ep-b", true},
+		{"全部 502 只记最后一次", []error{&model.UpstreamError{StatusCode: 502}, &model.UpstreamError{StatusCode: 502}}, false, "ep-b", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			submitter := &recordingTaskSubmitter{}
 			proxy := &sequencedDecisionProxy{errs: tc.errs}
-			resolver := &multiCandidateResolver{cands: []service.Candidate{decisionCandidate(t, 1, "ep-a"), decisionCandidate(t, 2, "ep-b")}}
-			uc := usecase.NewOpenAIUseCase(resolver, &mockListModels{}, proxy, &mockAnthropicProxyForOpenAI{}, submitter, nil, nil, nil, nil)
+			first := decisionCandidate(t, 1, "ep-a")
+			if tc.oauthFirst {
+				first = oauthDecisionCandidate(t, 1, "ep-a")
+			}
+			resolver := &multiCandidateResolver{cands: []service.Candidate{first, decisionCandidate(t, 2, "ep-b")}}
+			var tokens service.OAuthTokenProvider
+			if tc.oauthFirst {
+				tokens = staticTokenProvider{}
+			}
+			uc := usecase.NewOpenAIUseCase(resolver, &mockListModels{}, proxy, &mockAnthropicProxyForOpenAI{}, submitter, nil, nil, nil, tokens)
 
 			_, err := uc.CreateDecision(context.Background(), newDecisionRequest())
 			if (err == nil) != tc.wantSuccess {
@@ -115,6 +149,18 @@ func TestFallbackAuditsOnlyFinalOutcome(t *testing.T) {
 			}
 			if got := submitter.audits[0].Endpoint; got != tc.wantEndpoint {
 				t.Fatalf("审计端点 = %q, want %q", got, tc.wantEndpoint)
+			}
+			routing := submitter.audits[0].Routing
+			if routing == nil || len(routing.Events) != 1 {
+				t.Fatalf("应记录一次端点切换，got %+v", routing)
+			}
+			event := routing.Events[0]
+			if event.Action != enum.RoutingActionFallback || event.Endpoint != "ep-a" || event.NextEndpoint != "ep-b" ||
+				event.EndpointSeq != 1 || event.NextEndpointSeq != 2 {
+				t.Errorf("unexpected routing event: %+v", event)
+			}
+			if tc.errs[0].(*model.UpstreamError).StatusCode != event.StatusCode {
+				t.Errorf("status = %d, want %d", event.StatusCode, tc.errs[0].(*model.UpstreamError).StatusCode)
 			}
 		})
 	}

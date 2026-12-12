@@ -195,3 +195,38 @@ type DashboardHeatmapRsp struct {
 	CommonRsp
 	Data []*DashboardHeatmapCell `json:"data" doc:"有数据的格子"`
 }
+
+// DashboardCacheSavingsReq 缓存净节省请求：时间窗 + 分组维度
+type DashboardCacheSavingsReq struct {
+	StartTime time.Time              `query:"startTime" required:"true" doc:"区间起点（RFC3339）"`
+	EndTime   time.Time              `query:"endTime" required:"true" doc:"区间终点（RFC3339）"`
+	GroupBy   enum.CacheSavingsGroup `query:"groupBy" enum:"model,endpoint" default:"model" doc:"分组维度：model 按业务模型，endpoint 按端点名称快照（同名合并）"`
+}
+
+// DashboardCacheSavingsItem 缓存费用汇总（费用与比率仅基于可比样本）
+type DashboardCacheSavingsItem struct {
+	Key               string   `json:"key" doc:"分组键（模型 ID 或端点名称快照）"`
+	Name              string   `json:"name" doc:"展示名（demo 端点脱敏）"`
+	Success           int64    `json:"success" doc:"成功请求数（覆盖率分母）"`
+	Comparable        int64    `json:"comparable" doc:"可比样本数"`
+	InputCost         float64  `json:"inputCost" doc:"净输入费用（展示单位）"`
+	CacheReadCost     float64  `json:"cacheReadCost" doc:"缓存读取费用"`
+	CacheWriteCost    float64  `json:"cacheWriteCost" doc:"缓存写入费用"`
+	UncachedInputCost float64  `json:"uncachedInputCost" doc:"无缓存输入基准"`
+	NetSavings        float64  `json:"netSavings" doc:"净节省 = 基准 − 三项输入费用，允许负值"`
+	SavingsRate       *float64 `json:"savingsRate,omitempty" doc:"区间节省率 0-1；分母为零时省略"`
+	Coverage          *float64 `json:"coverage,omitempty" doc:"样本覆盖率 0-1；无成功请求时省略"`
+}
+
+// DashboardCacheSavingsCurrency 同币种的总计与分组
+type DashboardCacheSavingsCurrency struct {
+	Currency enum.Currency                `json:"currency" doc:"币种"`
+	Total    *DashboardCacheSavingsItem   `json:"total" doc:"总计（聚合全部可比分组）"`
+	Groups   []*DashboardCacheSavingsItem `json:"groups" doc:"分组明细（按净节省升序，负值优先）"`
+}
+
+// DashboardCacheSavingsRsp 缓存净节省响应
+type DashboardCacheSavingsRsp struct {
+	CommonRsp
+	Data []*DashboardCacheSavingsCurrency `json:"data" doc:"各币种缓存净节省"`
+}

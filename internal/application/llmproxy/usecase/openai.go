@@ -112,7 +112,10 @@ func (u *openAIUseCase) CreateDecision(ctx context.Context, req *dto.OpenAICreat
 		}
 	}
 
-	rc := routeContext{feedback: u.feedback, userID: userID, alias: model, hint: hint, outcome: outcome}
+	rc := routeContext{
+		feedback: u.feedback, userID: userID, alias: model, hint: hint, outcome: outcome,
+		api: enum.ProxyAPIOpenAIDecision, submitter: u.taskSubmitter,
+	}
 	return runWithFallback(ctx, constant.ModuleOpenAIUseCase, rc, cands, func(actx context.Context, cand service.Candidate) (port.Result, error) {
 		return u.forwardDecision(actx, req, cand.Model, cand.Endpoint)
 	})
@@ -236,7 +239,10 @@ func (u *openAIUseCase) CreateChatCompletion(ctx context.Context, req *dto.OpenA
 		}
 	}
 
-	rc := routeContext{feedback: u.feedback, userID: userID, alias: req.Body.Model, hint: hint, outcome: outcome}
+	rc := routeContext{
+		feedback: u.feedback, userID: userID, alias: req.Body.Model, hint: hint, outcome: outcome,
+		api: enum.ProxyAPIOpenAIChat, submitter: u.taskSubmitter,
+	}
 	return runWithFallback(ctx, constant.ModuleOpenAIUseCase, rc, cands, func(actx context.Context, cand service.Candidate) (port.Result, error) {
 		return u.dispatchChat(actx, req, cand.Model, cand.Endpoint)
 	})
@@ -321,7 +327,10 @@ func (u *openAIUseCase) CreateResponse(ctx context.Context, req *dto.OpenAICreat
 		}
 	}
 
-	rc := routeContext{feedback: u.feedback, userID: userID, alias: model, hint: hint, outcome: outcome}
+	rc := routeContext{
+		feedback: u.feedback, userID: userID, alias: model, hint: hint, outcome: outcome,
+		api: enum.ProxyAPIOpenAIResponse, submitter: u.taskSubmitter,
+	}
 	return runWithFallback(ctx, constant.ModuleOpenAIUseCase, rc, cands, func(actx context.Context, cand service.Candidate) (port.Result, error) {
 		return u.dispatchResponse(actx, req, cand.Model, cand.Endpoint)
 	})

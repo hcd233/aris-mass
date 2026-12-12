@@ -39,6 +39,7 @@ type fakeRepo struct {
 	uptime    []*modelcall.DashboardUptimePoint
 	groups    []*modelcall.DashboardGroupRow
 	endpoints []*modelcall.DashboardEndpointRow
+	savings   []*modelcall.DashboardCacheSavingsRow
 }
 
 func (f *fakeRepo) record(c repoCall) {
@@ -109,6 +110,11 @@ func (f *fakeRepo) QueryGroupUsage(_ context.Context, ids []uint, s, e time.Time
 func (f *fakeRepo) QueryHeatmap(_ context.Context, ids []uint, s, e time.Time, loc string) ([]*modelcall.DashboardHeatmapCell, error) {
 	f.record(repoCall{method: "heatmap", apiKeyIDs: ids, start: s, end: e, location: loc})
 	return []*modelcall.DashboardHeatmapCell{}, nil
+}
+
+func (f *fakeRepo) QueryCacheSavings(_ context.Context, ids []uint, s, e time.Time, group enum.CacheSavingsGroup) ([]*modelcall.DashboardCacheSavingsRow, error) {
+	f.record(repoCall{method: "cache-savings", apiKeyIDs: ids, start: s, end: e, dimension: string(group)})
+	return f.savings, nil
 }
 
 type fakeKeys struct{ ids []uint }

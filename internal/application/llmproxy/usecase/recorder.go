@@ -160,6 +160,9 @@ func recordModelCall(ctx context.Context, submitter TaskSubmitter, tokenMetrics 
 }
 
 func finishModelCall(ctx context.Context, submitter TaskSubmitter, task *dto.ModelCallAuditTask, out callOutcome) {
+	if ticket, ok := ctx.Value(constant.CtxKeyAttemptTicket).(*attemptTicket); ok {
+		task.Routing = ticket.routing.Snapshot()
+	}
 	if out.successStatus {
 		task.UpstreamStatusCode = http.StatusOK
 	} else {
@@ -236,23 +239,38 @@ func PriceModelCall(task *dto.ModelCallAuditTask, pricing vo.Pricing) {
 	}
 	promptTokens := int64(task.InputTokens) + int64(task.CacheCreationInputTokens) + int64(task.CacheReadInputTokens)
 	rule := pricing.Match(at, promptTokens)
-	// 1h 是总量的子集；上游数据不一致（1h > 总量）时钳制，避免 5m 档出现负 token 抵扣费用
-	cacheCreate1h := min(int64(task.CacheCreation1hInputTokens), int64(task.CacheCreationInputTokens))
-	cacheCreate5m := int64(task.CacheCreationInputTokens) - cacheCreate1h
-	breakdown := rule.CostBreakdown(
-		int64(task.InputTokens),
-		int64(task.OutputTokens),
-		cacheCreate5m,
-		cacheCreate1h,
-		int64(task.CacheReadInputTokens),
-	)
-	total := breakdown.Total()
+	price := priceTokenUsage(task, rule)
+	total := price.Breakdown.Total()
 	task.CostMicro = &total
-	task.InputCostMicro = &breakdown.InputMicro
-	task.OutputCostMicro = &breakdown.OutputMicro
-	task.CacheCreateCostMicro = &breakdown.CacheCreateMicro
-	task.CacheReadCostMicro = &breakdown.CacheReadMicro
+	task.InputCostMicro = &price.Breakdown.InputMicro
+	task.OutputCostMicro = &price.Breakdown.OutputMicro
+	task.CacheCreateCostMicro = &price.Breakdown.CacheCreateMicro
+	task.CacheReadCostMicro = &price.Breakdown.CacheReadMicro
+	task.CacheCostStatus = string(price.Status)
+	if price.Status == enum.CacheCostStatusComparable {
+		task.UncachedInputCostMicro = &price.UncachedInputMicro
+	}
+	if task.CacheCreationInputTokens > 0 {
+		task.CacheWriteLongCostMicro = &price.LongWriteMicro
+	}
 	task.PricingCurrency = string(pricing.Currency())
+}
+
+func priceTokenUsage(task *dto.ModelCallAuditTask, rule vo.PricingRule) vo.CachePrice {
+	input, output := int64(task.InputTokens), int64(task.OutputTokens)
+	write := vo.CacheWriteTiers{
+		Total:      int64(task.CacheCreationInputTokens),
+		TTLUnknown: task.CacheWriteTTLUnknown,
+		Incomplete: task.CacheUsageIncomplete,
+	}
+	tier := enum.CacheLongTier1h
+	if task.UpstreamProtocol == enum.ProtocolOpenAIResponse {
+		tier = enum.CacheLongTier12h
+		write.Long = int64(task.CacheCreation12hInputTokens)
+	} else {
+		write.Long = int64(task.CacheCreation1hInputTokens)
+	}
+	return rule.PriceWithCache(input, output, write, int64(task.CacheReadInputTokens), tier)
 }
 
 // commitAffinity 成功收尾时把对话亲和到本次回答的端点，价值与保持时长见 AffinityStay。

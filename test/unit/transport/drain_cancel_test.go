@@ -5,6 +5,7 @@ package transport_test
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net/http"
@@ -21,9 +22,16 @@ import (
 	"github.com/hcd233/aris-mass/internal/infrastructure/transport"
 )
 
-// TestMain 初始化全局 HTTP 客户端（transport 的 doUpstreamRequest 依赖该单例）。
+// TestMain 初始化全局 HTTP 客户端（transport 的 doUpstreamRequest 依赖该单例），
+// 并信任本地 httptest TLS 自签名证书（上游请求体压缩用例需要 HTTPS 目标）。
 func TestMain(m *testing.M) {
 	httpclient.InitHTTPClient()
+	if tr, ok := httpclient.GetHTTPClient().Transport.(*http.Transport); ok {
+		tr.TLSClientConfig = &tls.Config{
+			MinVersion:         tls.VersionTLS12,
+			InsecureSkipVerify: true, //nolint:gosec // 本地 httptest 自签名证书
+		}
+	}
 	os.Exit(m.Run())
 }
 

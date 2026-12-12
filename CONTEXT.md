@@ -80,7 +80,7 @@ Model 记录（alias↔endpoint 关联行）上的调度参数：`priority`（in
 _Avoid_: endpoint priority, load balance
 
 **EndpointFallback（跨端点 fallback）**:
-转发失败（流建立前）且 `CanSwitchEndpoint`（连接错误/5xx/429/熔断打开/信号量满载）时切换到下一个候选端点重试；每个端点内部仍走 transport 层同端点指数退避重试（`SendUpstreamWithRetry`）与 Guard 熔断租约。候选耗尽、不可切换或请求已取消（客户端断开/服务 drain，`ctx.Err() != nil`）时返回最后一次错误；流一旦交付给 handler 不再切换。切换日志含 from→to 端点名。审计只记最终结果：尝试期内的失败审计经 ctx 暂存（`CtxKeyFailureAuditDeferral`），仅终局失败提交，被切换掉的中间失败丢弃。Decision 与 Chat/Response/Messages 同走 fallback。
+转发失败（流建立前）且 `CanSwitchEndpoint`（连接错误/5xx/429/熔断打开/信号量满载/订阅凭据不可用）时切换到下一个候选端点重试。每个端点内部仍走 transport 层指数退避重试与 Guard 熔断租约。候选耗尽、不可切换或请求取消时返回最后一次错误。流交付给 handler 后即进入终局。Decision 与 Chat/Responses/Messages 共用回退逻辑。终局提交一条调用审计，实际发生的重试与切换以 **RoutingHistory** 附在同一条记录上。
 _Avoid_: endpoint retry, failover retry
 
 **EndpointAffinity（端点亲和）**:
@@ -147,11 +147,11 @@ _Avoid_: schedule, time slot
 _Avoid_: context pricing, token bracket
 
 **TokenAccounting（Token 入账口径）**:
-审计行与计费用的四维 token 一律**互斥**：输入（净输入，不含命中缓存的量）/输出/缓存创建/缓存读取，满足「净输入 + 缓存创建 + 缓存读取 = 上游口径的输入总量」。缓存创建总量（`cache_creation_input_tokens`）另带 1h 明细列（`cache_creation_1h_input_tokens`，5m = 总量 − 1h；旧版 usage 无分档时 1h=0 全归 5m）。usage 入账时按上游协议归一化：OpenAI Chat 的 `prompt_tokens` 与 Response 的 `input_tokens` 都含 `cached_tokens`（输入维 = 总量 − 命中量）；Anthropic 官方 `input_tokens` 本身不含缓存两维；DeepSeek 风格 `prompt_cache_hit_tokens` 与 `prompt_cache_miss_tokens` 成对出现时按包含关系扣减。2026-10-07 17:05 UTC 之前的存量行已于 2026-11-03 一次性回填为净额口径（48,059 行，仅 OpenAI 系协议含历史枚举 `openai`；Anthropic 协议行本已互斥不动，275 行上游 `prompt_tokens < cached_tokens` 的异口径数据同样钳到 0）；历史成本列保留请求时快照，未重算。
+审计的四维 token 是净输入、输出、缓存写入、缓存读取。净输入加缓存写入和读取等于上游口径的输入总量。OpenAI Chat 从 `prompt_tokens` 扣除缓存读取，Responses 从 `input_tokens` 扣除缓存读取和写入。Anthropic 官方 `input_tokens` 已是净输入，DeepSeek 风格 `prompt_cache_hit_tokens` 与 `prompt_cache_miss_tokens` 成对出现时按包含关系扣减。缓存写入总量另带 Anthropic 1h 明细或 Responses 12h 明细。短档等于写入总量减长档，仅收到写入总量时归短档。2026-10-07 17:05 UTC 之前的 48,059 条 OpenAI 系存量行已于 2026-11-03 回填缓存读取后的净输入。费用列始终保留请求时的快照。
 _Avoid_: token fields, usage mapping
 
 **EstimatedCost（估算费用）**:
-一次模型调用的费用估算（`model_call_audits.cost_micro`，微单位，NULL=未计价），按调用时刻与 prompt 总 token 匹配定价规则后计算：四项分别「单价 × tokens / 1e6 四舍五入」求和（token 四维互斥，见 **TokenAccounting**；缓存创建按 5m/1h 分档各自计价求和，见 **PricingRule**）。请求时计算并落库（不随改价漂移），同时快照 `pricing_currency`。统计聚合按币种分组，不做汇率换算。
+一次模型调用的费用估算（`model_call_audits.cost_micro`，微单位，NULL=未计价）。按调用时刻与 prompt 总 token 匹配定价规则，各项按「单价 × tokens / 1e6 四舍五入」求和。Anthropic 写入使用规则的 5m/1h 价。OpenAI Responses 的 30m/12h 写入分别使用命中规则的输入价 × 1.25 和 × 2.5。请求时快照费用及 `pricing_currency`，统计按币种聚合。
 _Avoid_: cost, billing amount, charge
 
 **SpecPrefill（模型规格导入）**:
@@ -249,8 +249,12 @@ _Avoid_: owner name, api key identifier
 每次 LLM 模型调用的完整审计记录。由审计聚合根 `RecordCall` 工厂方法构造，包含：API Key ID、Model ID、模型名、协议（入口/上游）、Endpoint、token 四维统计、延迟两段（首 token / 流式持续）、调用状态、User-Agent、Trace ID。通过异步任务 `ModelCallAuditTask` 经由协程池写入，不阻塞响应。
 _Avoid_: model call log, usage record, api audit
 
+**RoutingHistory（路由过程）**
+
+模型调用审计中按顺序记录的路由动作，包含失败端点、可公开的失败分类、已收到的 HTTP 状态、耗时、重试退避或切换目标。同端点重试记录退避前的请求耗时，切换记录该端点的整体耗时。每次调用保留前 16 次动作和省略数，终局使用审计行本身的端点及状态。
+
 **TokenBreakdown（Token 统计）**:
-模型调用的 token 用量四维统计：Input（输入）、Output（输出）、CacheCreation（缓存创建，仅 Anthropic）、CacheRead（缓存读取，两边均可能有）。覆盖 OpenAI / Anthropic / Response API 三种上游的 token 字段。
+模型调用的 token 用量四维统计包含 Input（净输入）、Output（输出）、CacheCreation（缓存写入）和 CacheRead（缓存读取）。缓存写入总量下可存 Anthropic 1h 或 Responses 12h 明细。
 _Avoid_: token usage, token count, usage stats
 
 **CallLatency（调用延迟）**:
@@ -260,6 +264,12 @@ _Avoid_: response time, latency, duration
 **CallStatus（调用状态）**:
 模型调用的结果状态，含 UpstreamStatusCode（200=成功，>0=HTTP 状态码，-1=连接错误，0=未知错误）和 ErrorMessage（错误信息）。ErrorMessage 也可能承载非错误标注：capture 触发词命中时写入 `capture context by trigger word: ...`，IsError 将其排除，不算失败调用。
 _Avoid_: response status, call result
+
+**CacheCostStatus（缓存费用可信度）**:
+单次调用的缓存费用快照状态：`comparable`（用量与价格完整，可参与净节省）、`reference`（回落通用写入价或写入时长未知，仅供参考）、`incomplete`（分档冲突/越界，仅保留非负统计）。空值表示旧记录或未计价。只有 comparable 行保存无缓存输入基准 `cost_uncached_input_micro`。
+
+**Cache Savings（缓存净节省）**:
+按业务模型 ID 或端点名称快照、币种分组的区间统计：无缓存基准 B（全部输入按普通输入价只舍入一次）、含缓存输入费用 A（净输入+缓存读+缓存写）、净节省 S=B−A（允许负值）、区间节省率 ΣS÷ΣB、覆盖率 可比成功数÷全部成功数。缺失、未计价、参考价样本只进入覆盖率分母。
 
 **Granularity（聚合粒度）**:
 审计数据按时间窗口聚合的粒度：`minute` / `5minute` / `10minute` / `30minute` / `hour` / `4hour` / `day` / `week`。用于仪表盘的时序图和时间范围选择。前端按「桶数 ≤ 200」取最细档（1h→minute、24h→10minute、7d→hour、30d→4hour），避免长区间只剩个位数个点、曲线被抹平。`minute/hour/day/week` 走 `date_trunc` 日历截断，其余定宽档走 `date_bin` 以 Unix 纪元为原点（UTC 下与整点 / 零点对齐）。
@@ -304,6 +314,10 @@ _Avoid_: content compression, body compression, payload shrinking
 **ItemCompressionResult（压缩项结果）**:
 单条 tool output 的压缩记录。含 ToolCallID（关联到存储消息）、Input（压缩前内容）、Output（压缩后内容或跳过/失败时的原始内容）、Strategy（策略名，如 smart_crusher / log_compressor / search_compressor / passthrough）、Applied（是否实际压缩）。
 _Avoid_: compression record, tool output compression
+
+**Transport Request Compression（传输请求体压缩）**:
+在传输层把发往已授权上游的 JSON POST 请求体整体编码为 gzip 或 zstd，减少上行字节；由 `UPSTREAM_GZIP_REQUEST_URLS` / `UPSTREAM_ZSTD_REQUEST_URLS` 精确匹配完整 HTTPS 目标，默认关闭，收益不足、编码失败或并发满载时回退原文。与上文「Compression（请求体压缩）」不同：后者是语义级 tool output 压缩，会改变模型看到的上下文并减少 Token 计费；前者只是传输编码，不修改 DTO、会话存储、Token 统计与费用，压缩节省的字节不计入缓存净节省。
+_Avoid_: content compression, token compression, prompt compression
 
 ## Training Data Pipeline（训练数据管线）
 

@@ -18,6 +18,7 @@ import (
 	"github.com/hcd233/aris-mass/internal/infrastructure/modelsdev"
 	"github.com/hcd233/aris-mass/internal/infrastructure/objectstore"
 	"github.com/hcd233/aris-mass/internal/infrastructure/pool"
+	"github.com/hcd233/aris-mass/internal/infrastructure/transport"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/fx"
@@ -48,7 +49,8 @@ var InfraModule = fx.Module(constant.DigNameInfraModule,
 		NewModelsDevClient,
 		NewModelSpecProvider,
 	),
-	fx.Invoke(InitHTTPClient),
+	// 请求体压缩策略在启动时解析校验：非法目标地址或 gzip/zstd 双重配置会中止启动。
+	fx.Invoke(InitHTTPClient, transport.InitRequestCompression),
 )
 
 // NewModelsDevClient 构造 models.dev 公开规格客户端（复用通用 HTTP 客户端与 Redis 缓存）

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -73,4 +74,104 @@ func TestUpstreamLogCorrelatesRetryAndSummarizesProviderError(t *testing.T) {
 			}
 		}
 	}
+}
+
+// longJSONBody 构造长度至少 n 的合法 JSON 请求体，内容包含用于泄漏检查的标记。
+func longJSONBody(n int, marker string) []byte {
+	var b strings.Builder
+	b.WriteString(`{"model":"test-model","messages":[{"role":"user","content":"`)
+	for b.Len() < n {
+		b.WriteString(marker)
+		b.WriteString(" please keep this conversation context for the summary. ")
+	}
+	b.WriteString(`"}]}`)
+	return []byte(b.String())
+}
+
+// TestUpstreamLogRecordsCompressionWithoutBody 验证压缩日志只包含白名单摘要：
+// 编码方式、原始/发送字节与耗时，不记录原文或压缩后的字节。
+//
+//nolint:paralleltest // 修改进程级配置与压缩策略
+func TestUpstreamLogRecordsCompressionWithoutBody(t *testing.T) {
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"complete","choices":[]}`))
+	}))
+	t.Cleanup(upstream.Close)
+
+	origGzip, origZstd := config.UpstreamGzipRequestURLs, config.UpstreamZstdRequestURLs
+	t.Cleanup(func() {
+		config.UpstreamGzipRequestURLs, config.UpstreamZstdRequestURLs = origGzip, origZstd
+		if err := transport.InitRequestCompression(); err != nil {
+			t.Fatalf("restore compression config: %v", err)
+		}
+	})
+	config.UpstreamGzipRequestURLs = []string{upstream.URL + constant.UpstreamPathOpenAIChatCompletions}
+	config.UpstreamZstdRequestURLs = nil
+	if err := transport.InitRequestCompression(); err != nil {
+		t.Fatalf("init compression config: %v", err)
+	}
+
+	const marker = "private-compressed-payload"
+	body := longJSONBody(constant.RequestCompressionMinBodyBytes+1, marker)
+	traceID := uuid.NewString()
+	ctx := context.WithValue(t.Context(), constant.CtxKeyTraceID, traceID)
+	proxy := transport.NewOpenAIProxy(inflight.NewTracker(), transport.NewEndpointGuard(nil))
+	if _, err := proxy.ForwardChatCompletion(ctx, vo.UpstreamEndpoint{BaseURL: upstream.URL, Model: "test-model", APIKey: "private-provider-key"}, body); err != nil {
+		t.Fatal(err)
+	}
+
+	logs, err := os.ReadFile(filepath.Join(config.LogDirPath, constant.LogInfoFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var requestEntry string
+	for entry := range strings.SplitSeq(string(logs), "\n") {
+		if !strings.Contains(entry, traceID) {
+			continue
+		}
+		if strings.Contains(entry, `"event":"llm.upstream.request"`) {
+			requestEntry = entry
+		}
+	}
+	if requestEntry == "" {
+		t.Fatal("missing upstream request log entry")
+	}
+	if strings.Contains(requestEntry, marker) {
+		t.Fatalf("compression log leaked request body: %s", requestEntry)
+	}
+	checks := []string{
+		`"requestEncoding":"gzip"`,
+		`"requestCompressionSkip":""`,
+		`"requestOriginalBytes":` + strconv.Itoa(len(body)),
+	}
+	for _, field := range checks {
+		if !strings.Contains(requestEntry, field) {
+			t.Fatalf("log missing %s: %s", field, requestEntry)
+		}
+	}
+	sentBytes := parseLogInt(t, requestEntry, "requestSentBytes")
+	if sentBytes <= 0 || sentBytes >= len(body) {
+		t.Fatalf("requestSentBytes = %d, original = %d", sentBytes, len(body))
+	}
+	if parseLogInt(t, requestEntry, "requestEncodeMicros") < 0 {
+		t.Fatalf("requestEncodeMicros must be non-negative: %s", requestEntry)
+	}
+}
+
+// parseLogInt 从单行日志中提取整数字段。
+func parseLogInt(t *testing.T, entry, field string) int {
+	t.Helper()
+	prefix := `"` + field + `":`
+	index := strings.Index(entry, prefix)
+	if index < 0 {
+		t.Fatalf("log missing %s: %s", field, entry)
+	}
+	rest := entry[index+len(prefix):]
+	end := strings.IndexAny(rest, ",}")
+	value, err := strconv.Atoi(rest[:end])
+	if err != nil {
+		t.Fatalf("parse %s: %v", field, err)
+	}
+	return value
 }
