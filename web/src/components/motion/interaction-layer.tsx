@@ -6,7 +6,8 @@ import { magnetTarget, tiltFor, type Box } from "@/lib/motion/interaction";
 import { springAtRest, springStep, type SpringState } from "@/lib/motion/spring";
 import { MAGNETIC_SPRING } from "@/lib/motion/tokens";
 
-const PRIMARY_SELECTOR = '[data-slot="button"][data-variant="default"], [data-magnetic]';
+const PRIMARY_SELECTOR =
+  '[data-slot="button"][data-variant="default"]:not([data-glass-host]), [data-magnetic]';
 const SPOT_SELECTOR =
   '[data-slot="button"][data-variant="ghost"], [data-slot="button"][data-variant="outline"]';
 const CARD_SELECTOR = '[data-slot="card"]';
@@ -77,7 +78,8 @@ export function InteractionLayer() {
         m.x = springStep(m.x, m.tx, dt, MAGNETIC_SPRING);
         m.y = springStep(m.y, m.ty, dt, MAGNETIC_SPRING);
         const idle = m.tx === 0 && m.ty === 0 && springAtRest(m.x, 0) && springAtRest(m.y, 0);
-        if (!el.isConnected || idle) {
+        // The lazy glass layer can take over while the pointer is stationary.
+        if (!el.isConnected || idle || el.hasAttribute("data-glass-host")) {
           el.removeAttribute("data-magnetic-active");
           clearVars(el, MAG_VARS);
           magnets.delete(el);

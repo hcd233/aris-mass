@@ -12,6 +12,15 @@ const eslintConfig = defineConfig([
   ...nextTs,
   // 关闭与 Prettier 冲突的格式类规则，代码格式统一交给 prettier 管理
   prettier,
+  // 上游的玻璃渲染器按原样分发。仅保留这两处源码写法，业务适配层照常检查。
+  {
+    files: ["src/components/liquid-glass/dom-snapshot.ts"],
+    rules: { "prefer-const": "off" },
+  },
+  {
+    files: ["src/components/liquid-glass/glass-layer.tsx"],
+    rules: { "react-hooks/refs": "off" },
+  },
   // 自定义规则：悬停提示一律使用 Tooltip 组件，禁止原生 title 属性（浏览器默认 tooltip）
   {
     plugins: {

@@ -109,9 +109,18 @@ html[data-theme="moonshot"][data-motion-tier="lite"] {
     opacity 200ms ease,
     scale 380ms var(--ease-orbit);
 }
-[data-theme="moonshot"] [data-slot="button"]:active:not([aria-haspopup]) {
+[data-theme="moonshot"] [data-slot="button"]:active:not([aria-haspopup], [data-glass-host]) {
   scale: 0.96;
   transition-duration: 90ms;
+}
+/* 玻璃引擎负责按压和表面，绘制后会清除宿主的阴影（含 ring）。 */
+[data-theme="moonshot"] [data-slot="button"][data-glass-host] {
+  transition: color 200ms ease;
+  scale: none;
+}
+[data-theme="moonshot"] [data-slot="button"][data-glass-host]:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 4px;
 }
 [data-theme="moonshot"] [data-magnetic-active] {
   transform: translate(calc(var(--mag-x, 0) * 1px), calc(var(--mag-y, 0) * 1px));
