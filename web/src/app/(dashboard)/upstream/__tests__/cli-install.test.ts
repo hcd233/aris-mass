@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { AuthContext } from "@/lib/auth-context";
 import { I18nProvider } from "@/lib/i18n";
+import { ThemeProvider } from "@/lib/theme";
 import UpstreamPage from "../page";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
@@ -26,7 +27,11 @@ it("offers Aris CLI installation on the upstream page", () => {
     createElement(
       I18nProvider,
       null,
-      createElement(AuthContext.Provider, { value: auth }, createElement(UpstreamPage)),
+      createElement(
+        ThemeProvider,
+        null,
+        createElement(AuthContext.Provider, { value: auth }, createElement(UpstreamPage)),
+      ),
     ),
   );
   const buttons = html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? [];

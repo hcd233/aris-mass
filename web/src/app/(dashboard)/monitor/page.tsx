@@ -15,13 +15,12 @@ import {
   seriesMapChartData,
   shortPodNames,
   toChartData,
-  type RangeKey,
 } from "@/lib/monitor";
 import { cn, formatBytes, formatDecimal, formatInteger, formatTokenCount } from "@/lib/utils";
 import { PAGE_TITLE_CLASS } from "@/components/page-header";
 import { PermissionGuard } from "@/components/permission-guard";
 import { AutoRefreshButton } from "@/components/shared/auto-refresh-button";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { SegmentedChoice } from "@/components/segmented-choice";
 import {
   TooltipContent,
   TooltipProvider,
@@ -167,28 +166,23 @@ export default function MonitorPage() {
     <PermissionGuard module="monitor">
       <TooltipProvider>
         <div className="flex flex-col gap-3 xl:h-[calc(100dvh-5rem)] xl:min-h-[680px]">
-          <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+          <header className="@container flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
               <h1 className={PAGE_TITLE_CLASS}>{t("monitor.title")}</h1>
               <InstanceStatus pods={pods} loading={loading} failed={failed} />
             </div>
             {/* 窄屏独占一行并撑满：范围条 + 刷新按钮不再把自己挤出视口 */}
             <div className="flex max-w-full min-w-0 items-center gap-2 max-sm:w-full max-sm:justify-between">
-              <ToggleGroup
-                variant="segmented"
-                spacing={0.5}
-                className="no-scrollbar max-w-full overflow-x-auto"
-                value={[range]}
-                onValueChange={(next) => {
-                  if (next[0]) setRange(next[0] as RangeKey);
-                }}
-              >
-                {RANGE_KEYS.map((key) => (
-                  <ToggleGroupItem key={key} value={key}>
-                    {t(RANGE_LABEL_KEYS[key])}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
+              <SegmentedChoice
+                label={t("monitor.range_label")}
+                value={range}
+                onValueChange={setRange}
+                options={RANGE_KEYS.map((key) => ({
+                  value: key,
+                  label: t(RANGE_LABEL_KEYS[key]),
+                  shortLabel: key,
+                }))}
+              />
               <AutoRefreshButton
                 intervalMs={refreshMs}
                 options={MONITOR_REFRESH_INTERVALS}

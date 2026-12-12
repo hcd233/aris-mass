@@ -7,10 +7,10 @@ import { useTheme } from "@/lib/theme";
 type Glass = typeof import("./moonshot-glass");
 
 /** 保留原控件和首帧。只有共享引擎可用时才切换滑块和按钮的交互。 */
-export function useMoonshotGlass() {
+export function useMoonshotGlass(active = true) {
   const { theme } = useTheme();
   const tier = useMotionTier();
-  const enabled = theme === "moonshot" && tier === "immersive";
+  const enabled = active && theme === "moonshot" && tier === "immersive";
   const [glass, setGlass] = useState<Glass | null>(null);
 
   useEffect(() => {

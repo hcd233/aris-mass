@@ -56,7 +56,7 @@ import { GroupedView } from "./grouped-view";
 import { FlatView } from "./flat-view";
 import { useModelList } from "./use-model-list";
 import { buildFlatFacets, loadOwnerOptions } from "./filter-options";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { SegmentedChoice } from "@/components/segmented-choice";
 
 const DEFAULT_PAGE_SIZE = 10;
 const VALID_PAGE_SIZES = [10, 20, 50];
@@ -600,18 +600,16 @@ export default function UpstreamPage() {
             <CardContent>
               {/* 视图切换 + faceted bar */}
               <div className="mb-4 flex items-center gap-2">
-                <ToggleGroup
-                  variant="segmented"
-                  spacing={0.5}
+                <SegmentedChoice
+                  label={t("upstream.view_label")}
                   className="shrink-0"
-                  value={[view]}
-                  onValueChange={(next) => {
-                    if (next[0]) handleViewChange(next[0] as "grouped" | "flat");
-                  }}
-                >
-                  <ToggleGroupItem value="grouped">{t("upstream.view_grouped")}</ToggleGroupItem>
-                  <ToggleGroupItem value="flat">{t("upstream.view_flat")}</ToggleGroupItem>
-                </ToggleGroup>
+                  value={view}
+                  onValueChange={handleViewChange}
+                  options={[
+                    { value: "grouped", label: t("upstream.view_grouped") },
+                    { value: "flat", label: t("upstream.view_flat") },
+                  ]}
+                />
                 <FilterBar
                   {...activeFilterBar}
                   addToken={(token) => {

@@ -8,11 +8,21 @@ import { GITHUB_REPO_URL, portalPrimaryCta } from "@/lib/portal";
 import { PortalHeader, PortalHero } from "@/components/portal/portal-hero";
 import { PortalCta } from "@/components/portal/portal-closing";
 import { CapsuleSwitch } from "@/components/capsule-switch";
+import { SegmentedChoice } from "@/components/segmented-choice";
+import { MessageJumpButton } from "@/components/shared/message-jump-button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 vi.mock("@/components/provider-icon", () => ({ ProviderIcon: () => null }));
 const useGlass = vi.hoisted(() => vi.fn());
 vi.mock("./use-moonshot-glass", () => ({ useMoonshotGlass: useGlass }));
+const scroll = vi.hoisted(() => ({ active: true }));
+vi.mock("@/components/ui/message-scroller", () => ({
+  MessageScrollerButton: ({ render, children, direction, behavior }) =>
+    render(
+      { children, "data-direction": direction, "data-behavior": behavior, inert: !scroll.active },
+      { active: scroll.active },
+    ),
+}));
 
 const glass = {
   GlassLens: ({ value }) => <canvas data-lens={value} />,
@@ -73,6 +83,97 @@ describe("门户玻璃增强", () => {
     );
     expect(page.querySelector("[data-glass-host],canvas")).toBeNull();
     expect(page.querySelectorAll(`section a[href="${cta.href.slice(0, -1)}"]`)).toHaveLength(2);
+  });
+});
+
+describe("控制台分段单选", () => {
+  const options = [
+    { value: "grouped", label: "Grouped" },
+    { value: "flat", label: "Flat" },
+  ];
+
+  it.each([false, true])("玻璃启用 %s 时保留组名与单选语义", (enabled) => {
+    useGlass.mockReturnValue(enabled ? glass : null);
+    const page = render(
+      <SegmentedChoice
+        label="Upstream view"
+        value="flat"
+        options={options}
+        onValueChange={() => {}}
+      />,
+    );
+    const group = page.querySelector('[role="radiogroup"][aria-label="Upstream view"]');
+    const radios = group.querySelectorAll('[role="radio"]');
+    expect(radios.map((el) => el.getAttribute("aria-checked"))).toEqual(["false", "true"]);
+    expect(group.querySelector("[aria-pressed]")).toBeNull();
+    expect(group.querySelectorAll("[data-glass-highlight]")).toHaveLength(enabled ? 1 : 0);
+    expect(group.querySelectorAll("canvas")).toHaveLength(enabled ? 1 : 0);
+    if (enabled) {
+      expect(group.querySelector('canvas[data-lens="flat"]')).toBeTruthy();
+      expect(radios[1].querySelector("[data-glass-highlight]")).toBeTruthy();
+    } else {
+      expect(group.querySelector("[data-pressed]")).toBe(radios[1]);
+      expect(page.querySelector("[data-glass-host]")).toBeNull();
+    }
+  });
+
+  it("窄屏用缩写时保留本地化的完整读屏名称", () => {
+    useGlass.mockReturnValue(null);
+    const page = render(
+      <SegmentedChoice
+        label="监控时间范围"
+        value="15m"
+        options={[{ value: "15m", label: "最近 15 分钟", shortLabel: "15m" }]}
+        onValueChange={() => {}}
+      />,
+    );
+    const radio = page.querySelector('[role="radio"]');
+    expect(radio.getAttribute("aria-label")).toBe("最近 15 分钟");
+    expect(radio.text).toContain("15m");
+  });
+
+  it("紧凑面板保持 24px 的选项高度以及调用方给出的选项顺序", () => {
+    useGlass.mockReturnValue(glass);
+    const page = render(
+      <SegmentedChoice
+        label="排行维度"
+        value="apikey"
+        size="compact"
+        options={["model", "apikey", "harness"].map((value) => ({ value, label: value }))}
+        onValueChange={() => {}}
+      />,
+    );
+    const radios = page.querySelectorAll('[role="radio"]');
+    expect(radios.map((el) => el.text)).toEqual(["model", "apikey", "harness"]);
+    for (const radio of radios) expect(radio.classNames).toContain("h-6");
+  });
+});
+
+describe("消息跳转按钮", () => {
+  it.each([false, true])("滚动器可跳转 %s 时保留方向、读屏标签和瞬时跳转", (active) => {
+    scroll.active = active;
+    useGlass.mockImplementation((visible = true) => (visible ? glass : null));
+    const page = render(
+      <MessageJumpButton direction="start" behavior="instant" label="回到开头" />,
+    );
+    const button = page.querySelector('button[data-direction="start"][data-behavior="instant"]');
+    expect(button.hasAttribute("inert")).toBe(!active);
+    expect(button.querySelector(".sr-only").text).toBe("回到开头");
+    expect(button.hasAttribute("data-glass-host")).toBe(active);
+    expect(button.querySelectorAll("canvas")).toHaveLength(active ? 1 : 0);
+    if (active) {
+      expect(button.childNodes[0].getAttribute("data-swell")).toBe("false");
+    }
+  });
+
+  it("Playground 保留滚动器的默认滚动方式，降级后仍可跳到最新消息", () => {
+    scroll.active = true;
+    useGlass.mockReturnValue(null);
+    const page = render(<MessageJumpButton label="最新消息" />);
+    const button = page.querySelector('button[data-direction="end"]');
+    expect(button.querySelector(".sr-only").text).toBe("最新消息");
+    expect(button.hasAttribute("data-behavior")).toBe(false);
+    expect(page.querySelector("canvas,[data-glass-host]")).toBeNull();
   });
 });
 

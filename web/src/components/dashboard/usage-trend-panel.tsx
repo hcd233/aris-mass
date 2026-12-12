@@ -18,7 +18,7 @@ import {
   resolveModelMetric,
 } from "@/lib/dashboard";
 import { ChartContainer, ChartTooltip, type ChartConfig } from "@/components/ui/chart";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { SegmentedChoice } from "@/components/segmented-choice";
 import { Panel } from "@/components/dashboard/panel";
 import { useOverview } from "@/components/dashboard/overview-context";
 import { useDashboardQuery } from "@/components/dashboard/use-dashboard-query";
@@ -138,22 +138,13 @@ export function UsageTrendPanel({ range }: { range: DashboardRange }) {
       empty={!rows}
       onRetry={retry}
       action={
-        <ToggleGroup
-          variant="segmented"
-          size="sm"
-          spacing={0.5}
-          value={[metric]}
-          onValueChange={(next) => {
-            const picked = MODEL_METRICS.find((m) => m === next[0]);
-            if (picked) setStoredMetric(picked);
-          }}
-        >
-          {MODEL_METRICS.map((m) => (
-            <ToggleGroupItem key={m} value={m} className="h-6 px-2 text-[11px]">
-              {t(`dashboard.metric.${m}`)}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
+        <SegmentedChoice
+          label={t("dashboard.metric_label")}
+          size="compact"
+          value={metric}
+          onValueChange={setStoredMetric}
+          options={MODEL_METRICS.map((m) => ({ value: m, label: t(`dashboard.metric.${m}`) }))}
+        />
       }
     >
       {/* 时间轴（overview）换视图时整图重新入场；同视图刷新只做点位补间 */}
