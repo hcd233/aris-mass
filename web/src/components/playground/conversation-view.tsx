@@ -1,7 +1,8 @@
 "use client";
 
 import { ChatTurn } from "./chat-turn";
-import { ArrowDown, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
+import { MessageJumpButton } from "@/components/shared/message-jump-button";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -13,7 +14,6 @@ import {
 } from "@/components/ui/empty";
 import {
   MessageScroller,
-  MessageScrollerButton,
   MessageScrollerContent,
   MessageScrollerItem,
   MessageScrollerProvider,
@@ -116,10 +116,7 @@ export function ConversationView({
             ))}
           </MessageScrollerContent>
         </MessageScrollerViewport>
-        <MessageScrollerButton>
-          <ArrowDown />
-          <span className="sr-only">{t("playground.jump_to_latest")}</span>
-        </MessageScrollerButton>
+        <MessageJumpButton label={t("playground.jump_to_latest")} />
       </MessageScroller>
     </MessageScrollerProvider>
   );

@@ -44,7 +44,7 @@ export function Panel({
   const showSkeleton = loading && empty;
   return (
     <Card size="sm" className={cn("min-h-0 gap-2", className)}>
-      <div className="flex min-h-7 items-center justify-between gap-2 px-3">
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-2 px-3">
         <h2 className="text-xs leading-tight font-medium text-muted-foreground">{title}</h2>
         {action}
       </div>

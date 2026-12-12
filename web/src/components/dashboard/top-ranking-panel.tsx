@@ -17,7 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { SegmentedChoice } from "@/components/segmented-choice";
 import { TooltipContent, TooltipRoot, TooltipTrigger } from "@/components/ui/tooltip";
 import { Panel } from "@/components/dashboard/panel";
 import {
@@ -125,21 +125,13 @@ export function TopRankingPanel({ range }: { range: DashboardRange }) {
       onRetry={retry}
       bodyClassName="@container px-1.5"
       action={
-        <ToggleGroup
-          variant="segmented"
-          size="sm"
-          spacing={0.5}
-          value={[dimension]}
-          onValueChange={(next) => {
-            if (next[0]) setStoredDimension(String(next[0]));
-          }}
-        >
-          {dims.map((d) => (
-            <ToggleGroupItem key={d} value={d} className="h-6 px-2 text-[11px]">
-              {t(`dashboard.dim.${d}`)}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
+        <SegmentedChoice
+          label={t("dashboard.dimension_label")}
+          size="compact"
+          value={dimension}
+          onValueChange={setStoredDimension}
+          options={dims.map((d) => ({ value: d, label: t(`dashboard.dim.${d}`) }))}
+        />
       }
     >
       <Table fit>

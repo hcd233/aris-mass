@@ -1,7 +1,8 @@
 "use client";
 
 import { type ReactNode, type Ref } from "react";
-import { ArrowDown, Wrench, X } from "lucide-react";
+import { Wrench, X } from "lucide-react";
+import { MessageJumpButton } from "@/components/shared/message-jump-button";
 import {
   Drawer,
   DrawerClose,
@@ -13,7 +14,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   MessageScroller,
-  MessageScrollerButton,
   MessageScrollerContent,
   MessageScrollerProvider,
   MessageScrollerViewport,
@@ -68,14 +68,16 @@ function TranscriptScroller({
           </MessageScrollerContent>
         </MessageScrollerViewport>
         {/* 瞬时跳转：Item 的 content-visibility:auto 按估高占位，平滑滚动途中内容增高会停在旧终点 */}
-        <MessageScrollerButton direction="start" behavior="instant">
-          <ArrowDown />
-          <span className="sr-only">{t("reading_layout.jump_start")}</span>
-        </MessageScrollerButton>
-        <MessageScrollerButton direction="end" behavior="instant">
-          <ArrowDown />
-          <span className="sr-only">{t("reading_layout.jump_end")}</span>
-        </MessageScrollerButton>
+        <MessageJumpButton
+          direction="start"
+          behavior="instant"
+          label={t("reading_layout.jump_start")}
+        />
+        <MessageJumpButton
+          direction="end"
+          behavior="instant"
+          label={t("reading_layout.jump_end")}
+        />
       </MessageScroller>
     </MessageScrollerProvider>
   );

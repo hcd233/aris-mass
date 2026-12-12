@@ -11,7 +11,7 @@ import type { DatasetFormatPreviewRsp } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { SegmentedChoice } from "@/components/segmented-choice";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { HighlightedCode } from "@/components/chat/highlighted-code";
 import {
@@ -153,20 +153,17 @@ export function SampleInspector({
               .replace("{current}", formatInteger(offset + 1))
               .replace("{total}", formatInteger(total))}
         </span>
-        <ToggleGroup
-          variant="segmented"
+        <SegmentedChoice
+          label={t("dataset.view_label")}
           size="sm"
-          spacing={0}
-          value={[view]}
-          onValueChange={(value) => {
-            const next = value[0];
-            if (next === "conversation" || next === "json") onViewChange(next);
-          }}
           className="ml-auto"
-        >
-          <ToggleGroupItem value="conversation">{t("dataset.view_conversation")}</ToggleGroupItem>
-          <ToggleGroupItem value="json">{t("dataset.view_json")}</ToggleGroupItem>
-        </ToggleGroup>
+          value={view}
+          onValueChange={onViewChange}
+          options={[
+            { value: "conversation", label: t("dataset.view_conversation") },
+            { value: "json", label: t("dataset.view_json") },
+          ]}
+        />
       </div>
 
       {sample ? (
