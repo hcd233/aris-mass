@@ -272,3 +272,27 @@ func (r *dashboardRepository) QueryHeatmap(ctx context.Context, apiKeyIDs []uint
 	}
 	return cachedDashboardSlice(ctx, r.cache, key, load)
 }
+
+// QueryCacheSavings 按模型或端点名称快照与币种汇总缓存费用；费用只统计可比样本。
+func (r *dashboardRepository) QueryCacheSavings(ctx context.Context, apiKeyIDs []uint, start, end time.Time, group enum.CacheSavingsGroup) ([]*modelcall.DashboardCacheSavingsRow, error) {
+	if isEmptyScope(apiKeyIDs) {
+		return []*modelcall.DashboardCacheSavingsRow{}, nil
+	}
+	keyExpr := constant.DashboardGroupKeyModel
+	if group == enum.CacheSavingsGroupEndpoint {
+		keyExpr = constant.DashboardGroupKeyEndpoint
+	}
+	key := readCacheKey(constant.ReadCachePurposeDashboardCacheSavings, cacheScopeIDs(apiKeyIDs), start.UTC(), end.UTC(), group)
+	load := func(loadCtx context.Context) ([]*modelcall.DashboardCacheSavingsRow, error) {
+		var results []*modelcall.DashboardCacheSavingsRow
+		if err := r.windowQuery(loadCtx, apiKeyIDs, start, end).
+			Select(keyExpr + constant.DashboardCacheSavingsSelect).
+			Group(constant.DashboardCacheSavingsGroup).
+			Order(constant.DashboardCacheSavingsGroup).
+			Find(&results).Error; err != nil {
+			return nil, ierr.Wrap(ierr.ErrDBQuery, err, "query dashboard cache savings")
+		}
+		return results, nil
+	}
+	return cachedDashboardSlice(ctx, r.cache, key, load)
+}

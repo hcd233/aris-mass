@@ -24,6 +24,7 @@ type AuditHandler interface {
 	HandleDashboardEndpoints(ctx context.Context, req *dto.DashboardWindowReq) (*dto.HTTPResponse[*dto.DashboardEndpointListRsp], error)
 	HandleDashboardTop(ctx context.Context, req *dto.DashboardTopReq) (*dto.HTTPResponse[*dto.DashboardTopListRsp], error)
 	HandleDashboardHeatmap(ctx context.Context, req *dto.DashboardHeatmapReq) (*dto.HTTPResponse[*dto.DashboardHeatmapRsp], error)
+	HandleDashboardCacheSavings(ctx context.Context, req *dto.DashboardCacheSavingsReq) (*dto.HTTPResponse[*dto.DashboardCacheSavingsRsp], error)
 }
 
 type AuditDependencies struct {
@@ -59,28 +60,37 @@ func (h *auditHandler) HandleListAuditLogs(ctx context.Context, req *dto.ListAud
 
 	rsp.Logs = lo.Map(logs, func(log *auditport.AuditLogView, _ int) *dto.AuditLogItem {
 		return &dto.AuditLogItem{
-			ID:                       log.ID,
-			CreatedAt:                log.CreatedAt,
-			ModelID:                  log.ModelID,
-			UpstreamProtocol:         log.UpstreamProtocol,
-			APIProtocol:              log.APIProtocol,
-			Endpoint:                 log.Endpoint,
-			InputTokens:              log.InputTokens,
-			OutputTokens:             log.OutputTokens,
-			CacheCreationInputTokens: log.CacheCreationInputTokens,
-			CacheReadInputTokens:     log.CacheReadInputTokens,
-			FirstTokenLatencyMs:      log.FirstTokenLatencyMs,
-			StreamDurationMs:         log.StreamDurationMs,
-			UserAgent:                log.UserAgent,
-			UpstreamStatusCode:       log.UpstreamStatusCode,
-			ErrorMessage:             log.ErrorMessage,
-			IsError:                  log.IsError,
-			TraceID:                  log.TraceID,
-			Cost:                     costDisplayFromMicro(log.CostMicro),
-			PricingCurrency:          log.PricingCurrency,
-			APIKeyName:               log.APIKeyName,
-			UserName:                 log.UserName,
-			UserEmail:                log.UserEmail,
+			ID:                          log.ID,
+			CreatedAt:                   log.CreatedAt,
+			ModelID:                     log.ModelID,
+			UpstreamProtocol:            log.UpstreamProtocol,
+			APIProtocol:                 log.APIProtocol,
+			Endpoint:                    log.Endpoint,
+			InputTokens:                 log.InputTokens,
+			OutputTokens:                log.OutputTokens,
+			CacheCreationInputTokens:    log.CacheCreationInputTokens,
+			CacheCreation12hInputTokens: log.CacheCreation12hInputTokens,
+			CacheReadInputTokens:        log.CacheReadInputTokens,
+			FirstTokenLatencyMs:         log.FirstTokenLatencyMs,
+			StreamDurationMs:            log.StreamDurationMs,
+			UserAgent:                   log.UserAgent,
+			UpstreamStatusCode:          log.UpstreamStatusCode,
+			ErrorMessage:                log.ErrorMessage,
+			IsError:                     log.IsError,
+			TraceID:                     log.TraceID,
+			Cost:                        costDisplayFromMicro(log.CostMicro),
+			InputCost:                   costDisplayFromMicro(log.InputCostMicro),
+			OutputCost:                  costDisplayFromMicro(log.OutputCostMicro),
+			CacheCreateCost:             costDisplayFromMicro(log.CacheCreateCostMicro),
+			CacheReadCost:               costDisplayFromMicro(log.CacheReadCostMicro),
+			UncachedInputCost:           costDisplayFromMicro(log.UncachedInputCostMicro),
+			CacheWriteLongCost:          costDisplayFromMicro(log.CacheWriteLongCostMicro),
+			CacheCostStatus:             log.CacheCostStatus,
+			PricingCurrency:             log.PricingCurrency,
+			Routing:                     log.Routing,
+			APIKeyName:                  log.APIKeyName,
+			UserName:                    log.UserName,
+			UserEmail:                   log.UserEmail,
 		}
 	})
 	rsp.PageInfo = pageInfo

@@ -225,11 +225,13 @@ type SchedulingFeedback struct {
 
 // routeContext 一次请求的路由上下文：亲和输入与判定结果、亲和存储、调度反馈入口。
 type routeContext struct {
-	feedback *SchedulingFeedback
-	userID   uint
-	alias    string
-	hint     service.AffinityHint
-	outcome  enum.AffinityOutcome
+	feedback  *SchedulingFeedback
+	userID    uint
+	alias     string
+	hint      service.AffinityHint
+	outcome   enum.AffinityOutcome
+	api       enum.ProxyAPI
+	submitter TaskSubmitter
 }
 
 // attemptTicket 绑定本次尝试的上游端点，收头时交付额度，成功收尾时提交亲和。
@@ -237,6 +239,7 @@ type routeContext struct {
 type attemptTicket struct {
 	route    routeContext
 	endpoint *aggregate.Endpoint
+	routing  *model.RoutingHistory
 }
 
 // ObserveQuotaHeaders 仅处理当前尝试的订阅端点，永不从跨尝试共享的透传头回推额度。
@@ -258,17 +261,27 @@ func (t *attemptTicket) ObserveQuotaHeaders(ctx context.Context, headers http.He
 // 候选耗尽、不可切换或请求已取消（客户端断开/服务 drain）时返回最后一次错误。
 // 每次尝试注入收尾票据（attemptTicket）；订阅端点被上游 429 时回写沉底。
 //
-// 审计口径（spec §5）：只有终局结果进审计；被切换掉的中间失败仅记日志，
-// 由 failureAuditDeferral 暂存后丢弃。
+// 终局提交一条审计，记录实际发生的重试和端点切换。
 func runWithFallback(ctx context.Context, module string, rc routeContext, cands []service.Candidate, attempt func(context.Context, service.Candidate) (port.Result, error)) (port.Result, error) {
 	log := logger.WithCtx(ctx)
+	tracker := newRoutingTracker()
 	var lastErr error
 	for i := range cands {
 		candidate := cands[i]
+		endpoint := candidate.Endpoint.Name()
+		seq := tracker.endpointSeq(candidate.Endpoint.AggregateID())
 		deferral := &failureAuditDeferral{active: true}
 		attemptCtx := context.WithValue(ctx, constant.CtxKeyFailureAuditDeferral, deferral)
 		attemptCtx = context.WithValue(attemptCtx, constant.CtxKeyEndpointAttempt, uint(i+1))
-		attemptCtx = context.WithValue(attemptCtx, constant.CtxKeyAttemptTicket, &attemptTicket{route: rc, endpoint: candidate.Endpoint})
+		attemptCtx = context.WithValue(attemptCtx, constant.CtxKeyAttemptTicket,
+			&attemptTicket{route: rc, endpoint: candidate.Endpoint, routing: tracker.history})
+		attemptCtx = context.WithValue(attemptCtx, constant.CtxKeyUpstreamRetryObserver,
+			func(err error, elapsed, backoff time.Duration) {
+				event := newRoutingEvent(endpoint, seq, err, elapsed)
+				event.Action = enum.RoutingActionRetry
+				event.BackoffMs = backoff.Milliseconds()
+				tracker.history.Add(event)
+			})
 		log.Info("["+module+"] Trying endpoint", append([]zap.Field{
 			zap.String("event", "llm.route.attempt"),
 			zap.String("model", logger.Identifier(rc.alias)),
@@ -279,12 +292,14 @@ func runWithFallback(ctx context.Context, module string, rc routeContext, cands 
 			zap.Int("candidateCount", len(cands)),
 			zap.String("affinity", rc.outcome),
 		}, schedFields(candidate)...)...)
+		started := time.Now()
 		result, fwdErr := attempt(attemptCtx, candidate)
 		deferral.active = false
 		if fwdErr == nil {
 			clearModelHealth(ctx, rc.feedback, candidate)
 			return result, nil
 		}
+		elapsed := time.Since(started)
 		lastErr = fwdErr
 		markModelHealth(ctx, rc.feedback, candidate, fwdErr)
 		if rc.feedback != nil && rc.feedback.Sink != nil && candidate.Endpoint.AuthType().IsOAuth() && isRateLimited(fwdErr) {
@@ -299,9 +314,17 @@ func runWithFallback(ctx context.Context, module string, rc routeContext, cands 
 			log.Warn("["+module+"] Endpoint attempts ended in failure", append(fields, logger.ErrorFields(fwdErr)...)...)
 			if deferral.pending != nil {
 				deferral.pending()
+			} else if len(tracker.history.Events) > 0 {
+				recordRouteFailure(attemptCtx, rc, candidate, fwdErr, elapsed)
 			}
 			return nil, fwdErr
 		}
+		next := cands[i+1]
+		event := newRoutingEvent(endpoint, seq, fwdErr, elapsed)
+		event.Action = enum.RoutingActionFallback
+		event.NextEndpoint = next.Endpoint.Name()
+		event.NextEndpointSeq = tracker.endpointSeq(next.Endpoint.AggregateID())
+		tracker.history.Add(event)
 		fields := []zap.Field{
 			zap.String("event", "llm.route.fallback"),
 			zap.String("model", logger.Identifier(rc.alias)),

@@ -241,3 +241,25 @@ func TestDashboardBreakdown_EmptyScopeShortCircuits(t *testing.T) {
 		}
 	}
 }
+
+func TestQueryCacheSavingsSQL(t *testing.T) {
+	t.Parallel()
+
+	db, captured := newDryRunDB(t)
+	repo := repository.NewDashboardRepository(db, nil)
+	if _, err := repo.QueryCacheSavings(t.Context(), nil, rangeStart, rangeEnd, enum.CacheSavingsGroupEndpoint); err != nil {
+		t.Fatalf("QueryCacheSavings: %v", err)
+	}
+	sqls := captured.all()
+	if len(sqls) != 1 {
+		t.Fatalf("want 1 query, got %v", sqls)
+	}
+	assertSQLContains(t,
+		sqls[0],
+		"endpoint as group_key",
+		"pricing_currency",
+		"cache_cost_status = 'comparable'",
+		"cost_uncached_input_micro is not null",
+		"group by group_key, pricing_currency",
+	)
+}

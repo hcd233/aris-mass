@@ -52,6 +52,9 @@ const (
 	// CtxKeyEndpointAttempt 关联同一请求内依次尝试的候选端点。
 	CtxKeyEndpointAttempt enum.CtxKey = "endpointAttempt"
 
+	// CtxKeyUpstreamRetryObserver 记录该候选端点实际发生的同端点重试。
+	CtxKeyUpstreamRetryObserver enum.CtxKey = "upstreamRetryObserver"
+
 	// CtxKeyAttemptTicket 单次候选尝试的收尾票据（亲和提交、额度回写），由 runWithFallback 注入
 	CtxKeyAttemptTicket enum.CtxKey = "attemptTicket"
 

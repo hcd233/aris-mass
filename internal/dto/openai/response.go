@@ -104,6 +104,12 @@ type ResponseStreamOptions struct {
 	IncludeObfuscation *bool `json:"include_obfuscation,omitempty" doc:"是否启用流式混淆"`
 }
 
+// ResponsePromptCacheOptions 指定 Responses 提示词缓存的模式与默认写入时长。
+type ResponsePromptCacheOptions struct {
+	Mode *string `json:"mode,omitempty" enum:"implicit,explicit" doc:"提示词缓存模式"`
+	TTL  *string `json:"ttl,omitempty" enum:"30m,12h" doc:"提示词缓存默认写入时长"`
+}
+
 // ==================== conversation 字段 ====================
 
 // ResponseConversationParam conversation 对象
@@ -189,15 +195,16 @@ type OpenAICreateResponseReq struct { // ---------- 布尔/标量 ----------
 	Include []string `json:"include,omitempty" doc:"需要包含的附加输出字段"`
 
 	// ---------- 复杂对象 ----------
-	Input             *ResponseInput                    `json:"input,omitempty" doc:"输入内容(字符串或消息数组)"`
-	ContextManagement []*ResponseContextManagementEntry `json:"context_management,omitempty" doc:"上下文管理配置"`
-	Conversation      *ResponseConversationParam        `json:"conversation,omitempty" doc:"关联会话(字符串 ID 或对象)"`
-	Prompt            *ResponsePrompt                   `json:"prompt,omitempty" doc:"提示模板"`
-	Reasoning         *ResponseReasoningConfig          `json:"reasoning,omitempty" doc:"推理配置"`
-	StreamOptions     *ResponseStreamOptions            `json:"stream_options,omitempty" doc:"流式选项"`
-	Text              *ResponseTextConfig               `json:"text,omitempty" doc:"文本格式配置"`
-	ToolChoice        *ResponseToolChoiceParam          `json:"tool_choice,omitempty" doc:"工具选择策略"`
-	Tools             []*ResponseTool                   `json:"tools,omitempty" doc:"工具列表"`
+	Input              *ResponseInput                    `json:"input,omitempty" doc:"输入内容(字符串或消息数组)"`
+	ContextManagement  []*ResponseContextManagementEntry `json:"context_management,omitempty" doc:"上下文管理配置"`
+	Conversation       *ResponseConversationParam        `json:"conversation,omitempty" doc:"关联会话(字符串 ID 或对象)"`
+	Prompt             *ResponsePrompt                   `json:"prompt,omitempty" doc:"提示模板"`
+	PromptCacheOptions *ResponsePromptCacheOptions       `json:"prompt_cache_options,omitempty" doc:"提示词缓存配置"`
+	Reasoning          *ResponseReasoningConfig          `json:"reasoning,omitempty" doc:"推理配置"`
+	StreamOptions      *ResponseStreamOptions            `json:"stream_options,omitempty" doc:"流式选项"`
+	Text               *ResponseTextConfig               `json:"text,omitempty" doc:"文本格式配置"`
+	ToolChoice         *ResponseToolChoiceParam          `json:"tool_choice,omitempty" doc:"工具选择策略"`
+	Tools              []*ResponseTool                   `json:"tools,omitempty" doc:"工具列表"`
 }
 
 // OpenAICreateResponseRequest Response API 请求包装（Huma body 绑定）

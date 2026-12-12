@@ -9,6 +9,7 @@ import (
 
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
+	"github.com/hcd233/aris-mass/internal/common/model"
 	"github.com/hcd233/aris-mass/internal/common/vo"
 )
 
@@ -28,27 +29,37 @@ type MessageStoreTask struct {
 
 // ModelCallAuditTask 模型调用审计任务
 type ModelCallAuditTask struct {
-	Ctx                        context.Context
-	ModelID                    string
-	UpstreamProtocol           string
-	APIProtocol                string
-	Endpoint                   string
-	InputTokens                int
-	OutputTokens               int
-	CacheCreationInputTokens   int
-	CacheCreation1hInputTokens int
-	CacheReadInputTokens       int
-	FirstTokenLatencyMs        int64
-	StreamDurationMs           int64
-	UpstreamStatusCode         int
-	ErrorMessage               string
-	CostMicro                  *int64
-	InputCostMicro             *int64
-	OutputCostMicro            *int64
-	CacheCreateCostMicro       *int64
-	CacheReadCostMicro         *int64
-	PricingCurrency            string
-	CreatedAt                  time.Time
+	Ctx                         context.Context
+	ModelID                     string
+	UpstreamProtocol            string
+	APIProtocol                 string
+	Endpoint                    string
+	InputTokens                 int
+	OutputTokens                int
+	CacheCreationInputTokens    int
+	CacheCreation1hInputTokens  int
+	CacheCreation12hInputTokens int
+	CacheReadInputTokens        int
+	FirstTokenLatencyMs         int64
+	StreamDurationMs            int64
+	UpstreamStatusCode          int
+	ErrorMessage                string
+	CostMicro                   *int64
+	InputCostMicro              *int64
+	OutputCostMicro             *int64
+	CacheCreateCostMicro        *int64
+	CacheReadCostMicro          *int64
+	UncachedInputCostMicro      *int64
+	CacheWriteLongCostMicro     *int64
+	CacheCostStatus             string
+	PricingCurrency             string
+	CreatedAt                   time.Time
+	Routing                     *model.RoutingHistory
+
+	// CacheUsageIncomplete 上游分档冲突或越界，费用仅保留可用的非负统计。
+	CacheUsageIncomplete bool
+	// CacheWriteTTLUnknown 上游只给写入总量、未给时长分档。
+	CacheWriteTTLUnknown bool
 }
 
 // SetTokensFromOpenAIUsage 从 OpenAI Usage 设置 token 计数。
@@ -107,20 +118,71 @@ func (t *ModelCallAuditTask) SetTokensFromAnthropicUsage(msg *AnthropicMessage) 
 
 // SetTokensFromResponseUsage 从 Response API 响应设置 token 计数。
 //
-// 同 OpenAI Chat：input_tokens 含 cached_tokens，InputTokens 落净输入。
+// input_tokens 同时包含缓存读写。两项从净输入扣除；总量与分档明细同时存在时以总量为准，
+// 冲突、越界或负值钳制为非负值并标记用量不完整。只有总量时标记时长未知。
 func (t *ModelCallAuditTask) SetTokensFromResponseUsage(rsp *OpenAICreateResponseRsp) {
 	if rsp == nil || rsp.Usage == nil {
 		return
 	}
-	t.InputTokens = rsp.Usage.InputTokens
-	t.OutputTokens = rsp.Usage.OutputTokens
-	switch {
-	case rsp.Usage.PromptCacheHitTokens != nil && *rsp.Usage.PromptCacheHitTokens > 0:
-		t.CacheReadInputTokens = *rsp.Usage.PromptCacheHitTokens
-	case rsp.Usage.InputTokensDetails != nil && rsp.Usage.InputTokensDetails.CachedTokens > 0:
-		t.CacheReadInputTokens = rsp.Usage.InputTokensDetails.CachedTokens
+	usage := rsp.Usage
+	details := usage.InputTokensDetails
+	input := max(usage.InputTokens, 0)
+	incomplete := usage.InputTokens < 0
+	t.OutputTokens = usage.OutputTokens
+
+	readRaw := lo.FromPtr(usage.PromptCacheHitTokens)
+	if readRaw <= 0 && details != nil {
+		readRaw = details.CachedTokens
 	}
-	t.InputTokens = max(t.InputTokens-t.CacheReadInputTokens, 0)
+	if readRaw > input {
+		incomplete = true
+	}
+	t.CacheReadInputTokens = min(max(readRaw, 0), input)
+	remaining := input - t.CacheReadInputTokens
+
+	var detail30m, detail12h int
+	hasDetails := details != nil && details.CacheWriteTokensDetails != nil
+	if hasDetails {
+		detail30m = details.CacheWriteTokensDetails.TTL30mTokens
+		detail12h = details.CacheWriteTokensDetails.TTL12hTokens
+		if detail30m < 0 || detail12h < 0 {
+			incomplete = true
+		}
+	}
+	var total int
+	hasTotal := details != nil && details.CacheWriteTokens != nil
+	if hasTotal {
+		total = *details.CacheWriteTokens
+		if total < 0 {
+			incomplete = true
+		}
+	}
+
+	var write, write12h int
+	switch {
+	case hasTotal && hasDetails:
+		if detail30m+detail12h != total {
+			incomplete = true
+		}
+		write, write12h = total, detail12h
+	case hasDetails:
+		write, write12h = detail30m+detail12h, detail12h
+	case hasTotal:
+		write = total
+		t.CacheWriteTTLUnknown = total > 0
+	}
+	if write > remaining {
+		incomplete = true
+	}
+	write = min(max(write, 0), remaining)
+	if write12h > write {
+		incomplete = true
+		write12h = write
+	}
+	t.CacheCreationInputTokens = write
+	t.CacheCreation12hInputTokens = max(write12h, 0)
+	t.InputTokens = remaining - write
+	t.CacheUsageIncomplete = incomplete
 }
 
 // SetTokensFromDecisionUsage 从 Decision API 响应设置 token 计数。

@@ -347,6 +347,8 @@ export function PricingEditor({ value, onChange }: PricingEditorProps) {
                     ["upstream.pricing.outputPrice", "output_price"],
                     ["upstream.pricing.cacheCreationPrice", "cache_creation_price"],
                     ["upstream.pricing.cacheCreation1hPrice", "cache_creation_1h_price"],
+                    ["upstream.pricing.cacheCreation30mPrice", "cache_creation_30m_price"],
+                    ["upstream.pricing.cacheCreation12hPrice", "cache_creation_12h_price"],
                     ["upstream.pricing.cacheReadPrice", "cache_read_price"],
                   ] as const
                 ).map(([labelKey, field]) => (

@@ -137,8 +137,17 @@ func (p *openAIProxy) doUpstreamRequest(ctx context.Context, ep vo.UpstreamEndpo
 		return nil, err
 	}
 
+	// 以当前端点为作用域准备重试数据：OAuth 改写后的最终 JSON + 压缩结果。
+	// 同端点重试复用该结果；切换端点由上层重新调用本方法，重新匹配与准备。
+	plan, codexCacheKey, err := p.buildRequestPlan(ctx, ep, body, pathSuffix)
+	if err != nil {
+		lease.Done(true)
+		cancelDrain()
+		return nil, err
+	}
+
 	sendFn := func(attempt int) (*http.Response, error) {
-		return p.sendUpstreamRequestOnce(ctx, ep, body, pathSuffix, attempt)
+		return p.sendUpstreamRequestOnce(ctx, ep, plan, codexCacheKey, attempt)
 	}
 	resp, err := SendUpstreamWithRetryIf(ctx, constant.ModuleOpenAIProxy, retryableFor(ep), sendFn, upstreamFields(ctx, ep, pathSuffix)...)
 	if err != nil || resp == nil {
@@ -153,24 +162,52 @@ func (p *openAIProxy) doUpstreamRequest(ctx context.Context, ep vo.UpstreamEndpo
 	return resp, nil
 }
 
-// sendUpstreamRequestOnce 执行单次上游 HTTP 请求发送（不含重试逻辑）
-func (p *openAIProxy) sendUpstreamRequestOnce(ctx context.Context, ep vo.UpstreamEndpoint, body []byte, pathSuffix string, attempt int) (*http.Response, error) {
+// buildRequestPlan 构造端点作用域的重试发送数据，返回 Codex OAuth 派生缓存键。
+// OAuth 改写必须先于压缩：压缩对象是实际发往上游的最终字节。
+func (p *openAIProxy) buildRequestPlan(ctx context.Context, ep vo.UpstreamEndpoint, body []byte, pathSuffix string) (*upstreamRequestPlan, string, error) {
 	log := logger.WithCtx(ctx)
 
 	upstreamURL := strings.TrimRight(ep.BaseURL, "/") + pathSuffix
-
-	// OAuth 订阅端点：强制 store=false/stream=true 并清理上游不接受的字段（构造请求前改写）
+	finalBody := body
 	var codexCacheKey string
+	// OAuth 订阅端点：强制 store=false/stream=true 并清理上游不接受的字段（构造请求前改写）
 	if ep.AuthType == enum.EndpointAuthOAuthOpenAI {
 		transformed, cacheKey, terr := transformCodexOAuthBody(body, ep)
 		if terr != nil {
 			log.Error("[OpenAIProxy] OAuth body transform error", logger.ErrorFields(terr)...)
-			return nil, terr
+			return nil, "", terr
 		}
-		body, codexCacheKey = transformed, cacheKey
+		finalBody, codexCacheKey = transformed, cacheKey
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, upstreamURL, bytes.NewReader(body))
+	compressed := prepareRequestCompression(ctx, RequestCompressionCandidate{
+		TargetURL:        upstreamURL,
+		Operation:        pathSuffix,
+		Method:           http.MethodPost,
+		ExistingEncoding: passthroughContentEncoding(ctx),
+		Body:             finalBody,
+	})
+	return &upstreamRequestPlan{
+		Operation: pathSuffix,
+		URL:       upstreamURL,
+		JSONBody:  finalBody,
+		SendBody:  compressed.Body,
+		Compression: upstreamCompressionSummary{
+			Encoding:       compressed.Encoding,
+			OriginalBytes:  compressed.OriginalBytes,
+			SentBytes:      len(compressed.Body),
+			EncodeDuration: compressed.EncodeDuration,
+			SkipReason:     compressed.SkipReason,
+		},
+	}, codexCacheKey, nil
+}
+
+// sendUpstreamRequestOnce 执行单次上游 HTTP 请求发送（不含重试逻辑）。
+// 每次重试都基于 plan 重建独立的 http.Request 与可重放 Body/GetBody，长度与发送字节一致。
+func (p *openAIProxy) sendUpstreamRequestOnce(ctx context.Context, ep vo.UpstreamEndpoint, plan *upstreamRequestPlan, codexCacheKey string, attempt int) (*http.Response, error) {
+	log := logger.WithCtx(ctx)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, plan.URL, bytes.NewReader(plan.SendBody))
 	if err != nil {
 		log.Error("[OpenAIProxy] New request error", logger.ErrorFields(err)...)
 		return nil, ierr.Wrap(ierr.ErrProxyRequest, err, "create request")
@@ -178,6 +215,8 @@ func (p *openAIProxy) sendUpstreamRequestOnce(ctx context.Context, ep vo.Upstrea
 
 	// 透传客户端请求头
 	applyPassthroughRequestHeaders(ctx, req.Header)
+	// 压缩后长度与透传头可能冲突，统一由 ContentLength 表达
+	req.Header.Del(constant.HTTPHeaderContentLength)
 
 	req.Header.Set(constant.HTTPHeaderContentType, constant.HTTPContentTypeJSON)
 	if ep.AuthType == enum.EndpointAuthOAuthOpenAI {
@@ -186,8 +225,12 @@ func (p *openAIProxy) sendUpstreamRequestOnce(ctx context.Context, ep vo.Upstrea
 	} else {
 		req.Header.Set(constant.HTTPHeaderAuthorization, constant.HTTPAuthBearerPrefix+ep.APIKey)
 	}
+	// 仅在实际采用新编码时覆盖 Content-Encoding；否则保留透传语义
+	if plan.Compression.Encoding != "" {
+		req.Header.Set(constant.HTTPHeaderContentEncoding, plan.Compression.Encoding)
+	}
 
-	return sendUpstreamHTTP(ctx, constant.ModuleOpenAIProxy, pathSuffix, ep, attempt, req, body)
+	return sendUpstreamHTTP(ctx, constant.ModuleOpenAIProxy, plan.Operation, ep, attempt, req, plan.JSONBody, plan.Compression)
 }
 
 func (p *openAIProxy) ForwardCreateResponse(ctx context.Context, ep vo.UpstreamEndpoint, body []byte) ([]byte, error) {

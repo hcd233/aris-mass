@@ -254,23 +254,34 @@ func (pm *PoolManager) SubmitModelCallAuditTask(task *dto.ModelCallAuditTask) er
 	l := logger.WithCtx(task.Ctx)
 
 	return pm.storePool.Go(func() {
+		tokens := mcvo.NewTokenBreakdown(
+			task.InputTokens,
+			task.OutputTokens,
+			task.CacheCreationInputTokens,
+			task.CacheCreation1hInputTokens,
+			task.CacheReadInputTokens,
+		).WithCacheCreation12h(task.CacheCreation12hInputTokens)
 		audit := mcaggregate.RecordCall(mcaggregate.RecordCallInput{
-			APIKeyID:             util.CtxValueUint(task.Ctx, constant.CtxKeyAPIKeyID),
-			ModelID:              task.ModelID,
-			UpstreamProtocol:     task.UpstreamProtocol,
-			APIProtocol:          task.APIProtocol,
-			Endpoint:             task.Endpoint,
-			Tokens:               mcvo.NewTokenBreakdown(task.InputTokens, task.OutputTokens, task.CacheCreationInputTokens, task.CacheCreation1hInputTokens, task.CacheReadInputTokens),
-			Latency:              mcvo.NewCallLatency(time.Duration(task.FirstTokenLatencyMs)*time.Millisecond, time.Duration(task.StreamDurationMs)*time.Millisecond),
-			Status:               mcvo.NewCallStatus(task.UpstreamStatusCode, task.ErrorMessage),
-			UserAgent:            util.CtxValueString(task.Ctx, constant.CtxKeyClient),
-			TraceID:              util.CtxValueString(task.Ctx, constant.CtxKeyTraceID),
-			CostMicro:            task.CostMicro,
-			InputCostMicro:       task.InputCostMicro,
-			OutputCostMicro:      task.OutputCostMicro,
-			CacheCreateCostMicro: task.CacheCreateCostMicro,
-			CacheReadCostMicro:   task.CacheReadCostMicro,
-			PricingCurrency:      enum.Currency(task.PricingCurrency),
+			APIKeyID:                util.CtxValueUint(task.Ctx, constant.CtxKeyAPIKeyID),
+			ModelID:                 task.ModelID,
+			UpstreamProtocol:        task.UpstreamProtocol,
+			APIProtocol:             task.APIProtocol,
+			Endpoint:                task.Endpoint,
+			Tokens:                  tokens,
+			Latency:                 mcvo.NewCallLatency(time.Duration(task.FirstTokenLatencyMs)*time.Millisecond, time.Duration(task.StreamDurationMs)*time.Millisecond),
+			Status:                  mcvo.NewCallStatus(task.UpstreamStatusCode, task.ErrorMessage),
+			UserAgent:               util.CtxValueString(task.Ctx, constant.CtxKeyClient),
+			TraceID:                 util.CtxValueString(task.Ctx, constant.CtxKeyTraceID),
+			CostMicro:               task.CostMicro,
+			InputCostMicro:          task.InputCostMicro,
+			OutputCostMicro:         task.OutputCostMicro,
+			CacheCreateCostMicro:    task.CacheCreateCostMicro,
+			CacheReadCostMicro:      task.CacheReadCostMicro,
+			UncachedInputCostMicro:  task.UncachedInputCostMicro,
+			CacheWriteLongCostMicro: task.CacheWriteLongCostMicro,
+			CacheCostStatus:         enum.CacheCostStatus(task.CacheCostStatus),
+			PricingCurrency:         enum.Currency(task.PricingCurrency),
+			Routing:                 task.Routing,
 		}, auditNow(task))
 		started := time.Now()
 		err := pm.auditRepo.Save(task.Ctx, audit)

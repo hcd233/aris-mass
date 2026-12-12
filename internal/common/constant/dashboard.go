@@ -149,4 +149,25 @@ const (
 	ReadCachePurposeDashboardGroup    = "dashboard:group:v2"
 	ReadCachePurposeDashboardHeatmap  = "dashboard:heatmap"
 	ReadCachePurposeDashboardUptime   = "dashboard:uptime:v2"
+
+	// —— 缓存净节省（按模型/端点名称快照 + 币种分组）——
+
+	// dashboardCacheComparableFilter 可比样本：成功、有完整基准与费用快照、分档可信
+	dashboardCacheComparableFilter = " (upstream_status_code = 200 AND cache_cost_status = 'comparable'" +
+		" AND cost_uncached_input_micro IS NOT NULL AND input_cost_micro IS NOT NULL" +
+		" AND cache_read_cost_micro IS NOT NULL AND cache_creation_cost_micro IS NOT NULL)"
+	// DashboardCacheSavingsSelect 分组投影后半段（前缀 "<分组键> AS group_key, "）
+	DashboardCacheSavingsSelect = " AS group_key, pricing_currency, " +
+		"COUNT(*)" + dashboardSuccessFilter + " AS success, " +
+		"COUNT(*) FILTER (WHERE" + dashboardCacheComparableFilter + ") AS comparable, " +
+		"COALESCE(SUM(input_cost_micro) FILTER (WHERE" + dashboardCacheComparableFilter + "), 0) AS input_cost_micro, " +
+		"COALESCE(SUM(cache_read_cost_micro) FILTER (WHERE" + dashboardCacheComparableFilter + "), 0) AS cache_read_cost_micro, " +
+		"COALESCE(SUM(cache_creation_cost_micro) FILTER (WHERE" + dashboardCacheComparableFilter + "), 0) AS cache_write_cost_micro, " +
+		"COALESCE(SUM(cost_uncached_input_micro) FILTER (WHERE" + dashboardCacheComparableFilter + "), 0) AS uncached_input_cost_micro"
+	// DashboardCacheSavingsGroup 分组/排序键
+	DashboardCacheSavingsGroup = "group_key, pricing_currency"
+	// DashboardGroupKeyEndpoint 端点名称快照分组键
+	DashboardGroupKeyEndpoint = "endpoint"
+	// ReadCachePurposeDashboardCacheSavings 缓存净节省读缓存用途
+	ReadCachePurposeDashboardCacheSavings = "dashboard:cache-savings"
 )

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 	"github.com/hcd233/aris-mass/internal/common/model"
 	"github.com/hcd233/aris-mass/internal/config"
@@ -233,6 +234,86 @@ func TestSendUpstreamWithRetry(t *testing.T) {
 		}
 		if got := calls.Load(); got != 1 {
 			t.Errorf("expected 1 call before context cancel detected, got %d", got)
+		}
+	})
+}
+
+// TestRetryObserverCancellation 验证只有真正进入下一次尝试的重试才上报，退避期间取消不产生虚构动作。
+//
+//nolint:paralleltest // 修改进程级重试配置，必须串行
+func TestRetryObserverCancellation(t *testing.T) {
+	originalMax := config.UpstreamRetryMaxAttempts
+	originalInitial := config.UpstreamRetryInitialBackoff
+	originalMaxBackoff := config.UpstreamRetryMaxBackoff
+	originalJitter := config.UpstreamRetryJitterFactor
+	t.Cleanup(func() {
+		config.UpstreamRetryMaxAttempts = originalMax
+		config.UpstreamRetryInitialBackoff = originalInitial
+		config.UpstreamRetryMaxBackoff = originalMaxBackoff
+		config.UpstreamRetryJitterFactor = originalJitter
+	})
+	config.UpstreamRetryMaxAttempts = 1
+	config.UpstreamRetryInitialBackoff = time.Millisecond
+	config.UpstreamRetryMaxBackoff = time.Millisecond
+	config.UpstreamRetryJitterFactor = 0
+
+	//nolint:paralleltest // 共享进程级配置
+	t.Run("退避中取消不记录", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		var observed atomic.Int32
+		ctx = context.WithValue(ctx, constant.CtxKeyUpstreamRetryObserver, func(error, time.Duration, time.Duration) {
+			observed.Add(1)
+		})
+		var calls atomic.Int32
+		sendFn := func(_ int) (*http.Response, error) {
+			calls.Add(1)
+			return nil, &model.UpstreamError{StatusCode: 522, Body: "timeout"}
+		}
+		_, err := transport.SendUpstreamWithRetry(ctx, "TestProxy", sendFn) //nolint:bodyclose // no response body on error
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected context.Canceled, got %v", err)
+		}
+		if got := calls.Load(); got != 1 {
+			t.Fatalf("calls = %d, want 1", got)
+		}
+		if got := observed.Load(); got != 0 {
+			t.Fatalf("退避取消不应记录重试动作, got %d", got)
+		}
+	})
+
+	//nolint:paralleltest // 共享进程级配置
+	t.Run("真实重试记录一次", func(t *testing.T) {
+		var observed atomic.Int32
+		var lastErr error
+		var lastBackoff time.Duration
+		ctx := context.WithValue(context.Background(), constant.CtxKeyUpstreamRetryObserver,
+			func(err error, _ time.Duration, backoff time.Duration) {
+				observed.Add(1)
+				lastErr = err
+				lastBackoff = backoff
+			})
+		var calls atomic.Int32
+		sendFn := func(_ int) (*http.Response, error) {
+			if calls.Add(1) == 1 {
+				return nil, &model.UpstreamError{StatusCode: 522, Body: "timeout"}
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("ok"))}, nil
+		}
+		resp, err := transport.SendUpstreamWithRetry(ctx, "TestProxy", sendFn)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		_ = resp.Body.Close()
+		if got := observed.Load(); got != 1 {
+			t.Fatalf("observed = %d, want 1", got)
+		}
+		var upstream *model.UpstreamError
+		if !errors.As(lastErr, &upstream) || upstream.StatusCode != 522 {
+			t.Fatalf("observer 应收到触发重试的错误, got %v", lastErr)
+		}
+		if lastBackoff <= 0 {
+			t.Fatalf("observer 应收到退避时长, got %v", lastBackoff)
 		}
 	})
 }

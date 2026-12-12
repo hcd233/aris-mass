@@ -368,3 +368,105 @@ func validateLocation(location string) error {
 	}
 	return nil
 }
+
+// CacheSavings 汇总同一批可比样本的缓存费用与无缓存基准，按币种分组返回。
+func (s *dashboardService) CacheSavings(ctx context.Context, scope port.DashboardScope, start, end time.Time, group enum.CacheSavingsGroup) (*port.DashboardCacheSavings, error) {
+	if err := validateWindow(start, end); err != nil {
+		return nil, err
+	}
+	if !group.Valid() {
+		return nil, ierr.New(ierr.ErrValidation, "unsupported cache savings group")
+	}
+	ids, isEmpty, err := s.resolveScope(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	if isEmpty {
+		return &port.DashboardCacheSavings{Currencies: []*port.DashboardCacheSavingsCurrency{}}, nil
+	}
+	rows, err := s.repo.QueryCacheSavings(ctx, ids, start, end, group)
+	if err != nil {
+		return nil, err
+	}
+	byCurrency := map[string]*port.DashboardCacheSavingsCurrency{}
+	for _, row := range rows {
+		currency := enum.Currency(row.Currency)
+		bucket, ok := byCurrency[row.Currency]
+		if !ok {
+			bucket = &port.DashboardCacheSavingsCurrency{Currency: currency}
+			byCurrency[row.Currency] = bucket
+		}
+		item := cacheSavingsItem(row)
+		if scope.Permission == enum.PermissionDemo && group == enum.CacheSavingsGroupEndpoint {
+			item.Name = commonutil.MaskSecret(item.Name)
+		}
+		bucket.Groups = append(bucket.Groups, item)
+		if bucket.Total == nil {
+			bucket.Total = &port.DashboardCacheSavingsItem{}
+		}
+		mergeCacheSavings(item, bucket.Total)
+	}
+	currencies := make([]*port.DashboardCacheSavingsCurrency, 0, len(byCurrency))
+	for _, bucket := range byCurrency {
+		slices.SortFunc(bucket.Groups, func(a, b *port.DashboardCacheSavingsItem) int {
+			return cmp.Or(
+				cmp.Compare(a.NetSavingsMicro, b.NetSavingsMicro),
+				cmp.Compare(a.Key, b.Key),
+			)
+		})
+		if bucket.Total != nil {
+			bucket.Total.SavingsRate = savingsRate(bucket.Total)
+			bucket.Total.Coverage = coverage(bucket.Total)
+		}
+		currencies = append(currencies, bucket)
+	}
+	slices.SortFunc(currencies, func(a, b *port.DashboardCacheSavingsCurrency) int {
+		return cmp.Compare(a.Currency, b.Currency)
+	})
+	return &port.DashboardCacheSavings{Currencies: currencies}, nil
+}
+
+// cacheSavingsItem 分组行 → 展示项；净节省允许为负。
+func cacheSavingsItem(row *modelcall.DashboardCacheSavingsRow) *port.DashboardCacheSavingsItem {
+	item := &port.DashboardCacheSavingsItem{
+		Key:                    row.Group,
+		Name:                   row.Group,
+		Success:                row.Success,
+		Comparable:             row.Comparable,
+		InputCostMicro:         row.InputCostMicro,
+		CacheReadCostMicro:     row.CacheReadCostMicro,
+		CacheWriteCostMicro:    row.CacheWriteCostMicro,
+		UncachedInputCostMicro: row.UncachedInputCostMicro,
+	}
+	item.NetSavingsMicro = row.UncachedInputCostMicro - row.InputCostMicro - row.CacheReadCostMicro - row.CacheWriteCostMicro
+	item.SavingsRate = savingsRate(item)
+	item.Coverage = coverage(item)
+	return item
+}
+
+// mergeCacheSavings 把分组原始量累加进总计（比率在聚合后统一计算，禁止平均单次百分比）。
+func mergeCacheSavings(item, total *port.DashboardCacheSavingsItem) {
+	total.Success += item.Success
+	total.Comparable += item.Comparable
+	total.InputCostMicro += item.InputCostMicro
+	total.CacheReadCostMicro += item.CacheReadCostMicro
+	total.CacheWriteCostMicro += item.CacheWriteCostMicro
+	total.UncachedInputCostMicro += item.UncachedInputCostMicro
+	total.NetSavingsMicro += item.NetSavingsMicro
+}
+
+func savingsRate(item *port.DashboardCacheSavingsItem) *float64 {
+	if item.UncachedInputCostMicro == 0 {
+		return nil
+	}
+	rate := float64(item.NetSavingsMicro) / float64(item.UncachedInputCostMicro)
+	return &rate
+}
+
+func coverage(item *port.DashboardCacheSavingsItem) *float64 {
+	if item.Success == 0 {
+		return nil
+	}
+	value := float64(item.Comparable) / float64(item.Success)
+	return &value
+}

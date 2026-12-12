@@ -67,4 +67,32 @@ type DashboardService interface {
 	EndpointHealth(ctx context.Context, s DashboardScope, start, end time.Time, limit int) ([]*modelcall.DashboardEndpointRow, error)
 	TopUsage(ctx context.Context, s DashboardScope, start, end time.Time, dim enum.DashboardDimension, sortBy enum.DashboardTopSort, limit int) (*DashboardTop, error)
 	Heatmap(ctx context.Context, s DashboardScope, start, end time.Time, location string) ([]*modelcall.DashboardHeatmapCell, error)
+	CacheSavings(ctx context.Context, s DashboardScope, start, end time.Time, group enum.CacheSavingsGroup) (*DashboardCacheSavings, error)
+}
+
+// DashboardCacheSavingsItem 单个模型或端点的缓存费用汇总（费用仅统计可比样本）
+type DashboardCacheSavingsItem struct {
+	Key                    string
+	Name                   string
+	Success                int64
+	Comparable             int64
+	InputCostMicro         int64
+	CacheReadCostMicro     int64
+	CacheWriteCostMicro    int64
+	UncachedInputCostMicro int64
+	NetSavingsMicro        int64
+	SavingsRate            *float64
+	Coverage               *float64
+}
+
+// DashboardCacheSavingsCurrency 同一币种的总计与分组明细
+type DashboardCacheSavingsCurrency struct {
+	Currency enum.Currency
+	Total    *DashboardCacheSavingsItem
+	Groups   []*DashboardCacheSavingsItem
+}
+
+// DashboardCacheSavings 各币种的缓存净节省
+type DashboardCacheSavings struct {
+	Currencies []*DashboardCacheSavingsCurrency
 }

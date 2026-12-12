@@ -9,6 +9,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/model"
 	"github.com/hcd233/aris-mass/internal/config"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/vo"
@@ -73,11 +74,13 @@ func SendUpstreamWithRetry(ctx context.Context, module string, sendFn func(int) 
 // SendUpstreamWithRetryIf 同 SendUpstreamWithRetry，但由 retryable 决定哪些错误在同端点重试。
 func SendUpstreamWithRetryIf(ctx context.Context, module string, retryable func(error) bool, sendFn func(int) (*http.Response, error), upstream ...zap.Field) (*http.Response, error) {
 	log := logger.WithCtx(ctx).With(upstream...)
+	observe, _ := ctx.Value(constant.CtxKeyUpstreamRetryObserver).(func(error, time.Duration, time.Duration))
 
 	var lastErr error
 	maxAttempts := config.UpstreamRetryMaxAttempts
 
 	for attempt := 0; attempt <= maxAttempts; attempt++ {
+		started := time.Now()
 		resp, err := sendFn(attempt + 1)
 		if err == nil {
 			return resp, nil
@@ -93,6 +96,7 @@ func SendUpstreamWithRetryIf(ctx context.Context, module string, retryable func(
 			break
 		}
 
+		elapsed := time.Since(started)
 		backoff := CalculateBackoff(
 			attempt,
 			config.UpstreamRetryInitialBackoff,
@@ -119,6 +123,9 @@ func SendUpstreamWithRetryIf(ctx context.Context, module string, retryable func(
 			log.Warn("["+module+"] Retry canceled by context", append(fields, logger.ErrorFields(ctx.Err())...)...)
 			return nil, ctx.Err()
 		case <-timer.C:
+			if observe != nil {
+				observe(err, elapsed, backoff)
+			}
 		}
 	}
 

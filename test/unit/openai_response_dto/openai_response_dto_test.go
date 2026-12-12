@@ -82,6 +82,25 @@ func TestOpenAICreateResponseReq_RoundTripAll(t *testing.T) {
 	}
 }
 
+func TestOpenAICreateResponseReq_PromptCacheWriteOptions(t *testing.T) {
+	t.Parallel()
+	body, err := os.ReadFile("fixtures/prompt_cache_options.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var req dto.OpenAICreateResponseReq
+	if err := sonic.Unmarshal(body, &req); err != nil {
+		t.Fatal(err)
+	}
+	got, err := sonic.Marshal(&req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !jsonEqual(t, got, body) {
+		t.Fatalf("cache options should survive round trip: %s", got)
+	}
+}
+
 // TestOpenAICreateResponseReq_ClientMetadata asserts that Codex Desktop's
 // client_metadata field is modeled as a typed map and round-trips cleanly.
 func TestOpenAICreateResponseReq_ClientMetadata(t *testing.T) {

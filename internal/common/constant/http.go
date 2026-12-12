@@ -28,6 +28,7 @@ const (
 	HTTPHeaderXApp                = "x-app"
 	HTTPHeaderCacheControl        = "Cache-Control"
 	HTTPHeaderConnection          = "Connection"
+	HTTPHeaderContentEncoding     = "Content-Encoding"
 	HTTPHeaderContentLength       = "Content-Length"
 	HTTPHeaderContentType         = "Content-Type"
 	HTTPHeaderCookie              = "Cookie"

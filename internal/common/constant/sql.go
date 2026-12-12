@@ -198,7 +198,13 @@ var (
 	AuditRepoFieldIDQualified        = "model_call_audits.id"
 	AuditRepoFieldCreatedAtQualified = "model_call_audits.created_at"
 
-	AuditRepoFields = []string{AuditRepoFieldIDQualified, FieldAPIKeyID, FieldModelID, FieldUpstreamProtocol, FieldAPIProtocol, FieldEndpoint, FieldInputTokens, FieldOutputTokens, FieldCacheCreationInputTokens, FieldCacheReadInputTokens, FieldFirstTokenLatencyMs, FieldStreamDurationMs, FieldUserAgent, FieldUpstreamStatusCode, FieldErrorMessage, FieldTraceID, FieldCostMicro, FieldPricingCurrency, AuditRepoFieldCreatedAtQualified}
+	AuditRepoFields = []string{
+		AuditRepoFieldIDQualified, FieldAPIKeyID, FieldModelID, FieldUpstreamProtocol, FieldAPIProtocol, FieldEndpoint,
+		FieldInputTokens, FieldOutputTokens, FieldCacheCreationInputTokens, "cache_creation_12h_input_tokens", FieldCacheReadInputTokens,
+		FieldFirstTokenLatencyMs, FieldStreamDurationMs, FieldUserAgent, FieldUpstreamStatusCode, FieldErrorMessage,
+		FieldTraceID, FieldCostMicro, "input_cost_micro", "output_cost_micro", "cache_creation_cost_micro", "cache_read_cost_micro",
+		"cost_uncached_input_micro", "cost_cache_write_long_micro", "cache_cost_status", FieldPricingCurrency, "routing", AuditRepoFieldCreatedAtQualified,
+	}
 
 	AuditQueryFields = []string{FieldTraceID, FieldModelID}
 

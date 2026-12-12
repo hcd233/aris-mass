@@ -40,29 +40,40 @@ func NewAuditRepository(db *gorm.DB, rc *cache.ReadCache) modelcall.AuditReposit
 func (r *auditRepository) Save(ctx context.Context, audit *aggregate.ModelCallAudit) error {
 	db := r.db.WithContext(ctx)
 	inputCostMicro, outputCostMicro, cacheCreateCostMicro, cacheReadCostMicro := audit.CostBreakdownMicro()
+	uncachedInputCostMicro, cacheWriteLongCostMicro, cacheCostStatus := audit.CacheCostSnapshot()
+	var costStatus *string
+	if cacheCostStatus != "" {
+		status := string(cacheCostStatus)
+		costStatus = &status
+	}
 	record := &dbmodel.ModelCallAudit{
-		APIKeyID:                   audit.APIKeyID(),
-		ModelID:                    audit.ModelID(),
-		UpstreamProtocol:           audit.UpstreamProtocol(),
-		APIProtocol:                audit.APIProtocol(),
-		Endpoint:                   audit.Endpoint(),
-		InputTokens:                audit.Tokens().Input(),
-		OutputTokens:               audit.Tokens().Output(),
-		CacheCreationInputTokens:   audit.Tokens().CacheCreation(),
-		CacheCreation1hInputTokens: audit.Tokens().CacheCreation1h(),
-		CacheReadInputTokens:       audit.Tokens().CacheRead(),
-		FirstTokenLatencyMs:        audit.Latency().FirstTokenMs(),
-		StreamDurationMs:           audit.Latency().StreamMs(),
-		UserAgent:                  audit.UserAgent(),
-		UpstreamStatusCode:         audit.Status().UpstreamStatusCode(),
-		ErrorMessage:               audit.Status().ErrorMessage(),
-		TraceID:                    audit.TraceID(),
-		CostMicro:                  audit.CostMicro(),
-		InputCostMicro:             inputCostMicro,
-		OutputCostMicro:            outputCostMicro,
-		CacheCreationCostMicro:     cacheCreateCostMicro,
-		CacheReadCostMicro:         cacheReadCostMicro,
-		PricingCurrency:            string(audit.PricingCurrency()),
+		APIKeyID:                    audit.APIKeyID(),
+		ModelID:                     audit.ModelID(),
+		UpstreamProtocol:            audit.UpstreamProtocol(),
+		APIProtocol:                 audit.APIProtocol(),
+		Endpoint:                    audit.Endpoint(),
+		InputTokens:                 audit.Tokens().Input(),
+		OutputTokens:                audit.Tokens().Output(),
+		CacheCreationInputTokens:    audit.Tokens().CacheCreation(),
+		CacheCreation1hInputTokens:  audit.Tokens().CacheCreation1h(),
+		CacheCreation12hInputTokens: audit.Tokens().CacheCreation12h(),
+		CacheReadInputTokens:        audit.Tokens().CacheRead(),
+		FirstTokenLatencyMs:         audit.Latency().FirstTokenMs(),
+		StreamDurationMs:            audit.Latency().StreamMs(),
+		UserAgent:                   audit.UserAgent(),
+		UpstreamStatusCode:          audit.Status().UpstreamStatusCode(),
+		ErrorMessage:                audit.Status().ErrorMessage(),
+		TraceID:                     audit.TraceID(),
+		CostMicro:                   audit.CostMicro(),
+		InputCostMicro:              inputCostMicro,
+		OutputCostMicro:             outputCostMicro,
+		CacheCreationCostMicro:      cacheCreateCostMicro,
+		CacheReadCostMicro:          cacheReadCostMicro,
+		UncachedInputCostMicro:      uncachedInputCostMicro,
+		CacheWriteLongCostMicro:     cacheWriteLongCostMicro,
+		CacheCostStatus:             costStatus,
+		PricingCurrency:             string(audit.PricingCurrency()),
+		Routing:                     audit.Routing(),
 	}
 	if err := r.dao.Create(db, record); err != nil {
 		return ierr.Wrap(ierr.ErrDBCreate, err, "create model call audit")
@@ -338,20 +349,35 @@ func (r *auditRepository) paginate(ctx context.Context, db *gorm.DB, scope []uin
 	}
 
 	audits := lo.Map(records, func(rec *dbmodel.ModelCallAudit, _ int) *aggregate.ModelCallAudit {
+		tokens := vo.NewTokenBreakdown(
+			rec.InputTokens,
+			rec.OutputTokens,
+			rec.CacheCreationInputTokens,
+			rec.CacheCreation1hInputTokens,
+			rec.CacheReadInputTokens,
+		).WithCacheCreation12h(rec.CacheCreation12hInputTokens)
 		a := aggregate.ReconstructAudit(aggregate.ReconstructAuditInput{
-			APIKeyID:         rec.APIKeyID,
-			ModelID:          rec.ModelID,
-			UpstreamProtocol: rec.UpstreamProtocol,
-			APIProtocol:      rec.APIProtocol,
-			Endpoint:         rec.Endpoint,
-			Tokens:           vo.NewTokenBreakdown(rec.InputTokens, rec.OutputTokens, rec.CacheCreationInputTokens, rec.CacheCreation1hInputTokens, rec.CacheReadInputTokens),
-			Latency:          vo.NewCallLatency(time.Duration(rec.FirstTokenLatencyMs)*time.Millisecond, time.Duration(rec.StreamDurationMs)*time.Millisecond),
-			Status:           vo.NewCallStatus(rec.UpstreamStatusCode, rec.ErrorMessage),
-			UserAgent:        rec.UserAgent,
-			TraceID:          rec.TraceID,
-			CostMicro:        rec.CostMicro,
-			PricingCurrency:  enum.Currency(rec.PricingCurrency),
-			CreatedAt:        rec.CreatedAt,
+			APIKeyID:                rec.APIKeyID,
+			ModelID:                 rec.ModelID,
+			UpstreamProtocol:        rec.UpstreamProtocol,
+			APIProtocol:             rec.APIProtocol,
+			Endpoint:                rec.Endpoint,
+			Tokens:                  tokens,
+			Latency:                 vo.NewCallLatency(time.Duration(rec.FirstTokenLatencyMs)*time.Millisecond, time.Duration(rec.StreamDurationMs)*time.Millisecond),
+			Status:                  vo.NewCallStatus(rec.UpstreamStatusCode, rec.ErrorMessage),
+			UserAgent:               rec.UserAgent,
+			TraceID:                 rec.TraceID,
+			CostMicro:               rec.CostMicro,
+			InputCostMicro:          rec.InputCostMicro,
+			OutputCostMicro:         rec.OutputCostMicro,
+			CacheCreateCostMicro:    rec.CacheCreationCostMicro,
+			CacheReadCostMicro:      rec.CacheReadCostMicro,
+			UncachedInputCostMicro:  rec.UncachedInputCostMicro,
+			CacheWriteLongCostMicro: rec.CacheWriteLongCostMicro,
+			CacheCostStatus:         enum.CacheCostStatus(lo.FromPtr(rec.CacheCostStatus)),
+			PricingCurrency:         enum.Currency(rec.PricingCurrency),
+			Routing:                 rec.Routing,
+			CreatedAt:               rec.CreatedAt,
 		})
 		a.SetID(rec.ID)
 		return a

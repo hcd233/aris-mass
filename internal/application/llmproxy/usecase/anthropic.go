@@ -128,7 +128,10 @@ func (u *anthropicUseCase) CreateMessage(ctx context.Context, req *dto.Anthropic
 		}
 	}
 
-	rc := routeContext{feedback: u.feedback, userID: userID, alias: req.Body.Model, hint: hint, outcome: outcome}
+	rc := routeContext{
+		feedback: u.feedback, userID: userID, alias: req.Body.Model, hint: hint, outcome: outcome,
+		api: enum.ProxyAPIAnthropicMessage, submitter: u.taskSubmitter,
+	}
 	return runWithFallback(ctx, constant.ModuleAnthropicUseCase, rc, cands, func(actx context.Context, cand service.Candidate) (port.Result, error) {
 		return u.dispatchMessage(actx, req, cand.Model, cand.Endpoint)
 	})

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/hcd233/aris-mass/internal/common/enum"
+	"github.com/hcd233/aris-mass/internal/common/model"
 	"github.com/hcd233/aris-mass/internal/domain/common/aggregate"
 	"github.com/hcd233/aris-mass/internal/domain/modelcall/vo"
 )
@@ -16,23 +17,27 @@ import (
 type ModelCallAudit struct {
 	aggregate.Base
 
-	apiKeyID             uint
-	modelID              string
-	upstreamProtocol     enum.ProtocolType
-	apiProtocol          enum.ProtocolType
-	endpoint             string
-	tokens               vo.TokenBreakdown
-	latency              vo.CallLatency
-	status               vo.CallStatus
-	userAgent            string
-	traceID              string
-	costMicro            *int64
-	inputCostMicro       *int64
-	outputCostMicro      *int64
-	cacheCreateCostMicro *int64
-	cacheReadCostMicro   *int64
-	pricingCurrency      enum.Currency
-	createdAt            time.Time
+	apiKeyID                uint
+	modelID                 string
+	upstreamProtocol        enum.ProtocolType
+	apiProtocol             enum.ProtocolType
+	endpoint                string
+	tokens                  vo.TokenBreakdown
+	latency                 vo.CallLatency
+	status                  vo.CallStatus
+	userAgent               string
+	traceID                 string
+	costMicro               *int64
+	inputCostMicro          *int64
+	outputCostMicro         *int64
+	cacheCreateCostMicro    *int64
+	cacheReadCostMicro      *int64
+	uncachedInputCostMicro  *int64
+	cacheWriteLongCostMicro *int64
+	cacheCostStatus         enum.CacheCostStatus
+	pricingCurrency         enum.Currency
+	routing                 *model.RoutingHistory
+	createdAt               time.Time
 }
 
 // RecordCall 构造一条审计聚合（成功/失败由 CallInput.Status 区分，工厂不重复表达）
@@ -47,44 +52,52 @@ func RecordCall(input RecordCallInput, now time.Time) *ModelCallAudit {
 
 // RecordCallInput 构造审计聚合的输入参数
 type RecordCallInput struct {
-	APIKeyID             uint
-	ModelID              string
-	UpstreamProtocol     enum.ProtocolType
-	APIProtocol          enum.ProtocolType
-	Endpoint             string
-	Tokens               vo.TokenBreakdown
-	Latency              vo.CallLatency
-	Status               vo.CallStatus
-	UserAgent            string
-	TraceID              string
-	CostMicro            *int64
-	InputCostMicro       *int64
-	OutputCostMicro      *int64
-	CacheCreateCostMicro *int64
-	CacheReadCostMicro   *int64
-	PricingCurrency      enum.Currency
+	APIKeyID                uint
+	ModelID                 string
+	UpstreamProtocol        enum.ProtocolType
+	APIProtocol             enum.ProtocolType
+	Endpoint                string
+	Tokens                  vo.TokenBreakdown
+	Latency                 vo.CallLatency
+	Status                  vo.CallStatus
+	UserAgent               string
+	TraceID                 string
+	CostMicro               *int64
+	InputCostMicro          *int64
+	OutputCostMicro         *int64
+	CacheCreateCostMicro    *int64
+	CacheReadCostMicro      *int64
+	UncachedInputCostMicro  *int64
+	CacheWriteLongCostMicro *int64
+	CacheCostStatus         enum.CacheCostStatus
+	PricingCurrency         enum.Currency
+	Routing                 *model.RoutingHistory
 }
 
 // newAudit 构造聚合但不生成事件（由调用方选择 Complete/Fail 事件）
 func newAudit(input RecordCallInput, now time.Time) *ModelCallAudit {
 	return &ModelCallAudit{
-		apiKeyID:             input.APIKeyID,
-		modelID:              input.ModelID,
-		upstreamProtocol:     input.UpstreamProtocol,
-		apiProtocol:          input.APIProtocol,
-		endpoint:             input.Endpoint,
-		tokens:               input.Tokens,
-		latency:              input.Latency,
-		status:               input.Status,
-		userAgent:            input.UserAgent,
-		traceID:              input.TraceID,
-		costMicro:            input.CostMicro,
-		inputCostMicro:       input.InputCostMicro,
-		outputCostMicro:      input.OutputCostMicro,
-		cacheCreateCostMicro: input.CacheCreateCostMicro,
-		cacheReadCostMicro:   input.CacheReadCostMicro,
-		pricingCurrency:      input.PricingCurrency,
-		createdAt:            now,
+		apiKeyID:                input.APIKeyID,
+		modelID:                 input.ModelID,
+		upstreamProtocol:        input.UpstreamProtocol,
+		apiProtocol:             input.APIProtocol,
+		endpoint:                input.Endpoint,
+		tokens:                  input.Tokens,
+		latency:                 input.Latency,
+		status:                  input.Status,
+		userAgent:               input.UserAgent,
+		traceID:                 input.TraceID,
+		costMicro:               input.CostMicro,
+		inputCostMicro:          input.InputCostMicro,
+		outputCostMicro:         input.OutputCostMicro,
+		cacheCreateCostMicro:    input.CacheCreateCostMicro,
+		cacheReadCostMicro:      input.CacheReadCostMicro,
+		uncachedInputCostMicro:  input.UncachedInputCostMicro,
+		cacheWriteLongCostMicro: input.CacheWriteLongCostMicro,
+		cacheCostStatus:         input.CacheCostStatus,
+		pricingCurrency:         input.PricingCurrency,
+		routing:                 input.Routing.Snapshot(),
+		createdAt:               now,
 	}
 }
 
@@ -126,8 +139,16 @@ func (a *ModelCallAudit) CostBreakdownMicro() (input, output, cacheCreate, cache
 	return a.inputCostMicro, a.outputCostMicro, a.cacheCreateCostMicro, a.cacheReadCostMicro
 }
 
+// CacheCostSnapshot 返回缓存费用快照：无缓存基准、长档写入费用与可信度。
+func (a *ModelCallAudit) CacheCostSnapshot() (uncachedInput, writeLong *int64, status enum.CacheCostStatus) {
+	return a.uncachedInputCostMicro, a.cacheWriteLongCostMicro, a.cacheCostStatus
+}
+
 // PricingCurrency 返回计价币种快照
 func (a *ModelCallAudit) PricingCurrency() enum.Currency { return a.pricingCurrency }
+
+// Routing 返回请求的重试与切换记录。
+func (a *ModelCallAudit) Routing() *model.RoutingHistory { return a.routing.Snapshot() }
 
 // CreatedAt 返回创建时间
 func (a *ModelCallAudit) CreatedAt() time.Time { return a.createdAt }

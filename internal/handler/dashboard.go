@@ -89,3 +89,13 @@ func (h *auditHandler) HandleDashboardHeatmap(ctx context.Context, req *dto.Dash
 	}
 	return response.WrapHTTPResponse(&dto.DashboardHeatmapRsp{Data: auditport.ToDashboardHeatmapDTO(cells)}, nil)
 }
+
+// HandleDashboardCacheSavings dashboard 缓存净节省（按模型或端点 + 币种）
+func (h *auditHandler) HandleDashboardCacheSavings(ctx context.Context, req *dto.DashboardCacheSavingsReq) (*dto.HTTPResponse[*dto.DashboardCacheSavingsRsp], error) {
+	savings, err := h.dashboard.CacheSavings(ctx, dashboardScope(ctx), req.StartTime, req.EndTime, req.GroupBy)
+	if err != nil {
+		logger.WithCtx(ctx).Error("[AuditHandler] Dashboard cache savings failed", zap.Error(err))
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+	}
+	return response.WrapHTTPResponse(&dto.DashboardCacheSavingsRsp{Data: auditport.ToDashboardCacheSavingsDTO(savings)}, nil)
+}
