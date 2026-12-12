@@ -10,6 +10,8 @@ import { PortalCta } from "@/components/portal/portal-closing";
 import { CapsuleSwitch } from "@/components/capsule-switch";
 import { SegmentedChoice } from "@/components/segmented-choice";
 import { MessageJumpButton } from "@/components/shared/message-jump-button";
+import { AutoRefreshButton } from "@/components/shared/auto-refresh-button";
+import { SaveButton } from "@/components/shared/save-button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 vi.mock("@/components/provider-icon", () => ({ ProviderIcon: () => null }));
@@ -26,8 +28,8 @@ vi.mock("@/components/ui/message-scroller", () => ({
 
 const glass = {
   GlassLens: ({ value }) => <canvas data-lens={value} />,
-  GlassLayer: ({ material, swell = true }) => (
-    <canvas data-material={material} data-swell={String(swell)} />
+  GlassLayer: ({ material, swell = true, droplet }) => (
+    <canvas data-material={material} data-swell={String(swell)} data-droplet={droplet} />
   ),
 };
 
@@ -146,6 +148,63 @@ describe("控制台分段单选", () => {
     const radios = page.querySelectorAll('[role="radio"]');
     expect(radios.map((el) => el.text)).toEqual(["model", "apikey", "harness"]);
     for (const radio of radios) expect(radio.classNames).toContain("h-6");
+  });
+});
+
+describe("刷新组合", () => {
+  it.each([true, false])("玻璃可用 %s 时保留独立的刷新与频率按钮", (enabled) => {
+    useGlass.mockReturnValue(enabled ? glass : null);
+    const page = render(
+      <AutoRefreshButton
+        intervalMs={5000}
+        cycle={2}
+        fetching
+        options={[5000, 10000]}
+        onRefresh={() => {}}
+        onIntervalChange={() => {}}
+      />,
+    );
+    const group = page.querySelector('[role="group"]');
+    expect(group.hasAttribute("data-glass-host")).toBe(enabled);
+    expect(group.querySelectorAll("canvas")).toHaveLength(enabled ? 1 : 0);
+    if (enabled) expect(group.querySelector('canvas[data-swell="false"]')).toBeTruthy();
+    const buttons = group.querySelectorAll("button");
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0].getAttribute("aria-label")).toContain("5s");
+    expect(buttons[0].hasAttribute("data-fetching")).toBe(true);
+    expect(buttons[0].querySelector(".refresh-ring").getAttribute("style")).toContain("5000ms");
+    expect(buttons[1].getAttribute("aria-haspopup")).toBe("menu");
+    expect(buttons[1].getAttribute("aria-label")).toBeTruthy();
+  });
+});
+
+describe("保存按钮", () => {
+  it.each([true, false])("玻璃可用 %s 时只有一个操作入口，未编辑的资料不可提交", (enabled) => {
+    useGlass.mockReturnValue(enabled ? glass : null);
+    const page = render(
+      <SaveButton
+        value="Alice"
+        label="保存"
+        successMessage="资料已更新"
+        errorTitle="更新资料失败"
+        onSave={vi.fn()}
+        disabled
+      />,
+    );
+    const buttons = page.querySelectorAll("button");
+    expect(buttons).toHaveLength(1);
+    const button = buttons[0];
+    expect(button.hasAttribute("disabled")).toBe(true);
+    expect(button.getAttribute("aria-busy")).toBe("false");
+    expect(button.querySelector('[data-slot="locale-stable"]')).toBeTruthy();
+    expect(button.hasAttribute("data-glass-host")).toBe(enabled);
+    expect(button.querySelectorAll("canvas")).toHaveLength(enabled ? 1 : 0);
+    if (enabled) {
+      expect(
+        button.querySelector('canvas[data-material="tinted"][data-droplet="apart"]'),
+      ).toBeTruthy();
+      expect(button.querySelector("[data-glass-drop]").getAttribute("aria-hidden")).toBe("true");
+    }
   });
 });
 

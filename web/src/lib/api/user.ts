@@ -1,4 +1,10 @@
-import type { CommonRsp, GetCurUserRsp, ListUsersRsp, UpdateUserReqBody } from "../types";
+import type {
+  CommonRsp,
+  DetailedUser,
+  GetCurUserRsp,
+  ListUsersRsp,
+  UpdateUserReqBody,
+} from "../types";
 import { API_PREFIX, request } from "./core";
 
 export const userApi = {
@@ -6,11 +12,16 @@ export const userApi = {
     return request<GetCurUserRsp>(`${API_PREFIX}/user/current`);
   },
 
-  async updateUser(body: UpdateUserReqBody): Promise<GetCurUserRsp> {
-    return request<GetCurUserRsp>(`${API_PREFIX}/user`, {
+  async updateProfileName(current: DetailedUser, name: string): Promise<DetailedUser> {
+    // PATCH 同时写入这三个字段，成功时只返回 EmptyRsp。
+    const body: UpdateUserReqBody = {
+      user: { name, email: current.email, avatar: current.avatar },
+    };
+    await request<CommonRsp>(`${API_PREFIX}/user`, {
       method: "PATCH",
       body: JSON.stringify(body),
     });
+    return { ...current, name };
   },
 
   async listUsers(

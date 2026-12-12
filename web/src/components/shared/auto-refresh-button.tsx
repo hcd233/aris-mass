@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ChevronDown, RotateCw } from "lucide-react";
 
 import { useT } from "@/lib/i18n";
+import { useMoonshotGlass } from "@/components/glass/use-moonshot-glass";
 import { REFRESH_OFF, formatRefreshInterval } from "@/lib/refresh-interval";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -43,6 +44,7 @@ export function AutoRefreshButton({
   fetching = false,
 }: AutoRefreshButtonProps) {
   const t = useT();
+  const glass = useMoonshotGlass();
   const enabled = intervalMs > 0;
   // 关闭时保留上一次的频率文字，让收起动画里文字随宽度一起消失而不是先变空
   const [shownMs, setShownMs] = useState(intervalMs);
@@ -50,7 +52,15 @@ export function AutoRefreshButton({
   const label = formatRefreshInterval(shownMs > 0 ? shownMs : options[0]);
 
   return (
-    <div role="group" className="inline-flex">
+    <div
+      role="group"
+      aria-label={t("auto_refresh.title")}
+      data-glass-host={glass ? "" : undefined}
+      className="inline-flex rounded-md data-glass-ready:*:border-transparent data-glass-ready:*:bg-transparent data-glass-ready:*:shadow-none data-glass-ready:*:focus-visible:[outline:2px_solid_var(--foreground)] data-glass-ready:*:focus-visible:outline-offset-2"
+    >
+      {glass && (
+        <glass.GlassLayer material="clear" tint={0.75} blur={6} swell={false} pull={false} />
+      )}
       <Button
         variant="outline"
         size="sm"
@@ -62,7 +72,7 @@ export function AutoRefreshButton({
             ? t("auto_refresh.refresh_now_every").replace("{interval}", label)
             : t("auto_refresh.refresh_now")
         }
-        className="group/refresh min-w-0 gap-0 rounded-r-none px-1.5"
+        className="group/refresh min-w-0 gap-0 rounded-r-none border-r-border! px-1.5"
       >
         {/* 环、图标、加载圈叠在同一个 20px 格子里，共用同一圆心 */}
         <span className="grid size-5 shrink-0 place-items-center *:[grid-area:1/1]">

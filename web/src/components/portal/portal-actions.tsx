@@ -1,9 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useLayoutEffect, useRef } from "react";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
-import { useMoonshotGlass } from "@/components/glass/use-moonshot-glass";
+import { useGlassButton } from "@/components/glass/use-glass-button";
 import { ProviderIcon } from "@/components/provider-icon";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/i18n";
@@ -18,13 +17,7 @@ export function PortalActions({
   closing?: boolean;
 }) {
   const t = useT();
-  const glass = useMoonshotGlass();
-  const primary = useRef<HTMLAnchorElement>(null);
-
-  useLayoutEffect(() => {
-    // 画布卸载后引擎无法找到原链接，切换主题或动效档位时清除悬停缩放。
-    if (!glass) primary.current?.style.removeProperty("scale");
-  }, [glass]);
+  const { glass, ref: primary } = useGlassButton<HTMLAnchorElement>();
 
   return (
     <div

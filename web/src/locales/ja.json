@@ -2,6 +2,7 @@
   "common.loading": "読み込み中...",
   "common.error": "エラー",
   "common.save": "保存",
+  "common.saved": "保存済み",
   "common.cancel": "キャンセル",
   "common.delete": "削除",
   "common.demo_locked": "デモアカウントでは操作できません",

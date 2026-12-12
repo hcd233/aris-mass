@@ -1,14 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
-import { showErrorToast } from "@/lib/api-error-handler";
 import { useT } from "@/lib/i18n";
 import type { DetailedUser } from "@/lib/types";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/shared/save-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -16,13 +15,11 @@ import { PageHeader } from "@/components/page-header";
 import { PermissionGuard } from "@/components/permission-guard";
 import { formatDate } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
-import { toast } from "sonner";
 
 function ProfilePageContent() {
   const { user, isLoading } = useAuth();
   const t = useT();
   const [name, setName] = useState("");
-  const [saving, setSaving] = useState(false);
   const [localUser, setLocalUser] = useState<DetailedUser | null>(null);
 
   /* eslint-disable react-hooks/set-state-in-effect -- Syncing local state from auth context requires setting state in effect */
@@ -33,21 +30,6 @@ function ProfilePageContent() {
     }
   }, [user]);
   /* eslint-enable react-hooks/set-state-in-effect */
-
-  const handleSave = useCallback(async () => {
-    setSaving(true);
-    try {
-      const rsp = await api.updateUser({ user: { name } });
-      if (rsp.user) {
-        setLocalUser(rsp.user);
-        toast.success(t("profile.updated"));
-      }
-    } catch (err) {
-      showErrorToast(err, { title: t("profile.update_error") });
-    } finally {
-      setSaving(false);
-    }
-  }, [name, t]);
 
   if (isLoading) {
     return (
@@ -133,9 +115,18 @@ function ProfilePageContent() {
                 <FieldDescription>{t("profile.email_oauth_hint")}</FieldDescription>
               </Field>
               <Field orientation="horizontal">
-                <Button onClick={handleSave} disabled={saving || name === (localUser.name ?? "")}>
-                  {saving ? t("common.saving") : t("common.save")}
-                </Button>
+                <SaveButton
+                  value={name}
+                  onSave={async (draft) => {
+                    const saved = await api.updateProfileName(localUser, draft);
+                    setLocalUser(saved);
+                    return draft;
+                  }}
+                  disabled={name === (localUser.name ?? "")}
+                  label={t("common.save")}
+                  successMessage={t("profile.updated")}
+                  errorTitle={t("profile.update_error")}
+                />
               </Field>
             </FieldGroup>
           </CardContent>
