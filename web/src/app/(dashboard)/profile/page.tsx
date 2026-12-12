@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useT } from "@/lib/i18n";
@@ -14,41 +14,13 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui
 import { PageHeader } from "@/components/page-header";
 import { PermissionGuard } from "@/components/permission-guard";
 import { formatDate } from "@/lib/utils";
-import { Skeleton } from "@/components/ui/skeleton";
 
-function ProfilePageContent() {
-  const { user, isLoading } = useAuth();
+function ProfilePageContent({ user }: { user: DetailedUser }) {
+  const { applyProfileName } = useAuth();
   const t = useT();
-  const [name, setName] = useState("");
-  const [localUser, setLocalUser] = useState<DetailedUser | null>(null);
+  const [name, setName] = useState(user.name ?? "");
 
-  /* eslint-disable react-hooks/set-state-in-effect -- Syncing local state from auth context requires setting state in effect */
-  useEffect(() => {
-    if (user) {
-      setLocalUser(user);
-      setName(user.name ?? "");
-    }
-  }, [user]);
-  /* eslint-enable react-hooks/set-state-in-effect */
-
-  if (isLoading) {
-    return (
-      <div className="space-y-4">
-        <Skeleton className="h-8 w-40" />
-        <Skeleton className="h-48 w-full" />
-      </div>
-    );
-  }
-
-  if (!localUser) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <p className="text-muted-foreground">{t("profile.load_error")}</p>
-      </div>
-    );
-  }
-
-  const initials = (localUser.name ?? localUser.email ?? "U")
+  const initials = (user.name ?? user.email ?? "U")
     .split(" ")
     .map((n) => n[0])
     .join("")
@@ -67,9 +39,7 @@ function ProfilePageContent() {
           <CardContent>
             <div className="flex flex-col items-center text-center gap-4">
               <Avatar size="lg" className="size-20">
-                {localUser.avatar && (
-                  <AvatarImage src={localUser.avatar} alt={localUser.name ?? ""} />
-                )}
+                {user.avatar && <AvatarImage src={user.avatar} alt={user.name ?? ""} />}
                 <AvatarFallback className="bg-secondary text-2xl font-medium">
                   {initials}
                 </AvatarFallback>
@@ -77,16 +47,16 @@ function ProfilePageContent() {
               <div className="space-y-2">
                 <div>
                   <p className="font-display text-lg font-medium">
-                    {localUser.name ?? t("profile.unnamed")}
+                    {user.name ?? t("profile.unnamed")}
                   </p>
-                  <p className="text-sm text-muted-foreground">{localUser.email ?? "—"}</p>
+                  <p className="text-sm text-muted-foreground">{user.email ?? "—"}</p>
                 </div>
                 <Badge variant="secondary" className="text-xs">
-                  {t(`permission.${localUser.permission}`)}
+                  {t(`permission.${user.permission}`)}
                 </Badge>
-                {localUser.createdAt && (
+                {user.createdAt && (
                   <p className="text-xs text-muted-foreground">
-                    {t("profile.joined").replace("{date}", formatDate(localUser.createdAt))}
+                    {t("profile.joined").replace("{date}", formatDate(user.createdAt))}
                   </p>
                 )}
               </div>
@@ -111,18 +81,18 @@ function ProfilePageContent() {
               </Field>
               <Field data-disabled>
                 <FieldLabel htmlFor="profile-email">{t("profile.email")}</FieldLabel>
-                <Input id="profile-email" value={localUser.email ?? ""} disabled />
+                <Input id="profile-email" value={user.email ?? ""} disabled />
                 <FieldDescription>{t("profile.email_oauth_hint")}</FieldDescription>
               </Field>
               <Field orientation="horizontal">
                 <SaveButton
                   value={name}
                   onSave={async (draft) => {
-                    const saved = await api.updateProfileName(localUser, draft);
-                    setLocalUser(saved);
+                    const saved = await api.updateProfileName(user, draft);
+                    applyProfileName(saved);
                     return draft;
                   }}
-                  disabled={name === (localUser.name ?? "")}
+                  disabled={name === (user.name ?? "")}
                   label={t("common.save")}
                   successMessage={t("profile.updated")}
                   errorTitle={t("profile.update_error")}
@@ -139,9 +109,8 @@ function ProfilePageContent() {
 // 个人资料写接口要求 PermissionUser：demo/pending 直接访问 URL 时页面必须给出
 // 与导航一致的拒绝态，而不是渲染一个提交会被后端拒绝的表单。
 export default function ProfilePage() {
+  const { user } = useAuth();
   return (
-    <PermissionGuard>
-      <ProfilePageContent />
-    </PermissionGuard>
+    <PermissionGuard>{user && <ProfilePageContent key={user.id} user={user} />}</PermissionGuard>
   );
 }

@@ -22,6 +22,8 @@ export const AUTH_EXPIRED_EVENT = "aris:session-expired";
 export class ApiError extends Error {
   status: number;
   body: string;
+  /** 会话失效等错误可能已由请求层显示提示。 */
+  notified = false;
   /** 解析得到的结构化错误（可能为空，如果 body 不是合法 JSON） */
   structured?: StructuredError;
 
@@ -135,7 +137,7 @@ export function refreshSession(): Promise<void> {
         getRefreshToken() === refreshToken &&
         getAccessToken() === from
       ) {
-        clearAuthAndPromptLogin();
+        clearAuthAndPromptLogin(err);
       }
       throw err;
     })
@@ -169,16 +171,17 @@ async function withSessionRetry<T>(send: () => Promise<T>, replay = true): Promi
     return await send();
   } catch (err) {
     if (err instanceof SessionUnauthorized && getAccessToken() === retryToken) {
-      clearAuthAndPromptLogin();
+      clearAuthAndPromptLogin(err);
     }
     throw err;
   }
 }
 
-function clearAuthAndPromptLogin(): void {
+function clearAuthAndPromptLogin(err: SessionUnauthorized): void {
   const hadCredentials = clearTokens();
   window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
   if (!hadCredentials) return;
+  err.notified = true;
   toast.error(translate("auth.session_expired"), {
     description: translate("auth.please_login"),
     duration: AUTH_TOAST_DURATION_MS,

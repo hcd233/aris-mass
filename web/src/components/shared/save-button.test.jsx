@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Button } from "@/components/ui/button";
+import { ApiError } from "@/lib/api-client";
 import { showErrorToast } from "@/lib/api-error-handler";
 import { I18nProvider } from "@/lib/i18n";
 import { SaveButton } from "./save-button";
@@ -42,6 +43,16 @@ describe("保存请求", () => {
     await save();
     expect(onSave).toHaveBeenCalledTimes(2);
     expect(toast.success).toHaveBeenCalledExactlyOnceWith("资料已更新");
+  });
+
+  it("会话过期只提示一次，已续期的写操作仍提示手动重试", async () => {
+    const expired = Object.assign(new ApiError(401, ""), { notified: true });
+    const retry = new ApiError(401, "");
+    const save = renderSave(vi.fn().mockRejectedValueOnce(expired).mockRejectedValueOnce(retry));
+    await save();
+    expect(showErrorToast).not.toHaveBeenCalled();
+    await save();
+    expect(showErrorToast).toHaveBeenCalledExactlyOnceWith(retry, { title: "更新资料失败" });
   });
 
   it("没有确认值时不显示成功", async () => {

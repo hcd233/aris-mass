@@ -22,6 +22,7 @@ interface AuthContextValue {
   login: (provider: OAuth2Provider) => void;
   handleCallback: (accessToken: string, refreshToken: string) => Promise<void>;
   logout: () => void;
+  applyProfileName: (updated: DetailedUser) => void;
   isAdmin: () => boolean;
   isUser: () => boolean;
   isDemo: () => boolean;
@@ -160,6 +161,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         login,
         handleCallback,
         logout,
+        applyProfileName: (updated) => {
+          setUser((current) =>
+            current?.id === updated.id ? { ...current, name: updated.name } : current,
+          );
+        },
         isAdmin,
         isUser,
         isDemo,

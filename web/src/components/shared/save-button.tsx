@@ -7,6 +7,7 @@ import { useGlassButton } from "@/components/glass/use-glass-button";
 import { LocaleStableText } from "@/components/locale-stable-text";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { ApiError } from "@/lib/api-client";
 import { showErrorToast } from "@/lib/api-error-handler";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -53,7 +54,7 @@ export function SaveButton<T>({
       toast.success(successMessage);
     } catch (err) {
       setResult({ value, status: "error" });
-      showErrorToast(err, { title: errorTitle });
+      if (!(err instanceof ApiError && err.notified)) showErrorToast(err, { title: errorTitle });
     } finally {
       inFlight.current = false;
     }
