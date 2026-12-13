@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { AlertCircle, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { DASHBOARD_HOME_URL } from "@/lib/nav";
@@ -10,6 +17,7 @@ import { parseOAuthCallbackParams, resolveOAuthPlatform } from "@/lib/oauth";
 import type { OAuth2Provider } from "@/lib/types";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { useGlassButton } from "@/components/glass/use-glass-button";
 import { PreferenceControls } from "@/components/preference-controls";
 import { ProviderIcon } from "@/components/provider-icon";
 import { SplitText } from "@/components/motion/split-text";
@@ -22,6 +30,21 @@ const LOGIN_SEEN_SCRIPT =
   "document.documentElement.dataset.loginSeen='1';sessionStorage.setItem(k,'1');}catch(e){}})();";
 
 const PENDING_RESET_MS = 4000;
+
+function LoginButton({
+  children,
+  ...props
+}: ComponentProps<typeof Button> & { children: ReactNode }) {
+  const { glass, ref } = useGlassButton<HTMLButtonElement>();
+  return (
+    <Button {...props} ref={ref} data-glass-host={glass ? "" : undefined}>
+      {glass && (
+        <glass.GlassLayer material={props.variant === "ghost" ? "clear" : "tinted"} pull={false} />
+      )}
+      {children}
+    </Button>
+  );
+}
 
 export default function LoginPage() {
   const { login, handleCallback, accessToken, user } = useAuth();
@@ -190,7 +213,7 @@ export default function LoginPage() {
           )}
 
           <div className="mt-9 flex flex-col gap-2.5">
-            <Button
+            <LoginButton
               size="lg"
               className="relative h-12 w-full justify-center gap-2.5 rounded-xl bg-foreground text-background hover:bg-foreground/90"
               data-pending={pending === "github" ? "" : undefined}
@@ -199,8 +222,8 @@ export default function LoginPage() {
             >
               <ProviderIcon protocol="github" size={18} className="size-[18px]" />
               {t("auth.login_github")}
-            </Button>
-            <Button
+            </LoginButton>
+            <LoginButton
               size="lg"
               variant="secondary"
               className="relative h-12 w-full justify-center gap-2.5 rounded-xl"
@@ -210,7 +233,7 @@ export default function LoginPage() {
             >
               <ProviderIcon protocol="google" size={18} className="size-[18px]" />
               {t("auth.login_google")}
-            </Button>
+            </LoginButton>
             {demoAvailable && (
               <>
                 <div aria-hidden="true" className="my-5 flex items-center gap-4">
@@ -218,13 +241,13 @@ export default function LoginPage() {
                   <span className="text-xs text-muted-foreground">{t("login.demo_or")}</span>
                   <span className="h-px flex-1 bg-border" />
                 </div>
-                <Button
+                <LoginButton
                   variant="ghost"
                   className="h-11 w-full justify-center text-muted-foreground hover:text-foreground"
                   onClick={demoLogin}
                 >
                   {t("login.demo_continue")}
-                </Button>
+                </LoginButton>
               </>
             )}
           </div>

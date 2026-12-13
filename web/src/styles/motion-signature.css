@@ -315,7 +315,16 @@ html[data-login-seen] .login-stage {
     transform-origin: right center;
   }
 }
-[data-theme="moonshot"] [data-slot="button"][data-pending] {
+/* 玻璃绘制后宿主阴影会被清除，等待光晕交给同尺寸的伪元素。 */
+[data-theme="moonshot"] [data-slot="button"][data-pending][data-glass-ready]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+[data-theme="moonshot"] [data-slot="button"][data-pending]:not([data-glass-ready]),
+[data-theme="moonshot"] [data-slot="button"][data-pending][data-glass-ready]::after {
   animation: lunar-pending 1.2s ease-in-out infinite;
 }
 @keyframes lunar-pending {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useMoonshotGlass } from "@/components/glass/use-moonshot-glass";
 import { Badge } from "@/components/ui/badge";
 import { useT } from "@/lib/i18n";
 import { PORTAL_CLIENTS, PORTAL_SECTION_IDS, PORTAL_STEPS, type PortalStepKey } from "@/lib/portal";
@@ -41,6 +42,7 @@ function StepChips({ k }: { k: PortalStepKey }) {
 
 export function PortalGetStarted() {
   const t = useT();
+  const glass = useMoonshotGlass();
   const [current, setCurrent] = useState(0);
   const key = PORTAL_STEPS[current];
   const Scene = SCENES[key];
@@ -60,11 +62,31 @@ export function PortalGetStarted() {
             {PORTAL_STEPS.map((k, i) => {
               const on = i === current;
               return (
-                <li key={k} className="border-t border-border last:border-b">
+                <li
+                  key={k}
+                  data-glass-host={glass && on ? "" : undefined}
+                  className={cn(
+                    "border-t last:border-b",
+                    glass
+                      ? "-mx-3 rounded-2xl border-transparent px-3 [--glass-tint:var(--secondary)]"
+                      : "border-border",
+                    glass && !on && "hover:bg-card",
+                  )}
+                >
+                  {glass && on && (
+                    <glass.GlassLayer
+                      material="clear"
+                      tint={0.65}
+                      blur={6}
+                      swell={false}
+                      slack={{ y: 160 }}
+                    />
+                  )}
                   <button
                     type="button"
                     aria-expanded={on}
-                    aria-controls="portal-step-window"
+                    aria-disabled={on || undefined}
+                    aria-controls={`portal-step-${k} portal-step-window`}
                     onClick={() => setCurrent(i)}
                     className="group grid w-full grid-cols-[2.75rem_1fr] gap-1 py-5 text-left focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
                   >
@@ -84,17 +106,24 @@ export function PortalGetStarted() {
                       </span>
                     </span>
                   </button>
-                  {on && (
-                    <div className="grid grid-cols-[2.75rem_1fr] gap-1 pb-5">
-                      <span />
-                      <div>
+                  <div
+                    id={`portal-step-${k}`}
+                    inert={!on}
+                    className={cn(
+                      "grid",
+                      on ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
+                      glass && "transition-[grid-template-rows] duration-250 ease-out",
+                    )}
+                  >
+                    <div className="overflow-hidden">
+                      <div className="pb-5 pl-12">
                         <p className="text-[0.9375rem] leading-relaxed text-muted-foreground">
                           {t(`portal.step.${k}.desc`)}
                         </p>
                         <StepChips k={k} />
                       </div>
                     </div>
-                  )}
+                  </div>
                 </li>
               );
             })}
@@ -102,8 +131,17 @@ export function PortalGetStarted() {
 
           <div
             id="portal-step-window"
-            className="overflow-hidden rounded-[1.375rem] bg-card shadow-md ring-1 ring-border/60 lg:sticky lg:top-24"
+            className={cn(
+              "relative isolate overflow-hidden rounded-[1.375rem] bg-card shadow-md lg:sticky lg:top-24",
+              !glass && "ring-1 ring-border/60",
+            )}
           >
+            {glass && (
+              <glass.GlassCard
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 -z-10 rounded-[inherit] not-data-glass-ready:bg-card"
+              />
+            )}
             <div className="flex h-11 items-center gap-2 border-b border-border px-4">
               {[0, 1, 2].map((d) => (
                 <span key={d} aria-hidden="true" className="size-2.5 rounded-full bg-border" />

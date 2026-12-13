@@ -31,7 +31,7 @@ export function ApiKeyScene() {
   return (
     <>
       <Row label={t("portal.step.scene.key_name")} value="macbook-claude-code" />
-      <div className="my-1 flex items-center justify-between gap-3 rounded-xl bg-muted/60 px-4 py-3.5 font-mono text-sm text-foreground">
+      <div className="my-1 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/60 px-4 py-3.5 font-mono text-sm text-foreground">
         ak-7Qx2•••••••••••••3f9a
         <Badge variant="secondary" className="font-sans">
           {t("portal.step.scene.copied")}
@@ -189,9 +189,13 @@ export function SessionScene() {
         </span>
         <span className="text-positive">200</span>
       </div>
-      <div className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm ring-1 ring-border">
-        <span className="shrink-0 text-foreground">{t("portal.step.scene.export")}</span>
-        <Progress value={64} className="flex-1" aria-label={t("portal.step.scene.export")} />
+      <div className="grid grid-cols-[1fr_auto] items-center gap-3 rounded-xl px-4 py-3 text-sm ring-1 ring-border sm:flex">
+        <span className="text-foreground">{t("portal.step.scene.export")}</span>
+        <Progress
+          value={64}
+          className="col-span-2 row-start-2 sm:flex-1"
+          aria-label={t("portal.step.scene.export")}
+        />
         <span className="shrink-0 font-medium text-foreground">
           {t("portal.cap.curation.export_count").replace("{n}", formatInteger(1204))}
         </span>

@@ -2,11 +2,14 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parse } from "next/dist/compiled/node-html-parser";
 import { describe, expect, it, vi } from "vitest";
+import LoginPage from "@/app/login/page";
+import { AuthProvider } from "@/lib/auth-context";
 import { I18nProvider } from "@/lib/i18n";
 import { ThemeProvider } from "@/lib/theme";
 import { GITHUB_REPO_URL, portalPrimaryCta } from "@/lib/portal";
 import { PortalHeader, PortalHero } from "@/components/portal/portal-hero";
 import { PortalCta } from "@/components/portal/portal-closing";
+import { PortalGetStarted } from "@/components/portal/portal-get-started";
 import { CapsuleSwitch } from "@/components/capsule-switch";
 import { SegmentedChoice } from "@/components/segmented-choice";
 import { MessageJumpButton } from "@/components/shared/message-jump-button";
@@ -27,6 +30,11 @@ vi.mock("@/components/ui/message-scroller", () => ({
 }));
 
 const glass = {
+  GlassCard: (props) => (
+    <div data-glass-host="" {...props}>
+      <canvas data-card="" />
+    </div>
+  ),
   GlassLens: ({ value }) => <canvas data-lens={value} />,
   GlassLayer: ({ material, swell = true, droplet }) => (
     <canvas data-material={material} data-swell={String(swell)} data-droplet={droplet} />
@@ -43,8 +51,45 @@ function render(content) {
   );
 }
 
+describe("登录入口", () => {
+  it.each([true, false])("玻璃可用 %s 时只增强已开放的登录方式，页头偏好保持原样", (enabled) => {
+    useGlass.mockReturnValue(enabled ? glass : null);
+    const page = render(
+      <AuthProvider>
+        <LoginPage />
+      </AuthProvider>,
+    );
+    const buttons = page.querySelectorAll("button[aria-busy]");
+    expect(buttons.map((button) => button.getAttribute("data-variant"))).toEqual([
+      "default",
+      "secondary",
+    ]);
+    expect(page.querySelectorAll("[data-glass-host]")).toHaveLength(enabled ? 2 : 0);
+    for (const button of buttons) {
+      expect(button.getAttribute("aria-busy")).toBe("false");
+      expect(button.querySelector('[data-slot="locale-stable"]')).toBeTruthy();
+      expect(button.hasAttribute("data-glass-host")).toBe(enabled);
+      if (enabled) expect(button.childNodes[0].getAttribute("data-material")).toBe("tinted");
+    }
+  });
+});
+
 describe("门户玻璃增强", () => {
-  it.each([false, true])("仅增强悬浮导航和两处主链接，登录态 %s", (hasUser) => {
+  it.each([false, true])("玻璃可用 %s 时只增强当前步骤和演示窗", (enabled) => {
+    useGlass.mockReturnValue(enabled ? glass : null);
+    const page = render(<PortalGetStarted />);
+    expect(page.querySelectorAll("canvas")).toHaveLength(enabled ? 2 : 0);
+    expect(page.querySelectorAll("[data-glass-host]")).toHaveLength(enabled ? 2 : 0);
+    if (enabled) {
+      const active = page.querySelector('ol button[aria-expanded="true"]');
+      expect(active.parentNode.querySelector('canvas[data-swell="false"]')).toBeTruthy();
+      expect(
+        page.querySelector('#portal-step-window [aria-hidden="true"] > canvas[data-card]'),
+      ).toBeTruthy();
+    }
+  });
+
+  it.each([false, true])("页头和首尾操作区仅增强导航和两处主链接，登录态 %s", (hasUser) => {
     useGlass.mockReturnValue(glass);
     const cta = portalPrimaryCta({ isLoading: false, hasUser });
     const page = render(

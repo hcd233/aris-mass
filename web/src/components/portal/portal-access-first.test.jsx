@@ -54,7 +54,7 @@ describe("portal access", () => {
 
   it("opens step one and keeps other step controls legible", () => {
     const page = render(<PortalGetStarted />);
-    const buttons = page.querySelectorAll('button[aria-controls="portal-step-window"]');
+    const buttons = page.querySelectorAll('button[aria-controls~="portal-step-window"]');
     expect(buttons.map((b) => b.getAttribute("aria-expanded"))).toEqual([
       "true",
       "false",
@@ -64,6 +64,12 @@ describe("portal access", () => {
     expect(buttons.slice(1).flatMap((b) => b.getAttribute("class").split(" "))).not.toContainEqual(
       expect.stringMatching(/^opacity-/),
     );
+    for (const [i, button] of buttons.entries()) {
+      const [id] = button.getAttribute("aria-controls").split(" ");
+      const panel = button.parentNode.querySelector(`#${id}`);
+      expect(panel.hasAttribute("inert")).toBe(i !== 0);
+      expect(button.getAttribute("aria-disabled") === "true").toBe(i === 0);
+    }
   });
 
   it("does not show a countdown for a manual step", () => {
