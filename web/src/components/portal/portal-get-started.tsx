@@ -129,8 +129,10 @@ export function PortalGetStarted() {
             })}
           </ol>
 
+          {/* 卡片只作底层，快照需跳过整个窗口，避免旧步骤的文字留在玻璃里。 */}
           <div
             id="portal-step-window"
+            data-glass-skip=""
             className={cn(
               "relative isolate overflow-hidden rounded-[1.375rem] bg-card shadow-md lg:sticky lg:top-24",
               !glass && "ring-1 ring-border/60",

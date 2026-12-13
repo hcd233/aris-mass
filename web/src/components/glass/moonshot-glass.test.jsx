@@ -83,9 +83,10 @@ describe("门户玻璃增强", () => {
     if (enabled) {
       const active = page.querySelector('ol button[aria-expanded="true"]');
       expect(active.parentNode.querySelector('canvas[data-swell="false"]')).toBeTruthy();
-      expect(
-        page.querySelector('#portal-step-window [aria-hidden="true"] > canvas[data-card]'),
-      ).toBeTruthy();
+      const frame = page.querySelector("#portal-step-window");
+      expect(frame.querySelector('[aria-hidden="true"] > canvas[data-card]')).toBeTruthy();
+      // 右侧示例是卡片的兄弟节点，不能作为背景快照留在下一步。
+      expect(frame.hasAttribute("data-glass-skip")).toBe(true);
     }
   });
 

@@ -273,6 +273,7 @@ function UserBar({ collapsed = false }: { collapsed?: boolean }) {
   return (
     <Popover>
       <PopoverTrigger
+        data-glass-skip=""
         aria-label={t("layout.account_menu")}
         className={cn(
           "flex items-center rounded-lg text-left text-sidebar-foreground outline-hidden transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring data-popup-open:bg-sidebar-accent",
