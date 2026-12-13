@@ -37,6 +37,14 @@ html[data-theme="moonshot"][data-motion-tier="immersive"] .portal-root .portal-s
   z-index: 1;
 }
 
+/* 悬浮导航的 bg-card/80 会在不透明色值上再叠一层透明度。 */
+@media (prefers-reduced-transparency: reduce) {
+  [data-theme="moonshot"] .portal-root > header > nav {
+    background-color: var(--card);
+    backdrop-filter: none;
+  }
+}
+
 /* ---------- Hero glow ---------- */
 .portal-glow {
   position: absolute;

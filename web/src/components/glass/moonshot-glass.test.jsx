@@ -151,6 +151,7 @@ describe("控制台分段单选", () => {
       />,
     );
     const group = page.querySelector('[role="radiogroup"][aria-label="Upstream view"]');
+    expect(group.getAttribute("data-variant")).toBe("segmented");
     const radios = group.querySelectorAll('[role="radio"]');
     expect(radios.map((el) => el.getAttribute("aria-checked"))).toEqual(["false", "true"]);
     expect(group.querySelector("[aria-pressed]")).toBeNull();
@@ -292,6 +293,7 @@ describe("账户偏好单选组", () => {
       </TooltipProvider>,
     );
     const group = page.querySelector('[role="radiogroup"][aria-label="语言"]');
+    expect(group.getAttribute("data-variant")).toBe("segmented");
     const radios = group.querySelectorAll('[role="radio"]');
     expect(radios.map((el) => el.getAttribute("tabindex"))).toEqual(["-1", "0", "-1"]);
     expect(radios.map((el) => el.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);

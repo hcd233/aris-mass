@@ -7,25 +7,29 @@ import { isMotionTier, resolveMotionTier, type MotionTier } from "./tier";
 
 const SERVER_TIER: MotionTier = "lite";
 const listeners = new Set<() => void>();
-let reducedMotionBound = false;
+let signalsBound = false;
 
 function readTier(): MotionTier {
   const v = document.documentElement.dataset.motionTier;
   return isMotionTier(v) ? v : SERVER_TIER;
 }
 
-function bindReducedMotion(): void {
-  if (reducedMotionBound) return;
-  reducedMotionBound = true;
-  window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", (e) => {
-    const device = navigator as Navigator & {
-      connection?: { saveData?: boolean };
-      deviceMemory?: number;
-    };
+function bindMotionSignals(): void {
+  if (signalsBound) return;
+  signalsBound = true;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const coarse = window.matchMedia("(pointer: coarse)");
+  const device = navigator as Navigator & {
+    connection?: EventTarget & { saveData?: boolean };
+    deviceMemory?: number;
+  };
+
+  // 重新读取全部信号，解除一项限制时仍需服从其他限制。
+  const update = () => {
     const next = resolveMotionTier({
-      reducedMotion: e.matches,
+      reducedMotion: reduced.matches,
       saveData: !!device.connection?.saveData,
-      coarsePointer: window.matchMedia("(pointer: coarse)").matches,
+      coarsePointer: coarse.matches,
       deviceMemory: device.deviceMemory,
       hardwareConcurrency: device.hardwareConcurrency,
     });
@@ -33,11 +37,15 @@ function bindReducedMotion(): void {
     if (root.dataset.motionTier === next) return;
     root.dataset.motionTier = next;
     for (const listener of listeners) listener();
-  });
+  };
+  reduced.addEventListener("change", update);
+  coarse.addEventListener("change", update);
+  device.connection?.addEventListener?.("change", update);
+  update();
 }
 
 function subscribe(listener: () => void): () => void {
-  bindReducedMotion();
+  bindMotionSignals();
   listeners.add(listener);
   return () => {
     listeners.delete(listener);

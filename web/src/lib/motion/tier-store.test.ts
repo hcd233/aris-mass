@@ -8,6 +8,38 @@ vi.mock("react", () => ({
 }));
 afterEach(() => vi.unstubAllGlobals());
 
+it("主指针与省流量实时更新，其他限制仍在时不能恢复沉浸档", async () => {
+  vi.resetModules();
+  const reduced = Object.assign(new EventTarget(), { matches: false });
+  const coarse = Object.assign(new EventTarget(), { matches: false });
+  const connection = Object.assign(new EventTarget(), { saveData: false });
+  const dataset = { motionTier: "immersive" };
+  vi.stubGlobal("document", { documentElement: { dataset } });
+  vi.stubGlobal("navigator", { hardwareConcurrency: 8, connection });
+  vi.stubGlobal("window", {
+    matchMedia: (q: string) => (q.includes("reduced-motion") ? reduced : coarse),
+  });
+  const { useMotionTier } = await import("./tier-store");
+  const bind = vi.spyOn(connection, "addEventListener");
+  expect(useMotionTier()).toBe("immersive");
+  useMotionTier();
+  coarse.matches = true;
+  coarse.dispatchEvent(new Event("change"));
+  expect(dataset.motionTier).toBe("lite");
+  reduced.matches = true;
+  reduced.dispatchEvent(new Event("change"));
+  connection.saveData = true;
+  connection.dispatchEvent(new Event("change"));
+  expect(dataset.motionTier).toBe("still");
+  reduced.matches = coarse.matches = false;
+  reduced.dispatchEvent(new Event("change"));
+  expect(dataset.motionTier).toBe("lite");
+  connection.saveData = false;
+  connection.dispatchEvent(new Event("change"));
+  expect(dataset.motionTier).toBe("immersive");
+  expect(bind).toHaveBeenCalledTimes(1);
+});
+
 it.each([false, true])("restores the device tier without reloading (coarse=%s)", async (coarse) => {
   vi.resetModules();
   let reduced = true;
@@ -17,9 +49,11 @@ it.each([false, true])("restores the device tier without reloading (coarse=%s)",
   vi.stubGlobal("navigator", { hardwareConcurrency: 8 });
   vi.stubGlobal("window", {
     matchMedia: (q: string) => ({
-      matches: q.includes("reduced-motion") ? reduced : coarse,
+      get matches() {
+        return q.includes("reduced-motion") ? reduced : coarse;
+      },
       addEventListener: (_: string, handler: typeof change) => {
-        change = handler;
+        if (q.includes("reduced-motion")) change = handler;
       },
     }),
   });

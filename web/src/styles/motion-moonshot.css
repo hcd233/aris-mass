@@ -122,6 +122,13 @@ html[data-theme="moonshot"][data-motion-tier="lite"] {
   outline: 2px solid var(--foreground);
   outline-offset: 4px;
 }
+/* 组合控件的焦点属于具体操作，不能只在外层画一圈。 */
+[data-theme="moonshot"] [data-glass-host] :is(a, button, [role="radio"]):focus-visible,
+[data-theme="moonshot"] [data-variant="segmented"] [role="radio"]:focus-visible,
+[data-theme="moonshot"] [data-sidebar="footer"] [data-slot="popover-trigger"]:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
 [data-theme="moonshot"] [data-magnetic-active] {
   transform: translate(calc(var(--mag-x, 0) * 1px), calc(var(--mag-y, 0) * 1px));
 }

@@ -234,8 +234,11 @@ _Avoid_: re-render animation, chart replay
 _Avoid_: animation theme, motion skin
 
 **Motion Tier（动效档位）**:
-`immersive | lite | still`，反映到 `<html data-motion-tier>`，是动效强度的单一事实来源。首帧前由内联脚本按减弱动态 / 省流量 / 低配 / 粗指针判定；系统运行时开启「减弱动态」后切换到 `still`。页面背景不随档位变化，始终是主题纯色。
+`immersive | lite | still`，反映到 `<html data-motion-tier>`，是动效强度的单一事实来源。首帧前由内联脚本判定。运行时若浏览器报告减少动态效果、省流量或主指针类型变化，重新计算档位。减少动态效果优先切换到 `still`，省流量、低配或粗指针使用 `lite`。页面背景始终是主题纯色。
 _Avoid_: animation level, quality setting
+
+**Liquid Glass（液态玻璃）**
+Moonshot 沉浸档下可选的局部视觉效果。系统强制颜色或要求减少透明度时关闭玻璃，保留普通控件和当前动效档位。
 
 **Interaction Layer（交互委托层）**:
 根布局挂载一次的文档级指针监听（`components/motion/interaction-layer.tsx`），按 `data-slot` / `data-variant` / `data-interactive` / `data-magnetic` 命中目标并写 CSS 变量，驱动磁吸按钮、卡片倾斜与边缘光、点击冲击波。业务组件不需要任何接线。
