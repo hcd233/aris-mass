@@ -29,6 +29,15 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("stream handshake", () => {
+  it("只为确实已提示登录过期的失败设置通知标记", async () => {
+    fetchMock.mockResolvedValueOnce(rejected()).mockResolvedValueOnce(rejected());
+    await expect(request("/resource", { method: "PATCH" })).rejects.toMatchObject({
+      status: 401,
+      notified: true,
+    });
+    expect(expired).toHaveBeenCalledOnce();
+  });
+
   it("does not replay an ambiguous empty upstream 401", async () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
     await expect(chat()).rejects.toMatchObject({ status: 401 });

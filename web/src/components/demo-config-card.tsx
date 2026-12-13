@@ -6,18 +6,17 @@ import { showErrorToast } from "@/lib/api-error-handler";
 import { DEMO_MODULES, normalizeDemoModules } from "@/lib/demo-modules";
 import { useT } from "@/lib/i18n";
 import type { DemoConfig, DemoModule } from "@/lib/types";
+import { SaveButton } from "@/components/shared/save-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
-import { toast } from "sonner";
 
 /** Demo 演示配置卡片：admin 配置 demo 登录开关与开放模块 */
 export function DemoConfigCard() {
   const t = useT();
   const [config, setConfig] = useState<DemoConfig | null>(null);
-  const [saving, setSaving] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
 
   const fetchConfig = useCallback(async () => {
@@ -50,24 +49,14 @@ export function DemoConfigCard() {
     });
   };
 
-  const save = useCallback(async () => {
-    if (!config) return;
-    setSaving(true);
-    try {
-      const rsp = await api.updateDemoConfig({
-        config: {
-          loginEnabled: config.loginEnabled,
-          modules: config.modules,
-        },
-      });
-      setConfig(rsp.config ?? config);
-      toast.success(t("demo.save_success"));
-    } catch (err) {
-      showErrorToast(err, { title: t("demo.save_error") });
-    } finally {
-      setSaving(false);
-    }
-  }, [config, t]);
+  async function saveConfig(draft: DemoConfig) {
+    const { loginEnabled, modules } = draft;
+    const rsp = await api.updateDemoConfig({ config: { loginEnabled, modules } });
+    if (!rsp.config) return;
+    const saved = { ...rsp.config, modules: normalizeDemoModules(rsp.config.modules) };
+    setConfig((current) => (current === draft ? saved : current));
+    return saved;
+  }
 
   if (!config) {
     if (!loadFailed) return null;
@@ -126,9 +115,13 @@ export function DemoConfigCard() {
         </FieldSet>
 
         <div className="flex justify-end">
-          <Button onClick={save} disabled={saving}>
-            {saving ? t("common.processing") : t("demo.save")}
-          </Button>
+          <SaveButton
+            value={config}
+            onSave={saveConfig}
+            label={t("demo.save")}
+            successMessage={t("demo.save_success")}
+            errorTitle={t("demo.save_error")}
+          />
         </div>
       </CardContent>
     </Card>

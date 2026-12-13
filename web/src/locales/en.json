@@ -2,6 +2,7 @@
   "common.loading": "Loading...",
   "common.error": "Error",
   "common.save": "Save",
+  "common.saved": "Saved",
   "common.cancel": "Cancel",
   "common.delete": "Delete",
   "common.demo_locked": "Locked for demo account",
