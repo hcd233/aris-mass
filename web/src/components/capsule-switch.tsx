@@ -69,6 +69,7 @@ export function CapsuleSwitch<T extends string>({
   return (
     <div
       role="radiogroup"
+      data-variant="segmented"
       data-glass-host={glass ? "" : undefined}
       aria-label={label}
       onKeyDown={onKeyDown}

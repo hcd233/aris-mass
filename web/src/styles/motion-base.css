@@ -78,6 +78,28 @@ html[data-motion-tier="still"] .data-morph {
   opacity: 0;
 }
 
+/* 强制颜色会移除阴影和滑块底色。内框标选中，外框标焦点。 */
+@media (forced-colors: active) {
+  :is(
+    button,
+    [data-slot="button"],
+    [data-variant="segmented"] [role="radio"],
+    a[data-slot="drawer-close"],
+    .portal-root a
+  ):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+  [data-variant="segmented"] [role="radio"][aria-checked="true"]::after {
+    content: "";
+    position: absolute;
+    inset: 1px;
+    border: 2px solid ButtonText;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+}
+
 /* StateSwap (components/motion/state-swap.tsx): both states share one grid
  * cell, so the control keeps the wider one's width and never jumps; the
  * hidden one is aria-hidden. Each world adds the cross-fade. */

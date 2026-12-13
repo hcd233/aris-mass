@@ -56,7 +56,7 @@ export function AutoRefreshButton({
       role="group"
       aria-label={t("auto_refresh.title")}
       data-glass-host={glass ? "" : undefined}
-      className="inline-flex rounded-md data-glass-ready:*:border-transparent data-glass-ready:*:bg-transparent data-glass-ready:*:shadow-none data-glass-ready:*:focus-visible:[outline:2px_solid_var(--foreground)] data-glass-ready:*:focus-visible:outline-offset-2"
+      className="inline-flex rounded-md data-glass-ready:*:border-transparent data-glass-ready:*:bg-transparent data-glass-ready:*:shadow-none"
     >
       {glass && (
         <glass.GlassLayer material="clear" tint={0.75} blur={6} swell={false} pull={false} />
