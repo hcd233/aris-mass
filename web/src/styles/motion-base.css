@@ -84,6 +84,7 @@ html[data-motion-tier="still"] .data-morph {
     button,
     [data-slot="button"],
     [data-variant="segmented"] [role="radio"],
+    a[data-slot="drawer-close"],
     .portal-root a
   ):focus-visible {
     outline: 2px solid Highlight;
