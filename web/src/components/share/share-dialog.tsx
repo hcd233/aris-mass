@@ -8,7 +8,7 @@ import { useT } from "@/lib/i18n";
  * resulting public URL with a copy button and the expiry time.
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { CalendarIcon, Check, Copy, Share2 } from "lucide-react";
 import { format } from "date-fns";
 import { toast } from "sonner";
@@ -19,7 +19,8 @@ import type { CreateShareReqBody } from "@/lib/types";
 import { cn, formatExpiry } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
-import { Spinner } from "@/components/ui/spinner";
+import { ActionButton } from "@/components/glass/action-button";
+import { useMoonshotGlass } from "@/components/glass/use-moonshot-glass";
 import { LocaleStableText } from "@/components/locale-stable-text";
 import { StateSwap } from "@/components/motion/state-swap";
 import {
@@ -75,7 +76,9 @@ export function ShareDialog({
   onOpenChange,
   onShareCreated,
 }: ShareDialogProps) {
-  const [creating, setCreating] = useState(false);
+  const glass = useMoonshotGlass();
+  const inFlight = useRef(false);
+  const [status, setStatus] = useState<"idle" | "pending" | "error">("idle");
   const [shareURL, setShareURL] = useState<string | null>(
     existingShareID ? buildShareURL(existingShareID) : null,
   );
@@ -88,6 +91,7 @@ export function ShareDialog({
   const t = useT();
 
   const reset = useCallback(() => {
+    if (!inFlight.current) setStatus("idle");
     setShareURL(existingShareID ? buildShareURL(existingShareID) : null);
     setExpiresAt(null);
     resetCopied();
@@ -102,7 +106,9 @@ export function ShareDialog({
   );
 
   const createShare = useCallback(async () => {
-    setCreating(true);
+    if (inFlight.current || shareURL) return;
+    inFlight.current = true;
+    setStatus("pending");
     try {
       const body: CreateShareReqBody = { sessionId, expiresIn: expireOption };
       if (expireOption === "custom" && customDate) {
@@ -110,13 +116,16 @@ export function ShareDialog({
       }
       const rsp = await api.createShare(body);
       if (!rsp.shareId) {
+        setStatus("error");
         toast.error(t("share_dialog.create_failed"));
         return;
       }
+      setStatus("idle");
       setShareURL(buildShareURL(rsp.shareId));
       setExpiresAt(rsp.expiresAt ?? null);
       onShareCreated?.(rsp.shareId);
     } catch (err) {
+      setStatus("error");
       // 统一错误契约下业务错误以 ApiError 抛出；10004 = 该会话已分享过。
       if (parseError(err).code === BusinessErrorCode.AlreadyExists) {
         toast.error(t("share_dialog.already_shared"));
@@ -124,9 +133,9 @@ export function ShareDialog({
       }
       showErrorToast(err, { title: t("share_dialog.create_failed") });
     } finally {
-      setCreating(false);
+      inFlight.current = false;
     }
-  }, [sessionId, expireOption, customDate, t, onShareCreated]);
+  }, [sessionId, expireOption, customDate, t, onShareCreated, shareURL]);
 
   const handleCopy = useCallback(async () => {
     if (!shareURL) return;
@@ -139,139 +148,148 @@ export function ShareDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Share2 className="size-4 text-primary" />
-            {t("share_dialog.title")}
-          </DialogTitle>
-          <DialogDescription className="min-h-[2.5rem]">
-            {shareURL ? t("share_dialog.desc_created") : t("share_dialog.desc_create")}
-          </DialogDescription>
-        </DialogHeader>
-
-        {shareURL ? (
-          <div className="flex flex-col gap-3">
-            <InputGroup>
-              <InputGroupInput
-                readOnly
-                value={shareURL}
-                className="font-mono text-xs"
-                onFocus={(e) => e.currentTarget.select()}
-              />
-              <InputGroupAddon align="inline-end">
-                <InputGroupButton onClick={handleCopy}>
-                  <StateSwap
-                    active={copied}
-                    off={
-                      <>
-                        <Copy data-icon="inline-start" />
-                        <LocaleStableText text={t("share_dialog.copy")} />
-                      </>
-                    }
-                    on={
-                      <>
-                        <Check data-icon="inline-start" />
-                        <LocaleStableText text={t("share_dialog.copied")} />
-                      </>
-                    }
-                  />
-                </InputGroupButton>
-              </InputGroupAddon>
-            </InputGroup>
-            {expiresAt && (
-              <p className="text-xs text-muted-foreground">
-                {t("share_dialog.expires_at")}{" "}
-                <span className="font-medium text-foreground/80">
-                  {formatExpiry(expiresAt, t("shares.never_expires"))}
-                </span>
-              </p>
-            )}
-          </div>
-        ) : (
-          <FieldGroup className="gap-4">
-            <FieldSet>
-              <FieldLegend variant="label">{t("share_dialog.link_expiration")}</FieldLegend>
-              <RadioGroup
-                value={expireOption}
-                onValueChange={(v) => setExpireOption(v as ExpireOption)}
-                className="flex flex-wrap gap-2"
-              >
-                {[
-                  { value: "1d", label: t("share_dialog.expire_1d") },
-                  { value: "7d", label: t("share_dialog.expire_7d") },
-                  { value: "30d", label: t("share_dialog.expire_30d") },
-                  { value: "never", label: t("share_dialog.expire_never") },
-                  { value: "custom", label: t("share_dialog.expire_custom") },
-                ].map((opt) => (
-                  <Field key={opt.value} orientation="horizontal" className="w-auto">
-                    <RadioGroupItem value={opt.value} id={`expire-${opt.value}`} />
-                    <FieldLabel htmlFor={`expire-${opt.value}`} className="font-normal">
-                      {opt.label}
-                    </FieldLabel>
-                  </Field>
-                ))}
-              </RadioGroup>
-            </FieldSet>
-
-            {expireOption === "custom" && (
-              <Popover>
-                <PopoverTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className={cn(
-                        "w-full justify-start font-normal",
-                        !customDate && "text-muted-foreground",
-                      )}
-                    />
-                  }
-                >
-                  <CalendarIcon data-icon="inline-start" />
-                  {customDate ? format(customDate, "PPP") : t("share_dialog.pick_date")}
-                </PopoverTrigger>
-                <PopoverContent className="w-auto p-0" align="start">
-                  <Calendar
-                    mode="single"
-                    selected={customDate}
-                    onSelect={setCustomDate}
-                    disabled={(date) => date < new Date()}
-                  />
-                </PopoverContent>
-              </Popover>
-            )}
-
-            <div className="rounded-lg border border-dashed border-border/70 bg-muted/20 px-4 py-5 text-center text-sm text-muted-foreground">
-              {t("share_dialog.warning")}
-            </div>
-          </FieldGroup>
+      <DialogContent
+        data-glass-skip={glass ? "" : undefined}
+        className={cn(
+          "isolate overflow-hidden p-0 sm:max-w-md",
+          glass && "has-[[data-glass-ready]]:bg-transparent",
         )}
+      >
+        {glass && (
+          <glass.GlassCard
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 -z-10 rounded-[inherit]"
+            tint={0.9}
+            blur={10}
+          />
+        )}
+        <div className="grid min-h-0 gap-4 overflow-y-auto p-4">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Share2 className="size-4 text-primary" />
+              {t("share_dialog.title")}
+            </DialogTitle>
+            <DialogDescription className="min-h-[2.5rem]">
+              {shareURL ? t("share_dialog.desc_created") : t("share_dialog.desc_create")}
+            </DialogDescription>
+          </DialogHeader>
 
-        <DialogFooter>
-          <DialogClose render={<Button variant="outline" type="button" />}>
-            {t("share_dialog.close")}
-          </DialogClose>
-          {!shareURL && (
-            <Button type="button" onClick={createShare} disabled={creating}>
-              <StateSwap
-                active={creating}
-                off={
-                  <>
-                    <Share2 data-icon="inline-start" />
-                    <LocaleStableText text={t("share_dialog.create_link")} />
-                  </>
-                }
-                on={
-                  <>
-                    <Spinner data-icon="inline-start" />
-                    <LocaleStableText text={t("share_dialog.creating")} />
-                  </>
-                }
-              />
-            </Button>
+          {shareURL ? (
+            <div role="status" className="flex min-w-0 flex-col gap-3">
+              <InputGroup>
+                <InputGroupInput
+                  readOnly
+                  value={shareURL}
+                  className="font-mono text-xs"
+                  onFocus={(e) => e.currentTarget.select()}
+                />
+                <InputGroupAddon align="inline-end">
+                  <InputGroupButton onClick={handleCopy}>
+                    <StateSwap
+                      active={copied}
+                      off={
+                        <>
+                          <Copy data-icon="inline-start" />
+                          <LocaleStableText text={t("share_dialog.copy")} />
+                        </>
+                      }
+                      on={
+                        <>
+                          <Check data-icon="inline-start" />
+                          <LocaleStableText text={t("share_dialog.copied")} />
+                        </>
+                      }
+                    />
+                  </InputGroupButton>
+                </InputGroupAddon>
+              </InputGroup>
+              {expiresAt && (
+                <p className="text-xs text-muted-foreground">
+                  {t("share_dialog.expires_at")}{" "}
+                  <span className="font-medium text-foreground/80">
+                    {formatExpiry(expiresAt, t("shares.never_expires"))}
+                  </span>
+                </p>
+              )}
+            </div>
+          ) : (
+            <FieldGroup className="gap-4">
+              <FieldSet>
+                <FieldLegend variant="label">{t("share_dialog.link_expiration")}</FieldLegend>
+                <RadioGroup
+                  value={expireOption}
+                  onValueChange={(v) => setExpireOption(v as ExpireOption)}
+                  className="flex flex-wrap gap-2"
+                >
+                  {[
+                    { value: "1d", label: t("share_dialog.expire_1d") },
+                    { value: "7d", label: t("share_dialog.expire_7d") },
+                    { value: "30d", label: t("share_dialog.expire_30d") },
+                    { value: "never", label: t("share_dialog.expire_never") },
+                    { value: "custom", label: t("share_dialog.expire_custom") },
+                  ].map((opt) => (
+                    <Field key={opt.value} orientation="horizontal" className="w-auto">
+                      <RadioGroupItem value={opt.value} id={`expire-${opt.value}`} />
+                      <FieldLabel htmlFor={`expire-${opt.value}`} className="font-normal">
+                        {opt.label}
+                      </FieldLabel>
+                    </Field>
+                  ))}
+                </RadioGroup>
+              </FieldSet>
+
+              {expireOption === "custom" && (
+                <Popover>
+                  <PopoverTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className={cn(
+                          "w-full justify-start font-normal",
+                          !customDate && "text-muted-foreground",
+                        )}
+                      />
+                    }
+                  >
+                    <CalendarIcon data-icon="inline-start" />
+                    {customDate ? format(customDate, "PPP") : t("share_dialog.pick_date")}
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto p-0" align="start">
+                    <Calendar
+                      mode="single"
+                      selected={customDate}
+                      onSelect={setCustomDate}
+                      disabled={(date) => date < new Date()}
+                    />
+                  </PopoverContent>
+                </Popover>
+              )}
+
+              <div className="rounded-lg border border-dashed border-border/70 bg-muted/20 px-4 py-5 text-center text-sm text-muted-foreground">
+                {t("share_dialog.warning")}
+              </div>
+            </FieldGroup>
           )}
-        </DialogFooter>
+
+          <DialogFooter>
+            <DialogClose render={<Button variant="outline" type="button" />}>
+              {t("share_dialog.close")}
+            </DialogClose>
+            {!shareURL && (
+              <ActionButton
+                icon={Share2}
+                labels={{
+                  idle: t("share_dialog.create_link"),
+                  pending: t("share_dialog.creating"),
+                  error: t("common.retry"),
+                }}
+                status={status}
+                onClick={createShare}
+              />
+            )}
+          </DialogFooter>
+        </div>
       </DialogContent>
     </Dialog>
   );

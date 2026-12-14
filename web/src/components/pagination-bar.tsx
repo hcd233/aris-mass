@@ -61,7 +61,7 @@ export function PaginationBar({
   return (
     <div className={cn("mt-4 flex flex-wrap items-center gap-4 md:justify-between", className)}>
       <div className="hidden items-center gap-3 md:flex">
-        <DropdownMenu>
+        <DropdownMenu glass="stretch">
           <DropdownMenuTrigger
             render={<Button variant="outline" size="sm" className="min-w-[7.5rem]" />}
           >
@@ -75,7 +75,7 @@ export function PaginationBar({
                 onValueChange={(value) => onChange(1, Number(value))}
               >
                 {PAGE_SIZES.map((size) => (
-                  <DropdownMenuRadioItem key={size} value={String(size)}>
+                  <DropdownMenuRadioItem closeOnClick key={size} value={String(size)}>
                     {size} {t("pagination.per_page")}
                   </DropdownMenuRadioItem>
                 ))}

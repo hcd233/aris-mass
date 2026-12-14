@@ -16,6 +16,11 @@ import { MessageJumpButton } from "@/components/shared/message-jump-button";
 import { AutoRefreshButton } from "@/components/shared/auto-refresh-button";
 import { SaveButton } from "@/components/shared/save-button";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { TimeRangePicker } from "@/components/ui/time-range-picker";
+import { LanguageSwitcher } from "@/components/language-switcher";
+import { ClearableInput } from "./clearable-input";
+import { GlassSwitch, GlassCheckbox } from "./choice";
+import { ActionButton } from "./action-button";
 
 vi.mock("@/components/provider-icon", () => ({ ProviderIcon: () => null }));
 const useGlass = vi.hoisted(() => vi.fn());
@@ -30,14 +35,21 @@ vi.mock("@/components/ui/message-scroller", () => ({
 }));
 
 const glass = {
+  PopupAnchor: () => <canvas data-anchor="" />,
   GlassCard: (props) => (
     <div data-glass-host="" {...props}>
       <canvas data-card="" />
     </div>
   ),
   GlassLens: ({ value }) => <canvas data-lens={value} />,
-  GlassLayer: ({ material, swell = true, droplet }) => (
-    <canvas data-material={material} data-swell={String(swell)} data-droplet={droplet} />
+  GlassSwap: ({ children }) => children,
+  GlassLayer: ({ material, swell = true, pull = true, droplet }) => (
+    <canvas
+      data-pull={String(pull)}
+      data-material={material}
+      data-swell={String(swell)}
+      data-droplet={droplet}
+    />
   ),
 };
 
@@ -52,7 +64,7 @@ function render(content) {
 }
 
 describe("登录入口", () => {
-  it.each([true, false])("玻璃可用 %s 时只增强已开放的登录方式，页头偏好保持原样", (enabled) => {
+  it.each([true, false])("玻璃可用 %s 时增强已开放的登录方式和语言菜单", (enabled) => {
     useGlass.mockReturnValue(enabled ? glass : null);
     const page = render(
       <AuthProvider>
@@ -64,22 +76,25 @@ describe("登录入口", () => {
       "default",
       "secondary",
     ]);
-    expect(page.querySelectorAll("[data-glass-host]")).toHaveLength(enabled ? 2 : 0);
+    expect(page.querySelectorAll("[data-glass-host]")).toHaveLength(enabled ? 3 : 0);
     for (const button of buttons) {
       expect(button.getAttribute("aria-busy")).toBe("false");
       expect(button.querySelector('[data-slot="locale-stable"]')).toBeTruthy();
       expect(button.hasAttribute("data-glass-host")).toBe(enabled);
-      if (enabled) expect(button.childNodes[0].getAttribute("data-material")).toBe("tinted");
+      if (enabled)
+        expect(
+          button.querySelector('canvas[data-material="tinted"][data-pull="true"]'),
+        ).toBeTruthy();
     }
   });
 });
 
 describe("门户玻璃增强", () => {
-  it.each([false, true])("玻璃可用 %s 时只增强当前步骤和演示窗", (enabled) => {
+  it.each([false, true])("玻璃可用 %s 时保持四个步骤的玻璃层与演示窗", (enabled) => {
     useGlass.mockReturnValue(enabled ? glass : null);
     const page = render(<PortalGetStarted />);
-    expect(page.querySelectorAll("canvas")).toHaveLength(enabled ? 2 : 0);
-    expect(page.querySelectorAll("[data-glass-host]")).toHaveLength(enabled ? 2 : 0);
+    expect(page.querySelectorAll("canvas")).toHaveLength(enabled ? 5 : 0);
+    expect(page.querySelectorAll("[data-glass-host]")).toHaveLength(enabled ? 5 : 0);
     if (enabled) {
       const active = page.querySelector('ol button[aria-expanded="true"]');
       expect(active.parentNode.querySelector('canvas[data-swell="false"]')).toBeTruthy();
@@ -90,7 +105,7 @@ describe("门户玻璃增强", () => {
     }
   });
 
-  it.each([false, true])("页头和首尾操作区仅增强导航和两处主链接，登录态 %s", (hasUser) => {
+  it.each([false, true])("页头和首尾操作区增强导航、语言菜单和两处主链接，登录态 %s", (hasUser) => {
     useGlass.mockReturnValue(glass);
     const cta = portalPrimaryCta({ isLoading: false, hasUser });
     const page = render(
@@ -100,16 +115,18 @@ describe("门户玻璃增强", () => {
         <PortalCta cta={cta} />
       </>,
     );
-    expect(page.querySelectorAll("[data-glass-host]")).toHaveLength(3);
+    expect(page.querySelectorAll("[data-glass-host]")).toHaveLength(4);
     expect(
       page.querySelector(
-        'header nav[data-glass-host] > canvas[data-material="clear"][data-swell="false"]',
+        'header nav[data-glass-host] > canvas[data-material="clear"][data-swell="true"][data-pull="false"]',
       ),
     ).toBeTruthy();
     const links = page.querySelectorAll("section a[data-glass-host]");
     expect(links).toHaveLength(2);
     for (const link of links) {
       expect(link.getAttribute("href")).toBe(cta.href.slice(0, -1));
+      expect(link.getAttribute("draggable")).toBe("false");
+      expect(link.childNodes[0].getAttribute("data-pull")).toBe("true");
       expect(link.getAttribute("data-variant")).toBe("default");
       expect(link.childNodes[0].getAttribute("data-material")).toBe("tinted");
       expect(link.querySelector('[data-slot="locale-stable"]')).toBeTruthy();
@@ -135,6 +152,29 @@ describe("门户玻璃增强", () => {
 });
 
 describe("控制台分段单选", () => {
+  it.each(["7d", "custom"])("日期选择 %s 时日历独立于四个预设", (value) => {
+    useGlass.mockReturnValue(glass);
+    const page = render(
+      <TimeRangePicker value={value} customStart="" customEnd="" onChange={vi.fn()} />,
+    );
+    const group = page.querySelector('[role="radiogroup"]');
+    expect(group?.querySelectorAll('[role="radio"]')).toHaveLength(4);
+    expect(group.querySelectorAll('[aria-checked="true"]')).toHaveLength(
+      value === "custom" ? 0 : 1,
+    );
+    expect(group.querySelector("[aria-haspopup]")).toBeNull();
+    expect(page.querySelector('[aria-haspopup="dialog"]').getAttribute("aria-pressed")).toBe(
+      String(value === "custom"),
+    );
+  });
+  it("语言切换增强原菜单按钮", () => {
+    useGlass.mockReturnValue(glass);
+    expect(
+      render(<LanguageSwitcher />).querySelector(
+        'button[aria-haspopup="menu"] > canvas[data-anchor]',
+      ),
+    ).toBeTruthy();
+  });
   const options = [
     { value: "grouped", label: "Grouped" },
     { value: "flat", label: "Flat" },
@@ -213,8 +253,13 @@ describe("刷新组合", () => {
     );
     const group = page.querySelector('[role="group"]');
     expect(group.hasAttribute("data-glass-host")).toBe(enabled);
-    expect(group.querySelectorAll("canvas")).toHaveLength(enabled ? 1 : 0);
-    if (enabled) expect(group.querySelector('canvas[data-swell="false"]')).toBeTruthy();
+    expect(group.querySelectorAll("canvas")).toHaveLength(enabled ? 2 : 0);
+    if (enabled) {
+      expect(group.querySelector('canvas[data-swell="false"]')).toBeTruthy();
+      expect(
+        group.querySelector('button[aria-haspopup="menu"] > canvas[data-anchor]'),
+      ).toBeTruthy();
+    }
     const buttons = group.querySelectorAll("button");
     expect(buttons).toHaveLength(2);
     expect(buttons[0].getAttribute("aria-label")).toContain("5s");
@@ -222,6 +267,49 @@ describe("刷新组合", () => {
     expect(buttons[0].querySelector(".refresh-ring").getAttribute("style")).toContain("5000ms");
     expect(buttons[1].getAttribute("aria-haspopup")).toBe("menu");
     expect(buttons[1].getAttribute("aria-label")).toBeTruthy();
+  });
+});
+
+describe("玻璃表单", () => {
+  it.each([true, false])("玻璃可用 %s 时保留同一受控输入框，空值不提供清空操作", (enabled) => {
+    useGlass.mockReturnValue(enabled ? glass : null);
+    const field = (value) =>
+      render(<ClearableInput id="profile-name" value={value} onValueChange={vi.fn()} />);
+    const page = field("小月");
+    expect(page.querySelector("input#profile-name").getAttribute("value")).toBe("小月");
+    expect(page.querySelectorAll("button[data-glass-drop]")).toHaveLength(enabled ? 1 : 0);
+    if (enabled) {
+      expect(page.querySelector('canvas[data-droplet="apart"]')).toBeTruthy();
+      expect(field("").querySelector("button[data-glass-drop]").getAttribute("tabindex")).toBe(
+        "-1",
+      );
+      expect(field("").querySelector('canvas[data-droplet="merged"]')).toBeTruthy();
+    }
+  });
+  it.each([true, false])("玻璃可用 %s 时保持核心任务锁和模块开关语义", (enabled) => {
+    useGlass.mockReturnValue(enabled ? glass : null);
+    const page = render(
+      <>
+        <GlassSwitch aria-label="核心" checked disabled />
+        <GlassCheckbox id="demo" checked={false} onCheckedChange={vi.fn()} />
+      </>,
+    );
+    expect(page.querySelector('[role="switch"][aria-checked="true"][data-disabled]')).toBeTruthy();
+    expect(page.querySelector('[role="checkbox"][aria-checked="false"]')).toBeTruthy();
+    expect(page.querySelector("#demo")).toBeTruthy();
+    expect(page.querySelectorAll("canvas[data-glass-control]")).toHaveLength(enabled ? 2 : 0);
+  });
+  it("请求时合并水滴、锁定提交，成功后仍能播放反馈", () => {
+    useGlass.mockReturnValue(glass);
+    const labels = { idle: "创建", pending: "创建中", saved: "已创建", error: "重试" };
+    const button = (status) =>
+      render(<ActionButton labels={labels} status={status} onClick={vi.fn()} />).querySelector(
+        "button",
+      );
+    expect(button("pending").hasAttribute("disabled")).toBe(true);
+    expect(button("pending").querySelector('[data-droplet="merged"]')).toBeTruthy();
+    expect(button("saved").getAttribute("aria-disabled")).toBe("true");
+    expect(button("error").hasAttribute("disabled")).toBe(false);
   });
 });
 
@@ -248,7 +336,9 @@ describe("保存按钮", () => {
     expect(button.querySelectorAll("canvas")).toHaveLength(enabled ? 1 : 0);
     if (enabled) {
       expect(
-        button.querySelector('canvas[data-material="tinted"][data-droplet="apart"]'),
+        button.querySelector(
+          'canvas[data-material="tinted"][data-droplet="apart"][data-pull="true"]',
+        ),
       ).toBeTruthy();
       expect(button.querySelector("[data-glass-drop]").getAttribute("aria-hidden")).toBe("true");
     }
@@ -268,7 +358,7 @@ describe("消息跳转按钮", () => {
     expect(button.hasAttribute("data-glass-host")).toBe(active);
     expect(button.querySelectorAll("canvas")).toHaveLength(active ? 1 : 0);
     if (active) {
-      expect(button.childNodes[0].getAttribute("data-swell")).toBe("false");
+      expect(button.querySelector('canvas[data-swell="true"][data-pull="false"]')).toBeTruthy();
     }
   });
 

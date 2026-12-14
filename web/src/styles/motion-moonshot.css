@@ -118,9 +118,23 @@ html[data-theme="moonshot"][data-motion-tier="lite"] {
   transition: color 200ms ease;
   scale: none;
 }
-[data-theme="moonshot"] [data-slot="button"][data-glass-host]:focus-visible {
+[data-theme="moonshot"] :is(button, a)[data-glass-host]:focus-visible {
   outline: 2px solid var(--foreground);
   outline-offset: 4px;
+}
+/* 宽按钮的悬停与按压会达到同一缩放上限，给文字和图标独立的下压反馈。 */
+[data-theme="moonshot"]
+  [data-slot="button"][data-glass-host]:not([aria-haspopup])
+  > :is([data-slot="locale-stable"], svg),
+[data-theme="moonshot"] [data-glass-host] [data-auto-refresh] > span:first-child {
+  transition: scale 240ms var(--ease-orbit);
+}
+[data-theme="moonshot"]
+  [data-slot="button"][data-glass-host]:not([aria-haspopup]):active
+  > :is([data-slot="locale-stable"], svg),
+[data-theme="moonshot"] [data-glass-host] [data-auto-refresh]:active > span:first-child {
+  scale: 0.93;
+  transition-duration: 90ms;
 }
 /* 组合控件的焦点属于具体操作，不能只在外层画一圈。 */
 [data-theme="moonshot"] [data-glass-host] :is(a, button, [role="radio"]):focus-visible,
@@ -297,6 +311,27 @@ html[data-theme="moonshot"][data-motion-tier="lite"] {
   transition-timing-function: var(--ease-drift);
 }
 
+/* Base UI 只等待弹层本身的动画。由组件库的 glass-hold 结束事件提前完成。 */
+@keyframes glass-popup-exit {
+  to {
+    opacity: 0.999;
+  }
+}
+[data-theme="moonshot"] [data-glass-popup]:not([data-glass-off]) {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  border-radius: 1rem;
+}
+[data-theme="moonshot"] [data-glass-popup][data-glass-off] {
+  background: var(--popover);
+}
+[data-theme="moonshot"] [data-glass-popup][data-ending-style]:not([data-glass-off]) {
+  animation: glass-popup-exit 1.2s linear;
+}
+[data-glass-popup] :is([role="menuitem"], [data-glass-item]) {
+  --glass-i: calc(sibling-index() - 1);
+}
 /* ---- Menus / Select / Popover「光束展开」 ---- */
 [data-theme="moonshot"]
   :is(
@@ -306,7 +341,7 @@ html[data-theme="moonshot"][data-motion-tier="lite"] {
     [data-slot="dropdown-menu-sub-content"],
     [data-slot="select-content"],
     [data-slot="combobox-content"]
-  ) {
+  ):not([data-glass-popup]) {
   &[data-open] {
     animation: lunar-beam 280ms var(--ease-drift) backwards;
   }
@@ -467,6 +502,28 @@ html[data-theme="moonshot"][data-motion-tier="lite"] {
   background: linear-gradient(90deg, transparent 46%, rgb(255 255 255 / 0.22) 50%, transparent 54%);
   animation-duration: 1.4s;
   animation-timing-function: linear;
+}
+
+/* 首次实际绘制后才隐藏 Base UI 的指示器，留住原有的焦点环和可点击区域。 */
+[data-theme="moonshot"]
+  :is([data-slot="switch"], [data-slot="checkbox"]):has(> [data-glass-control][data-painted]) {
+  background: transparent;
+  border-color: transparent;
+  &:not(:focus-visible) {
+    box-shadow: none;
+  }
+  > :is([data-slot="switch-thumb"], [data-slot="checkbox-indicator"]) {
+    visibility: hidden;
+  }
+  &[data-slot="switch"] {
+    width: 46px;
+    height: 20px;
+    touch-action: pan-y;
+  }
+  &[data-slot="checkbox"] {
+    width: 18px;
+    height: 18px;
+  }
 }
 
 /* ---- Switch ---- */

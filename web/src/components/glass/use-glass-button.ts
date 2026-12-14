@@ -1,14 +1,25 @@
 "use client";
 
-import { useLayoutEffect, useRef } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
 import { useMoonshotGlass } from "./use-moonshot-glass";
 
-/** 玻璃层卸载后无法再找到原宿主，切换主题或动效档位时清除残留的悬停缩放。 */
-export function useGlassButton<T extends HTMLElement>() {
-  const glass = useMoonshotGlass();
+/** 异步画布卸载后，渲染器不能再通过 parentElement 找到宿主。 */
+export function useGlassHost<T extends HTMLElement>(enabled: boolean, forwarded?: Ref<T>) {
   const ref = useRef<T>(null);
+  useImperativeHandle(forwarded, () => ref.current!, []);
   useLayoutEffect(() => {
-    if (!glass) ref.current?.style.removeProperty("scale");
-  }, [glass]);
+    const host = ref.current;
+    if (!enabled || !host) return;
+    return () => {
+      host.style.removeProperty("scale");
+      host.style.removeProperty("translate");
+    };
+  }, [enabled]);
+  return ref;
+}
+
+export function useGlassButton<T extends HTMLElement>(active = true, forwarded?: Ref<T>) {
+  const glass = useMoonshotGlass(active);
+  const ref = useGlassHost<T>(!!glass, forwarded);
   return { glass, ref };
 }

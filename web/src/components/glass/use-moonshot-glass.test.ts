@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 const engine = vi.hoisted(() => vi.fn(() => ({})));
 vi.mock("./moonshot-glass", () => ({ getGlassEngine: engine }));
 vi.mock("@/lib/theme", () => ({ useTheme: () => ({ theme: "moonshot" }) }));
-vi.mock("@/lib/motion/tier-store", () => ({ useMotionTier: () => "immersive" }));
+vi.mock("@/lib/motion/tier-store", () => ({ useGlassMotion: () => true }));
 vi.mock("react", () => ({
   useEffect: (effect: () => void) => effect(),
   useState: () => [null, vi.fn()],

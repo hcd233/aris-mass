@@ -58,22 +58,24 @@ export function PortalGetStarted() {
           />
         </Reveal>
         <Reveal className="grid items-start gap-10 lg:grid-cols-[1fr_1.05fr] lg:gap-12">
-          <ol className="flex flex-col">
+          <ol className={cn("flex flex-col", glass && "gap-2")}>
             {PORTAL_STEPS.map((k, i) => {
               const on = i === current;
               return (
                 <li
                   key={k}
-                  data-glass-host={glass && on ? "" : undefined}
+                  data-glass-host={glass ? "" : undefined}
                   className={cn(
                     "border-t last:border-b",
                     glass
                       ? "-mx-3 rounded-2xl border-transparent px-3 [--glass-tint:var(--secondary)]"
                       : "border-border",
-                    glass && !on && "hover:bg-card",
+                    glass &&
+                      !on &&
+                      "[--glass-tint:var(--background)] hover:[--glass-tint:var(--secondary)]",
                   )}
                 >
-                  {glass && on && (
+                  {glass && (
                     <glass.GlassLayer
                       material="clear"
                       tint={0.65}

@@ -1,13 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Search } from "lucide-react";
 
 import { useT } from "@/lib/i18n";
 import type { ModelFacet } from "@/lib/dataset";
 import { cn, formatInteger } from "@/lib/utils";
 import { Checkbox } from "@/components/ui/checkbox";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { ClearableInput } from "@/components/glass/clearable-input";
 import { TruncatedText } from "@/components/truncated-text";
 
 /** 超过这个数量才出现搜索框：少量模型一眼能扫完 */
@@ -40,18 +39,12 @@ export function ModelFacetList({ facets, selected, onChange }: ModelFacetListPro
   return (
     <div className="space-y-2">
       {facets.length > SEARCH_THRESHOLD && (
-        <InputGroup className="h-8">
-          <InputGroupAddon>
-            <Search />
-          </InputGroupAddon>
-          <InputGroupInput
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("dataset.model_search")}
-            aria-label={t("dataset.model_search")}
-            className="text-sm pointer-coarse:text-base"
-          />
-        </InputGroup>
+        <ClearableInput
+          search
+          value={query}
+          onValueChange={setQuery}
+          placeholder={t("dataset.model_search")}
+        />
       )}
       <ul className="-mx-2 max-h-80 overflow-y-auto">
         {visible.map((facet) => {

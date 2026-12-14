@@ -47,7 +47,7 @@ export function LanguageSwitcher({
   const label = LANGUAGE_LABELS[locale];
 
   return (
-    <DropdownMenu>
+    <DropdownMenu glass="grow">
       <DropdownMenuTrigger
         render={
           <Button

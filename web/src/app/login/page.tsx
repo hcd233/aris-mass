@@ -38,9 +38,7 @@ function LoginButton({
   const { glass, ref } = useGlassButton<HTMLButtonElement>();
   return (
     <Button {...props} ref={ref} data-glass-host={glass ? "" : undefined}>
-      {glass && (
-        <glass.GlassLayer material={props.variant === "ghost" ? "clear" : "tinted"} pull={false} />
-      )}
+      {glass && <glass.GlassLayer material={props.variant === "ghost" ? "clear" : "tinted"} />}
       {children}
     </Button>
   );

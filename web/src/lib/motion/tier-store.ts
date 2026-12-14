@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { isMotionTier, resolveMotionTier, type MotionTier } from "./tier";
+import { canRenderGlass, isMotionTier, resolveMotionTier, type MotionTier } from "./tier";
 
 /* DOM-backed Motion Tier store. <html data-motion-tier> (written before first
  * paint by MOTION_TIER_INIT_SCRIPT) is the source of truth: CSS reads the
@@ -8,6 +8,7 @@ import { isMotionTier, resolveMotionTier, type MotionTier } from "./tier";
 const SERVER_TIER: MotionTier = "lite";
 const listeners = new Set<() => void>();
 let signalsBound = false;
+let glassMotion = false;
 
 function readTier(): MotionTier {
   const v = document.documentElement.dataset.motionTier;
@@ -26,15 +27,19 @@ function bindMotionSignals(): void {
 
   // 重新读取全部信号，解除一项限制时仍需服从其他限制。
   const update = () => {
-    const next = resolveMotionTier({
+    const signals = {
       reducedMotion: reduced.matches,
       saveData: !!device.connection?.saveData,
       coarsePointer: coarse.matches,
       deviceMemory: device.deviceMemory,
       hardwareConcurrency: device.hardwareConcurrency,
-    });
+    };
+    const next = resolveMotionTier(signals);
+    const glass = canRenderGlass(next, signals);
     const root = document.documentElement;
-    if (root.dataset.motionTier === next) return;
+    // 触控设备切换省流量时档位不变，局部交互仍需更新。
+    if (root.dataset.motionTier === next && glass === glassMotion) return;
+    glassMotion = glass;
     root.dataset.motionTier = next;
     for (const listener of listeners) listener();
   };
@@ -54,4 +59,12 @@ function subscribe(listener: () => void): () => void {
 
 export function useMotionTier(): MotionTier {
   return useSyncExternalStore(subscribe, readTier, () => SERVER_TIER);
+}
+
+export function useGlassMotion() {
+  return useSyncExternalStore(
+    subscribe,
+    () => glassMotion,
+    () => false,
+  );
 }

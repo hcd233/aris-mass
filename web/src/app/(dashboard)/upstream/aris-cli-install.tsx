@@ -27,7 +27,7 @@ export function ArisCliInstall() {
   };
 
   return (
-    <Popover onOpenChange={handleOpenChange}>
+    <Popover glass="grow" onOpenChange={handleOpenChange}>
       <PopoverTrigger render={<Button variant="outline" />}>
         <Terminal data-icon="inline-start" aria-hidden="true" />
         {t("upstream.install_cli")}

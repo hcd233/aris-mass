@@ -28,6 +28,16 @@ export function isMotionTier(x: unknown): x is MotionTier {
   return x === "immersive" || x === "lite" || x === "still";
 }
 
+// 对触控保留局部交互反馈，整页动效仍按 lite 运行。
+export function canRenderGlass(tier: MotionTier, signals: MotionSignals): boolean {
+  if (tier === "immersive") return true;
+  return (
+    tier === "lite" &&
+    signals.coarsePointer &&
+    resolveMotionTier({ ...signals, coarsePointer: false }) === "immersive"
+  );
+}
+
 /* Inline init script (FOUC prevention, same pattern as THEME_INIT_SCRIPT):
  * runs synchronously before first paint and writes <html data-motion-tier>.
  * A hand-written ES5 mirror of resolveMotionTier — production minification

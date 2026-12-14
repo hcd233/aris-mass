@@ -9,6 +9,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { SaveButton } from "@/components/shared/save-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ClearableInput } from "@/components/glass/clearable-input";
 import { Input } from "@/components/ui/input";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { PageHeader } from "@/components/page-header";
@@ -72,10 +73,10 @@ function ProfilePageContent({ user }: { user: DetailedUser }) {
             <FieldGroup className="max-w-md">
               <Field>
                 <FieldLabel htmlFor="profile-name">{t("profile.name")}</FieldLabel>
-                <Input
+                <ClearableInput
                   id="profile-name"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onValueChange={setName}
                   placeholder={t("profile.name_placeholder")}
                 />
               </Field>

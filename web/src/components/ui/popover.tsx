@@ -5,12 +5,21 @@ import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 
 import { cn } from "@/lib/utils";
 
-function Popover({ ...props }: PopoverPrimitive.Root.Props) {
-  return <PopoverPrimitive.Root data-slot="popover" {...props} />;
+import {
+  PopupScope,
+  usePopupTrigger,
+  usePopupSurface,
+  type GlassOpening,
+} from "@/components/glass/popup";
+
+function Popover({ glass, ...props }: PopoverPrimitive.Root.Props & { glass?: GlassOpening }) {
+  const root = <PopoverPrimitive.Root data-slot="popover" {...props} />;
+  return glass ? <PopupScope opening={glass}>{root}</PopupScope> : root;
 }
 
 function PopoverTrigger({ ...props }: PopoverPrimitive.Trigger.Props) {
-  return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />;
+  const trigger = usePopupTrigger(props.children, props.ref);
+  return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} {...trigger} />;
 }
 
 function PopoverContent({
@@ -27,24 +36,26 @@ function PopoverContent({
     PopoverPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset" | "collisionPadding" | "collisionAvoidance"
   >) {
+  const surface = usePopupSurface(props.children);
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Positioner
         align={align}
         alignOffset={alignOffset}
         side={side}
-        sideOffset={sideOffset}
+        sideOffset={surface.stretch ? 12 : sideOffset}
         collisionPadding={collisionPadding}
         collisionAvoidance={collisionAvoidance}
         className="isolate z-50"
       >
         <PopoverPrimitive.Popup
           data-slot="popover-content"
+          {...props}
+          {...surface.props}
           className={cn(
             "z-50 flex w-72 origin-(--transform-origin) flex-col gap-2.5 rounded-lg bg-popover p-2.5 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-hidden",
             className,
           )}
-          {...props}
         />
       </PopoverPrimitive.Positioner>
     </PopoverPrimitive.Portal>
