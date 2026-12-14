@@ -79,6 +79,7 @@ function KpiCard({
         <>
           <Skeleton className="h-7 w-24" />
           <Skeleton className="h-3 w-full" />
+          {action}
           <Skeleton className="h-6 w-full" />
         </>
       ) : (
@@ -90,10 +91,10 @@ function KpiCard({
           <div className="min-h-[2lh] flex-1 text-[11px] leading-snug text-muted-foreground tabular-nums">
             {spec.sub.join(" · ")}
           </div>
+          {action}
           <Sparkline values={spec.series} previous={spec.previous} className={spec.lineClass} />
         </>
       )}
-      {action}
     </Card>
   );
 }

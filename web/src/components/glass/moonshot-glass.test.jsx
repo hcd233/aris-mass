@@ -220,6 +220,9 @@ describe("控制台分段单选", () => {
     const radio = page.querySelector('[role="radio"]');
     expect(radio.getAttribute("aria-label")).toBe("最近 15 分钟");
     expect(radio.text).toContain("15m");
+    const spans = radio.querySelectorAll("span");
+    expect(spans[0].classNames).toContain("max-sm:hidden");
+    expect(spans[1].classNames).toContain("sm:hidden");
   });
 
   it("紧凑面板保持 24px 的选项高度以及调用方给出的选项顺序", () => {

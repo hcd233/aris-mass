@@ -94,7 +94,7 @@ describe("CacheSavingsTable", () => {
 });
 
 describe("CacheSavingsDialog", () => {
-  it("入口是卡片底部整行 CTA，使用新文案且不再引用旧文案", () => {
+  it("入口是整行 CTA，使用新文案且不再引用旧文案", () => {
     const range: DashboardRange = {
       key: "7d",
       customStart: "",

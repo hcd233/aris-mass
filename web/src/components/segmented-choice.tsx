@@ -89,10 +89,10 @@ export function SegmentedChoice<T extends string>({
                 className="absolute inset-0 rounded-[inherit] bg-[color-mix(in_srgb,var(--foreground)_16%,var(--background))] ring-1 ring-inset ring-border [[data-glass-moving]_&]:opacity-0"
               />
             )}
-            <span className={cn("relative", option.shortLabel && "@max-xl:hidden")}>
+            <span className={cn("relative", option.shortLabel && "max-sm:hidden")}>
               {option.label}
             </span>
-            {option.shortLabel && <span className="relative @xl:hidden">{option.shortLabel}</span>}
+            {option.shortLabel && <span className="relative sm:hidden">{option.shortLabel}</span>}
           </Radio.Root>
         );
       })}
