@@ -13,13 +13,15 @@ import (
 )
 
 // NewDeleteSessionHandler 构造删除命令处理器
-func NewDeleteSessionHandler(repo session.SessionRepository, apiKeyRepo apikey.APIKeyRepository) port.DeleteSessionHandler {
-	return &deleteSessionHandler{repo: repo, apiKeyRepo: apiKeyRepo}
+func NewDeleteSessionHandler(repo session.SessionRepository, apiKeyRepo apikey.APIKeyRepository, cache port.SessionDetailCache, shareCleaner port.SessionShareCleaner) port.DeleteSessionHandler {
+	return &deleteSessionHandler{repo: repo, apiKeyRepo: apiKeyRepo, cache: cache, shareCleaner: shareCleaner}
 }
 
 type deleteSessionHandler struct {
-	repo       session.SessionRepository
-	apiKeyRepo apikey.APIKeyRepository
+	repo         session.SessionRepository
+	apiKeyRepo   apikey.APIKeyRepository
+	cache        port.SessionDetailCache
+	shareCleaner port.SessionShareCleaner
 }
 
 func (h *deleteSessionHandler) Handle(ctx context.Context, cmd port.DeleteSessionCommand) (*port.DeleteSessionResult, error) {
@@ -63,6 +65,18 @@ func (h *deleteSessionHandler) Handle(ctx context.Context, cmd port.DeleteSessio
 		}
 
 		result.DeletedCount++
+		if h.cache != nil {
+			if cacheErr := h.cache.DeleteSessionMeta(ctx, id); cacheErr != nil {
+				log.Warn("[SessionCommand] Delete: invalidate session meta cache failed",
+					zap.Uint("sessionID", id), zap.Error(cacheErr))
+			}
+		}
+		if h.shareCleaner != nil {
+			if shareErr := h.shareCleaner.DeleteSessionShares(ctx, id); shareErr != nil {
+				log.Warn("[SessionCommand] Delete: delete session shares failed",
+					zap.Uint("sessionID", id), zap.Error(shareErr))
+			}
+		}
 		log.Info("[SessionCommand] Session deleted",
 			zap.Uint("sessionID", id),
 			zap.Uint("requesterID", cmd.RequesterID),

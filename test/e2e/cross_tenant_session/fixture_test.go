@@ -227,7 +227,7 @@ func (f *crossTenantSessionFixture) buildApp(t *testing.T, db *gorm.DB, rdb *red
 		ListQuestions:      sessionquery.NewListSessionQuestionsHandler(readRepo, getMetaByUser),
 		GetImage:           sessionquery.NewGetSessionImageHandler(getMetaByUser, imageReader),
 		ListTools:          sessionquery.NewListSessionToolsHandler(readRepo, getMetaByUser, detailCache),
-		DeleteSession:      sessioncommand.NewDeleteSessionHandler(sessionRepo, apiKeyRepo),
+		DeleteSession:      sessioncommand.NewDeleteSessionHandler(sessionRepo, apiKeyRepo, detailCache, shareCache),
 		ScoreSession:       sessioncommand.NewScoreSessionHandler(sessionRepo, apiKeyRepo, detailCache),
 		DeleteScoreSession: sessioncommand.NewDeleteScoreSessionHandler(sessionRepo, apiKeyRepo, detailCache),
 		ListOption:         sessionquery.NewListSessionOptionHandler(readRepo, apiKeyRepo, rulesRepo),

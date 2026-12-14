@@ -45,7 +45,7 @@ type LockOptions struct {
 	RenewInterval time.Duration
 }
 
-// RunWithLock 拿 Redis 分布式锁后执行 fn；执行期间 ticker 续期；fn 返回后停止续期，锁由 TTL 自然过期。
+// RunWithLock 拿 Redis 分布式锁后执行 fn；执行期间 ticker 续期；fn 返回前停止续期并主动释放锁（TTL 仅作崩溃兜底）。
 // 续期失败不中断 fn（业务任务均幂等）。
 // 返回 true 表示 fn 被执行，false 表示未获取到锁（跳过）。
 func RunWithLock(
@@ -65,7 +65,6 @@ func RunWithLock(
 	}
 
 	childCtx, cancel := context.WithCancel(parentCtx)
-	defer cancel()
 
 	log := logger.WithCtx(childCtx)
 
@@ -73,12 +72,21 @@ func RunWithLock(
 	locked, err := locker.Lock(childCtx, key, value, ttl)
 	if err != nil {
 		log.Error("[CronLock] Lock acquire error", zap.String("key", key), zap.Error(err))
+		cancel()
 		return false
 	}
 	if !locked {
 		log.Info("[CronLock] Lock held by another instance, skip this run", zap.String("key", key))
+		cancel()
 		return false
 	}
+	// 任务结束后先停续期再释放锁：锁 TTL 只用于崩溃兜底，不应让已完成的运行阻塞后续触发。
+	defer func() {
+		cancel()
+		if unlockErr := locker.Unlock(context.WithoutCancel(parentCtx), key, value); unlockErr != nil {
+			log.Warn("[CronLock] Unlock failed", zap.String("key", key), zap.Error(unlockErr))
+		}
+	}()
 	go renewLoop(childCtx, locker, key, value, ttl, renew)
 	fn(childCtx)
 	return true
@@ -208,14 +216,18 @@ func TriggerWithLock(
 		defer func() {
 			if r := recover(); r != nil {
 				cronPanicHandler(ctx, name, r, constant.CronTriggerSourceManual)
-				return
+			} else {
+				durationMs := time.Since(start).Milliseconds()
+				if fnErr != nil {
+					saveCronCallAudit(ctx, name, constant.CronCallAuditStatusFailed, durationMs, fnErr.Error(), nil, constant.CronTriggerSourceManual)
+				} else {
+					saveCronCallAudit(ctx, name, constant.CronCallAuditStatusSuccess, durationMs, "", metadata, constant.CronTriggerSourceManual)
+				}
 			}
-			durationMs := time.Since(start).Milliseconds()
-			if fnErr != nil {
-				saveCronCallAudit(ctx, name, constant.CronCallAuditStatusFailed, durationMs, fnErr.Error(), nil, constant.CronTriggerSourceManual)
-				return
+			cancel()
+			if unlockErr := locker.Unlock(context.WithoutCancel(ctx), key, value); unlockErr != nil {
+				log.Warn("[CronTrigger] Unlock failed", zap.String("key", key), zap.Error(unlockErr))
 			}
-			saveCronCallAudit(ctx, name, constant.CronCallAuditStatusSuccess, durationMs, "", metadata, constant.CronTriggerSourceManual)
 		}()
 		go renewLoop(childCtx, locker, key, value, ttl, renew)
 		metadata, fnErr = fn(childCtx)

@@ -15,6 +15,7 @@ type InitiateLoginCommand struct {
 // InitiateLoginResult 登录发起结果
 type InitiateLoginResult struct {
 	RedirectURL string
+	State       string
 }
 
 // InitiateLoginHandler 登录发起命令处理器
@@ -24,9 +25,10 @@ type InitiateLoginHandler interface {
 
 // HandleCallbackCommand 回调处理命令
 type HandleCallbackCommand struct {
-	Platform string
-	Code     string
-	State    string
+	Platform    string
+	Code        string
+	State       string
+	StateCookie string
 }
 
 // HandleCallbackResult 回调处理结果（供 handler 写响应）

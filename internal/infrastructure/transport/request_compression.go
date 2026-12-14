@@ -288,13 +288,6 @@ func passthroughContentEncoding(ctx context.Context) string {
 	return ""
 }
 
-// withoutRedirects 返回禁止跟随重定向的客户端副本（仅压缩请求使用），不修改共享 client。
-func withoutRedirects(base *http.Client) *http.Client {
-	copied := *base
-	copied.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &copied
-}
-
 // isReplayableJSONOperation 判断上游操作是否属于可安全重试的 JSON POST（Chat/Responses/Messages）。
 func isReplayableJSONOperation(operation string) bool {
 	switch operation {

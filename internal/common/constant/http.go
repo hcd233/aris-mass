@@ -84,6 +84,8 @@ const (
 	HostnameLocalhostSuffix        = ".localhost"
 	HostnameMetadataGoogleInternal = "metadata.google.internal"
 	HostnameMetadataGoog           = "metadata.goog"
+	// SSRF 防护网段黑名单：CGNAT 共享地址段（含阿里云元数据 100.100.100.200）。
+	CGNATBlockedPrefix = "100.64.0.0/10"
 
 	// MaxLLMProxyBodyBytes LLM 代理路由请求体大小上限（huma Operation.MaxBodyBytes）。
 	// huma 语义：0 为默认 1MB，-1 为不限制。LLM 请求体可能包含长上下文、多模态
@@ -91,6 +93,11 @@ const (
 	// 注意：请求体仍受 fiber 层 MaxHTTPBodyBytes 兜底（见 api/fiber.go BodyLimit），
 	// 防止无限 body + 全量内存缓冲导致的内存 DoS。
 	MaxLLMProxyBodyBytes int64 = -1
+
+	// MaxUpstreamResponseBytes 上游非流式响应体读取上限；超限按错误处理，防恶意 Endpoint 撑爆内存。
+	MaxUpstreamResponseBytes int64 = 32 << 20
+	// MaxUpstreamErrorBodyBytes 上游错误响应体保留上限；超出部分截断，避免大错误体占满内存或回传。
+	MaxUpstreamErrorBodyBytes int64 = 1 << 20
 
 	// MaxHTTPBodyBytes fiber 层全局请求体上限（BodyLimit）默认值，HTTP_BODY_LIMIT 环境变量可覆盖。
 	// 超限 413 发生在 fasthttp 读请求阶段，不经过路由组中间件（应用日志不可见）；

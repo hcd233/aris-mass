@@ -59,3 +59,8 @@ type SessionDetailCache interface {
 	GetTools(ctx context.Context, ids []uint) (hits map[uint]*ToolCacheRecord, missing []uint, err error)
 	SetTools(ctx context.Context, records []*ToolCacheRecord) error
 }
+
+// SessionShareCleaner 删除会话绑定的全部分享链接。
+type SessionShareCleaner interface {
+	DeleteSessionShares(ctx context.Context, sessionID uint) error
+}

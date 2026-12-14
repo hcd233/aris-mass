@@ -21,11 +21,11 @@ Demo 演示行为的单行配置表（`demo_configs`，固定 ID=1）：`loginEn
 _Avoid_: demo settings, showcase config
 
 **ProxyAPIKey（代理密钥）**:
-用户签发的 API Key，用于通过网关转发 LLM 请求。每个用户有配额上限（`APIKeyQuota`）。密钥值（`APIKeySecret`）仅在创建时明文返回一次，后续只展示脱敏后字符串。属于某个 User；鉴权时从请求头提取，先查 Redis 鉴权缓存（`auth:apikey:<sha256 摘要>`，30s TTL，命中时零 DB 查询），未命中再回源数据库比对。副作用：吊销/轮换最迟 30s 后生效。
+用户签发的 API Key，用于通过网关转发 LLM 请求。每个用户有配额上限（`APIKeyQuota`），配额检查与签发按用户加分布式锁（`apikey:issue:{userID}`）串行化，防止并发超额。密钥值（`APIKeySecret`）仅在创建时明文返回一次，后续只展示脱敏后字符串。属于某个 User；鉴权时从请求头提取，先查 Redis 鉴权缓存（`auth:apikey:<sha256 摘要>`，30s TTL，命中时零 DB 查询），未命中再回源数据库比对。吊销成功后立即删除对应鉴权缓存，未吊销场景下缓存最迟 30s 过期。
 _Avoid_: api key, credential, token
 
 **OAuthProvider（OAuth 平台）**:
-支持的第三方 OAuth2 登录平台，当前为 GitHub 和 Google。用户通过任一平台提供的 OAuthUserInfo（id、name、email、avatar）完成注册或登录绑定。
+支持的第三方 OAuth2 登录平台，当前为 GitHub 和 Google。用户通过任一平台提供的 OAuthUserInfo（id、name、email、avatar）完成注册或登录绑定。登录发起时生成一次性 state（格式 `provider:<platform>:<hex>`，Redis 存 10 分钟）并写入 HttpOnly/SameSite=Lax 浏览器绑定 Cookie（`aris_oauth_state`，路径 `/api/web/v1/oauth2`）；回调必须同时满足 Cookie 与 state 常量时间比对一致、state 平台前缀与请求平台一致、Redis 中 state 仍有效，防止登录 CSRF 与平台混用，回调结束后清除该 Cookie。
 _Avoid_: social login, sso provider
 
 **TokenPair（令牌对）**:
@@ -108,7 +108,7 @@ _Avoid_: load balancing, quota routing
 Google API Key 端点有独立的 Google Base URL 和 Interactions 能力。网关使用调用方可见的模型别名选择 Google 原生端点，以端点密钥向上游转发 Interactions JSON 或 SSE；模型列表展示可调用的 Google 别名，countTokens 使用所选上游的分词器。这里的 Google 对话接口不是 generateContent，Google 不参与下述任何跨协议转换。
 
 **Cross-Protocol Conversion（跨协议转换）**:
-网关覆盖 9 条转发路径，包括 3 条原生路径（OpenAI Chat、OpenAI Responses、Anthropic Messages）及 6 条转换路径（Chat→Anthropic、Chat→Responses、Responses→Chat、Responses→Anthropic、Messages→Chat、Messages→Responses）。Chat→Responses 与 Messages→Responses 都以 `CompatRouteViaOpenAIResponse` 兜底（native → viaAnthropic → viaResponse，Anthropic 入口为 native → viaChat → viaResponse）。Messages→Responses 复用 Anthropic→Chat→Responses 组合转换：thinking 块在第二步丢弃，不产生 Anthropic thinking 事件；上游统一 stream=true，非流式客户端由聚合层还原完整 Anthropic Message。Chat 的 `n > 1` 仅选择原生端点，所有候选都需转换时返回参数错误。Chat→Responses 合并 system/developer 为 `instructions`，丢弃 assistant 历史的 reasoning，按历史调用的 `call_id` 区分 `function_call_output` 和 `custom_tool_call_output`，并保留 Chat 缺省 `store=false` 的语义。上游统一走 SSE，响应使用每次请求唯一的 Chat completion ID，并行工具调用按 `item_id` 分配 index，推理分段（summary part / reasoning item）之间以空行连接为单一 `reasoning_content`。流式客户端通过 `stream_options.include_usage` 订阅独立的用量帧，非流式客户端由 ChatCompletionStreamAggregator 聚合完整响应和用量。缺失终态和上游错误均按失败处理，终局审计按实际转发协议记录。
+网关覆盖 9 条转发路径，包括 3 条原生路径（OpenAI Chat、OpenAI Responses、Anthropic Messages）及 6 条转换路径（Chat→Anthropic、Chat→Responses、Responses→Chat、Responses→Anthropic、Messages→Chat、Messages→Responses）。上游共享 HTTP 客户端禁止跟随 3xx（防 SSRF 绕过与鉴权头跨域泄漏），非流式响应体读取有上限（超限按错误处理），错误响应体读取截断保留；客户端鉴权头（Authorization/X-Api-Key/Cookie 等）不透传到上游。Chat→Responses 与 Messages→Responses 都以 `CompatRouteViaOpenAIResponse` 兜底（native → viaAnthropic → viaResponse，Anthropic 入口为 native → viaChat → viaResponse）。Messages→Responses 复用 Anthropic→Chat→Responses 组合转换：thinking 块在第二步丢弃，不产生 Anthropic thinking 事件；上游统一 stream=true，非流式客户端由聚合层还原完整 Anthropic Message。Chat 的 `n > 1` 仅选择原生端点，所有候选都需转换时返回参数错误。Chat→Responses 合并 system/developer 为 `instructions`，丢弃 assistant 历史的 reasoning，按历史调用的 `call_id` 区分 `function_call_output` 和 `custom_tool_call_output`，并保留 Chat 缺省 `store=false` 的语义。上游统一走 SSE，响应使用每次请求唯一的 Chat completion ID，并行工具调用按 `item_id` 分配 index，推理分段（summary part / reasoning item）之间以空行连接为单一 `reasoning_content`。流式客户端通过 `stream_options.include_usage` 订阅独立的用量帧，非流式客户端由 ChatCompletionStreamAggregator 聚合完整响应和用量。缺失终态和上游错误均按失败处理，终局审计按实际转发协议记录。
 _Avoid_: protocol translation, api bridge
 
 **AutoCacheControl（自动缓存注入）**:
@@ -200,7 +200,7 @@ _Avoid_: model level, model size, model class
 ## Session & Conversation（会话与对话）
 
 **Session（会话）**:
-一次完整的 LLM 交互聚合：由 Proxy Capture 沉淀，包含多个 Message（消息）和 Tool（工具调用）。归属于某个 API Key Owner。支持人工评分（`SessionScore`，范围 1-5）。可被分享（`SessionShare`）给未登录用户查看。会话列表支持按消息数区间筛选：固定边界桶（0-10 / 11-50 / 51-100 / 101-200 / 201-500）+ 当前时间范围最大消息数为动态上限的末桶。
+一次完整的 LLM 交互聚合：由 Proxy Capture 沉淀，包含多个 Message（消息）和 Tool（工具调用）。归属于某个 API Key Owner。支持人工评分（`SessionScore`，范围 1-5）。可被分享（`SessionShare`）给未登录用户查看；软删除会话时同步失效会话元信息缓存并清理其全部分享链接（避免删除后仍可经缓存/分享读取）。会话列表支持按消息数区间筛选：固定边界桶（0-10 / 11-50 / 51-100 / 101-200 / 201-500）+ 当前时间范围最大消息数为动态上限的末桶。
 _Avoid_: conversation（"Conversation" 用于其他语境不可混用）, chat, thread
 
 **AgentHarness（来源 Agent Harness）**:
@@ -236,7 +236,7 @@ _Avoid_: function call, tool use, tool result
 _Avoid_: quality score, rating, feedback score
 
 **SessionShare（分享链接）**:
-用户将会话内容分享给未登录用户查看的机制。基于 UUID 分享标识，存储在 Redis（默认 24h 过期，支持 1d/7d/30d/never/custom），无鉴权但基于 IP 限流。通过反向索引 `session_shares:{sessionID}` Set 做重复分享校验。
+用户将会话内容分享给未登录用户查看的机制。基于 UUID 分享标识，存储在 Redis（默认 24h 过期，支持 1d/7d/30d/never/custom），无鉴权但基于 IP 限流。通过反向索引 `session_shares:{sessionID}` Set 做重复分享校验；创建分享经 Lua 脚本原子完成重复校验、占位与双索引写入，并发创建只有一个成功。删除分享链接会清理该会话的全部残留分享；会话删除时清理其全部分享；列表查询会顺带把失效的 ZSET 成员清理掉。
 _Avoid_: share link, public link, shared session
 
 **APIKeyOwner（会话所有者）**:
@@ -348,7 +348,7 @@ _Avoid_: fine-tuning, model training, style transfer
 ## Cron & Maintenance（定时维护）
 
 **Distributed Cron Lock（分布式 Cron 锁）**:
-基于 Redis SETNX 的分布式互斥锁，确保每个 cron 任务在集群中同一时刻只有一个实例执行。锁 Key 模板 `cron:lock:{module}`，带 TTL 自动过期。
+基于 Redis SETNX 的分布式互斥锁，确保每个 cron 任务在集群中同一时刻只有一个实例执行。锁 Key 模板 `cron:lock:{module}`，带 TTL 自动过期；任务正常结束、context 取消或 panic 后主动释放锁，TTL 仅作进程崩溃兜底，避免已完成的运行阻塞下一次调度或手动触发。
 _Avoid_: cron mutex, scheduled lock, scheduler lock
 
 **SoftDeletePurge（软删除清理）**:

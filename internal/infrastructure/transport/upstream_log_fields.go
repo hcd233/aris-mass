@@ -9,6 +9,7 @@ import (
 
 	"github.com/bytedance/sonic"
 	"github.com/hcd233/aris-mass/internal/common/constant"
+	"github.com/hcd233/aris-mass/internal/common/ierr"
 	"github.com/hcd233/aris-mass/internal/common/model"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/vo"
 	"github.com/hcd233/aris-mass/internal/infrastructure/httpclient"
@@ -74,11 +75,8 @@ func sendUpstreamHTTP(ctx context.Context, module, operation string, ep vo.Upstr
 	log.Info("["+module+"] Sending upstream request", fields...)
 
 	start := time.Now()
+	// 共享客户端已禁止跟随重定向（见 httpclient.InitHTTPClient）。
 	client := httpclient.GetEndpointHTTPClient(ep.AuthType)
-	if compression.Encoding != "" {
-		// 压缩体重放语义未经上游协议验证，禁止跟随重定向，避免把编码体投递到未授权目标。
-		client = withoutRedirects(client)
-	}
 	resp, err := client.Do(req)
 	observedAt := time.Now()
 	resultFields := []zap.Field{
@@ -105,8 +103,11 @@ func sendUpstreamHTTP(ctx context.Context, module, operation string, ep vo.Upstr
 		}
 	}
 	if resp.StatusCode != http.StatusOK {
-		errorBody, _ := io.ReadAll(resp.Body) //nolint:errcheck // preserve the existing best-effort error response
-		_ = resp.Body.Close()                 //nolint:errcheck // close best effort on error path
+		errorBody, _ := io.ReadAll(io.LimitReader(resp.Body, constant.MaxUpstreamErrorBodyBytes+1)) //nolint:errcheck // preserve the existing best-effort error response
+		if int64(len(errorBody)) > constant.MaxUpstreamErrorBodyBytes {
+			errorBody = errorBody[:constant.MaxUpstreamErrorBodyBytes]
+		}
+		_ = resp.Body.Close() //nolint:errcheck // close best effort on error path
 		log.Warn("["+module+"] Upstream rejected request", append(resultFields, providerErrorFields(errorBody)...)...)
 		return nil, &model.UpstreamError{
 			StatusCode: resp.StatusCode,
@@ -118,4 +119,16 @@ func sendUpstreamHTTP(ctx context.Context, module, operation string, ep vo.Upstr
 	log.Info("["+module+"] Upstream response headers received", resultFields...)
 	storePassthroughResponseHeaders(ctx, resp.Header)
 	return resp, nil
+}
+
+// readLimitedUpstreamBody 读取上游非流式响应体并限制最大字节数，防止恶意 Endpoint 撑爆内存。
+func readLimitedUpstreamBody(body io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(body, constant.MaxUpstreamResponseBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > constant.MaxUpstreamResponseBytes {
+		return nil, ierr.Newf(ierr.ErrProxyResponse, "upstream response body exceeds %d bytes", constant.MaxUpstreamResponseBytes)
+	}
+	return data, nil
 }

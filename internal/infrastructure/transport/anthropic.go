@@ -43,7 +43,7 @@ func (p *anthropicProxy) ForwardCreateMessage(ctx context.Context, ep vo.Upstrea
 	}
 	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // ensure body closed on return
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := readLimitedUpstreamBody(resp.Body)
 	if err != nil {
 		log.Error("[AnthropicProxy] Read upstream response error", logger.ErrorFields(err)...)
 		return nil, &model.UpstreamConnectionError{Cause: err}
@@ -129,7 +129,7 @@ func (p *anthropicProxy) ForwardCountTokens(ctx context.Context, ep vo.UpstreamE
 	}
 	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // ensure body closed on return
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := readLimitedUpstreamBody(resp.Body)
 	if err != nil {
 		log.Error("[AnthropicProxy] Read upstream response error", logger.ErrorFields(err)...)
 		return nil, ierr.Wrap(ierr.ErrProxyResponse, err, "read upstream response")
