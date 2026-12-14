@@ -15,6 +15,11 @@ import {
 const SWITCH = { width: 137, height: 60, margin: 60, top: 50, bottom: 130, unit: 20 / 60 };
 const CHECKBOX = { width: 100, height: 100, margin: 40, top: 40, bottom: 120, unit: 18 / 100 };
 
+/** 拖回原侧（或未越过中点）时取消随后的一次点击。 */
+export function cancelsClick(position: number | null, checked: boolean) {
+  return position !== null && position >= 0.5 === checked;
+}
+
 export async function mountChoice(
   canvas: HTMLCanvasElement,
   kind: "switch" | "checkbox",
@@ -33,11 +38,19 @@ export async function mountChoice(
   const fill = { x: Number(checked()), v: 0 };
   const press = { x: 0, v: 0 };
   let drag: { pointer: number; start: number; position: number | null } | undefined;
+  let alive = true;
   const spec: GlassViewSpec = {
     width: w + 2 * x,
     height: h + y + bottom * unit,
     unit,
     cursorLight: true,
+    contextChange(next) {
+      alive = next;
+      if (!next) {
+        canvas.removeAttribute("data-painted");
+        canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
+      }
+    },
     step(dt) {
       const target = drag?.position ?? Number(checked());
       const travelling = toggle && Math.abs(fill.x - target) > 0.08;
@@ -52,7 +65,7 @@ export async function mountChoice(
       return moving || pressing;
     },
     draw(bg, _, tokens) {
-      if (!canvas.hasAttribute("data-painted")) canvas.dataset.painted = "";
+      if (alive && !canvas.hasAttribute("data-painted")) canvas.dataset.painted = "";
       const amount = saturate(fill.x);
       if (toggle) {
         drawTrack(bg, {
@@ -118,14 +131,14 @@ export async function mountChoice(
       };
     },
   };
+  const view = await runtime.createView(canvas, () => spec);
+  if (signal.aborted) return view;
   Object.assign(canvas.style, {
     width: spec.width + "px",
     height: spec.height + "px",
     left: "calc(50% - " + spec.width / 2 + "px)",
     top: "calc(50% - " + (y + h / 2) + "px)",
   });
-  const view = await runtime.createView(canvas, () => spec);
-  if (signal.aborted) return view;
   // 只在拖动时追随指针，点击和键盘继续由 Base UI 提交。拖回原侧不应切换。
   let cancelClick = false;
   host.addEventListener(
@@ -156,7 +169,7 @@ export async function mountChoice(
     "pointerup",
     (event) => {
       if (drag && drag.pointer === event.pointerId) {
-        cancelClick = drag.position !== null && drag.position >= 0.5 === checked();
+        cancelClick = cancelsClick(drag.position, checked());
         drag = undefined;
       }
       view.invalidate();

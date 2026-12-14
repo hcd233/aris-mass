@@ -21,6 +21,7 @@ import { LanguageSwitcher } from "@/components/language-switcher";
 import { ClearableInput } from "./clearable-input";
 import { GlassSwitch, GlassCheckbox } from "./choice";
 import { ActionButton } from "./action-button";
+import { PopupScope, usePopupSurface, usePopupTrigger } from "./popup";
 
 vi.mock("@/components/provider-icon", () => ({ ProviderIcon: () => null }));
 const useGlass = vi.hoisted(() => vi.fn());
@@ -286,6 +287,19 @@ describe("玻璃表单", () => {
       expect(field("").querySelector('canvas[data-droplet="merged"]')).toBeTruthy();
     }
   });
+  it("玻璃可用时清空键常驻右内边距并带焦点轮廓", () => {
+    useGlass.mockReturnValue(glass);
+    const page = render(<ClearableInput id="profile-name" value="" onValueChange={vi.fn()} />);
+    const classes = (element) => element.getAttribute("class")?.split(/\s+/) ?? [];
+    expect(classes(page.querySelector("input#profile-name"))).toContain("pr-14");
+    expect(classes(page.querySelector("button[data-glass-drop]"))).toEqual(
+      expect.arrayContaining([
+        "focus-visible:outline-2",
+        "focus-visible:outline-offset-2",
+        "focus-visible:outline-ring",
+      ]),
+    );
+  });
   it.each([true, false])("玻璃可用 %s 时保持核心任务锁和模块开关语义", (enabled) => {
     useGlass.mockReturnValue(enabled ? glass : null);
     const page = render(
@@ -298,6 +312,11 @@ describe("玻璃表单", () => {
     expect(page.querySelector('[role="checkbox"][aria-checked="false"]')).toBeTruthy();
     expect(page.querySelector("#demo")).toBeTruthy();
     expect(page.querySelectorAll("canvas[data-glass-control]")).toHaveLength(enabled ? 2 : 0);
+    if (enabled) {
+      for (const canvas of page.querySelectorAll("canvas[data-glass-control]")) {
+        expect(canvas.getAttribute("class")?.split(/\s+/)).toContain("size-0");
+      }
+    }
   });
   it("请求时合并水滴、锁定提交，成功后仍能播放反馈", () => {
     useGlass.mockReturnValue(glass);
@@ -310,6 +329,47 @@ describe("玻璃表单", () => {
     expect(button("pending").querySelector('[data-droplet="merged"]')).toBeTruthy();
     expect(button("saved").getAttribute("aria-disabled")).toBe("true");
     expect(button("error").hasAttribute("disabled")).toBe(false);
+  });
+  it("成功反馈时仍遵从调用方的禁用状态", () => {
+    useGlass.mockReturnValue(glass);
+    const labels = { idle: "创建", pending: "创建中", saved: "已创建", error: "重试" };
+    const button = render(
+      <ActionButton labels={labels} status="saved" disabled onClick={vi.fn()} />,
+    ).querySelector("button");
+    expect(button.hasAttribute("disabled")).toBe(true);
+  });
+});
+
+describe("玻璃弹层未增强时的 DOM 兼容", () => {
+  function PopupProbe() {
+    const triggerProps = { children: "创建" };
+    const trigger = usePopupTrigger(triggerProps.children);
+    const surfaceProps = { children: <span data-content="">内容</span> };
+    const surface = usePopupSurface(surfaceProps.children);
+    return (
+      <>
+        <button data-trigger="" {...triggerProps} {...trigger} />
+        <div data-surface="" {...surfaceProps} {...surface.props} />
+      </>
+    );
+  }
+
+  it("玻璃不可用时保留触发器与表面原有子节点", () => {
+    useGlass.mockReturnValue(null);
+    const page = render(
+      <PopupScope opening="stretch">
+        <PopupProbe />
+      </PopupScope>,
+    );
+    const trigger = page.querySelector("button[data-trigger]");
+    expect(trigger.text).toBe("创建");
+    expect(trigger.querySelector("[data-slot='locale-stable'], [data-glass-host]")).toBeNull();
+    expect(trigger.hasAttribute("data-glass-host")).toBe(false);
+    const surface = page.querySelector("[data-surface]");
+    expect(surface.querySelector("[data-glass-list]")).toBeNull();
+    expect(surface.hasAttribute("data-glass-popup")).toBe(false);
+    expect(surface.hasAttribute("data-glass-skip")).toBe(false);
+    expect(surface.querySelector("[data-content]").text).toBe("内容");
   });
 });
 

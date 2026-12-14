@@ -2,7 +2,7 @@
 
 取自 [bilalgursen/liquid-glass 的 7780238 版本](https://github.com/bilalgursen/liquid-glass/tree/7780238992b64e7938f45a8273a42c84c7e68f1c/src/components/liquid-glass)，使用 MIT 许可，见同目录 LICENSE。
 
-渲染器、DOM 快照、GlassLayer、GlassLens、GlassCard、GlassPopup 及 controls/glass 下的四个渲染文件按上游原样保留。升级时一起替换并保留许可。上一级 glass 目录维护按需加载、主题适配和 Base UI 对接。开关与复选框的绘制适配自同版本 Switch 和 Checkbox，沿用现有控件的受控值、事件和焦点。
+渲染器、DOM 快照、GlassLayer、GlassLens、GlassCard、GlassPopup 及 controls/glass 下的四个渲染文件按上游原样保留（controls/glass/runtime.ts 仅为上下文丢失回退增加了 `contextChange` 通知）。升级时一起替换并保留许可。上一级 glass 目录维护按需加载、主题适配和 Base UI 对接。开关与复选框的绘制适配自同版本 Switch 和 Checkbox，沿用现有控件的受控值、事件和焦点。
 
 ## 接入与回退
 

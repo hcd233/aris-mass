@@ -57,7 +57,7 @@ export function ClearableInput({
         onChange={(event) => onValueChange(event.target.value)}
         onCompositionStart={() => setComposing(true)}
         onCompositionEnd={() => setComposing(false)}
-        className={cn("text-sm pointer-coarse:text-base", glass && clearable && "pr-14")}
+        className={cn("text-sm pointer-coarse:text-base", glass && "pr-14")}
       />
       {glass && (
         <button
@@ -73,7 +73,7 @@ export function ClearableInput({
             input.current?.focus({ preventScroll: true });
           }}
           className={cn(
-            "absolute -right-px grid place-items-center rounded-full text-muted-foreground transition-[scale,opacity] hover:text-foreground",
+            "absolute -right-px grid place-items-center rounded-full text-muted-foreground transition-[scale,opacity] hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
             search ? "size-8" : "size-9",
             clearable ? "delay-100" : "pointer-events-none scale-50 opacity-0",
           )}

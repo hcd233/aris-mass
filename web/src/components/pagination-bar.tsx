@@ -16,8 +16,35 @@ import {
 import { ChevronLeft, ChevronRight, ListFilter } from "lucide-react";
 import { cn, formatInteger } from "@/lib/utils";
 import { useT } from "@/lib/i18n";
+import { usePopupEnhanced } from "@/components/glass/popup";
 
 const PAGE_SIZES = [20, 50, 100, 200, 500];
+
+function PageSizeChoices({
+  pageSize,
+  onChange,
+}: {
+  pageSize: number;
+  onChange: (pageSize: number) => void;
+}) {
+  const t = useT();
+  // 只有实际启用了玻璃弹层才在选中后关闭；其他主题保留 Base UI 默认（保持打开）。
+  const closeOnClick = usePopupEnhanced();
+  return (
+    <DropdownMenuGroup>
+      <DropdownMenuRadioGroup
+        value={String(pageSize)}
+        onValueChange={(value) => onChange(Number(value))}
+      >
+        {PAGE_SIZES.map((size) => (
+          <DropdownMenuRadioItem closeOnClick={closeOnClick} key={size} value={String(size)}>
+            {size} {t("pagination.per_page")}
+          </DropdownMenuRadioItem>
+        ))}
+      </DropdownMenuRadioGroup>
+    </DropdownMenuGroup>
+  );
+}
 
 interface PaginationBarProps {
   pageInfo: PageInfo;
@@ -69,18 +96,10 @@ export function PaginationBar({
             {pageInfo.pageSize} {t("pagination.per_page")}
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
-            <DropdownMenuGroup>
-              <DropdownMenuRadioGroup
-                value={String(pageInfo.pageSize)}
-                onValueChange={(value) => onChange(1, Number(value))}
-              >
-                {PAGE_SIZES.map((size) => (
-                  <DropdownMenuRadioItem closeOnClick key={size} value={String(size)}>
-                    {size} {t("pagination.per_page")}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuGroup>
+            <PageSizeChoices
+              pageSize={pageInfo.pageSize}
+              onChange={(pageSize) => onChange(1, pageSize)}
+            />
           </DropdownMenuContent>
         </DropdownMenu>
         <p className="hidden whitespace-nowrap text-sm tabular-nums text-muted-foreground md:block">

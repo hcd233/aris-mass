@@ -46,18 +46,26 @@ export function PopupScope({
 
 export function usePopupTrigger(children: ReactNode, forwarded?: Ref<HTMLButtonElement>) {
   const scope = useContext(PopupContext);
-  const ref = useGlassHost(!!scope?.anchor, scope ? forwarded : undefined);
+  const anchor = scope?.anchor;
+  const ref = useGlassHost<HTMLButtonElement>(!!anchor, anchor ? forwarded : undefined);
   if (!scope) return {};
+  if (!anchor) return { ref: forwarded };
   return {
     ref,
-    "data-glass-host": scope.anchor ? "" : undefined,
+    "data-glass-host": "",
     children: (
       <>
-        {scope.anchor}
+        {anchor}
         {stabilizeLabels(children)}
       </>
     ),
   };
+}
+
+/** 当前弹层是否已实际启用玻璃增强（PopupScope 已拿到表面）。 */
+export function usePopupEnhanced() {
+  const scope = useContext(PopupContext);
+  return !!scope?.surface;
 }
 
 // Base UI 只等待根节点的动画。上游在回收完成时 finish 子元素的 glass-hold。
@@ -77,22 +85,20 @@ function finishExit(event: AnimationEvent<HTMLElement>) {
 
 export function usePopupSurface(children: ReactNode) {
   const scope = useContext(PopupContext);
-  if (!scope) return { stretch: false, props: {} };
-  const enhanced = !!scope.surface;
+  const surface = scope?.surface;
+  if (!scope || !surface) return { stretch: false, props: {} };
   return {
-    stretch: enhanced && scope.opening === "stretch",
+    stretch: scope.opening === "stretch",
     props: {
-      "data-glass-popup": enhanced ? "" : undefined,
-      "data-glass-skip": enhanced ? "" : undefined,
-      ...(enhanced && { onAnimationEndCapture: finishExit }),
+      "data-glass-popup": "",
+      "data-glass-skip": "",
+      onAnimationEndCapture: finishExit,
       children: (
         <>
-          {scope.surface}
+          {surface}
           <div
             data-glass-list=""
-            className={
-              enhanced ? "flex max-h-[inherit] flex-col gap-[inherit] overflow-y-auto" : "contents"
-            }
+            className="flex max-h-[inherit] flex-col gap-[inherit] overflow-y-auto"
           >
             {children}
           </div>

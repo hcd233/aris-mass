@@ -28,6 +28,8 @@ export type GlassViewSpec = {
   cursorLight?: boolean
   /** Redraw every frame even while nothing moves (the naive loop the site's demo compares against). */
   alwaysRender?: boolean
+  /** Notified when the shared WebGL context is lost or restored (including the state at mount). */
+  contextChange?: (alive: boolean) => void
 }
 
 /** Running totals for one view: GPU passes and main-thread time spent in them. */
@@ -472,6 +474,7 @@ async function createRuntime() {
   glCanvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault()
     alive = false
+    for (const v of views) v.spec().contextChange?.(false)
   })
   glCanvas.addEventListener('webglcontextrestored', () => {
     for (const v of views) {
@@ -480,7 +483,12 @@ async function createRuntime() {
     }
     glW = glCanvas.width
     glH = glCanvas.height
-    alive = setUp()
+    try {
+      alive = setUp()
+    } catch {
+      alive = false
+    }
+    for (const v of views) v.spec().contextChange?.(alive)
     wake()
   })
 
@@ -861,6 +869,7 @@ async function createRuntime() {
       views.add(view)
       io.observe(canvas)
       resizeLayers(view, spec())
+      spec().contextChange?.(alive)
       wake()
       return {
         invalidate: () => {
@@ -881,8 +890,14 @@ async function createRuntime() {
 
 let runtime: ReturnType<typeof createRuntime> | null = null
 
-/** Lazily creates the shared renderer (client only). */
+/** Lazily creates the shared renderer (client only). A failed attempt is not cached, so later mounts can retry. */
 export function getGlassRuntime() {
-  runtime ??= createRuntime()
+  if (!runtime) {
+    const pending = createRuntime()
+    runtime = pending
+    pending.catch(() => {
+      if (runtime === pending) runtime = null
+    })
+  }
   return runtime
 }

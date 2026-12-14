@@ -35,7 +35,7 @@ export function ActionButton({
       ref={ref}
       type="button"
       onClick={saved ? undefined : onClick}
-      disabled={pending || (saved ? !glass : disabled)}
+      disabled={pending || !!disabled || (saved && !glass)}
       aria-disabled={saved || undefined}
       aria-busy={pending}
       data-glass-host={glass ? "" : undefined}

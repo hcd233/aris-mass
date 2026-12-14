@@ -35,7 +35,7 @@ function ChoiceCanvas({ kind, checked }: { kind: "switch" | "checkbox"; checked?
       data-theme="dark"
       data-glass-control={kind}
       aria-hidden="true"
-      className="pointer-events-none absolute max-w-none"
+      className="pointer-events-none absolute size-0 max-w-none"
     />
   );
 }
