@@ -24,6 +24,26 @@
   }
 }
 
+/* Sweep 转场期间（html[data-sweep]）换肤/换语言只靠两张快照完成：关掉元素过渡，
+ * 避免主题规则重匹配时数百个颜色过渡在新画面上同时重播（实测 850+ 个 CSSTransition）。
+ * 快照落定后移除属性，属性值已是终态，不会再补播过渡。 */
+html[data-sweep] *,
+html[data-sweep] *::before,
+html[data-sweep] *::after {
+  transition: none !important;
+}
+
+/* 换肤会改写 [data-theme]，使按主题定义的入场动画在既有元素上重播（表格逐行、
+ * 图表点火、导航错峰…）。preference-sweep.ts 在换肤前给已在场且可见的元素打上
+ * data-enter-skip，让它们跳过重放；之后新挂载的节点仍正常入场。 */
+[data-enter-skip] {
+  animation: none !important;
+}
+[data-enter-skip]::before,
+[data-enter-skip]::after {
+  animation: none !important;
+}
+
 /* Base UI 只等待弹层本身的动画。由组件库的 glass-hold 结束事件提前完成。 */
 @keyframes glass-popup-exit {
   to {

@@ -2,8 +2,9 @@
 
 取自 [bilalgursen/liquid-glass 的 ce60ac1 版本](https://github.com/bilalgursen/liquid-glass/tree/ce60ac1563d41a28db965233eeb793e6608b7774/src/components/liquid-glass)。升级时一并保留同目录的 MIT 许可与波纹文件中的署名。
 
-- 引擎、DOM 快照、GlassLayer、GlassLens、GlassCard、Sweep 及其波纹和聚拢渲染文件与上游一致。
+- 引擎、DOM 快照、GlassLayer、GlassLens、GlassCard 及其波纹和聚拢渲染文件与上游一致；`glass-sweep.ts` 保留 `bare` 扩展（见下）。
 - `glass-popup.tsx` 在清理锚点时重置绘制状态，保证系统偏好恢复后能重新显示。更新 `glass-select.tsx` 时保留 `effects` 开关和 `data-glass-select` 样式标记。Select 使用 `@ui-sdk/core` 和 `@ui-sdk/react` 的 0.1.0-beta.13 版本。
+- `glass-sweep.ts` 增加 `bare` 选项（项目扩展）：语言/主题切换不拍 `drawDom` 双页快照、跳过透镜与渐进模糊，只画波色/边缘/粒子，波画布像素比上限 1.5；新旧页面由 View Transition 快照承接。升级上游时保留该分支。
 - `controls/glass` 沿用 [7780238 版本](https://github.com/bilalgursen/liquid-glass/tree/7780238992b64e7938f45a8273a42c84c7e68f1c/src/components/liquid-glass/controls/glass)，其中 `runtime.ts` 增加了上下文变化的 `contextChange` 通知。开关与复选框沿用 Base UI 的受控值、事件和焦点。
 
 ## 接入与渲染
