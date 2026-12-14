@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { DashboardCacheSavingsCurrency, DashboardCacheSavingsItem } from "@/lib/types";
-import { CacheSavingsTable, sortCacheSavings } from "./cache-savings-panel";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { CacheSavingsDialog, CacheSavingsTable, sortCacheSavings } from "./cache-savings-panel";
+import type { DashboardRange } from "./use-dashboard-range";
 
 vi.mock("@/lib/i18n", () => ({
   useT: () => (key: string, fallback?: string) => fallback ?? key,
@@ -89,6 +91,35 @@ describe("CacheSavingsTable", () => {
 
   it("无样本时展示空态", () => {
     expect(render([])).toContain("dashboard.cache_savings.empty");
+  });
+});
+
+describe("CacheSavingsDialog", () => {
+  it("入口是无文字圆形图标按钮，无障碍名称保留", () => {
+    const range: DashboardRange = {
+      key: "7d",
+      customStart: "",
+      customEnd: "",
+      startTime: "2026-12-07T00:00:00Z",
+      endTime: "2026-12-14T00:00:00Z",
+      granularity: "day",
+      spanDays: 7,
+      scope: "7d",
+      refreshToken: 0,
+      refreshIntervalMs: 0,
+      refreshCycle: 0,
+      setRefreshIntervalMs: () => {},
+      setRange: () => {},
+      refresh: () => {},
+    };
+    const html = renderToStaticMarkup(
+      <TooltipProvider>
+        <CacheSavingsDialog range={range} />
+      </TooltipProvider>,
+    );
+    expect(html).toMatch(/<button[^>]*aria-label="dashboard\.cache_savings\.open"/);
+    expect(html).toContain("rounded-full");
+    expect(html).not.toContain(">dashboard.cache_savings.open<");
   });
 });
 

@@ -20,6 +20,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { TooltipContent, TooltipRoot, TooltipTrigger } from "@/components/ui/tooltip";
 import { dashboardApi } from "@/lib/api/dashboard";
 import { formatCostShort, formatRate } from "@/lib/dashboard";
 import { useT } from "@/lib/i18n";
@@ -193,18 +194,25 @@ export function CacheSavingsDialog({ range }: { range: DashboardRange }) {
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="xs"
-            className="h-5 px-1 text-[11px] font-normal pointer-coarse:h-6"
-          >
-            <Wallet aria-hidden="true" />
-            {t("dashboard.cache_savings.open")}
-          </Button>
-        }
-      />
+      <TooltipRoot>
+        <DialogTrigger
+          render={
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="secondary"
+                  size="icon-xs"
+                  aria-label={t("dashboard.cache_savings.open")}
+                  className="size-6 rounded-full p-0 pointer-coarse:size-7"
+                >
+                  <Wallet aria-hidden="true" />
+                </Button>
+              }
+            />
+          }
+        />
+        <TooltipContent>{t("dashboard.cache_savings.open")}</TooltipContent>
+      </TooltipRoot>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t("dashboard.cache_savings.title")}</DialogTitle>

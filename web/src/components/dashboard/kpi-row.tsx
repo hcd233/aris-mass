@@ -64,31 +64,34 @@ function KpiCard({
         <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">
           {spec.label}
         </span>
-        <span className="flex items-center gap-1">
-          {action}
-          {!loading && (
-            <span
-              className={cn(
-                "font-mono text-[11px] font-medium whitespace-nowrap tabular-nums",
-                TONE_CLASS[tone],
-              )}
-            >
-              {formatDelta(spec.kind, spec.delta)}
-            </span>
-          )}
-        </span>
+        {!loading && (
+          <span
+            className={cn(
+              "font-mono text-[11px] font-medium whitespace-nowrap tabular-nums",
+              TONE_CLASS[tone],
+            )}
+          >
+            {formatDelta(spec.kind, spec.delta)}
+          </span>
+        )}
       </div>
       {loading ? (
         <>
-          <Skeleton className="h-7 w-24" />
+          <div className="flex items-center justify-between gap-2">
+            <Skeleton className="h-7 w-24" />
+            {action}
+          </div>
           <Skeleton className="h-3 w-full" />
           <Skeleton className="h-6 w-full" />
         </>
       ) : (
         <>
-          <div className="font-display text-2xl leading-tight font-normal whitespace-nowrap text-foreground tabular-nums">
-            <MetricNumber value={spec.value} />
-            {spec.unit && <span className="ml-1 text-xs text-muted-foreground">{spec.unit}</span>}
+          <div className="flex items-center justify-between gap-2">
+            <div className="font-display text-2xl leading-tight font-normal whitespace-nowrap text-foreground tabular-nums">
+              <MetricNumber value={spec.value} />
+              {spec.unit && <span className="ml-1 text-xs text-muted-foreground">{spec.unit}</span>}
+            </div>
+            {action}
           </div>
           <div className="min-h-[2lh] flex-1 text-[11px] leading-snug text-muted-foreground tabular-nums">
             {spec.sub.join(" · ")}
