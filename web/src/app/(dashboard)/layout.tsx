@@ -39,7 +39,6 @@ import {
 } from "@/components/ui/tooltip";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useMoonshotGlass } from "@/components/glass/use-moonshot-glass";
 import { CapsuleSwitch, type CapsuleOption } from "@/components/capsule-switch";
 import { LOCALE_LIST } from "@/components/language-switcher";
 import { NavIndicator } from "@/components/motion/nav-indicator";
@@ -222,7 +221,6 @@ function UserBar({ collapsed = false }: { collapsed?: boolean }) {
   const t = useT();
   const { locale, setLocale } = useI18n();
   const { theme, preference, setPreference } = useTheme();
-  const glass = useMoonshotGlass(!!user);
 
   if (!user) return null;
 
@@ -271,26 +269,15 @@ function UserBar({ collapsed = false }: { collapsed?: boolean }) {
   // 底部只留一行身份；语言、主题、登出收进与侧栏同款的弹层。窄栏只剩头像，点开是同一个弹层。
   // 用 Popover 而非 Menu：胶囊是单选组，点选后弹层保持打开，Tab 能在控件间正常移动。
   return (
-    <Popover>
+    <Popover glass="grow">
       <PopoverTrigger
         data-glass-skip=""
         aria-label={t("layout.account_menu")}
         className={cn(
           "flex items-center rounded-lg text-left text-sidebar-foreground outline-hidden transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring data-popup-open:bg-sidebar-accent",
           collapsed ? "mx-auto size-8 justify-center" : "w-full gap-2.5 px-2 py-1.5",
-          glass && "relative isolate",
         )}
       >
-        {/* 让触发器保留焦点环和弹窗打开时的底色，玻璃不缩放定位锚点。 */}
-        {glass && (
-          <span
-            aria-hidden="true"
-            data-glass-host=""
-            className="pointer-events-none absolute inset-0 -z-10 rounded-[inherit]"
-          >
-            <glass.GlassLayer material="clear" tint={0.15} swell={false} />
-          </span>
-        )}
         {avatar}
         {!collapsed && (
           <>

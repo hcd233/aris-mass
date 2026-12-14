@@ -7,7 +7,7 @@ import { specToHuman } from "@/lib/cron";
 import { api } from "@/lib/api-client";
 import type { CronJobItem } from "@/lib/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Switch } from "@/components/ui/switch";
+import { GlassSwitch } from "@/components/glass/choice";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -222,7 +222,8 @@ export default function CronPage() {
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-1.5">
-                            <Switch
+                            <GlassSwitch
+                              aria-label={cronJobLabel(job.name, t)}
                               checked={job.enabled}
                               disabled={toggleEnabled.updatingKey !== null || job.type === "core"}
                               onCheckedChange={() => handleToggle(job)}

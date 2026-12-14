@@ -238,7 +238,7 @@ _Avoid_: animation theme, motion skin
 _Avoid_: animation level, quality setting
 
 **Liquid Glass（液态玻璃）**
-Moonshot 沉浸档下可选的局部视觉效果。系统强制颜色或要求减少透明度时关闭玻璃，保留普通控件和当前动效档位。
+Moonshot 沉浸档下可选的局部视觉效果。仅因粗指针进入轻量档时保留控件反馈，页面仍为轻量档。省流量、低配、减少动态效果、强制颜色或减少透明度时关闭玻璃，保留普通控件。
 
 **Interaction Layer（交互委托层）**:
 根布局挂载一次的文档级指针监听（`components/motion/interaction-layer.tsx`），按 `data-slot` / `data-variant` / `data-interactive` / `data-magnetic` 命中目标并写 CSS 变量，驱动磁吸按钮、卡片倾斜与边缘光、点击冲击波。业务组件不需要任何接线。

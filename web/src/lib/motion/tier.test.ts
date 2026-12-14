@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   MOTION_TIER_INIT_SCRIPT,
   isMotionTier,
+  canRenderGlass,
   resolveMotionTier,
   type MotionSignals,
 } from "./tier";
@@ -33,6 +34,21 @@ function runInitScript(s: MotionSignals, opts: { throwOnMatchMedia?: boolean } =
   new Function("document", "navigator", "window", MOTION_TIER_INIT_SCRIPT)(doc, nav, win);
   return dataset.motionTier;
 }
+
+it("仅触控导致 lite 时允许局部玻璃，其他限制优先", () => {
+  const touch = { ...BASE, coarsePointer: true };
+  expect(canRenderGlass("lite", touch)).toBe(true);
+  expect(canRenderGlass("lite", BASE)).toBe(false);
+  expect(canRenderGlass("still", touch)).toBe(false);
+  for (const limit of [
+    { saveData: true },
+    { deviceMemory: 4 },
+    { hardwareConcurrency: 4 },
+    { reducedMotion: true },
+  ]) {
+    expect(canRenderGlass("lite", { ...touch, ...limit })).toBe(false);
+  }
+});
 
 describe("resolveMotionTier", () => {
   it("defaults to immersive on a capable desktop", () => {

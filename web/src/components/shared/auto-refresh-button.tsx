@@ -118,7 +118,7 @@ export function AutoRefreshButton({
           </span>
         </span>
       </Button>
-      <DropdownMenu>
+      <DropdownMenu glass="grow">
         <DropdownMenuTrigger
           render={
             <Button

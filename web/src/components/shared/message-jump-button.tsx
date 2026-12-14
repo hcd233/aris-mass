@@ -2,7 +2,7 @@
 
 import type { ComponentProps } from "react";
 import { ArrowDown } from "lucide-react";
-import { useMoonshotGlass } from "@/components/glass/use-moonshot-glass";
+import { useGlassButton } from "@/components/glass/use-glass-button";
 import { Button } from "@/components/ui/button";
 import { MessageScrollerButton } from "@/components/ui/message-scroller";
 
@@ -13,12 +13,16 @@ function JumpSurface({
 }: ComponentProps<typeof Button> & {
   active: boolean;
 }) {
-  const glass = useMoonshotGlass(active);
+  const { glass, ref } = useGlassButton<HTMLButtonElement>(active, props.ref);
   return (
-    <Button {...props} variant="secondary" size="icon-sm" data-glass-host={glass ? "" : undefined}>
-      {glass && (
-        <glass.GlassLayer material="clear" tint={0.75} blur={6} swell={false} pull={false} />
-      )}
+    <Button
+      {...props}
+      ref={ref}
+      variant="secondary"
+      size="icon-sm"
+      data-glass-host={glass ? "" : undefined}
+    >
+      {glass && <glass.GlassLayer material="clear" tint={0.75} blur={6} pull={false} />}
       {children}
     </Button>
   );

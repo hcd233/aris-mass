@@ -27,10 +27,10 @@ export function PortalActions({
         size="lg"
         className="rounded-full"
         nativeButton={false}
-        render={<Link ref={primary} href={cta.href} />}
+        render={<Link ref={primary} href={cta.href} draggable={glass ? false : undefined} />}
         data-glass-host={glass ? "" : undefined}
       >
-        {glass && <glass.GlassLayer material="tinted" pull={false} />}
+        {glass && <glass.GlassLayer material="tinted" />}
         {t(cta.labelKey)}
         <ArrowRight data-icon="inline-end" />
       </Button>

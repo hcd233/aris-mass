@@ -14,7 +14,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TooltipRoot, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { SegmentedChoice } from "@/components/segmented-choice";
+import { toggleVariants } from "@/components/ui/toggle";
 import type { TimeRangeKey } from "@/lib/time-range";
 
 export interface TimeRangePickerProps {
@@ -167,12 +168,11 @@ export function TimeRangePicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, customStart, customEnd, locale, dateLocale, t]);
 
-  const timeLabels: Record<TimeRangeKey, string> = {
+  const timeLabels: Record<PresetKey, string> = {
     "1h": t("time.last_1h"),
     "24h": t("time.last_24h"),
     "7d": t("time.last_7d"),
     "30d": t("time.last_30d"),
-    custom: t("time.custom"),
   };
   // 窄屏去掉「最近 / Last」前缀：5 个按钮的完整文案约 406px，390 宽手机放不下，
   // 控件被推出视口外就点不到了；分段控件本身已表达「时间范围」语义。
@@ -184,26 +184,32 @@ export function TimeRangePicker({
   };
 
   return (
-    <ToggleGroup
-      variant="segmented"
-      spacing={0.5}
-      className={cn("no-scrollbar max-w-full overflow-x-auto", className)}
-      value={[value]}
-      onValueChange={(next) => {
-        // 「自定义」只负责打开弹层，真正切换要等弹层里点「应用」
-        const key = next[0] as TimeRangeKey | undefined;
-        if (key && key !== "custom") handlePresetClick(key);
-      }}
+    <div
+      className={cn(
+        "no-scrollbar flex w-fit max-w-full items-center gap-0.5 overflow-x-auto rounded-lg bg-muted p-0.5",
+        className,
+      )}
     >
-      {PRESET_KEYS.map((key) => (
-        <ToggleGroupItem key={key} value={key} aria-label={timeLabels[key]}>
-          <span className="sm:hidden">{shortLabels[key]}</span>
-          <span className="max-sm:hidden">{timeLabels[key]}</span>
-        </ToggleGroupItem>
-      ))}
-
+      <SegmentedChoice<PresetKey>
+        label={t("time_range.select_date_range")}
+        className="shrink-0 bg-transparent p-0"
+        options={PRESET_KEYS.map((key) => ({
+          value: key,
+          label: timeLabels[key],
+          shortLabel: shortLabels[key],
+        }))}
+        value={value === "custom" ? null : value}
+        onValueChange={handlePresetClick}
+      />
       <Popover open={open} onOpenChange={handleOpenChange}>
-        <PopoverTrigger render={<ToggleGroupItem value="custom" />}>
+        <PopoverTrigger
+          aria-pressed={value === "custom"}
+          aria-label={customDisplayLabel}
+          className={cn(
+            toggleVariants({ variant: "segmented" }),
+            "shrink-0 aria-pressed:bg-background aria-pressed:shadow-sm",
+          )}
+        >
           <CalendarIcon />
           <span className="hidden sm:inline">{customDisplayLabel}</span>
         </PopoverTrigger>
@@ -299,6 +305,6 @@ export function TimeRangePicker({
           </div>
         </PopoverContent>
       </Popover>
-    </ToggleGroup>
+    </div>
   );
 }

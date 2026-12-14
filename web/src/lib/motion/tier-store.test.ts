@@ -19,17 +19,21 @@ it("主指针与省流量实时更新，其他限制仍在时不能恢复沉浸�
   vi.stubGlobal("window", {
     matchMedia: (q: string) => (q.includes("reduced-motion") ? reduced : coarse),
   });
-  const { useMotionTier } = await import("./tier-store");
+  const { useMotionTier, useGlassMotion } = await import("./tier-store");
   const bind = vi.spyOn(connection, "addEventListener");
   expect(useMotionTier()).toBe("immersive");
   useMotionTier();
   coarse.matches = true;
   coarse.dispatchEvent(new Event("change"));
   expect(dataset.motionTier).toBe("lite");
-  reduced.matches = true;
-  reduced.dispatchEvent(new Event("change"));
+  expect(useGlassMotion()).toBe(true);
   connection.saveData = true;
   connection.dispatchEvent(new Event("change"));
+  expect(dataset.motionTier).toBe("lite");
+  expect(useGlassMotion()).toBe(false);
+  reduced.matches = true;
+  reduced.dispatchEvent(new Event("change"));
+  expect(useGlassMotion()).toBe(false);
   expect(dataset.motionTier).toBe("still");
   reduced.matches = coarse.matches = false;
   reduced.dispatchEvent(new Event("change"));

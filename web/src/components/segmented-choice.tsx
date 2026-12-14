@@ -8,7 +8,7 @@ import { RadioGroup } from "@/components/ui/radio-group";
 import { toggleVariants } from "@/components/ui/toggle";
 import { cn } from "@/lib/utils";
 
-/** 只用于即时生效、始终有一个选中值的分段控件。 */
+/** 即时生效的分段选择。使用自定义日期时，预设组没有选中项。 */
 export function SegmentedChoice<T extends string>({
   label,
   options,
@@ -19,7 +19,7 @@ export function SegmentedChoice<T extends string>({
 }: {
   label: string;
   options: readonly { value: T; label: string; shortLabel?: string }[];
-  value: T;
+  value: T | null;
   onValueChange: (value: T) => void;
   size?: "default" | "sm" | "compact";
   className?: string;
@@ -35,7 +35,7 @@ export function SegmentedChoice<T extends string>({
       data-slot="toggle-group"
       data-variant="segmented"
       data-glass-host={glass ? "" : undefined}
-      value={value}
+      value={value ?? ""}
       onValueChange={(next: T) => {
         if (next !== value) onValueChange(next);
       }}

@@ -172,7 +172,7 @@ export function Composer({
 
   // 思考强度：默认不传 reasoning_effort
   const effortSelect = (
-    <DropdownMenu>
+    <DropdownMenu glass="stretch">
       <DropdownMenuTrigger
         render={
           <InputGroupButton

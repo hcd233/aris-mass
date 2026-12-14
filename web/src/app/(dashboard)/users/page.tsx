@@ -75,7 +75,7 @@ function UserRowActions({ user, currentUserId, onAction }: UserRowActionsProps) 
     );
   }
   return (
-    <DropdownMenu>
+    <DropdownMenu glass="row">
       <DropdownMenuTrigger
         render={<Button variant="ghost" size="icon" aria-label={t("users.actions_aria")} />}
       >

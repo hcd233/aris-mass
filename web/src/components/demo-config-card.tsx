@@ -8,7 +8,7 @@ import { useT } from "@/lib/i18n";
 import type { DemoConfig, DemoModule } from "@/lib/types";
 import { SaveButton } from "@/components/shared/save-button";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { GlassCheckbox } from "@/components/glass/choice";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
@@ -102,7 +102,7 @@ export function DemoConfigCard() {
             {DEMO_MODULES.map((module) => (
               <FieldLabel key={module} htmlFor={`demo-module-${module}`}>
                 <Field orientation="horizontal">
-                  <Checkbox
+                  <GlassCheckbox
                     id={`demo-module-${module}`}
                     checked={config.modules.includes(module)}
                     onCheckedChange={(checked) => toggleModule(module, checked)}

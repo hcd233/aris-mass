@@ -1,0 +1,434 @@
+// 在静态导出上检查真实指针、WebGL 像素与 Base UI 生命周期。所有请求都在本地拦截。
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { test } = require("node:test");
+const { chromium } = require("playwright");
+
+const root = path.resolve(__dirname, "../../../web/out");
+const origin = "http://localhost:3012";
+const user = {
+  id: 1,
+  name: "Luna",
+  email: "local@example.org",
+  permission: "admin",
+};
+const now = "2026-12-11T12:34:00+08:00";
+const pageInfo = { page: 1, pageSize: 20, total: 3, totalPages: 1 };
+const session = {
+  id: 44,
+  title: "测试会话",
+  sessionId: 44,
+  createdAt: now,
+  updatedAt: now,
+  firstMessageAt: now,
+  lastMessageAt: now,
+};
+const mock = {
+  "user/current": { user },
+  "user/list": {
+    pageInfo,
+    items: ["admin", "user", "pending"].map((permission, i) => ({
+      ...user,
+      id: i + 1,
+      permission,
+      createdAt: now,
+    })),
+  },
+  "cron/list": {
+    pageInfo,
+    jobs: ["core", "functional", "functional"].map((type, i) => ({
+      name: ["main", "testing", "backup"][i],
+      type,
+      enabled: i !== 1,
+      spec: "0 8 * * *",
+      updatedAt: now,
+    })),
+  },
+  "session/list": { pageInfo, items: [session] },
+  "session/metadata": { ...session, session, metadata: session },
+  "session/message/list": { pageInfo, messages: [], items: [] },
+  "session/question/list": { questions: [] },
+  "dataset/preview": {
+    totalSessions: 0,
+    modelFacets: Object.fromEntries(
+      Array.from({ length: 10 }, (_, i) => ["Model-" + i, 10 - i]),
+    ),
+  },
+  "demo/config": { config: { loginEnabled: true, modules: [] } },
+};
+async function open(
+  t,
+  browser,
+  view,
+  {
+    touch = false,
+    theme = "moonshot",
+    reducedMotion,
+    forcedColors,
+    setup,
+  } = {},
+) {
+  const page = await browser.newPage({
+    locale: "zh-CN",
+    viewport: touch
+      ? { width: 375, height: 812 }
+      : { width: 1360, height: 900 },
+    isMobile: touch,
+    hasTouch: touch,
+    reducedMotion,
+    forcedColors,
+  });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  t.after(async () => {
+    await page.close();
+    assert.deepEqual(errors, []);
+  });
+  page.setDefaultTimeout(8500);
+  const writes = [];
+  await page.route("**/*", async (route) => {
+    const req = route.request(),
+      url = new URL(req.url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname.startsWith("/api/")) {
+      const key = url.pathname.split("/v1/").pop();
+      if (req.method() !== "GET") {
+        writes.push(key);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        if (key === "cron" || (key === "session/share" && writes.length === 1))
+          return route.fulfill({
+            status: 500,
+            json: { code: 500, message: "模拟失败" },
+          });
+        if (key === "session/share")
+          return route.fulfill({ json: { shareId: "test-share" } });
+      }
+      return route.fulfill({
+        json: mock[key] ?? {
+          items: [],
+          data: [],
+          config: { loginEnabled: true, modules: [] },
+        },
+      });
+    }
+    if (!url.pathname.startsWith("/web/")) return route.abort();
+    const file =
+      url.pathname.slice(5) + (url.pathname.endsWith("/") ? "index.html" : "");
+    await route.fulfill({ path: path.join(root, file) });
+  });
+  await page.addInitScript(
+    ({ theme, auth }) => {
+      localStorage.setItem("theme", theme);
+      if (auth) localStorage.setItem("access_token", "mock-local");
+    },
+    { theme, auth: view !== "" && view !== "login/" },
+  );
+  if (setup) await page.addInitScript(setup);
+  await page.goto(origin + "/web/" + view, { waitUntil: "networkidle" });
+  return { page, writes };
+}
+
+async function center(locator) {
+  const box = await locator.boundingBox();
+  return [box.x + box.width / 2, box.y + box.height / 2];
+}
+async function popup(page, trigger) {
+  await trigger.click();
+  const panel = page.locator("[data-glass-popup]");
+  await panel.waitFor();
+  await page.waitForFunction(() => {
+    const list = document.querySelector("[data-glass-popup] [data-glass-list]");
+    return (
+      list &&
+      getComputedStyle(list).opacity === "1" &&
+      list.parentElement.querySelector("canvas").width > 0
+    );
+  });
+  return panel;
+}
+
+test("Moonshot 局部交互", async (t) => {
+  const browser = await chromium.launch({
+    channel: process.env.CHROME_CHANNEL || "chrome",
+    args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+  });
+  t.after(() => browser.close());
+  await t.test("切换系统偏好时清除锚点上的残留位移和缩放", async (t) => {
+    const { page: p } = await open(t, browser, "login/");
+    const trigger = p.locator("button[aria-haspopup=menu]").first();
+    await p.locator("[data-glass-anchor][data-glass-ready]").waitFor();
+    await p.keyboard.press("Tab");
+    await trigger.focus();
+    assert.ok(
+      await trigger.evaluate(
+        (el) => getComputedStyle(el).outlineStyle === "solid",
+      ),
+    );
+    await trigger.hover();
+    await p.waitForFunction(
+      () => !!document.querySelector("[data-glass-anchor]").style.scale,
+    );
+    await p.emulateMedia({ reducedMotion: "reduce" });
+    await p.locator("[data-glass-host]").first().waitFor({ state: "detached" });
+    assert.deepEqual(
+      await trigger.evaluate((el) => [el.style.scale, el.style.translate]),
+      ["", ""],
+    );
+    await trigger.click();
+    await p.getByRole("menu").waitFor();
+    await p.keyboard.press("Escape");
+    await p.emulateMedia({ reducedMotion: "no-preference" });
+    await p.locator("[data-glass-anchor][data-glass-ready]").waitFor();
+    assert.equal(await trigger.locator("canvas").count(), 1);
+  });
+
+  for (const [view, selector] of [
+    ["login/", "button[aria-busy]"],
+    ["", "section a"],
+  ]) {
+    await t.test(
+      view ? "登录拖动回弹" : "门户链接拖动与步骤展开",
+      async (t) => {
+        const { page: p } = await open(t, browser, view);
+        const link = p.locator(selector + "[data-glass-ready]").first();
+        await link.waitFor();
+        await p.waitForTimeout(650);
+        const [x, y] = await center(link);
+        if (!view) assert.equal(await link.getAttribute("draggable"), "false");
+        await p.mouse.move(x, y);
+        await p.mouse.down();
+        await p.mouse.move(x + 12, y + 120, { steps: 8 });
+        await p.waitForTimeout(260);
+        assert.ok((await center(link))[1] - y > 2);
+        await p.mouse.up();
+        await p.waitForTimeout(1050);
+        assert.ok(Math.abs((await center(link))[1] - y) < 1);
+        if (!view) {
+          const steps = p.locator("ol li[data-glass-host]");
+          assert.equal(await steps.count(), 4);
+          const next = steps.nth(1);
+          const canvas = await next.locator("canvas").elementHandle();
+          await next.locator("button").click();
+          await p.waitForTimeout(420);
+          assert.equal(
+            await next.locator("button").getAttribute("aria-expanded"),
+            "true",
+          );
+          assert.ok(await canvas.evaluate((el) => el.isConnected));
+        }
+      },
+    );
+  }
+
+  await t.test("鼠标完整退场，Esc 恢复焦点，行菜单按需绘制", async (t) => {
+    const { page: p } = await open(t, browser, "users/");
+    const table = p.locator("main table");
+    const action = table.locator("[aria-haspopup=menu]").first();
+    await action.waitFor();
+    assert.equal(await table.locator("canvas").count(), 0);
+    const panel = await popup(p, action);
+    assert.equal(await table.locator("canvas").count(), 1);
+    await p.mouse.click(650, 80);
+    await p
+      .locator("[data-glass-popup][data-ending-style] [data-glass-hold]")
+      .waitFor({ state: "attached" });
+    await panel.waitFor({ state: "detached" });
+    await table.locator("canvas").waitFor({ state: "detached" });
+    const size = p
+      .locator("main button[data-glass-anchor][aria-haspopup=menu]")
+      .first();
+    await popup(p, size);
+    assert.ok(
+      (await panel.locator("[role=menuitemradio][data-glass-item]").count()) >
+        1,
+    );
+    await p.keyboard.press("Escape");
+    await panel.waitFor({ state: "detached" });
+    assert.ok(await size.evaluate((el) => document.activeElement === el));
+  });
+
+  await t.test("昵称组合输入、清除、保存防重与成功反馈", async (t) => {
+    const { page: p, writes } = await open(t, browser, "profile/");
+    const nick = p.locator("#profile-name");
+    const clear = p.locator("button[data-glass-drop]");
+    await clear.waitFor();
+    await nick.fill("小月");
+    await nick.dispatchEvent("compositionstart");
+    await p
+      .locator("button[data-glass-drop][aria-hidden=true]")
+      .waitFor({ state: "attached" });
+    await nick.dispatchEvent("compositionend");
+    await clear.click();
+    assert.equal(await nick.inputValue(), "");
+    assert.ok(await nick.evaluate((el) => document.activeElement === el));
+    await nick.fill("小月");
+    const save = p.locator("button[data-glass-host][aria-busy]");
+    await save.evaluate((el) => {
+      el.click();
+      el.click();
+    });
+    await save.locator("[data-glass-in]").waitFor();
+    assert.ok(await save.isDisabled());
+    await p.locator("button[aria-busy=false][aria-disabled=true]").waitFor();
+    assert.equal(await save.innerText(), "已保存");
+    assert.deepEqual(writes, ["user"]);
+    const account = p
+      .locator("[data-slot=popover-trigger][data-glass-host]")
+      .first();
+    const panel = await popup(p, account);
+    assert.equal(await panel.locator("[role=radiogroup]").count(), 2);
+    await p.keyboard.press("Escape");
+    await panel.waitFor({ state: "detached" });
+    assert.ok(await account.evaluate((el) => document.activeElement === el));
+  });
+  await t.test("计划任务拖动、锁定和失败回滚", async (t) => {
+    const { page: p, writes } = await open(t, browser, "cron/");
+    const controls = p.locator("main [role=switch]");
+    const toggle = controls.nth(1);
+    await toggle.locator("[data-painted]").waitFor();
+    assert.ok(await controls.first().isDisabled());
+    const [x, y] = await center(toggle);
+    await p.mouse.move(x - 13, y);
+    await p.mouse.down();
+    await p.mouse.move(x + 13, y, { steps: 5 });
+    await p.mouse.up();
+    await p
+      .locator(
+        "[role=switch][aria-label=testing][aria-checked=true][data-disabled]",
+      )
+      .waitFor();
+    await p
+      .locator(
+        "[role=switch][aria-label=testing][aria-checked=false]:not([data-disabled])",
+      )
+      .waitFor();
+    assert.deepEqual(writes, ["cron"]);
+  });
+
+  await t.test("Demo 多选键盘操作与画布更新", async (t) => {
+    const { page: p, writes } = await open(t, browser, "demo/");
+    const first = p.locator("main [role=checkbox]").first();
+    const canvas = first.locator("[data-painted]");
+    await canvas.waitFor();
+    const before = await canvas.evaluate((el) => el.toDataURL());
+    await first.focus();
+    await p.keyboard.press("Space");
+    assert.equal(await first.getAttribute("aria-checked"), "true");
+    await p.waitForTimeout(450);
+    assert.ok(
+      await canvas.evaluate((el, before) => el.toDataURL() !== before, before),
+    );
+    assert.deepEqual(writes, []);
+  });
+
+  await t.test("375px 触控仅增强局部，关闭日历保持选择", async (t) => {
+    const { page: p } = await open(t, browser, "sessions/", { touch: true });
+    assert.equal(
+      await p.locator("html").getAttribute("data-motion-tier"),
+      "lite",
+    );
+    const group = p.locator("main [role=radiogroup][data-glass-host]").first();
+    const first = group.locator("[role=radio]").first();
+    await first.tap();
+    await group.locator("[role=radio][aria-checked=true]").first().waitFor();
+    const date = p
+      .locator("main button[aria-pressed][aria-haspopup=dialog]")
+      .first();
+    await date.tap();
+    const calendar = p.locator("[data-slot=popover-content]");
+    await calendar.waitFor();
+    await p.waitForTimeout(400);
+    assert.ok(
+      await calendar.evaluate(
+        (el) =>
+          el.scrollWidth <= el.clientWidth &&
+          document.body.scrollWidth <= innerWidth,
+      ),
+    );
+    await p.keyboard.press("Escape");
+    await calendar.waitFor({ state: "detached" });
+    assert.equal(await first.getAttribute("aria-checked"), "true");
+    await date.tap();
+    const days = calendar.locator("button[data-day]");
+    await days.nth(10).tap();
+    await days.nth(14).tap();
+    assert.equal(await date.getAttribute("aria-pressed"), "false");
+    await calendar.getByRole("button", { name: "应用" }).tap();
+    await calendar.waitFor({ state: "detached" });
+    assert.equal(await date.getAttribute("aria-pressed"), "true");
+    assert.equal(await group.locator('[aria-checked="true"]').count(), 0);
+  });
+
+  await t.test("分享日期、失败重试与链接结果", async (t) => {
+    const { page: p, writes } = await open(
+      t,
+      browser,
+      "sessions/detail/?id=44",
+    );
+    const trigger = p.getByRole("button", { name: "分享会话" });
+    await trigger.click();
+    const dialog = p.locator("[data-slot=dialog-content]");
+    await dialog.locator("[data-glass-ready]").first().waitFor();
+    await dialog.getByRole("radio").last().click();
+    await dialog.locator("button[aria-haspopup=dialog]").click();
+    await p.locator("[data-slot=popover-content]").waitFor();
+    await p.keyboard.press("Escape");
+    await dialog.getByRole("radio").first().click();
+    const create = dialog.locator("button[aria-busy]");
+    await create.evaluate((el) => {
+      el.click();
+      el.click();
+    });
+    await dialog.getByRole("button", { name: "重试" }).waitFor();
+    assert.deepEqual(writes, ["session/share"]);
+    await create.click();
+    assert.equal(
+      await dialog.locator("input[readonly]").inputValue(),
+      origin + "/web/share/?id=test-share",
+    );
+    assert.deepEqual(writes, ["session/share", "session/share"]);
+    await p.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+  });
+
+  await t.test("模型过滤可清空", async (t) => {
+    const { page: p } = await open(t, browser, "dataset/");
+    const input = p
+      .locator("[data-glass-host] input[data-slot=input-group-control]")
+      .first();
+    await input.fill("Model-8");
+    assert.equal(await p.locator("main [role=checkbox]").count(), 1);
+    await p.locator("button[data-glass-drop]").click();
+    assert.equal(await p.locator("main [role=checkbox]").count(), 10);
+    assert.ok(await input.evaluate((el) => document.activeElement === el));
+  });
+
+  for (const [name, options] of [
+    ["日间主题", { theme: "anthropic" }],
+    ["减少动态效果", { reducedMotion: "reduce" }],
+    ["强制颜色", { forcedColors: "active" }],
+    [
+      "禁用 WebGL",
+      {
+        setup: () => {
+          const get = HTMLCanvasElement.prototype.getContext;
+          HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+            return type === "webgl2" ? null : get.call(this, type, ...args);
+          };
+        },
+      },
+    ],
+  ])
+    await t.test(name + "下保留普通控件", async (t) => {
+      const { page: p } = await open(t, browser, "profile/", options);
+      const input = p.locator("#profile-name");
+      await input.fill("普通昵称");
+      await p.waitForTimeout(300);
+      assert.equal(await input.inputValue(), "普通昵称");
+      assert.equal(
+        await p.locator("[data-glass-host],[data-glass-control]").count(),
+        0,
+      );
+      assert.ok(await p.locator("button[aria-busy]").first().isEnabled());
+    });
+});

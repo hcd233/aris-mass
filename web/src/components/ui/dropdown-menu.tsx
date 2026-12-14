@@ -6,8 +6,38 @@ import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { cn } from "@/lib/utils";
 import { ChevronRightIcon, CheckIcon } from "lucide-react";
 
-function DropdownMenu({ ...props }: MenuPrimitive.Root.Props) {
-  return <MenuPrimitive.Root data-slot="dropdown-menu" {...props} />;
+import {
+  PopupScope,
+  usePopupTrigger,
+  usePopupSurface,
+  type GlassOpening,
+} from "@/components/glass/popup";
+
+function DropdownMenu({
+  glass,
+  ...props
+}: MenuPrimitive.Root.Props & { glass?: GlassOpening | "row" }) {
+  const [mounted, setMounted] = React.useState(false);
+  const root = (
+    <MenuPrimitive.Root
+      data-slot="dropdown-menu"
+      {...props}
+      onOpenChange={(open, details) => {
+        props.onOpenChange?.(open, details);
+        if (glass === "row" && open && !details.isCanceled) setMounted(true);
+      }}
+      onOpenChangeComplete={(open) => {
+        props.onOpenChangeComplete?.(open);
+        if (glass === "row" && !open) setMounted(false);
+      }}
+    />
+  );
+  if (!glass) return root;
+  return (
+    <PopupScope opening={glass === "row" ? "grow" : glass} active={glass !== "row" || mounted}>
+      {root}
+    </PopupScope>
+  );
 }
 
 function DropdownMenuPortal({ ...props }: MenuPrimitive.Portal.Props) {
@@ -15,7 +45,8 @@ function DropdownMenuPortal({ ...props }: MenuPrimitive.Portal.Props) {
 }
 
 function DropdownMenuTrigger({ ...props }: MenuPrimitive.Trigger.Props) {
-  return <MenuPrimitive.Trigger data-slot="dropdown-menu-trigger" {...props} />;
+  const trigger = usePopupTrigger(props.children, props.ref);
+  return <MenuPrimitive.Trigger data-slot="dropdown-menu-trigger" {...props} {...trigger} />;
 }
 
 function DropdownMenuContent({
@@ -27,6 +58,7 @@ function DropdownMenuContent({
   ...props
 }: MenuPrimitive.Popup.Props &
   Pick<MenuPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset">) {
+  const surface = usePopupSurface(props.children);
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner
@@ -34,15 +66,16 @@ function DropdownMenuContent({
         align={align}
         alignOffset={alignOffset}
         side={side}
-        sideOffset={sideOffset}
+        sideOffset={surface.stretch ? 12 : sideOffset}
       >
         <MenuPrimitive.Popup
           data-slot="dropdown-menu-content"
+          {...props}
+          {...surface.props}
           className={cn(
             "z-50 max-h-(--available-height) w-(--anchor-width) min-w-32 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none data-closed:overflow-hidden",
             className,
           )}
-          {...props}
         />
       </MenuPrimitive.Positioner>
     </MenuPrimitive.Portal>
@@ -195,6 +228,7 @@ function DropdownMenuRadioItem({
 }) {
   return (
     <MenuPrimitive.RadioItem
+      data-glass-item=""
       data-slot="dropdown-menu-radio-item"
       data-inset={inset}
       className={cn(
