@@ -1016,7 +1016,7 @@
   "dashboard.kpi.tokens": "Tokens",
   "dashboard.kpi.cost": "Cost",
   "dashboard.kpi.success_rate": "Success rate",
-  "dashboard.cache_savings.open": "View cache cost",
+  "dashboard.cache_savings.cta": "View cost",
   "dashboard.cache_savings.title": "Cache cost & net savings",
   "dashboard.cache_savings.group.model": "By model",
   "dashboard.cache_savings.group.endpoint": "By endpoint",

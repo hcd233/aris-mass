@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { DashboardCacheSavingsCurrency, DashboardCacheSavingsItem } from "@/lib/types";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { CacheSavingsDialog, CacheSavingsTable, sortCacheSavings } from "./cache-savings-panel";
 import type { DashboardRange } from "./use-dashboard-range";
 
@@ -95,7 +94,7 @@ describe("CacheSavingsTable", () => {
 });
 
 describe("CacheSavingsDialog", () => {
-  it("入口是无文字圆形图标按钮，无障碍名称保留", () => {
+  it("入口是卡片底部整行 CTA，使用新文案且不再引用旧文案", () => {
     const range: DashboardRange = {
       key: "7d",
       customStart: "",
@@ -112,14 +111,10 @@ describe("CacheSavingsDialog", () => {
       setRange: () => {},
       refresh: () => {},
     };
-    const html = renderToStaticMarkup(
-      <TooltipProvider>
-        <CacheSavingsDialog range={range} />
-      </TooltipProvider>,
-    );
-    expect(html).toMatch(/<button[^>]*aria-label="dashboard\.cache_savings\.open"/);
-    expect(html).toContain("rounded-full");
-    expect(html).not.toContain(">dashboard.cache_savings.open<");
+    const html = renderToStaticMarkup(<CacheSavingsDialog range={range} />);
+    expect(html).toMatch(/<button[^>]*class="[^"]*w-full/);
+    expect(html).toContain("dashboard.cache_savings.cta");
+    expect(html).not.toContain("dashboard.cache_savings.open");
   });
 });
 

@@ -77,21 +77,15 @@ function KpiCard({
       </div>
       {loading ? (
         <>
-          <div className="flex items-center justify-between gap-2">
-            <Skeleton className="h-7 w-24" />
-            {action}
-          </div>
+          <Skeleton className="h-7 w-24" />
           <Skeleton className="h-3 w-full" />
           <Skeleton className="h-6 w-full" />
         </>
       ) : (
         <>
-          <div className="flex items-center justify-between gap-2">
-            <div className="font-display text-2xl leading-tight font-normal whitespace-nowrap text-foreground tabular-nums">
-              <MetricNumber value={spec.value} />
-              {spec.unit && <span className="ml-1 text-xs text-muted-foreground">{spec.unit}</span>}
-            </div>
-            {action}
+          <div className="font-display text-2xl leading-tight font-normal whitespace-nowrap text-foreground tabular-nums">
+            <MetricNumber value={spec.value} />
+            {spec.unit && <span className="ml-1 text-xs text-muted-foreground">{spec.unit}</span>}
           </div>
           <div className="min-h-[2lh] flex-1 text-[11px] leading-snug text-muted-foreground tabular-nums">
             {spec.sub.join(" · ")}
@@ -99,6 +93,7 @@ function KpiCard({
           <Sparkline values={spec.series} previous={spec.previous} className={spec.lineClass} />
         </>
       )}
+      {action}
     </Card>
   );
 }

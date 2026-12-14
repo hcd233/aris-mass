@@ -1016,7 +1016,7 @@
   "dashboard.kpi.tokens": "Token",
   "dashboard.kpi.cost": "费用",
   "dashboard.kpi.success_rate": "成功率",
-  "dashboard.cache_savings.open": "查看缓存成本",
+  "dashboard.cache_savings.cta": "查看成本",
   "dashboard.cache_savings.title": "缓存成本与净节省",
   "dashboard.cache_savings.group.model": "按模型",
   "dashboard.cache_savings.group.endpoint": "按端点",

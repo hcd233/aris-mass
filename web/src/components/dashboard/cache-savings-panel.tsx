@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDownWideNarrow, ArrowUpWideNarrow, Wallet } from "lucide-react";
+import { ArrowDownWideNarrow, ArrowRight, ArrowUpWideNarrow, Wallet } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,7 +20,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { TooltipContent, TooltipRoot, TooltipTrigger } from "@/components/ui/tooltip";
 import { dashboardApi } from "@/lib/api/dashboard";
 import { formatCostShort, formatRate } from "@/lib/dashboard";
 import { useT } from "@/lib/i18n";
@@ -194,25 +193,24 @@ export function CacheSavingsDialog({ range }: { range: DashboardRange }) {
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <TooltipRoot>
-        <DialogTrigger
-          render={
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="secondary"
-                  size="icon-xs"
-                  aria-label={t("dashboard.cache_savings.open")}
-                  className="size-6 rounded-full p-0 pointer-coarse:size-7"
-                >
-                  <Wallet aria-hidden="true" />
-                </Button>
-              }
+      <DialogTrigger
+        render={
+          <Button
+            variant="outline"
+            size="xs"
+            className="w-full justify-between gap-2 border-border bg-secondary/60 px-2 font-medium text-primary-ink hover:border-primary/40 hover:bg-secondary"
+          >
+            <span className="flex min-w-0 items-center gap-1.5">
+              <Wallet aria-hidden="true" className="size-3.5" />
+              {t("dashboard.cache_savings.cta")}
+            </span>
+            <ArrowRight
+              aria-hidden="true"
+              className="size-3.5 transition-transform duration-150 group-hover/button:translate-x-0.5"
             />
-          }
-        />
-        <TooltipContent>{t("dashboard.cache_savings.open")}</TooltipContent>
-      </TooltipRoot>
+          </Button>
+        }
+      />
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t("dashboard.cache_savings.title")}</DialogTitle>

@@ -1016,7 +1016,7 @@
   "dashboard.kpi.tokens": "トークン",
   "dashboard.kpi.cost": "コスト",
   "dashboard.kpi.success_rate": "成功率",
-  "dashboard.cache_savings.open": "キャッシュ費用を見る",
+  "dashboard.cache_savings.cta": "費用明細",
   "dashboard.cache_savings.title": "キャッシュ費用と純削減",
   "dashboard.cache_savings.group.model": "モデル別",
   "dashboard.cache_savings.group.endpoint": "エンドポイント別",
