@@ -154,6 +154,21 @@
   transition-timing-function: var(--ease-settle);
 }
 
+/* 筛选值下拉的液态玻璃：两套主题共用，退场时限交给 glass-hold 提前结束。 */
+[data-theme="anthropic"] [data-glass-popup]:not([data-glass-off]) {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  border-radius: 1rem;
+}
+[data-theme="anthropic"] [data-glass-popup][data-glass-off] {
+  background: var(--popover);
+}
+[data-theme="anthropic"]
+  [data-glass-popup][data-ending-style]:not([data-glass-off], [data-glass-select]) {
+  animation: glass-popup-exit 1.2s linear;
+}
+
 /* ---- Menus / Select / Popover「纸张展开」: unfold from the trigger side. ---- */
 [data-theme="anthropic"]
   :is(
@@ -163,7 +178,7 @@
     [data-slot="dropdown-menu-sub-content"],
     [data-slot="select-content"],
     [data-slot="combobox-content"]
-  ) {
+  ):not([data-glass-popup]) {
   &[data-open] {
     animation: atelier-unfold-down 260ms var(--ease-settle) backwards;
   }
@@ -233,7 +248,7 @@
     [data-slot="dropdown-menu-content"],
     [data-slot="select-content"],
     [data-slot="combobox-content"]
-  )[data-open]
+  )[data-open]:not([data-glass-popup])
   :is(
     [data-slot="dropdown-menu-item"],
     [data-slot="dropdown-menu-checkbox-item"],

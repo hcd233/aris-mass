@@ -1,11 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react";
 import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n";
 import { useGlassMotion } from "@/lib/motion/tier-store";
+import {
+  GlassPopupAnchor,
+  GlassPopupSurface,
+  useGlassPopup,
+} from "@/components/liquid-glass/glass-popup";
+import { finishExit } from "@/components/glass/popup";
 import { GlassSelect } from "@/components/liquid-glass/glass-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -64,6 +70,7 @@ function rowKey(row: SuggestionRow) {
  * （弹层 Portal 到 body、键盘高亮与选中、点击外部收起都交给 Base UI）。
  *
  * 两步选择：GlassSelect 选维度，或直接键入前缀；输入变为 `key:` 后选值生成标签。
+ * 维度选择保持普通样式，值建议弹层在玻璃可用时以液态玻璃呈现。
  * 无匹配 facet 的输入作为关键词标签。Combobox 的 value 恒为 null，只把「选中事件」
  * 当作动作；输入框文本完全受控，只接受用户键入引起的变化。
  */
@@ -83,13 +90,15 @@ export function FilterBar({
     () => facets.filter((f) => !f.hidden).map(({ key, label }) => ({ value: key, label })),
     [facets],
   );
-  const effects = useGlassMotion(fields.length > 0);
+  const effects = useGlassMotion();
+  const glassPopup = useGlassPopup({ tempo: "quick" });
   const anchorRef = useComboboxAnchor();
   const inputRef = useRef<HTMLInputElement>(null);
   const highlighted = useRef<SuggestionRow | undefined>(undefined);
   const [input, setInput] = useState("");
   const [open, setOpen] = useState(false);
   const [valueOptions, setValueOptions] = useState<string[]>([]);
+  const [glassShell, setGlassShell] = useState(false);
 
   const draft = matchDraftFacet(input, facets);
   const draftKey = draft?.facet.key ?? null;
@@ -151,6 +160,11 @@ export function FilterBar({
   }, [draft, valueOptions, tokens, facets, input, t, remote]);
 
   const loading = draft?.facet.searchOptions ? remote.loading : loadingKey !== null && !!draft;
+  const popupOpen = open && (rows.length > 0 || loading || !!draft);
+  // 值建议弹层打开期间保留玻璃外壳到退场动画结束；切回维度/关键词建议时立即撤下。
+  if (effects && draft && popupOpen && !glassShell) setGlassShell(true);
+  if (glassShell && (!effects || (popupOpen && !draft))) setGlassShell(false);
+  const glassOn = effects && glassShell;
 
   const pick = (row: SuggestionRow) => {
     if (row.kind === "more" || row.kind === "retry") {
@@ -221,11 +235,14 @@ export function FilterBar({
         setInput(value);
         setOpen(true);
       }}
-      open={open && (rows.length > 0 || loading || !!draft)}
+      open={popupOpen}
       onOpenChange={(next, details) => {
         // 选中前缀或翻页后保持值建议打开。
         if (!next && details.reason === "item-press") return;
         setOpen(next);
+      }}
+      onOpenChangeComplete={(next) => {
+        if (!next) setGlassShell(false);
       }}
       onItemHighlighted={(row) => {
         highlighted.current = row ?? undefined;
@@ -245,7 +262,7 @@ export function FilterBar({
             placeholder={t("filter_bar.add")}
             options={fields}
             value={null}
-            effects={effects}
+            effects={false}
             tempo="quick"
             className="filter-field w-full! @min-[25rem]/filter:w-44! [&>div]:sr-only"
             onValueChange={(key) => {
@@ -259,6 +276,7 @@ export function FilterBar({
         )}
         <div
           ref={anchorRef}
+          data-glass-host={glassOn ? "" : undefined}
           className={cn(
             "flex min-h-10 min-w-0 flex-1 cursor-text flex-wrap items-center gap-1.5 rounded-lg border border-input bg-background px-2.5 py-1.5 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30",
             fields.length > 0 && "min-h-12 basis-48 rounded-3xl px-4",
@@ -266,6 +284,7 @@ export function FilterBar({
           )}
           onClick={() => inputRef.current?.focus()}
         >
+          {glassOn && <GlassPopupAnchor popup={glassPopup} />}
           {tokens.length === 0 && <Search className="size-4 shrink-0 text-muted-foreground" />}
           {tokens.map((tk, i) => {
             const label = tokenLabel(tk);
@@ -325,7 +344,14 @@ export function FilterBar({
           )}
         </div>
       </div>
-      <ComboboxContent anchor={anchorRef} className="w-72 data-[chips=true]:min-w-0">
+      <ComboboxContent
+        anchor={anchorRef}
+        data-glass-popup={glassOn ? "" : undefined}
+        data-glass-skip={glassOn ? "" : undefined}
+        onAnimationEndCapture={glassOn ? finishExit : undefined}
+        className="w-72 data-[chips=true]:min-w-0"
+      >
+        {glassOn && <GlassPopupSurface popup={glassPopup} />}
         <div className="px-2 pt-2 pb-1 text-xs text-muted-foreground">
           {loading ? t("filter_bar.loading_options") : heading}
         </div>
@@ -338,8 +364,12 @@ export function FilterBar({
           <>
             <ComboboxEmpty>{t("filter_bar.no_options")}</ComboboxEmpty>
             <ComboboxList>
-              {(row: SuggestionRow) => (
-                <ComboboxItem key={rowKey(row)} value={row}>
+              {(row: SuggestionRow, index: number) => (
+                <ComboboxItem
+                  key={rowKey(row)}
+                  value={row}
+                  style={draft ? ({ "--glass-i": index } as CSSProperties) : undefined}
+                >
                   {row.kind === "facet" ? (
                     <>
                       <span className="font-medium">{row.facet.label}</span>

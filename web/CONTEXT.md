@@ -237,7 +237,7 @@ _Avoid_: animation theme, motion skin
 _Avoid_: animation level, quality setting
 
 **Liquid Glass（液态玻璃）**
-两个主题共用 Sweep 和「添加筛选」的 GlassSelect，其他局部玻璃效果用于 Moonshot。仅因粗指针进入轻量档时保留控件反馈，页面仍为轻量档。省流量、低配、减少动态效果、强制颜色、减少透明度或缺少 WebGL2 时关闭玻璃绘制，控件仍可操作。
+两个主题共用 Sweep 和筛选值建议下拉框的 GlassPopup，其他局部玻璃效果用于 Moonshot。仅因粗指针进入轻量档时保留控件反馈，页面仍为轻量档。省流量、低配、减少动态效果、强制颜色、减少透明度或缺少 WebGL2 时关闭玻璃绘制，控件仍可操作。
 
 **Interaction Layer（交互委托层）**:
 根布局挂载一次的文档级指针监听（`components/motion/interaction-layer.tsx`），按 `data-slot` / `data-variant` / `data-interactive` / `data-magnetic` 命中目标并写 CSS 变量，驱动磁吸按钮、卡片倾斜与边缘光、点击冲击波。业务组件不需要任何接线。

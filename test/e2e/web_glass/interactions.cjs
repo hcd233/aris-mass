@@ -180,21 +180,34 @@ test("Moonshot 局部交互", async (t) => {
   });
 
   await t.test(
-    "添加筛选通过 GlassSelect 选择维度，继续键盘选值和清空",
+    "添加筛选保持普通字段选择，选完字段后的值建议下拉为液态玻璃，继续键盘选值和清空",
     async (t) => {
       const { page: p } = await open(t, browser, "users/");
       const add = p.getByRole("combobox", { name: "添加筛选" });
       const input = p.getByRole("combobox", { name: "搜索昵称或邮箱" });
       await add.click();
-      const option = p.locator("[data-glass-popup] [role=option]").first();
+      const option = p.locator("[data-glass-select] [role=option]").first();
       await option.waitFor();
+      assert.equal(await p.locator("[data-glass-popup]").count(), 0);
+      assert.equal(await p.locator("[data-glass-select] canvas").count(), 0);
       await option.click();
       await p.waitForFunction(
         () => document.activeElement?.value === "permission:",
       );
+      const panel = p.locator("[data-glass-popup]");
+      await panel.waitFor();
+      await p.waitForFunction(() => {
+        const list = document.querySelector("[data-glass-popup] [role=listbox]");
+        return (
+          list &&
+          getComputedStyle(list).opacity === "1" &&
+          document.querySelector("[data-glass-popup] canvas")?.width > 0
+        );
+      });
       await p.keyboard.press("ArrowDown");
       await p.keyboard.press("Enter");
       await p.getByRole("button", { name: "移除此条件" }).waitFor();
+      await panel.waitFor({ state: "detached" });
       assert.equal(await input.inputValue(), "");
       await p.getByRole("button", { name: "清除全部" }).click();
       assert.equal(
@@ -235,6 +248,7 @@ test("Moonshot 局部交互", async (t) => {
       await p.getByRole("option", { name: "模型" }).tap();
       await p.waitForFunction(() => document.activeElement?.value === "model:");
       await input.fill("示例123456789012345678901234567890");
+      assert.equal(await p.locator("[data-glass-popup]").count(), 0);
       await p.getByRole("option", { name: /示例/ }).tap();
       const remove = p.getByRole("button", { name: "移除此条件" });
       await remove.waitFor();
@@ -261,6 +275,11 @@ test("Moonshot 局部交互", async (t) => {
     await p.waitForFunction(
       () => document.activeElement?.value === "ownerUserID:",
     );
+    await p.locator("[data-glass-popup]").waitFor();
+    await p.waitForFunction(() => {
+      const list = document.querySelector("[data-glass-popup] [role=listbox]");
+      return list && getComputedStyle(list).opacity === "1";
+    });
     const search = p.waitForRequest(/user\/list\?.*query=Luna/);
     await p.keyboard.type("Luna");
     await search;

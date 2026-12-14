@@ -63,7 +63,7 @@ export function usePopupEnhanced() {
 
 // Base UI 只等待根节点的动画。上游在回收完成时 finish 子元素的 glass-hold。
 // 让根节点同时结束，CSS 时限仅用于中断或丢失 WebGL 上下文的情况。
-function finishExit(event: AnimationEvent<HTMLElement>) {
+export function finishExit(event: AnimationEvent<HTMLElement>) {
   if (
     event.animationName !== "glass-hold" ||
     !(event.target instanceof HTMLElement) ||

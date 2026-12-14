@@ -8,14 +8,15 @@
 
 ## 接入与渲染
 
-组件静态导入，业务层没有模块加载占位或加载失败分支。两个主题都使用 [Sweep](https://liquidglass.onemorethink.dev/docs/sweep) 和 [Select](https://liquidglass.onemorethink.dev/docs/select)。其他控件通过 [useMoonshotGlass](../glass/use-moonshot-glass.ts) 在 Moonshot 下启用。按[布局指南](https://liquidglass.onemorethink.dev/docs/layout)为相邻控件留出间距，保持触发器周围可见。
+组件静态导入，业务层没有模块加载占位或加载失败分支。两个主题都使用 [Sweep](https://liquidglass.onemorethink.dev/docs/sweep) 和筛选值建议的 GlassPopup。其他控件通过 [useMoonshotGlass](../glass/use-moonshot-glass.ts) 在 Moonshot 下启用。按[布局指南](https://liquidglass.onemorethink.dev/docs/layout)为相邻控件留出间距，保持触发器周围可见。
 
 动效档位和系统偏好共用一组监听。仅因触控进入轻量档时保留局部反馈。省流量、低配、减少动效、强制颜色、减少透明度或 WebGL2 不可用时关闭玻璃绘制，保留键盘、焦点与业务交互。页面转场还需要浏览器支持 View Transitions。
 
 | 使用位置 | 组件 | 维护要点 |
 | --- | --- | --- |
 | 语言、主题 | Sweep | 在悬停或聚焦偏好控件时调用 `warmSweep`，由 [changePreference](../../lib/motion/preference-sweep.ts) 在 `change` 中同步提交新画面。无法启动转场时直接提交 |
-| 添加筛选 | GlassSelect | 只展示可见维度。使用 `quick` 节奏和 48px 触发器，选择后将焦点交给原输入框，继续由 Combobox 负责值搜索和翻页 |
+| 添加筛选 | GlassSelect | 只展示可见维度，保持普通样式（`effects=false`）。选择后将焦点交给原输入框，继续由 Combobox 负责值搜索和翻页 |
+| 筛选值建议 | GlassPopup | 仅在输入 `key:` 的值编辑态挂载锚点与玻璃表面；选择维度或关键词建议仍使用普通 Combobox 弹层 |
 | 门户主链接、登录、保存、创建分享 | GlassLayer、GlassSwap | 卸载时恢复宿主缩放与位移。只有增强后的主链接关闭原生拖放。成功反馈期间保持防重 |
 | 导航、刷新组合、消息跳转 | GlassLayer | 保持定位，手动刷新图标与频率菜单独立反馈 |
 | 账户偏好、分段选择和时间预设 | GlassLens | 保留单选语义，拖动只提交一次。自定义日期独立于预设 |

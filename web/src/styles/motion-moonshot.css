@@ -311,12 +311,6 @@ html[data-theme="moonshot"][data-motion-tier="lite"] {
   transition-timing-function: var(--ease-drift);
 }
 
-/* Base UI 只等待弹层本身的动画。由组件库的 glass-hold 结束事件提前完成。 */
-@keyframes glass-popup-exit {
-  to {
-    opacity: 0.999;
-  }
-}
 [data-theme="moonshot"] [data-glass-popup]:not([data-glass-off]) {
   background: transparent;
   box-shadow: none;

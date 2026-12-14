@@ -24,6 +24,13 @@
   }
 }
 
+/* Base UI 只等待弹层本身的动画。由组件库的 glass-hold 结束事件提前完成。 */
+@keyframes glass-popup-exit {
+  to {
+    opacity: 0.999;
+  }
+}
+
 /* Auto refresh countdown: the ring fills over one interval (--refresh-ms)
  * and the data refreshes when it closes. Restarted by re-keying the node. */
 @keyframes refresh-countdown {
