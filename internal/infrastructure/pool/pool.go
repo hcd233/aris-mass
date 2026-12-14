@@ -107,7 +107,8 @@ func checksumIDsInOrder(checksums []string, idByChecksum map[string]uint) ([]uin
 // deduplicateAndStoreMessages 批量去重并存储消息
 //
 //	使用 IN 查询一次性获取已存在的消息，批量创建不存在的消息，保持原始顺序返回 ID 列表。
-//	插入挂 ON CONFLICT DO NOTHING：并发下冲突行被跳过（ID 保持 0），随后对这部分补查补齐映射。
+//	插入挂 ON CONFLICT DO NOTHING：并发下被跳过的行不会出现在 RETURNING 结果里，
+//	GORM 回填的 ID 可能与结构体顺序错位，因此插入后按 checksum 统一重新查询映射。
 func (pm *PoolManager) deduplicateAndStoreMessages(tx *gorm.DB, messages []*dbmodel.Message) ([]uint, error) {
 	if len(messages) == 0 {
 		return []uint{}, nil
@@ -140,22 +141,11 @@ func (pm *PoolManager) deduplicateAndStoreMessages(tx *gorm.DB, messages []*dbmo
 
 // mergeCreatedMessageIDs 把新插入消息的 ID 合并进映射
 //
-//	成功插入的行由 GORM 回填 ID；被 ON CONFLICT 跳过的行 ID 仍为 0，
-//	说明并发写入抢先插入了同 checksum 记录，对这部分补查一次即可。
+//	不信任 ON CONFLICT DO NOTHING 后 GORM 回填的 ID：PostgreSQL 只返回实际插入的行，
+//	按切片顺序回填会在中间存在冲突行时把后续行的 ID 错位。统一按 checksum 重新查询。
 func mergeCreatedMessageIDs(tx *gorm.DB, messageDAO *dao.MessageDAO, idByChecksum map[string]uint, created []*dbmodel.Message) error {
-	var skipped []string
-	for _, m := range created {
-		if m.ID == 0 {
-			skipped = append(skipped, m.CheckSum)
-			continue
-		}
-		idByChecksum[m.CheckSum] = m.ID
-	}
-	if len(skipped) == 0 {
-		return nil
-	}
-
-	refetched, err := loadMessageIDsByChecksum(tx, messageDAO, skipped)
+	checksums := lo.Map(created, func(m *dbmodel.Message, _ int) string { return m.CheckSum })
+	refetched, err := loadMessageIDsByChecksum(tx, messageDAO, checksums)
 	if err != nil {
 		return err
 	}
@@ -166,7 +156,8 @@ func mergeCreatedMessageIDs(tx *gorm.DB, messageDAO *dao.MessageDAO, idByChecksu
 // deduplicateAndStoreTools 批量去重并存储工具
 //
 //	使用 IN 查询一次性获取已存在的工具，批量创建不存在的工具，保持原始顺序返回 ID 列表。
-//	插入挂 ON CONFLICT DO NOTHING：并发下冲突行被跳过（ID 保持 0），随后对这部分补查补齐映射。
+//	插入挂 ON CONFLICT DO NOTHING：并发下被跳过的行不会出现在 RETURNING 结果里，
+//	GORM 回填的 ID 可能与结构体顺序错位，因此插入后按 checksum 统一重新查询映射。
 func (pm *PoolManager) deduplicateAndStoreTools(tx *gorm.DB, tools []*dbmodel.Tool) ([]uint, error) {
 	if len(tools) == 0 {
 		return []uint{}, nil
@@ -201,19 +192,8 @@ func (pm *PoolManager) deduplicateAndStoreTools(tx *gorm.DB, tools []*dbmodel.To
 //
 //	语义与 mergeCreatedMessageIDs 一致，见其说明。
 func mergeCreatedToolIDs(tx *gorm.DB, toolDAO *dao.ToolDAO, idByChecksum map[string]uint, created []*dbmodel.Tool) error {
-	var skipped []string
-	for _, t := range created {
-		if t.ID == 0 {
-			skipped = append(skipped, t.CheckSum)
-			continue
-		}
-		idByChecksum[t.CheckSum] = t.ID
-	}
-	if len(skipped) == 0 {
-		return nil
-	}
-
-	refetched, err := loadToolIDsByChecksum(tx, toolDAO, skipped)
+	checksums := lo.Map(created, func(t *dbmodel.Tool, _ int) string { return t.CheckSum })
+	refetched, err := loadToolIDsByChecksum(tx, toolDAO, checksums)
 	if err != nil {
 		return err
 	}

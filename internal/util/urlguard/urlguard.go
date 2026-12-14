@@ -3,6 +3,7 @@ package urlguard
 
 import (
 	"net"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -14,14 +15,16 @@ import (
 // LookupIPFn 主机名 DNS 解析函数；包级可注入以便测试替换，生产默认 net.LookupIP。
 var LookupIPFn = net.LookupIP
 
+var cgnatPrefix = netip.MustParsePrefix(constant.CGNATBlockedPrefix)
+
 // ValidateEndpointBaseURL 校验 endpoint 上游 baseURL，防 SSRF（内网探测 / 云元数据读取）。
 //
 // 规则：scheme 仅 http/https（大小写不敏感，url.Parse 归一化）、host 非空、禁止 userinfo；
 // IP 字面量与 DNS 解析结果均拒绝回环（127.0.0.0/8、::1）、链路本地（169.254.0.0/16、
-// fe80::/10）、ULA（fc00::/7）、RFC1918（10/8、172.16/12、192.168/16）与未指定地址
-// （0.0.0.0、::，多数协议栈等价本机）；hostname 拒绝 localhost、*.localhost、
-// metadata.google.internal、metadata.goog；hostname 必须能解析，任一解析结果落在上述
-// 区间或解析失败均按校验失败处理。
+// fe80::/10）、ULA（fc00::/7）、RFC1918（10/8、172.16/12、192.168/16）、CGNAT
+// 共享地址段（100.64.0.0/10）与未指定地址（0.0.0.0、::，多数协议栈等价本机）；
+// hostname 拒绝 localhost、*.localhost、metadata.google.internal、metadata.goog；
+// hostname 必须能解析，任一解析结果落在上述区间或解析失败均按校验失败处理。
 //
 // DNS rebinding / TOCTOU（校验解析与实际请求之间解析记录被换）属残留风险，
 // 生产侧由 K8s egress 策略兜底。
@@ -65,6 +68,9 @@ func ValidateEndpointBaseURL(raw string) error {
 
 // isBlockedIP 判断 IP 是否落在内网/元数据目标区间。
 func isBlockedIP(ip net.IP) bool {
+	if ip4 := ip.To4(); ip4 != nil && cgnatPrefix.Contains(netip.AddrFrom4([4]byte(ip4))) {
+		return true
+	}
 	return ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsPrivate() || ip.IsUnspecified()
 }
 

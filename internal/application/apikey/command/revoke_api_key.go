@@ -13,12 +13,15 @@ import (
 )
 
 type revokeAPIKeyHandler struct {
-	repo apikey.APIKeyRepository
+	repo                apikey.APIKeyRepository
+	invalidateAuthCache func(ctx context.Context, secret string)
 }
 
 // NewRevokeAPIKeyHandler 构造吊销命令处理器
-func NewRevokeAPIKeyHandler(repo apikey.APIKeyRepository) port.RevokeAPIKeyHandler {
-	return &revokeAPIKeyHandler{repo: repo}
+//
+//   - invalidateAuthCache：吊销成功后清理 Redis API Key 鉴权缓存（可为 nil）
+func NewRevokeAPIKeyHandler(repo apikey.APIKeyRepository, invalidateAuthCache func(ctx context.Context, secret string)) port.RevokeAPIKeyHandler {
+	return &revokeAPIKeyHandler{repo: repo, invalidateAuthCache: invalidateAuthCache}
 }
 
 // Handle 执行吊销
@@ -55,6 +58,9 @@ func (h *revokeAPIKeyHandler) Handle(ctx context.Context, cmd port.RevokeAPIKeyC
 	if err := h.repo.Delete(ctx, cmd.KeyID); err != nil {
 		log.Error("[APIKeyCommand] Delete api key failed", zap.Error(err), zap.Uint("keyID", cmd.KeyID))
 		return err
+	}
+	if h.invalidateAuthCache != nil {
+		h.invalidateAuthCache(ctx, key.Secret().Raw())
 	}
 
 	masked := key.Secret().Masked()

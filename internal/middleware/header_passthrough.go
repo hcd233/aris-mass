@@ -7,9 +7,13 @@ import (
 
 // passthroughExcludedHeaders 不透传到上游的请求头。
 // Fiber 已标准化 header name，使用 HTTPHeader 常量直接匹配。
-// 鉴权、Content-Type、Anthropic 版本等在 transport 层会强制覆盖，不再在此排除。
+// 客户端鉴权头与 Cookie 一律不透传：上游鉴权由 transport 层独立设置，
+// 透传会把代理自身 API Key / 会话 Cookie 泄露给第三方上游。
 var passthroughExcludedHeaders = map[string]struct{}{
 	constant.HTTPHeaderGoogleAPIKey:       {},
+	constant.HTTPHeaderAuthorization:      {},
+	constant.HTTPHeaderAPIKey:             {},
+	constant.HTTPHeaderCookie:             {},
 	constant.HTTPHeaderContentLength:      {},
 	constant.HTTPHeaderAcceptEncoding:     {},
 	constant.HTTPHeaderHost:               {},

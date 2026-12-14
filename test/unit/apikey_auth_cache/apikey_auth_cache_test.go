@@ -16,13 +16,16 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/hcd233/aris-mass/internal/bootstrap/modules"
 	"github.com/redis/go-redis/v9"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
+	apikeyport "github.com/hcd233/aris-mass/internal/application/apikey/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/infrastructure/database/model"
+	"github.com/hcd233/aris-mass/internal/infrastructure/repository"
 	"github.com/hcd233/aris-mass/internal/middleware"
 )
 
@@ -169,6 +172,39 @@ func TestResolveAPIKeyAuthUnknownToken(t *testing.T) {
 
 	if _, err := middleware.ResolveAPIKeyAuth(t.Context(), db, rdb, "sk-aris-unknown"); err == nil {
 		t.Fatal("unknown token must return an error")
+	}
+}
+
+// TestRevokeAPIKeyInvalidatesAuthCache 吊销后立即清理 auth:apikey:<sha256>，后续请求不再命中缓存。
+func TestRevokeAPIKeyInvalidatesAuthCache(t *testing.T) {
+	t.Parallel()
+
+	const token = "sk-aris-revoke-cache-token0123456789"
+	db, rdb, mr := newFixture(t, token)
+	if _, err := middleware.ResolveAPIKeyAuth(t.Context(), db, rdb, token); err != nil {
+		t.Fatalf("resolve before revoke: %v", err)
+	}
+	if len(mr.Keys()) != 1 {
+		t.Fatalf("expected auth cache key to be populated, keys=%v", mr.Keys())
+	}
+
+	var key model.ProxyAPIKey
+	if err := db.Where("key = ?", token).First(&key).Error; err != nil {
+		t.Fatalf("load api key: %v", err)
+	}
+	handler := modules.NewRevokeAPIKeyHandler(repository.NewAPIKeyRepository(db), rdb)
+	if err := handler.Handle(t.Context(), apikeyport.RevokeAPIKeyCommand{
+		KeyID:               key.ID,
+		RequesterID:         key.UserID,
+		RequesterPermission: enum.PermissionUser,
+	}); err != nil {
+		t.Fatalf("revoke api key: %v", err)
+	}
+	if keys := mr.Keys(); len(keys) != 0 {
+		t.Fatalf("auth cache not invalidated after revoke, remaining keys=%v", keys)
+	}
+	if _, err := middleware.ResolveAPIKeyAuth(t.Context(), db, rdb, token); err == nil {
+		t.Fatal("revoked api key must not authenticate anymore")
 	}
 }
 

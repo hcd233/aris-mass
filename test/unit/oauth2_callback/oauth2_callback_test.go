@@ -263,9 +263,10 @@ func TestHandleCallback_NewUser(t *testing.T) {
 	handler := makeHandler(userRepo, &tc, stateManager)
 
 	result, err := handler.Handle(ctx, port.HandleCallbackCommand{
-		Platform: tc.Platform,
-		Code:     tc.Code,
-		State:    state,
+		Platform:    tc.Platform,
+		Code:        tc.Code,
+		State:       state,
+		StateCookie: state,
 	})
 	if err != nil {
 		t.Fatalf("Handle() error: %v", err)
@@ -345,9 +346,10 @@ func TestHandleCallback_ExistingUser(t *testing.T) {
 	handler := makeHandler(repo, &tc, stateManager)
 
 	result, err := handler.Handle(ctx, port.HandleCallbackCommand{
-		Platform: tc.Platform,
-		Code:     tc.Code,
-		State:    state,
+		Platform:    tc.Platform,
+		Code:        tc.Code,
+		State:       state,
+		StateCookie: state,
 	})
 	if err != nil {
 		t.Fatalf("Handle() error: %v", err)
@@ -385,9 +387,10 @@ func TestHandleCallback_InvalidPlatform(t *testing.T) {
 	handler := makeHandler(userRepo, &tc, stateManager)
 
 	_, err = handler.Handle(ctx, port.HandleCallbackCommand{
-		Platform: tc.Platform,
-		Code:     tc.Code,
-		State:    state,
+		Platform:    tc.Platform,
+		Code:        tc.Code,
+		State:       state,
+		StateCookie: state,
 	})
 	if err == nil {
 		t.Fatal("expected error, got nil")
@@ -409,14 +412,61 @@ func TestHandleCallback_InvalidState(t *testing.T) {
 	handler := makeHandler(userRepo, &tc, stateManager)
 
 	_, err := handler.Handle(ctx, port.HandleCallbackCommand{
-		Platform: tc.Platform,
-		Code:     tc.Code,
-		State:    tc.State,
+		Platform:    tc.Platform,
+		Code:        tc.Code,
+		State:       tc.State,
+		StateCookie: tc.State,
 	})
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
 	if !errors.Is(err, ierr.ErrUnauthorized) {
 		t.Errorf("expected ErrUnauthorized, got: %v", err)
+	}
+}
+
+// TestHandleCallback_StateCookieMismatch 缺少或不匹配浏览器绑定 Cookie 时必须拒绝（防止登录 CSRF）。
+func TestHandleCallback_StateCookieMismatch(t *testing.T) {
+	t.Parallel()
+	tc := findCase(t, loadCases(t), "callback_new_user")
+	stateManager := infraoauth.NewStateManager()
+	state, err := stateManager.GenerateState(tc.Platform)
+	if err != nil {
+		t.Fatalf("GenerateState() error: %v", err)
+	}
+	handler := makeHandler(newStubUserRepo(), &tc, stateManager)
+
+	for _, cookie := range []string{"", "provider:github:forged"} {
+		_, err := handler.Handle(context.Background(), port.HandleCallbackCommand{
+			Platform:    tc.Platform,
+			Code:        tc.Code,
+			State:       state,
+			StateCookie: cookie,
+		})
+		if !errors.Is(err, ierr.ErrUnauthorized) {
+			t.Errorf("cookie=%q: expected ErrUnauthorized, got: %v", cookie, err)
+		}
+	}
+}
+
+// TestHandleCallback_StatePlatformMismatch state 前缀与回调声明的平台不一致时必须拒绝。
+func TestHandleCallback_StatePlatformMismatch(t *testing.T) {
+	t.Parallel()
+	tc := findCase(t, loadCases(t), "callback_new_user")
+	stateManager := infraoauth.NewStateManager()
+	state, err := stateManager.GenerateState(enum.Oauth2PlatformGoogle)
+	if err != nil {
+		t.Fatalf("GenerateState() error: %v", err)
+	}
+	handler := makeHandler(newStubUserRepo(), &tc, stateManager)
+
+	_, err = handler.Handle(context.Background(), port.HandleCallbackCommand{
+		Platform:    enum.Oauth2PlatformGithub,
+		Code:        tc.Code,
+		State:       state,
+		StateCookie: state,
+	})
+	if !errors.Is(err, ierr.ErrUnauthorized) {
+		t.Errorf("expected ErrUnauthorized for platform mismatch, got: %v", err)
 	}
 }

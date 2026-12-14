@@ -40,11 +40,18 @@ func GetEndpointHTTPClient(authType enum.EndpointAuthType) *http.Client {
 //   - IdleConnTimeout: 空闲连接回收时间 90s
 //
 // Client.Timeout 默认 5min（可通过环境变量 HTTP_CLIENT_TIMEOUT 配置，如 30m），
-// 因为 LLM 流式响应的总传输时长可能很长
+// 因为 LLM 流式响应的总传输时长可能很长。
+//
+// CheckRedirect 禁止跟随重定向：Endpoint baseURL 经 urlguard 校验后，若上游返回
+// 3xx 跳到内网/云元数据地址，默认客户端会跟随并把响应体回传给调用方，绕过 SSRF 防护；
+// 跨域重定向还会把自定义鉴权头（如 X-Api-Key）带到新目标。
 func InitHTTPClient() {
 	subscriptionClient = nil
 	client = &http.Client{
 		Timeout: config.HTTPClientTimeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 		Transport: &http.Transport{
 			DialContext: (&net.Dialer{
 				Timeout:   constant.HTTPDialTimeout,

@@ -32,6 +32,11 @@ const (
 	StateProviderPrefix    = "provider:"
 	StateProviderSeparator = ":"
 
+	// OAuthStateCookieName 浏览器绑定 Cookie：登录发起时写入，回调时校验 state 归属。
+	OAuthStateCookieName = "aris_oauth_state"
+	// OAuthStateCookiePath 绑定 Cookie 仅随 OAuth2 路由发送。
+	OAuthStateCookiePath = "/api/web/v1/oauth2"
+
 	// RedisOAuthStateVerifyScript Lua 脚本：原子地 GET + DEL
 	// 如果 key 不存在返回空，存在则删除并返回创建时间戳
 	RedisOAuthStateVerifyScript = `

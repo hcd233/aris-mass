@@ -112,6 +112,27 @@ func (m *mockShareCache) DeleteShare(_ context.Context, userID uint, shareID str
 	return nil
 }
 
+func (m *mockShareCache) DeleteSessionShares(_ context.Context, sessionID uint) error {
+	for shareID, entry := range m.shares {
+		if entry.sessionID == sessionID {
+			delete(m.shares, shareID)
+			m.userShares[entry.userID] = filterShareID(m.userShares[entry.userID], shareID)
+		}
+	}
+	delete(m.sharedSessions, sessionID)
+	return nil
+}
+
+func filterShareID(ids []string, target string) []string {
+	filtered := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id != target {
+			filtered = append(filtered, id)
+		}
+	}
+	return filtered
+}
+
 func (m *mockShareCache) ListUserShares(_ context.Context, userID uint, page, pageSize int) ([]*dto.ShareItem, *model.PageInfo, error) {
 	if m.listErr != nil {
 		return nil, nil, m.listErr
@@ -613,6 +634,193 @@ func TestRedisShareCache_CreateShare_WithCustomTTL(t *testing.T) {
 	}
 	if items[0].ExpiresAt.Before(time.Now()) {
 		t.Error("expiresAt should be in the future for 1-week share")
+	}
+}
+
+func TestRedisShareCache_ListUserSharesPrunesStaleEntries(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	server := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	defer func() { _ = rdb.Close() }()
+
+	shareCache := cache.NewShareCache(rdb)
+	userID := uint(42)
+	userSharesKey := fmt.Sprintf(constant.UserSharesKeyTemplate, userID)
+	now := time.Now()
+
+	seedRedisShare(t, rdb, userID, "active-share", 1, now.Add(-time.Hour), true)
+	// 未过保留期但 share key 已丢失：列表不可见，应被清理出 ZSET
+	seedRedisShare(t, rdb, userID, "stale-share", 2, now.Add(-time.Hour), false)
+
+	if zCard := rdb.ZCard(ctx, userSharesKey).Val(); zCard != 2 {
+		t.Fatalf("seeded zset size = %d, want 2", zCard)
+	}
+	shares, pageInfo, err := shareCache.ListUserShares(ctx, userID, 1, 10)
+	if err != nil {
+		t.Fatalf("ListUserShares failed: %v", err)
+	}
+	if pageInfo.Total != 1 || len(shares) != 1 || shares[0].ShareID != "active-share" {
+		t.Fatalf("ListUserShares = %+v total=%d, want only active-share", shares, pageInfo.Total)
+	}
+	if zCard := rdb.ZCard(ctx, userSharesKey).Val(); zCard != 1 {
+		t.Fatalf("stale entry not pruned, zset size = %d, want 1", zCard)
+	}
+}
+
+func TestRedisShareCache_ListUserSharesPruneDoesNotSkipLaterEntries(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	server := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	defer func() { _ = rdb.Close() }()
+
+	shareCache := cache.NewShareCache(rdb)
+	userID := uint(43)
+	userSharesKey := fmt.Sprintf(constant.UserSharesKeyTemplate, userID)
+	now := time.Now()
+
+	// 填满首批扫描窗口（ShareListScanChunkSize=100）的失效记录，活跃记录分数更低排在后面。
+	for i := 0; i < constant.ShareListScanChunkSize; i++ {
+		seedRedisShare(t, rdb, userID, fmt.Sprintf("stale-%d", i), uint(1000+i), now.Add(-time.Duration(i)*time.Minute), false)
+	}
+	seedRedisShare(t, rdb, userID, "active-tail", 1, now.Add(-2*time.Hour), true)
+
+	shares, pageInfo, err := shareCache.ListUserShares(ctx, userID, 1, 1)
+	if err != nil {
+		t.Fatalf("ListUserShares failed: %v", err)
+	}
+	if len(shares) != 1 || shares[0].ShareID != "active-tail" || pageInfo.Total != 1 {
+		t.Fatalf("ListUserShares = %+v total=%d, want active-tail (pruning must not shift scan offset)", shares, pageInfo.Total)
+	}
+	if zCard := rdb.ZCard(ctx, userSharesKey).Val(); zCard != 1 {
+		t.Fatalf("stale entries not pruned, zset size = %d, want 1", zCard)
+	}
+}
+
+func TestRedisShareCache_DeleteShareDeletesAllSessionShares(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	server := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	defer func() { _ = rdb.Close() }()
+
+	shareCache := cache.NewShareCache(rdb)
+	userID := uint(42)
+	sessionID := uint(7)
+	shareID, _, err := shareCache.CreateShare(ctx, userID, sessionID, constant.ShareTTLDefault)
+	if err != nil {
+		t.Fatalf("CreateShare failed: %v", err)
+	}
+	// 模拟历史遗留的同会话多分享记录
+	sessionSharesKey := fmt.Sprintf(constant.SessionSharesKeyTemplate, sessionID)
+	if err := rdb.SAdd(ctx, sessionSharesKey, "legacy-extra-share").Err(); err != nil {
+		t.Fatalf("seed legacy session share failed: %v", err)
+	}
+	if err := rdb.Set(ctx, fmt.Sprintf(constant.ShareKeyTemplate, "legacy-extra-share"), sessionID, time.Hour).Err(); err != nil {
+		t.Fatalf("seed legacy share key failed: %v", err)
+	}
+
+	if err := shareCache.DeleteShare(ctx, userID, shareID); err != nil {
+		t.Fatalf("DeleteShare failed: %v", err)
+	}
+	for _, id := range []string{shareID, "legacy-extra-share"} {
+		if _, err := shareCache.GetShareSessionID(ctx, id); err == nil {
+			t.Fatalf("share %s still readable after DeleteShare", id)
+		}
+	}
+	if got, err := shareCache.GetSessionShareID(ctx, sessionID); err != nil || got != "" {
+		t.Fatalf("GetSessionShareID = %q, %v; want empty,nil", got, err)
+	}
+	if exists := rdb.Exists(ctx, sessionSharesKey).Val(); exists != 0 {
+		t.Fatalf("session share index still exists after DeleteShare")
+	}
+	if zCard := rdb.ZCard(ctx, fmt.Sprintf(constant.UserSharesKeyTemplate, userID)).Val(); zCard != 0 {
+		t.Fatalf("user shares zset size = %d, want 0", zCard)
+	}
+}
+
+func TestRedisShareCache_DeleteSessionSharesRemovesAllAndListPrunes(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	server := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	defer func() { _ = rdb.Close() }()
+
+	shareCache := cache.NewShareCache(rdb)
+	userID := uint(42)
+	sessionID := uint(9)
+	shareID, _, err := shareCache.CreateShare(ctx, userID, sessionID, constant.ShareTTLDefault)
+	if err != nil {
+		t.Fatalf("CreateShare failed: %v", err)
+	}
+
+	if err := shareCache.DeleteSessionShares(ctx, sessionID); err != nil {
+		t.Fatalf("DeleteSessionShares failed: %v", err)
+	}
+	if _, err := shareCache.GetShareSessionID(ctx, shareID); err == nil {
+		t.Fatal("share key still readable after DeleteSessionShares")
+	}
+	if got, err := shareCache.GetSessionShareID(ctx, sessionID); err != nil || got != "" {
+		t.Fatalf("GetSessionShareID = %q, %v; want empty,nil", got, err)
+	}
+
+	shares, pageInfo, err := shareCache.ListUserShares(ctx, userID, 1, 10)
+	if err != nil {
+		t.Fatalf("ListUserShares failed: %v", err)
+	}
+	if len(shares) != 0 || pageInfo.Total != 0 {
+		t.Fatalf("deleted session shares still listed: shares=%+v total=%d", shares, pageInfo.Total)
+	}
+	if zCard := rdb.ZCard(ctx, fmt.Sprintf(constant.UserSharesKeyTemplate, userID)).Val(); zCard != 0 {
+		t.Fatalf("stale zset entries not pruned, size = %d", zCard)
+	}
+}
+
+func TestRedisShareCache_CreateShareConcurrentSingleWinner(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	server := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	defer func() { _ = rdb.Close() }()
+
+	shareCache := cache.NewShareCache(rdb)
+	const workers = 8
+	errs := make(chan error, workers)
+	ids := make(chan string, workers)
+	for i := 0; i < workers; i++ {
+		go func() {
+			id, _, err := shareCache.CreateShare(ctx, 42, 1, constant.ShareTTLDefault)
+			if err != nil {
+				errs <- err
+				return
+			}
+			ids <- id
+		}()
+	}
+
+	successes := 0
+	existsErrors := 0
+	for i := 0; i < workers; i++ {
+		select {
+		case <-ids:
+			successes++
+		case err := <-errs:
+			if errors.Is(err, ierr.ErrDataExists) {
+				existsErrors++
+			} else {
+				t.Fatalf("unexpected CreateShare error: %v", err)
+			}
+		}
+	}
+	if successes != 1 || existsErrors != workers-1 {
+		t.Fatalf("successes=%d existsErrors=%d, want 1 and %d", successes, existsErrors, workers-1)
+	}
+	if zCard := rdb.ZCard(ctx, fmt.Sprintf(constant.UserSharesKeyTemplate, 42)).Val(); zCard != 1 {
+		t.Fatalf("user shares zset size = %d, want 1", zCard)
+	}
+	if members := rdb.SMembers(ctx, fmt.Sprintf(constant.SessionSharesKeyTemplate, 1)).Val(); len(members) != 1 {
+		t.Fatalf("session shares set = %v, want single member", members)
 	}
 }
 

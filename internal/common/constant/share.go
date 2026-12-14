@@ -36,4 +36,23 @@ const (
 	ShareIDMaxAttemptsPerLen = 3
 	// ShareListScanChunkSize 用户分享列表分页时每批从 Redis sorted set 拉取的最大 member 数
 	ShareListScanChunkSize = 100
+
+	// LuaCreateShare 原子创建分享：会话无活跃分享时同时写入 share key、会话索引与用户索引。
+	// KEYS: share key, session shares set, user shares zset
+	// ARGV: sessionID, ttlMs, shareID, createdAtUnix, recordJSON
+	LuaCreateShare = `
+if redis.call('EXISTS', KEYS[2]) == 1 then
+    return 'exists'
+end
+if not redis.call('SET', KEYS[1], ARGV[1], 'NX', 'PX', ARGV[2]) then
+    return 'collision'
+end
+redis.call('SADD', KEYS[2], ARGV[3])
+redis.call('PEXPIRE', KEYS[2], ARGV[2])
+redis.call('ZADD', KEYS[3], ARGV[4], ARGV[5])
+return 'ok'
+`
+	ShareCreateResultExists    = "exists"
+	ShareCreateResultCollision = "collision"
+	ShareCreateResultOK        = "ok"
 )

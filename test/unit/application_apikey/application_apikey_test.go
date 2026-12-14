@@ -119,6 +119,125 @@ func (m *mockUserExistenceChecker) Exists(ctx context.Context, userID uint) (boo
 	return true, nil
 }
 
+// mockIssueLocker mock lock.Locker，用于验证签发配额锁
+type mockIssueLocker struct {
+	lockFunc   func(ctx context.Context, key, value string, expire time.Duration) (bool, error)
+	unlockFunc func(ctx context.Context, key, value string) error
+	unlockCnt  int
+}
+
+func (m *mockIssueLocker) Lock(ctx context.Context, key, value string, expire time.Duration) (bool, error) {
+	if m.lockFunc != nil {
+		return m.lockFunc(ctx, key, value, expire)
+	}
+	return true, nil
+}
+func (m *mockIssueLocker) Refresh(context.Context, string, string, time.Duration) (bool, error) {
+	return true, nil
+}
+func (m *mockIssueLocker) Unlock(ctx context.Context, key, value string) error {
+	m.unlockCnt++
+	if m.unlockFunc != nil {
+		return m.unlockFunc(ctx, key, value)
+	}
+	return nil
+}
+
+// TestIssueAPIKeyHandler_QuotaLockHeldRejected 验证配额锁被占用时直接拒绝，不查配额不落库。
+func TestIssueAPIKeyHandler_QuotaLockHeldRejected(t *testing.T) {
+	t.Parallel()
+	repo := &mockAPIKeyRepository{
+		countByUser: func(ctx context.Context, userID uint) (int64, error) {
+			t.Error("CountByUser must not be called when quota lock is held")
+			return 0, nil
+		},
+	}
+	locker := &mockIssueLocker{
+		lockFunc: func(ctx context.Context, key, value string, expire time.Duration) (bool, error) {
+			return false, nil
+		},
+	}
+	handler := command.NewIssueAPIKeyHandler(repo, &mockAPIKeyGenerator{}, &mockUserExistenceChecker{}, locker)
+
+	_, err := handler.Handle(context.Background(), port.IssueAPIKeyCommand{UserID: 1, Name: "my-key"})
+	if !errors.Is(err, ierr.ErrResourceLocked) {
+		t.Fatalf("expected ErrResourceLocked, got: %v", err)
+	}
+	if repo.saveCalled {
+		t.Fatal("Save must not be called when quota lock is held")
+	}
+}
+
+// TestIssueAPIKeyHandler_ReleasesQuotaLock 验证签发成功/失败后都会释放配额锁。
+func TestIssueAPIKeyHandler_ReleasesQuotaLock(t *testing.T) {
+	t.Parallel()
+	for _, quota := range []int64{0, 5} {
+		repo := &mockAPIKeyRepository{
+			countByUser: func(ctx context.Context, userID uint) (int64, error) {
+				return quota, nil
+			},
+		}
+		locker := &mockIssueLocker{}
+		handler := command.NewIssueAPIKeyHandler(repo, &mockAPIKeyGenerator{}, &mockUserExistenceChecker{}, locker)
+
+		_, _ = handler.Handle(context.Background(), port.IssueAPIKeyCommand{UserID: 1, Name: "my-key"})
+		if locker.unlockCnt != 1 {
+			t.Fatalf("quota=%d: unlockCnt = %d, want 1", quota, locker.unlockCnt)
+		}
+	}
+}
+
+// TestRevokeAPIKeyHandler_InvalidatesAuthCache 验证吊销成功后立即失效鉴权缓存。
+func TestRevokeAPIKeyHandler_InvalidatesAuthCache(t *testing.T) {
+	t.Parallel()
+	repo := &mockRevokeAPIKeyRepository{
+		findByIDFunc: func(ctx context.Context, id uint) (*aggregate.ProxyAPIKey, error) {
+			return restoreProxyAPIKeyForTest(101, "my-key", "sk-aris-test", nowTime()), nil
+		},
+	}
+	var invalidated []string
+	handler := command.NewRevokeAPIKeyHandler(repo, func(_ context.Context, secret string) {
+		invalidated = append(invalidated, secret)
+	})
+
+	if err := handler.Handle(context.Background(), port.RevokeAPIKeyCommand{
+		KeyID:               1,
+		RequesterID:         101,
+		RequesterPermission: enum.PermissionUser,
+	}); err != nil {
+		t.Fatalf("expected success, got err: %v", err)
+	}
+	if len(invalidated) != 1 || invalidated[0] != "sk-aris-test" {
+		t.Fatalf("invalidated secrets = %v, want [sk-aris-test]", invalidated)
+	}
+}
+
+// TestRevokeAPIKeyHandler_DeleteErrorSkipsCacheInvalidation 验证删除失败时不失效缓存。
+func TestRevokeAPIKeyHandler_DeleteErrorSkipsCacheInvalidation(t *testing.T) {
+	t.Parallel()
+	repo := &mockRevokeAPIKeyRepository{
+		findByIDFunc: func(ctx context.Context, id uint) (*aggregate.ProxyAPIKey, error) {
+			return restoreProxyAPIKeyForTest(101, "my-key", "sk-aris-test", nowTime()), nil
+		},
+		deleteFunc: func(ctx context.Context, id uint) error {
+			return ierr.New(ierr.ErrInternal, "delete failed")
+		},
+	}
+	called := false
+	handler := command.NewRevokeAPIKeyHandler(repo, func(context.Context, string) { called = true })
+
+	if err := handler.Handle(context.Background(), port.RevokeAPIKeyCommand{
+		KeyID:               1,
+		RequesterID:         101,
+		RequesterPermission: enum.PermissionUser,
+	}); err == nil {
+		t.Fatal("expected delete error")
+	}
+	if called {
+		t.Fatal("cache invalidation must not run when delete fails")
+	}
+}
+
 // TestIssueAPIKeyHandler_HappyPath 验证成功签发场景
 func TestIssueAPIKeyHandler_HappyPath(t *testing.T) {
 	t.Parallel()
@@ -138,7 +257,7 @@ func TestIssueAPIKeyHandler_HappyPath(t *testing.T) {
 		},
 	}
 
-	handler := command.NewIssueAPIKeyHandler(repo, generator, userExistsCh)
+	handler := command.NewIssueAPIKeyHandler(repo, generator, userExistsCh, nil)
 
 	result, err := handler.Handle(context.Background(), port.IssueAPIKeyCommand{
 		UserID: 1,
@@ -174,7 +293,7 @@ func TestIssueAPIKeyHandler_QuotaExceeded(t *testing.T) {
 	generator := &mockAPIKeyGenerator{}
 	userExistsCh := &mockUserExistenceChecker{}
 
-	handler := command.NewIssueAPIKeyHandler(repo, generator, userExistsCh)
+	handler := command.NewIssueAPIKeyHandler(repo, generator, userExistsCh, nil)
 
 	_, err := handler.Handle(context.Background(), port.IssueAPIKeyCommand{
 		UserID: 1,
@@ -200,7 +319,7 @@ func TestIssueAPIKeyHandler_UserNotFound(t *testing.T) {
 		},
 	}
 
-	handler := command.NewIssueAPIKeyHandler(repo, generator, userExistsCh)
+	handler := command.NewIssueAPIKeyHandler(repo, generator, userExistsCh, nil)
 
 	_, err := handler.Handle(context.Background(), port.IssueAPIKeyCommand{
 		UserID: 999,
@@ -244,7 +363,7 @@ func TestIssueAPIKeyHandler_Validation(t *testing.T) {
 			}
 			userExistsCh := &mockUserExistenceChecker{}
 
-			handler := command.NewIssueAPIKeyHandler(repo, generator, userExistsCh)
+			handler := command.NewIssueAPIKeyHandler(repo, generator, userExistsCh, nil)
 
 			_, err := handler.Handle(context.Background(), port.IssueAPIKeyCommand{
 				UserID: 1,
@@ -272,7 +391,7 @@ func TestIssueAPIKeyHandler_EmptySecretFromGenerator(t *testing.T) {
 	}
 	userExistsCh := &mockUserExistenceChecker{}
 
-	handler := command.NewIssueAPIKeyHandler(repo, generator, userExistsCh)
+	handler := command.NewIssueAPIKeyHandler(repo, generator, userExistsCh, nil)
 
 	_, err := handler.Handle(context.Background(), port.IssueAPIKeyCommand{
 		UserID: 1,
@@ -302,7 +421,7 @@ func TestIssueAPIKeyHandler_NilUserChecker(t *testing.T) {
 	}
 
 	// userExistsCh 为 nil，跳过用户存在性校验
-	handler := command.NewIssueAPIKeyHandler(repo, generator, nil)
+	handler := command.NewIssueAPIKeyHandler(repo, generator, nil, nil)
 
 	result, err := handler.Handle(context.Background(), port.IssueAPIKeyCommand{
 		UserID: 999, // 不存在的用户 ID，但会被跳过
@@ -333,7 +452,7 @@ func TestIssueAPIKeyHandler_RepoError(t *testing.T) {
 	generator := &mockAPIKeyGenerator{}
 	userExistsCh := &mockUserExistenceChecker{}
 
-	handler := command.NewIssueAPIKeyHandler(repo, generator, userExistsCh)
+	handler := command.NewIssueAPIKeyHandler(repo, generator, userExistsCh, nil)
 
 	_, err := handler.Handle(context.Background(), port.IssueAPIKeyCommand{
 		UserID: 1,
@@ -364,7 +483,7 @@ func TestIssueAPIKeyHandler_GeneratorError(t *testing.T) {
 	}
 	userExistsCh := &mockUserExistenceChecker{}
 
-	handler := command.NewIssueAPIKeyHandler(repo, generator, userExistsCh)
+	handler := command.NewIssueAPIKeyHandler(repo, generator, userExistsCh, nil)
 
 	_, err := handler.Handle(context.Background(), port.IssueAPIKeyCommand{
 		UserID: 1,
@@ -399,7 +518,7 @@ func TestIssueAPIKeyHandler_SaveSetsID(t *testing.T) {
 	}
 	userExistsCh := &mockUserExistenceChecker{}
 
-	handler := command.NewIssueAPIKeyHandler(repo, generator, userExistsCh)
+	handler := command.NewIssueAPIKeyHandler(repo, generator, userExistsCh, nil)
 
 	result, err := handler.Handle(context.Background(), port.IssueAPIKeyCommand{
 		UserID: 1,
@@ -482,7 +601,7 @@ func TestRevokeAPIKeyHandler_OwnerSuccess(t *testing.T) {
 		},
 	}
 
-	handler := command.NewRevokeAPIKeyHandler(repo)
+	handler := command.NewRevokeAPIKeyHandler(repo, nil)
 
 	err := handler.Handle(context.Background(), port.RevokeAPIKeyCommand{
 		KeyID:               1,
@@ -507,7 +626,7 @@ func TestRevokeAPIKeyHandler_AdminSuccess(t *testing.T) {
 		},
 	}
 
-	handler := command.NewRevokeAPIKeyHandler(repo)
+	handler := command.NewRevokeAPIKeyHandler(repo, nil)
 
 	err := handler.Handle(context.Background(), port.RevokeAPIKeyCommand{
 		KeyID:               1,
@@ -529,7 +648,7 @@ func TestRevokeAPIKeyHandler_NotFound(t *testing.T) {
 		},
 	}
 
-	handler := command.NewRevokeAPIKeyHandler(repo)
+	handler := command.NewRevokeAPIKeyHandler(repo, nil)
 
 	err := handler.Handle(context.Background(), port.RevokeAPIKeyCommand{
 		KeyID:               999,
@@ -554,7 +673,7 @@ func TestRevokeAPIKeyHandler_NoPermission(t *testing.T) {
 		},
 	}
 
-	handler := command.NewRevokeAPIKeyHandler(repo)
+	handler := command.NewRevokeAPIKeyHandler(repo, nil)
 
 	err := handler.Handle(context.Background(), port.RevokeAPIKeyCommand{
 		KeyID:               1,
@@ -579,7 +698,7 @@ func TestRevokeAPIKeyHandler_LegacyKeyNoPermission(t *testing.T) {
 		},
 	}
 
-	handler := command.NewRevokeAPIKeyHandler(repo)
+	handler := command.NewRevokeAPIKeyHandler(repo, nil)
 
 	err := handler.Handle(context.Background(), port.RevokeAPIKeyCommand{
 		KeyID:               1,
@@ -605,7 +724,7 @@ func TestRevokeAPIKeyHandler_RepoError(t *testing.T) {
 		},
 	}
 
-	handler := command.NewRevokeAPIKeyHandler(repo)
+	handler := command.NewRevokeAPIKeyHandler(repo, nil)
 
 	err := handler.Handle(context.Background(), port.RevokeAPIKeyCommand{
 		KeyID:               1,
@@ -634,7 +753,7 @@ func TestRevokeAPIKeyHandler_DeleteError(t *testing.T) {
 		},
 	}
 
-	handler := command.NewRevokeAPIKeyHandler(repo)
+	handler := command.NewRevokeAPIKeyHandler(repo, nil)
 
 	err := handler.Handle(context.Background(), port.RevokeAPIKeyCommand{
 		KeyID:               1,

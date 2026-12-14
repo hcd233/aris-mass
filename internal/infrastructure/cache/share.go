@@ -15,8 +15,10 @@ import (
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 	"github.com/hcd233/aris-mass/internal/common/model"
 	"github.com/hcd233/aris-mass/internal/dto"
+	"github.com/hcd233/aris-mass/internal/logger"
 	"github.com/redis/go-redis/v9"
 	"github.com/samber/lo"
+	"go.uber.org/zap"
 )
 
 // shareRecord 分享记录（存储在 Redis Sorted Set 的 member 中）
@@ -32,6 +34,7 @@ type ShareCache interface {
 	CreateShare(ctx context.Context, userID, sessionID uint, ttl time.Duration) (string, time.Time, error)
 	GetShareSessionID(ctx context.Context, shareID string) (uint, error)
 	DeleteShare(ctx context.Context, userID uint, shareID string) error
+	DeleteSessionShares(ctx context.Context, sessionID uint) error
 	ListUserShares(ctx context.Context, userID uint, page, pageSize int) ([]*dto.ShareItem, *model.PageInfo, error)
 	GetSessionShareID(ctx context.Context, sessionID uint) (string, error)
 	GetSessionShareIDs(ctx context.Context, sessionIDs []uint) (map[uint]string, error)
@@ -47,6 +50,9 @@ func NewShareCache(cache *redis.Client) ShareCache {
 }
 
 // CreateShare 创建分享链接
+//
+// 通过 Lua 脚本原子完成「会话无活跃分享 → 占位 share key → 写会话索引与用户索引」，
+// 并发创建只会有一个成功，其余返回 ErrDataExists。
 func (s *shareCache) CreateShare(ctx context.Context, userID, sessionID uint, ttl time.Duration) (string, time.Time, error) {
 	if sessionID == 0 {
 		return "", time.Time{}, ierr.New(ierr.ErrValidation, "sessionID must be greater than 0")
@@ -55,79 +61,48 @@ func (s *shareCache) CreateShare(ctx context.Context, userID, sessionID uint, tt
 		return "", time.Time{}, ierr.New(ierr.ErrValidation, "ttl must be greater than 0")
 	}
 
-	existingShareID, checkErr := s.GetSessionShareID(ctx, sessionID)
-	if checkErr != nil {
-		return "", time.Time{}, ierr.Wrap(ierr.ErrInternal, checkErr, "failed to check existing share")
-	}
-	if existingShareID != "" {
-		return "", time.Time{}, ierr.New(ierr.ErrDataExists, "session already has an active share")
-	}
-
 	now := time.Now()
 	expiresAt := now.Add(ttl)
-
-	// 防撞：用 SET NX 原子占位 share key，碰撞则重试。
-	// 长度从 constant.ShareIDMinLen 起逐级提升到 constant.ShareIDMaxLen，
-	// 每个长度尝试 constant.ShareIDMaxAttemptsPerLen 次。
-	shareID, key, reserveErr := s.reserveShareID(ctx, sessionID, ttl)
-	if reserveErr != nil {
-		return "", time.Time{}, reserveErr
-	}
-
-	userSharesKey := fmt.Sprintf(constant.UserSharesKeyTemplate, userID)
+	ttlMs := ttl.Milliseconds()
 	sessionSharesKey := fmt.Sprintf(constant.SessionSharesKeyTemplate, sessionID)
+	userSharesKey := fmt.Sprintf(constant.UserSharesKeyTemplate, userID)
 
-	record := &shareRecord{
-		ShareID:   shareID,
-		SessionID: sessionID,
-		CreatedAt: now.Unix(),
-		TTL:       int64(ttl.Seconds()),
-	}
-	recordJSON, err := sonic.Marshal(record)
-	if err != nil {
-		// 回滚已占位的 share key，避免长期残留
-		s.cache.Del(ctx, key)
-		return "", time.Time{}, ierr.Wrap(ierr.ErrInternal, err, "failed to marshal share record")
-	}
-
-	pipe := s.cache.Pipeline()
-	pipe.ZAdd(ctx, userSharesKey, redis.Z{
-		Score:  float64(record.CreatedAt),
-		Member: string(recordJSON),
-	})
-	pipe.SAdd(ctx, sessionSharesKey, shareID)
-	pipe.Expire(ctx, sessionSharesKey, ttl)
-
-	if _, execErr := pipe.Exec(ctx); execErr != nil {
-		// 回滚已占位的 share key，避免索引/key 出现孤儿
-		s.cache.Del(ctx, key)
-		return "", time.Time{}, ierr.Wrap(ierr.ErrInternal, execErr, "failed to create share")
-	}
-
-	return shareID, expiresAt, nil
-}
-
-// reserveShareID 通过 Redis SET NX 原子占位完成 shareID 防撞，
-// 冲突时先在当前长度内重试，超过尝试次数再增加 1 位长度，最长不超过 constant.ShareIDMaxLen。
-func (s *shareCache) reserveShareID(ctx context.Context, sessionID uint, ttl time.Duration) (shareID, key string, err error) {
 	for length := constant.ShareIDMinLen; length <= constant.ShareIDMaxLen; length++ {
 		for range constant.ShareIDMaxAttemptsPerLen {
 			shareID, genErr := sessionvo.GenerateShareID(sessionID, length)
 			if genErr != nil {
-				return "", "", genErr
+				return "", time.Time{}, genErr
 			}
-			key := fmt.Sprintf(constant.ShareKeyTemplate, shareID)
-			ok, setErr := s.cache.SetNX(ctx, key, sessionID, ttl).Result()
-			if setErr != nil {
-				return "", "", ierr.Wrap(ierr.ErrInternal, setErr, "failed to reserve share key")
+			recordJSON, marshalErr := sonic.MarshalString(&shareRecord{
+				ShareID:   shareID,
+				SessionID: sessionID,
+				CreatedAt: now.Unix(),
+				TTL:       int64(ttl.Seconds()),
+			})
+			if marshalErr != nil {
+				return "", time.Time{}, ierr.Wrap(ierr.ErrInternal, marshalErr, "failed to marshal share record")
 			}
-			if ok {
-				return shareID, key, nil
+			shareKey := fmt.Sprintf(constant.ShareKeyTemplate, shareID)
+			result, runErr := s.cache.Eval(ctx, constant.LuaCreateShare,
+				[]string{shareKey, sessionSharesKey, userSharesKey},
+				sessionID, ttlMs, shareID, now.Unix(), recordJSON,
+			).Text()
+			if runErr != nil {
+				return "", time.Time{}, ierr.Wrap(ierr.ErrInternal, runErr, "failed to create share")
 			}
-			// 冲突：换一个 nonce 再来
+			switch result {
+			case constant.ShareCreateResultExists:
+				return "", time.Time{}, ierr.New(ierr.ErrDataExists, "session already has an active share")
+			case constant.ShareCreateResultCollision:
+				continue
+			case constant.ShareCreateResultOK:
+				return shareID, expiresAt, nil
+			default:
+				return "", time.Time{}, ierr.New(ierr.ErrInternal, "unexpected share create result")
+			}
 		}
 	}
-	return "", "", ierr.New(ierr.ErrInternal, "failed to reserve unique shareID after retries")
+	return "", time.Time{}, ierr.New(ierr.ErrInternal, "failed to reserve unique shareID after retries")
 }
 
 // GetShareSessionID 获取分享链接对应的 sessionID
@@ -178,14 +153,42 @@ func (s *shareCache) DeleteShare(ctx context.Context, userID uint, shareID strin
 	sonic.Unmarshal([]byte(targetMember), &targetRecord)
 
 	sessionSharesKey := fmt.Sprintf(constant.SessionSharesKeyTemplate, targetRecord.SessionID)
+	sessionShareIDs, membersErr := s.cache.SMembers(ctx, sessionSharesKey).Result()
+	if membersErr != nil {
+		return ierr.Wrap(ierr.ErrInternal, membersErr, "failed to list session shares")
+	}
 
 	pipe := s.cache.Pipeline()
+	for _, id := range sessionShareIDs {
+		pipe.Del(ctx, fmt.Sprintf(constant.ShareKeyTemplate, id))
+	}
 	pipe.Del(ctx, fmt.Sprintf(constant.ShareKeyTemplate, shareID))
 	pipe.ZRem(ctx, userSharesKey, targetMember)
-	pipe.SRem(ctx, sessionSharesKey, shareID)
+	pipe.Del(ctx, sessionSharesKey)
 
 	if _, execErr := pipe.Exec(ctx); execErr != nil {
 		return ierr.Wrap(ierr.ErrInternal, execErr, "failed to delete share")
+	}
+	return nil
+}
+
+// DeleteSessionShares 删除某个会话的全部分享链接（会话被删除时调用）。
+func (s *shareCache) DeleteSessionShares(ctx context.Context, sessionID uint) error {
+	sessionSharesKey := fmt.Sprintf(constant.SessionSharesKeyTemplate, sessionID)
+	members, err := s.cache.SMembers(ctx, sessionSharesKey).Result()
+	if err != nil {
+		return ierr.Wrap(ierr.ErrInternal, err, "failed to list session shares")
+	}
+	if len(members) == 0 {
+		return nil
+	}
+	pipe := s.cache.Pipeline()
+	for _, shareID := range members {
+		pipe.Del(ctx, fmt.Sprintf(constant.ShareKeyTemplate, shareID))
+	}
+	pipe.Del(ctx, sessionSharesKey)
+	if _, execErr := pipe.Exec(ctx); execErr != nil {
+		return ierr.Wrap(ierr.ErrInternal, execErr, "failed to delete session shares")
 	}
 	return nil
 }
@@ -242,6 +245,7 @@ func (s *shareCache) collectUserShares(ctx context.Context, userSharesKey, minSc
 	validItems := make([]*dto.ShareItem, 0, wanted)
 	offset := int64(0)
 	fullyScanned := false
+	staleMembers := make([]string, 0)
 
 	for len(validItems) < wanted && offset < zTotal {
 		results, zErr := s.cache.ZRevRangeByScore(ctx, userSharesKey, &redis.ZRangeBy{
@@ -262,39 +266,62 @@ func (s *shareCache) collectUserShares(ctx context.Context, userSharesKey, minSc
 			fullyScanned = true
 		}
 
-		records := lo.FilterMap(results, func(result string, _ int) (shareRecord, bool) {
+		scanRecords := lo.FilterMap(results, func(result string, _ int) (shareScanRecord, bool) {
 			var record shareRecord
 			if unmarshalErr := sonic.Unmarshal([]byte(result), &record); unmarshalErr != nil {
-				return shareRecord{}, false
+				return shareScanRecord{}, false
 			}
-			return record, true
+			return shareScanRecord{raw: result, record: record}, true
 		})
 
-		if batchErr := s.batchFilterShares(ctx, records, &validItems, now, retentionStart); batchErr != nil {
+		batchStale, batchErr := s.batchFilterShares(ctx, scanRecords, &validItems, now, retentionStart)
+		if batchErr != nil {
 			return nil, false, batchErr
+		}
+		staleMembers = append(staleMembers, batchStale...)
+	}
+
+	// 扫描结束后再清理：分批扫描依赖 ZSET 偏移量，边扫边删会让后续偏移跳过未读成员。
+	if len(staleMembers) > 0 {
+		members := make([]any, len(staleMembers))
+		for i, m := range staleMembers {
+			members[i] = m
+		}
+		if remErr := s.cache.ZRem(ctx, userSharesKey, members...).Err(); remErr != nil {
+			logger.WithCtx(ctx).Warn("[ShareCache] Failed to prune stale share entries", zap.Error(remErr))
 		}
 	}
 
 	return validItems, fullyScanned, nil
 }
 
-func (s *shareCache) batchFilterShares(ctx context.Context, records []shareRecord, validItems *[]*dto.ShareItem, now, retentionStart time.Time) error {
+type shareScanRecord struct {
+	raw    string
+	record shareRecord
+}
+
+func (s *shareCache) batchFilterShares(ctx context.Context, records []shareScanRecord, validItems *[]*dto.ShareItem, now, retentionStart time.Time) ([]string, error) {
 	pipe := s.cache.Pipeline()
 	existsCmds := make([]*redis.IntCmd, len(records))
-	for i, r := range records {
-		shareKey := fmt.Sprintf(constant.ShareKeyTemplate, r.ShareID)
+	for i, rec := range records {
+		shareKey := fmt.Sprintf(constant.ShareKeyTemplate, rec.record.ShareID)
 		existsCmds[i] = pipe.Exists(ctx, shareKey)
 	}
 	if _, pipeErr := pipe.Exec(ctx); pipeErr != nil && !errors.Is(pipeErr, redis.Nil) {
-		return ierr.Wrap(ierr.ErrInternal, pipeErr, "failed to batch check share keys")
+		return nil, ierr.Wrap(ierr.ErrInternal, pipeErr, "failed to batch check share keys")
 	}
 
-	newItems := lo.FilterMap(records, func(r shareRecord, i int) (*dto.ShareItem, bool) {
-		item := shareRecordToItem(r, existsCmds[i].Val(), now, retentionStart)
-		return item, item != nil
+	staleMembers := make([]string, 0)
+	newItems := lo.FilterMap(records, func(rec shareScanRecord, i int) (*dto.ShareItem, bool) {
+		item := shareRecordToItem(rec.record, existsCmds[i].Val(), now, retentionStart)
+		if item == nil {
+			staleMembers = append(staleMembers, rec.raw)
+			return nil, false
+		}
+		return item, true
 	})
 	*validItems = append(*validItems, newItems...)
-	return nil
+	return staleMembers, nil
 }
 
 func shareRecordToItem(r shareRecord, exists int64, now, retentionStart time.Time) *dto.ShareItem {

@@ -7,7 +7,9 @@ package command
 
 import (
 	"context"
+	"crypto/subtle"
 	"strconv"
+	"strings"
 	"time"
 
 	"go.uber.org/zap"
@@ -62,7 +64,7 @@ func (h *initiateLoginHandler) Handle(ctx context.Context, cmd port.InitiateLogi
 
 	log.Info("[OAuth2Command] Initiate login",
 		zap.String("platform", logger.Identifier(cmd.Platform)))
-	return &port.InitiateLoginResult{RedirectURL: url}, nil
+	return &port.InitiateLoginResult{RedirectURL: url, State: state}, nil
 }
 
 // ============================================================
@@ -98,7 +100,7 @@ func NewHandleCallbackHandler(
 func (h *handleCallbackHandler) Handle(ctx context.Context, cmd port.HandleCallbackCommand) (*port.HandleCallbackResult, error) {
 	log := logger.WithCtx(ctx)
 
-	platform, err := h.validateStateAndPlatform(ctx, cmd.State, cmd.Platform)
+	platform, err := h.validateStateAndPlatform(ctx, cmd.State, cmd.Platform, cmd.StateCookie)
 	if err != nil {
 		return nil, err
 	}
@@ -131,20 +133,33 @@ func (h *handleCallbackHandler) Handle(ctx context.Context, cmd port.HandleCallb
 	}, nil
 }
 
-// validateStateAndPlatform 验证 OAuth state 并获取平台策略实例
-func (h *handleCallbackHandler) validateStateAndPlatform(ctx context.Context, state, platform string) (oauthsvc.Platform, error) {
+// validateStateAndPlatform 验证 OAuth state、平台前缀与浏览器绑定 Cookie 并获取平台策略实例
+func (h *handleCallbackHandler) validateStateAndPlatform(ctx context.Context, state, platform, stateCookie string) (oauthsvc.Platform, error) {
 	log := logger.WithCtx(ctx)
 
-	if err := h.stateManager.VerifyState(state); err != nil {
-		log.Error("[OAuth2Command] Invalid or expired state",
-			append(logger.ErrorFields(err), zap.String("platform", logger.Identifier(platform)))...)
-		return nil, ierr.New(ierr.ErrUnauthorized, "invalid oauth state")
+	if stateCookie == "" || subtle.ConstantTimeCompare([]byte(stateCookie), []byte(state)) != 1 {
+		log.Warn("[OAuth2Command] OAuth state cookie mismatch",
+			zap.String("platform", logger.Identifier(platform)))
+		return nil, ierr.New(ierr.ErrUnauthorized, "oauth state cookie mismatch")
+	}
+
+	expectedPrefix := constant.StateProviderPrefix + platform + constant.StateProviderSeparator
+	if !strings.HasPrefix(state, expectedPrefix) {
+		log.Warn("[OAuth2Command] OAuth state platform mismatch",
+			zap.String("platform", logger.Identifier(platform)))
+		return nil, ierr.New(ierr.ErrUnauthorized, "oauth state platform mismatch")
 	}
 
 	p, ok := h.platforms[platform]
 	if !ok {
 		log.Error("[OAuth2Command] Invalid platform", zap.String("platform", platform))
 		return nil, ierr.New(ierr.ErrBadRequest, "invalid oauth platform")
+	}
+
+	if err := h.stateManager.VerifyState(state); err != nil {
+		log.Error("[OAuth2Command] Invalid or expired state",
+			append(logger.ErrorFields(err), zap.String("platform", logger.Identifier(platform)))...)
+		return nil, ierr.New(ierr.ErrUnauthorized, "invalid oauth state")
 	}
 
 	return p, nil

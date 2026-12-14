@@ -21,4 +21,7 @@ const (
 	// 没有抖动时，同批写入的条目（进程重启预热、压测同时打同一批 Key）会在同一秒集体
 	// 过期，把平滑的回源变成周期尖峰。取基准的 20%，与 cache.ReadCache 的抖动比例一致。
 	APIKeyAuthCacheTTLJitter = 6 * time.Second
+
+	// APIKeyIssueLockTTL 签发 API Key 时按用户串行化的分布式锁 TTL（防并发超额）。
+	APIKeyIssueLockTTL = 5 * time.Second
 )

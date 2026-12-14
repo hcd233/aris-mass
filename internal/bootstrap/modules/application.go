@@ -2,11 +2,14 @@ package modules
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 
 	harnesscommand "github.com/hcd233/aris-mass/internal/application/agentharness/command"
 	harnessquery "github.com/hcd233/aris-mass/internal/application/agentharness/query"
 	apikeycommand "github.com/hcd233/aris-mass/internal/application/apikey/command"
+	apikeyport "github.com/hcd233/aris-mass/internal/application/apikey/port"
 	apikeyquery "github.com/hcd233/aris-mass/internal/application/apikey/query"
 	auditport "github.com/hcd233/aris-mass/internal/application/audit/port"
 	auditquery "github.com/hcd233/aris-mass/internal/application/audit/query"
@@ -45,6 +48,7 @@ import (
 	cronpkg "github.com/hcd233/aris-mass/internal/cron"
 	"github.com/hcd233/aris-mass/internal/domain/agentharness"
 	"github.com/hcd233/aris-mass/internal/domain/apikey"
+	apikeyservice "github.com/hcd233/aris-mass/internal/domain/apikey/service"
 	"github.com/hcd233/aris-mass/internal/domain/identity"
 	identityservice "github.com/hcd233/aris-mass/internal/domain/identity/service"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy"
@@ -54,6 +58,7 @@ import (
 	triggerdomain "github.com/hcd233/aris-mass/internal/domain/trigger"
 	"github.com/hcd233/aris-mass/internal/infrastructure/cache"
 	"github.com/hcd233/aris-mass/internal/infrastructure/pool"
+	"github.com/hcd233/aris-mass/internal/lock"
 	"github.com/hcd233/aris-mass/internal/logger"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/fx"
@@ -63,8 +68,8 @@ import (
 var ApplicationModule = fx.Module(constant.DigNameApplicationModule,
 	fx.Provide(
 		apikeycommand.NewUserExistenceChecker,
-		apikeycommand.NewIssueAPIKeyHandler,
-		apikeycommand.NewRevokeAPIKeyHandler,
+		NewIssueAPIKeyHandler,
+		NewRevokeAPIKeyHandler,
 		apikeyquery.NewListAPIKeysHandler,
 		endpointcommand.NewCreateEndpointHandler,
 		endpointcommand.NewUpdateEndpointHandler,
@@ -208,6 +213,43 @@ func NewSetDemoUserHandler(repo identity.UserRepository, cache *redis.Client) id
 
 func NewRestoreDemoUserHandler(repo identity.UserRepository, cache *redis.Client) identityport.RestoreDemoUserHandler {
 	return identitycommand.NewRestoreDemoUserHandler(repo, invalidateJWTUserCache(cache))
+}
+
+// NewIssueAPIKeyHandler 装配签发处理器：附带按用户串行化的 Redis 锁，避免并发超额。
+func NewIssueAPIKeyHandler(
+	repo apikey.APIKeyRepository,
+	generator apikeyservice.APIKeyGenerator,
+	userExistsCh apikeycommand.UserExistenceChecker,
+	cache *redis.Client,
+) apikeyport.IssueAPIKeyHandler {
+	var locker lock.Locker
+	if cache != nil {
+		locker = lock.NewLocker(cache)
+	}
+	return apikeycommand.NewIssueAPIKeyHandler(repo, generator, userExistsCh, locker)
+}
+
+// NewRevokeAPIKeyHandler 装配吊销处理器：删除成功后立即失效 API Key 鉴权缓存。
+func NewRevokeAPIKeyHandler(
+	repo apikey.APIKeyRepository,
+	cache *redis.Client,
+) apikeyport.RevokeAPIKeyHandler {
+	return apikeycommand.NewRevokeAPIKeyHandler(repo, invalidateAPIKeyAuthCache(cache))
+}
+
+// invalidateAPIKeyAuthCache 构造删除 auth:apikey:<sha256> 缓存的回调。
+func invalidateAPIKeyAuthCache(cache *redis.Client) func(ctx context.Context, secret string) {
+	return func(ctx context.Context, secret string) {
+		if cache == nil || secret == "" {
+			return
+		}
+		sum := sha256.Sum256([]byte(secret))
+		key := fmt.Sprintf(constant.APIKeyAuthKeyTemplate, hex.EncodeToString(sum[:]))
+		if err := cache.Del(ctx, key).Err(); err != nil {
+			logger.WithCtx(ctx).Warn("[APIKeyCommand] Failed to invalidate api key auth cache",
+				zap.Error(err), zap.String("key", key))
+		}
+	}
 }
 
 type demoLoginParams struct {

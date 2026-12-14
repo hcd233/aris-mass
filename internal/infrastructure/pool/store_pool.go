@@ -5,9 +5,11 @@ import (
 	"context"
 	"time"
 
+	"github.com/bytedance/sonic"
 	demoauditport "github.com/hcd233/aris-mass/internal/application/demoaccessaudit/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
+	"github.com/hcd233/aris-mass/internal/common/ierr"
 	"github.com/hcd233/aris-mass/internal/common/vo"
 	mcaggregate "github.com/hcd233/aris-mass/internal/domain/modelcall/aggregate"
 	mcvo "github.com/hcd233/aris-mass/internal/domain/modelcall/vo"
@@ -219,15 +221,22 @@ func (pm *PoolManager) upgradeReasoningContent(tx *gorm.DB, messages []*dbmodel.
 		return err
 	}
 	for _, mr := range missing {
-		if msg, ok := msgByID[mr.ID]; ok {
-			if err := tx.Model(&dbmodel.Message{ID: mr.ID}).
-				Select(constant.FieldMessage, constant.FieldUpdatedAt).
-				Updates(map[string]any{
-					constant.FieldMessage:   msg,
-					constant.FieldUpdatedAt: time.Now().UTC(),
-				}).Error; err != nil {
-				return err
-			}
+		msg, ok := msgByID[mr.ID]
+		if !ok {
+			continue
+		}
+		// GORM 的 serializer:json 不作用于 map 更新，text 列必须显式序列化。
+		payload, marshalErr := sonic.MarshalString(msg)
+		if marshalErr != nil {
+			return ierr.Wrap(ierr.ErrDTOMarshal, marshalErr, "marshal upgraded message")
+		}
+		if err := tx.Model(&dbmodel.Message{ID: mr.ID}).
+			Select(constant.FieldMessage, constant.FieldUpdatedAt).
+			Updates(map[string]any{
+				constant.FieldMessage:   payload,
+				constant.FieldUpdatedAt: time.Now().UTC(),
+			}).Error; err != nil {
+			return err
 		}
 	}
 	if len(missing) > 0 {

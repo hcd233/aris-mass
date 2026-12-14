@@ -45,7 +45,7 @@ func (p *openAIProxy) ForwardChatCompletion(ctx context.Context, ep vo.UpstreamE
 	}
 	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // ensure body closed on return
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := readLimitedUpstreamBody(resp.Body)
 	if err != nil {
 		log.Error("[OpenAIProxy] Read upstream response error", logger.ErrorFields(err)...)
 		return nil, &model.UpstreamConnectionError{Cause: err}
@@ -242,7 +242,7 @@ func (p *openAIProxy) ForwardCreateResponse(ctx context.Context, ep vo.UpstreamE
 	}
 	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // ensure body closed on return
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := readLimitedUpstreamBody(resp.Body)
 	if err != nil {
 		log.Error("[OpenAIProxy] Read response api upstream response error", logger.ErrorFields(err)...)
 		return nil, &model.UpstreamConnectionError{Cause: err}
@@ -269,7 +269,7 @@ func (p *openAIProxy) ForwardCreateDecision(ctx context.Context, ep vo.UpstreamE
 	}
 	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // ensure body closed on return
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := readLimitedUpstreamBody(resp.Body)
 	if err != nil {
 		log.Error("[OpenAIProxy] Read decision upstream response error", logger.ErrorFields(err)...)
 		return nil, &model.UpstreamConnectionError{Cause: err}

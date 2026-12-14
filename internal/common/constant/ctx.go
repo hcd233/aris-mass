@@ -63,4 +63,10 @@ const (
 
 	// CtxKeyClientUA 客户端 User-Agent（由 InjectRequestMetaMiddleware 注入，用于 demo 访问审计）
 	CtxKeyClientUA enum.CtxKey = "clientUA"
+
+	// CtxKeyOAuthStateSink 登录发起 handler 回填生成的 state，供中间件写绑定 Cookie。
+	CtxKeyOAuthStateSink enum.CtxKey = "oauthStateSink"
+
+	// CtxKeyOAuthStateCookie 回调请求携带的浏览器绑定 Cookie 值。
+	CtxKeyOAuthStateCookie enum.CtxKey = "oauthStateCookie"
 )

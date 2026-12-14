@@ -183,6 +183,51 @@ func TestHeaderPassthroughMiddleware_ExcludesReverseProxyHeaders(t *testing.T) {
 	}
 }
 
+func TestHeaderPassthroughMiddleware_ExcludesClientAuthHeaders(t *testing.T) {
+	t.Parallel()
+	var got map[string]string
+	mux := http.NewServeMux()
+	api := humago.New(mux, huma.DefaultConfig("Aris Test", "1.0"))
+	api.UseMiddleware(middleware.HeaderPassthroughMiddleware())
+	huma.Register(api, huma.Operation{
+		OperationID: "captureClientAuthHeaders",
+		Method:      http.MethodPost,
+		Path:        "/capture-auth",
+	}, func(ctx context.Context, _ *struct{}) (*struct {
+		Body string
+	}, error) {
+		got = util.GetPassthroughHeaders(ctx)
+		return &struct{ Body string }{Body: "ok"}, nil
+	})
+
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/capture-auth", http.NoBody)
+	req.Header.Set(constant.HTTPHeaderAuthorization, "Bearer sk-aris-client-secret")
+	req.Header.Set(constant.HTTPHeaderAPIKey, "sk-aris-x-api-key")
+	req.Header.Set(constant.HTTPHeaderCookie, "session=secret-cookie")
+	req.Header.Set("X-Custom-Header", "keep-me")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	if got == nil {
+		t.Fatal("expected passthrough headers")
+	}
+	if got["X-Custom-Header"] != "keep-me" {
+		t.Errorf("X-Custom-Header = %q, want keep-me", got["X-Custom-Header"])
+	}
+	for _, h := range []string{
+		constant.HTTPHeaderAuthorization,
+		constant.HTTPHeaderAPIKey,
+		constant.HTTPHeaderCookie,
+	} {
+		if _, ok := got[h]; ok {
+			t.Fatalf("%s must not leak to upstream: %v", h, got)
+		}
+	}
+}
+
 func TestStreamResult_AppliesPassthroughResponseHeaders(t *testing.T) {
 	t.Parallel()
 	app := fiber.New()

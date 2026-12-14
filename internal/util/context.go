@@ -71,3 +71,29 @@ func CtxValuePermission(ctx context.Context) enum.Permission {
 	}
 	return ""
 }
+
+// OAuthStateSink 承载登录发起生成的 state，供中间件在响应前写入浏览器绑定 Cookie。
+type OAuthStateSink struct {
+	state string
+}
+
+// Set 记录本次登录生成的 state。
+func (s *OAuthStateSink) Set(state string) {
+	if s != nil {
+		s.state = state
+	}
+}
+
+// Get 读取本次登录生成的 state。
+func (s *OAuthStateSink) Get() string {
+	if s == nil {
+		return ""
+	}
+	return s.state
+}
+
+// OAuthStateSinkFromCtx 从上下文取出登录发起中间件注入的 state 回填槽。
+func OAuthStateSinkFromCtx(ctx context.Context) *OAuthStateSink {
+	v, _ := ctx.Value(constant.CtxKeyOAuthStateSink).(*OAuthStateSink)
+	return v
+}

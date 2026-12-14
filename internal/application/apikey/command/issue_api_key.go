@@ -3,16 +3,20 @@ package command
 
 import (
 	"context"
+	"fmt"
+	"strconv"
 	"time"
 
 	"go.uber.org/zap"
 
 	"github.com/hcd233/aris-mass/internal/application/apikey/port"
+	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 	"github.com/hcd233/aris-mass/internal/domain/apikey"
 	"github.com/hcd233/aris-mass/internal/domain/apikey/aggregate"
 	"github.com/hcd233/aris-mass/internal/domain/apikey/service"
 	"github.com/hcd233/aris-mass/internal/domain/apikey/vo"
+	"github.com/hcd233/aris-mass/internal/lock"
 	"github.com/hcd233/aris-mass/internal/logger"
 )
 
@@ -27,13 +31,37 @@ type issueAPIKeyHandler struct {
 	repo         apikey.APIKeyRepository
 	generator    service.APIKeyGenerator
 	userExistsCh UserExistenceChecker
+	locker       lock.Locker
 }
 
 // NewIssueAPIKeyHandler 构造签发命令处理器
 //
 //   - userExistsCh：用户存在性校验器，若为 nil 则跳过前置存在性校验（用于测试场景）
-func NewIssueAPIKeyHandler(repo apikey.APIKeyRepository, generator service.APIKeyGenerator, userExistsCh UserExistenceChecker) port.IssueAPIKeyHandler {
-	return &issueAPIKeyHandler{repo: repo, generator: generator, userExistsCh: userExistsCh}
+//   - locker：按用户串行化配额检查与写入的分布式锁（可为 nil，退化无锁）
+func NewIssueAPIKeyHandler(repo apikey.APIKeyRepository, generator service.APIKeyGenerator, userExistsCh UserExistenceChecker, locker lock.Locker) port.IssueAPIKeyHandler {
+	return &issueAPIKeyHandler{repo: repo, generator: generator, userExistsCh: userExistsCh, locker: locker}
+}
+
+func (h *issueAPIKeyHandler) acquireQuotaLock(ctx context.Context, userID uint) (func(), error) {
+	if h.locker == nil {
+		return func() {}, nil
+	}
+	log := logger.WithCtx(ctx)
+	key := fmt.Sprintf(constant.APIKeyIssueLockKeyTemplate, userID)
+	value := strconv.FormatInt(time.Now().UnixNano(), constant.DecimalBase10)
+	locked, err := h.locker.Lock(ctx, key, value, constant.APIKeyIssueLockTTL)
+	if err != nil {
+		return nil, ierr.Wrap(ierr.ErrInternal, err, "acquire api key issue lock")
+	}
+	if !locked {
+		return nil, ierr.New(ierr.ErrResourceLocked, "api key issue in progress, please retry")
+	}
+	return func() {
+		if unlockErr := h.locker.Unlock(context.WithoutCancel(ctx), key, value); unlockErr != nil {
+			log.Warn("[APIKeyCommand] Unlock api key issue lock failed",
+				zap.Uint("userID", userID), zap.Error(unlockErr))
+		}
+	}, nil
 }
 
 // Handle 执行签发命令
@@ -54,6 +82,12 @@ func (h *issueAPIKeyHandler) Handle(ctx context.Context, cmd port.IssueAPIKeyCom
 			return nil, ierr.New(ierr.ErrDataNotExists, "user not found")
 		}
 	}
+
+	unlock, lockErr := h.acquireQuotaLock(ctx, cmd.UserID)
+	if lockErr != nil {
+		return nil, lockErr
+	}
+	defer unlock()
 
 	existing, err := h.repo.CountByUser(ctx, cmd.UserID)
 	if err != nil {

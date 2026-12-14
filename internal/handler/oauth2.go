@@ -8,9 +8,11 @@ import (
 
 	"github.com/hcd233/aris-mass/internal/api/response"
 	"github.com/hcd233/aris-mass/internal/application/oauth2/port"
+	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 	"github.com/hcd233/aris-mass/internal/dto"
 	"github.com/hcd233/aris-mass/internal/logger"
+	"github.com/hcd233/aris-mass/internal/util"
 )
 
 // Oauth2Handler OAuth2处理器接口
@@ -50,6 +52,9 @@ func (h *oauth2Handler) HandleLogin(ctx context.Context, req *dto.LoginReq) (*dt
 		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
 	}
 	rsp.RedirectURL = result.RedirectURL
+	if sink := util.OAuthStateSinkFromCtx(ctx); sink != nil {
+		sink.Set(result.State)
+	}
 	return response.WrapHTTPResponse(rsp, nil)
 }
 
@@ -57,9 +62,10 @@ func (h *oauth2Handler) HandleLogin(ctx context.Context, req *dto.LoginReq) (*dt
 func (h *oauth2Handler) HandleCallback(ctx context.Context, req *dto.CallbackReq) (*dto.HTTPResponse[*dto.CallbackRsp], error) {
 	rsp := &dto.CallbackRsp{}
 	result, err := h.callback.Handle(ctx, port.HandleCallbackCommand{
-		Platform: req.Body.Platform,
-		Code:     req.Body.Code,
-		State:    req.Body.State,
+		Platform:    req.Body.Platform,
+		Code:        req.Body.Code,
+		State:       req.Body.State,
+		StateCookie: util.CtxValueString(ctx, constant.CtxKeyOAuthStateCookie),
 	})
 	if err != nil {
 		logger.WithCtx(ctx).Error("[OAuth2Handler] Callback failed",

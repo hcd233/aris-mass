@@ -51,6 +51,10 @@ func TestValidateEndpointBaseURL_Reject(t *testing.T) {
 		{"rfc1918 172.16", "http://172.16.0.1"},
 		{"rfc1918 172.31 boundary", "http://172.31.255.255"},
 		{"rfc1918 192.168", "http://192.168.1.1"},
+		// CGNAT 100.64.0.0/10（阿里云元数据 100.100.100.200 落在该段）
+		{"cgnat aliyun metadata", "http://100.100.100.200/latest/meta-data/"},
+		{"cgnat low boundary", "http://100.64.0.1"},
+		{"cgnat high boundary", "http://100.127.255.255"},
 		{"ula fd00", "http://[fd00::1]"},
 		{"ula fc00", "http://[fc00::1]"},
 		{"ipv4 mapped loopback", "http://[::ffff:127.0.0.1]"},
@@ -107,6 +111,9 @@ func TestValidateEndpointBaseURL_Allow(t *testing.T) {
 		{"mixed case scheme normalized", "HtTp://api.example.com"},
 		{"public ip literal", "https://203.0.113.10"},
 		{"public ipv6 literal", "https://[2001:db8::1]"},
+		// CGNAT 边界外仍是公网段
+		{"below cgnat", "https://100.63.255.255"},
+		{"above cgnat", "https://100.128.0.0"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
