@@ -320,8 +320,7 @@ html[data-theme="moonshot"][data-motion-tier="lite"] {
 [data-theme="moonshot"] [data-glass-popup][data-glass-off] {
   background: var(--popover);
 }
-[data-theme="moonshot"]
-  [data-glass-popup][data-ending-style]:not([data-glass-off], [data-glass-select]) {
+[data-theme="moonshot"] [data-glass-popup][data-ending-style]:not([data-glass-off]) {
   animation: glass-popup-exit 1.2s linear;
 }
 [data-glass-popup] :is([role="menuitem"], [data-glass-item]) {

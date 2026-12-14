@@ -164,8 +164,7 @@
 [data-theme="anthropic"] [data-glass-popup][data-glass-off] {
   background: var(--popover);
 }
-[data-theme="anthropic"]
-  [data-glass-popup][data-ending-style]:not([data-glass-off], [data-glass-select]) {
+[data-theme="anthropic"] [data-glass-popup][data-ending-style]:not([data-glass-off]) {
   animation: glass-popup-exit 1.2s linear;
 }
 
