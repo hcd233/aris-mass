@@ -36,7 +36,8 @@ vi.mock("@/components/ui/message-scroller", () => ({
 }));
 
 const glass = {
-  PopupAnchor: () => <canvas data-anchor="" />,
+  GlassPopupAnchor: () => <canvas data-anchor="" />,
+  GlassPopupSurface: () => <canvas data-surface="" />,
   GlassCard: (props) => (
     <div data-glass-host="" {...props}>
       <canvas data-card="" />
@@ -137,7 +138,7 @@ describe("门户玻璃增强", () => {
     ).toHaveLength(2);
   });
 
-  it("初次加载或降级时直接输出原有链接", () => {
+  it("关闭玻璃时直接输出原有链接", () => {
     useGlass.mockReturnValue(null);
     const cta = portalPrimaryCta({ isLoading: true, hasUser: false });
     const page = render(

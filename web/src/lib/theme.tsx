@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { startThemeTransition, type Point } from "@/lib/motion/theme-transition";
+import { changePreference, type Point } from "@/lib/motion/preference-sweep";
 import {
   DARK_SCHEME_QUERY,
   THEME_STORAGE_KEY,
@@ -130,24 +130,11 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-const TRANSITION_MS = 400;
-
-/** Writes <html data-theme>, animating only when the rendered skin changes. */
 function switchSkin(next: ThemeName, origin: Point | undefined, apply: () => void) {
-  const root = document.documentElement;
-  const commit = () => {
-    root.dataset.theme = next;
+  changePreference("theme", next, origin, () => {
+    document.documentElement.dataset.theme = next;
     apply();
-  };
-  if (startThemeTransition(next, origin, commit)) return;
-  if (root.dataset.theme === next) {
-    commit();
-    return;
-  }
-  // Fallback (no View Transitions, or Motion Tier `still`): color fade.
-  root.classList.add("theme-transition");
-  commit();
-  window.setTimeout(() => root.classList.remove("theme-transition"), TRANSITION_MS);
+  });
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {

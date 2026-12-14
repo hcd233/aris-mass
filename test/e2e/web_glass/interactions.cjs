@@ -153,6 +153,123 @@ test("Moonshot 局部交互", async (t) => {
     args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
   });
   t.after(() => browser.close());
+  await t.test("语言和主题各播放一次 Sweep，结束后无覆盖层", async (t) => {
+    const { page: p } = await open(t, browser, "login/", {
+      theme: "anthropic",
+    });
+    await p.getByRole("button", { name: /切换为 Moonshot/ }).click();
+    await p.locator('html[data-sweep][data-theme="moonshot"]').waitFor();
+    await p.locator("[data-sweep-band]").waitFor({ state: "detached" });
+    await p.getByRole("button", { name: "中文" }).click();
+    await p.getByRole("menuitemradio", { name: "English" }).click();
+    await p.locator('html[data-sweep][lang="en"]').waitFor();
+    await p.locator("[data-sweep-band]").waitFor({ state: "detached" });
+    await p.getByRole("menu").waitFor({ state: "detached" });
+    assert.equal(
+      await p
+        .getByRole("button", { name: "English" })
+        .getAttribute("aria-expanded"),
+      "false",
+    );
+    assert.equal(await p.evaluate(() => localStorage.getItem("locale")), "en");
+    assert.equal(
+      await p.evaluate(() => localStorage.getItem("theme")),
+      "moonshot",
+    );
+    assert.equal(await p.locator("html[data-sweep]").count(), 0);
+  });
+
+  await t.test(
+    "添加筛选通过 GlassSelect 选择维度，继续键盘选值和清空",
+    async (t) => {
+      const { page: p } = await open(t, browser, "users/");
+      const add = p.getByRole("combobox", { name: "添加筛选" });
+      const input = p.getByRole("combobox", { name: "搜索昵称或邮箱" });
+      await add.click();
+      const option = p.locator("[data-glass-popup] [role=option]").first();
+      await option.waitFor();
+      await option.click();
+      await p.waitForFunction(
+        () => document.activeElement?.value === "permission:",
+      );
+      await p.keyboard.press("ArrowDown");
+      await p.keyboard.press("Enter");
+      await p.getByRole("button", { name: "移除此条件" }).waitFor();
+      assert.equal(await input.inputValue(), "");
+      await p.getByRole("button", { name: "清除全部" }).click();
+      assert.equal(
+        await p.getByRole("button", { name: "移除此条件" }).count(),
+        0,
+      );
+      await add.focus();
+      await p.keyboard.press("Enter");
+      await option.waitFor();
+      await p.keyboard.press("Escape");
+      await p
+        .locator("[data-glass-select][data-open]")
+        .waitFor({ state: "detached" });
+      assert.ok(await add.evaluate((el) => document.activeElement === el));
+    },
+  );
+
+  await t.test(
+    "平板与手机上添加筛选保留输入空间，减弱动态时可选值",
+    async (t) => {
+      const { page: p } = await open(t, browser, "sessions/", {
+        touch: true,
+        theme: "anthropic",
+        reducedMotion: "reduce",
+      });
+      const add = p.getByRole("combobox", { name: "添加筛选" });
+      const input = p.locator('main input[role="combobox"]');
+      for (const width of [768, 375, 320]) {
+        await p.setViewportSize({ width, height: width === 768 ? 480 : 812 });
+        assert.ok((await input.boundingBox()).width >= 128);
+        assert.ok((await add.boundingBox()).width >= 132);
+        assert.ok(
+          await p.evaluate(() => document.body.scrollWidth <= innerWidth),
+        );
+      }
+      await add.tap();
+      assert.equal(await p.locator("[data-glass-select] canvas").count(), 0);
+      await p.getByRole("option", { name: "模型" }).tap();
+      await p.waitForFunction(() => document.activeElement?.value === "model:");
+      await input.fill("示例123456789012345678901234567890");
+      await p.getByRole("option", { name: /示例/ }).tap();
+      const remove = p.getByRole("button", { name: "移除此条件" });
+      await remove.waitFor();
+      assert.ok(
+        await input.evaluate((el) => {
+          const box = el.parentElement;
+          return box.scrollWidth <= box.clientWidth;
+        }),
+      );
+      await remove.tap();
+      assert.equal(await remove.count(), 0);
+    },
+  );
+
+  await t.test("筛选隐藏旧用户名选项，远程搜索按用户 ID 提交", async (t) => {
+    const { page: p } = await open(t, browser, "upstream/", {
+      theme: "anthropic",
+    });
+    await p.getByRole("combobox", { name: "添加筛选" }).click();
+    const field = p.locator("[data-glass-select] [role=option]");
+    await field.first().waitFor();
+    assert.equal(await field.count(), 1);
+    await field.click();
+    await p.waitForFunction(
+      () => document.activeElement?.value === "ownerUserID:",
+    );
+    const search = p.waitForRequest(/user\/list\?.*query=Luna/);
+    await p.keyboard.type("Luna");
+    await search;
+    const query = p.waitForRequest(/upstream\/list\?.*ownerUserID=2/);
+    await p.getByRole("option", { name: "Luna (#2)" }).click();
+    await query;
+    await p.getByRole("button", { name: "移除此条件" }).waitFor();
+  });
+
   await t.test("切换系统偏好时清除锚点上的残留位移和缩放", async (t) => {
     const { page: p } = await open(t, browser, "login/");
     const trigger = p.locator("button[aria-haspopup=menu]").first();

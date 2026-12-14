@@ -181,6 +181,7 @@
   "endpoints.openai_decision_label": "OpenAI Decision API",
   "endpoints.update": "更新",
   "shares.title": "分享记录",
+  "filter_bar.add": "添加筛选",
   "filter_bar.applied_count": "已应用 {count} 项条件",
   "filter_bar.clear_all": "清除全部",
   "filter_bar.keyword": "关键词",

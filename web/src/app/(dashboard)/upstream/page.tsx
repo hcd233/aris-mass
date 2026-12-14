@@ -599,7 +599,7 @@ export default function UpstreamPage() {
             </CardHeader>
             <CardContent>
               {/* 视图切换 + faceted bar */}
-              <div className="mb-4 flex items-center gap-2">
+              <div className="mb-4 flex flex-wrap items-center gap-2">
                 <SegmentedChoice
                   label={t("upstream.view_label")}
                   className="shrink-0"

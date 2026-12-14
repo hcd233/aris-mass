@@ -150,10 +150,7 @@ export function ShareDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         data-glass-skip={glass ? "" : undefined}
-        className={cn(
-          "isolate overflow-hidden p-0 sm:max-w-md",
-          glass && "has-[[data-glass-ready]]:bg-transparent",
-        )}
+        className={cn("isolate overflow-hidden p-0 sm:max-w-md", glass && "bg-transparent")}
       >
         {glass && (
           <glass.GlassCard
