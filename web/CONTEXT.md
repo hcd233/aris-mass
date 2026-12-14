@@ -32,9 +32,8 @@ _Avoid_: per-key reservation, dynamic min-width
 按钮、徽章的文字标签按「三种语言里最长的译文」占宽：所有译文叠在同一格、只显示当前语言，切换语言时元素宽度不变。共享同一译文的 key 并为一组，组内预留同一宽度。插值拼接出的文本（如「38 条消息」）查不到译文，不受保护。代价是短译文语言下标签两侧留白。
 _Avoid_: max-width label, ghost text
 
-**Locale Cross-fade（语言切换过渡）**:
-切换语言时整页新旧快照的 240ms 交叉淡化，字形原地替换、没有空白帧。前提是布局 Locale-Stable——尺寸若会变，快照对不齐，就成了两张页面叠影。动效档位为 `still` 时直接切换。与主题转场（日蚀 / 墨染）是两条独立路径。
-_Avoid_: locale fade, language flash
+**Preference Sweep（偏好切换过渡）**
+切换语言或主题时，Liquid Glass Sweep 从触发控件中心展开，未指定位置时从视口中心展开。语言切换采用更轻的模糊，保持字形可辨。布局继续满足 Locale-Stable，避免新旧快照错位。系统限制动效或浏览器无法播放时直接应用偏好。
 
 **Text Floor（字号下限）**:
 全站任何文字不小于 11px：密集数据标签（表头、环比、坐标轴）用 11px，正文与说明不小于 12px。三种语言共用同一套字号，不按语言缩放（缩放会让切换语言时整页重排）。
@@ -238,7 +237,7 @@ _Avoid_: animation theme, motion skin
 _Avoid_: animation level, quality setting
 
 **Liquid Glass（液态玻璃）**
-Moonshot 沉浸档下可选的局部视觉效果。仅因粗指针进入轻量档时保留控件反馈，页面仍为轻量档。省流量、低配、减少动态效果、强制颜色或减少透明度时关闭玻璃，保留普通控件。
+两个主题共用 Sweep 和「添加筛选」的 GlassSelect，其他局部玻璃效果用于 Moonshot。仅因粗指针进入轻量档时保留控件反馈，页面仍为轻量档。省流量、低配、减少动态效果、强制颜色、减少透明度或缺少 WebGL2 时关闭玻璃绘制，控件仍可操作。
 
 **Interaction Layer（交互委托层）**:
 根布局挂载一次的文档级指针监听（`components/motion/interaction-layer.tsx`），按 `data-slot` / `data-variant` / `data-interactive` / `data-magnetic` 命中目标并写 CSS 变量，驱动磁吸按钮、卡片倾斜与边缘光、点击冲击波。业务组件不需要任何接线。

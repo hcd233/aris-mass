@@ -26,6 +26,13 @@ export type GlassLens = {
   top: number
   width: number
   height: number
+  /**
+   * Room in the canvas that is there for the glass alone, not for its shadow: this much at each
+   * side and at the top (CSS px). The drop shadow fades out before the canvas's edge, so a canvas
+   * that takes more room in one frame (a pull begins: the glass may stretch) would cast more of
+   * it in that frame. With the room named, the shadow ends where it did without it.
+   */
+  room?: { x: number; top: number }
   /** CSS px per design unit (the shading is designed for a 120-unit-tall lens). */
   unit: number
   /** Body centre and half size. */
@@ -956,7 +963,7 @@ void main() {
 
 const FRAGMENT = `#version 300 es
 precision highp float;
-uniform vec2 uSize, uCenter, uHalf, uLightDir;
+uniform vec2 uSize, uCenter, uHalf, uLightDir, uRoom;
 uniform float uUnit, uDevicePx, uRadius, uBevel, uBodyX, uBand, uFieldRadius;
 // The body's four corners, where they differ (GlassLens.corners): top left, top right, bottom
 // right, bottom left. uCorners is their radius, uFieldCorners the radius the bend follows at each
@@ -1312,7 +1319,8 @@ void main() {
   float outside = mix(smoothstep(-4.0 * scale, 14.0 * scale, dist), 1.0, uShadowFlush);
   float near = 1.0 - smoothstep(-6.0 * scale, shadowSoft, caster(local - vec2(0.0, shadowOffset)));
   float far = 1.0 - smoothstep(-10.0 * scale, shadowSoft * 1.5, caster(local - vec2(0.0, shadowOffset * 1.6)));
-  float border = min(min(px.x, px.y), min(uSize.x - px.x, uSize.y - px.y));
+  // (uRoom: what the canvas keeps at its sides and top for the glass alone. The shadow ends before it.)
+  float border = min(min(px.x - uRoom.x, px.y - uRoom.y), min(uSize.x - px.x - uRoom.x, uSize.y - px.y));
   float sh = clamp((near + far) * shadowAmount * vFade * outside, 0.0, 0.85) * smoothstep(0.0, 14.0, border);
   // One glass over the other, the upper one's shadow falls across the line between the two, onto
   // the lower one's side, and the shared place (ny) there says "above my middle: no shadow": the
@@ -2864,6 +2872,7 @@ function createEngine(): GlassEngine | null {
     set('uBezelShine', bezel ? clamp(bezel.shine ?? 0) : 0)
     set('uCssPx', 1 / unit)
     set('uSize', devW, devH)
+    set('uRoom', Math.max(0, m.room?.x ?? 0) * dpr, Math.max(0, m.room?.top ?? 0) * dpr)
     set('uUnit', unit * dpr)
     set('uDevicePx', 1 / (unit * dpr))
     set('uCenter', m.cx / unit, m.cy / unit)

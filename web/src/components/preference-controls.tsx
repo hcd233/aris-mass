@@ -3,6 +3,7 @@
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { ThemeSwitcher, type PreferenceTone } from "@/components/theme/theme-switcher";
 import { cn } from "@/lib/utils";
+import { warmPreferenceSweep } from "@/lib/motion/preference-sweep";
 
 /**
  * 全局偏好控件（语言 + 主题）的唯一实现：门户 / 登录 / 回调 / 分享 / 仪表盘侧栏共用。
@@ -25,7 +26,11 @@ export function PreferenceControls({
 }) {
   const vertical = orientation === "vertical";
   return (
-    <div className={cn("flex items-center gap-1.5", vertical && "flex-col", className)}>
+    <div
+      onPointerEnter={warmPreferenceSweep}
+      onFocus={warmPreferenceSweep}
+      className={cn("flex items-center gap-2", vertical && "flex-col", className)}
+    >
       <LanguageSwitcher tone={tone} compact={compact ?? vertical} className={triggerClassName} />
       <ThemeSwitcher
         tone={tone}

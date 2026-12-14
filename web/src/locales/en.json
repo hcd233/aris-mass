@@ -206,6 +206,7 @@
   "endpoints.openai_decision_label": "OpenAI Decision API",
   "endpoints.update": "Update",
   "models.title": "Models",
+  "filter_bar.add": "Add filter",
   "filter_bar.applied_count": "{count} filters applied",
   "filter_bar.clear_all": "Clear all",
   "filter_bar.keyword": "Keyword",

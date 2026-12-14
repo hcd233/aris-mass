@@ -25,6 +25,10 @@ const eslintConfig = defineConfig([
     files: ["src/components/liquid-glass/glass-popup.tsx"],
     rules: { "@typescript-eslint/no-unused-expressions": "off" },
   },
+  {
+    files: ["src/components/liquid-glass/glass-sweep.ts"],
+    rules: { "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_gather$" }] },
+  },
   // 自定义规则：悬停提示一律使用 Tooltip 组件，禁止原生 title 属性（浏览器默认 tooltip）
   {
     plugins: {

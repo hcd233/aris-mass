@@ -198,7 +198,7 @@ export default function CronAuditPage() {
           </CardHeader>
           <CardContent>
             {/* Filters — faceted bar */}
-            <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center">
+            <div className="@container/filters mb-4 flex flex-wrap items-center gap-3">
               <TimeRangePicker
                 value={timeRange}
                 customStart={customStart}

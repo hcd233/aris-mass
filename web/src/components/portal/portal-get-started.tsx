@@ -143,7 +143,7 @@ export function PortalGetStarted() {
             {glass && (
               <glass.GlassCard
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 -z-10 rounded-[inherit] not-data-glass-ready:bg-card"
+                className="pointer-events-none absolute inset-0 -z-10 rounded-[inherit]"
               />
             )}
             <div className="flex h-11 items-center gap-2 border-b border-border px-4">

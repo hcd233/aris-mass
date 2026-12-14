@@ -4,6 +4,7 @@ import { useEffect, useRef, type ComponentProps } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
 import { useMoonshotGlass } from "./use-moonshot-glass";
+import { mountChoice } from "./choice-view";
 import type { GlassViewHandle } from "@/components/liquid-glass/controls/glass/runtime";
 
 function ChoiceCanvas({ kind, checked }: { kind: "switch" | "checkbox"; checked?: boolean }) {
@@ -13,14 +14,13 @@ function ChoiceCanvas({ kind, checked }: { kind: "switch" | "checkbox"; checked?
     const element = canvas.current;
     if (!element) return;
     const controller = new AbortController();
-    import("./choice-view")
-      .then(({ mountChoice }) => mountChoice(element, kind, controller.signal))
+    void mountChoice(element, kind, controller.signal)
       .then((handle) => {
         if (controller.signal.aborted) handle?.dispose();
         else view.current = handle ?? null;
       })
       .catch(() => {
-        /* 专用渲染器不可用时保留原指示器。 */
+        // WebGL2 上下文创建失败，保留 Base UI 的选中状态。
       });
     return () => {
       controller.abort();

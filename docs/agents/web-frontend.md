@@ -71,7 +71,7 @@
   - `@keyframes` 名在所有样式文件中必须唯一：同名不会报错，后加载的整段覆盖前者（曾经 `atelier-stamp` 重名，导致复选框一直播的是登录页的封面压印）。
 - **能用 CSS 就不用 JS**：只有需要逐帧物理的效果（磁吸弹簧、倾斜跟随）才进 `InteractionLayer`；弹簧参数在 `lib/motion/tokens.ts`，CSS 侧的 `--ease-orbit` 由 `lib/motion/spring.ts` 采样生成，`spring.test.ts` 保证两者一致——改弹簧参数要同步重新生成 CSS。
 - **入场动画用 `backwards` 填充**：动画结束后不残留 `transform/filter/clip-path`，否则会覆盖元素自身的 transform（如卡片倾斜）或形成 containing block。moonshot 下不要在包含玻璃卡片的祖先元素上做 `filter` 动画（祖先会成为 backdrop root，入场期间玻璃失效）；页面包裹层只用 `--animate-page`（透明度 + 缩放），blur 放在内部块上。
-- **主题切换走 `setTheme(next, origin)`**：`lib/motion/theme-transition.ts` 用 View Transitions 做日蚀 / 墨染转场（边缘层 `.vt-edge` 只存在于新状态、实时渲染）；`still` 档或浏览器不支持时回退到颜色渐变。语言切换走自己的交叉淡化（见下文「切换过渡」），不得复用这条路径。
+- **主题和语言共用 Liquid Glass Sweep**。通过 `setTheme(next, origin)`、`setPreference(next, origin)` 或 `setLocale(next, origin)` 切换。由 `lib/motion/preference-sweep.ts` 统一处理触发位置、动效偏好和状态提交。
 - **侧栏激活态由 `NavIndicator` 承担**：导航项只输出 `data-nav-item` / `data-active`，激活背景是那个随弹簧移动的指示器；新增导航项不要再给激活项加背景色。
 - **recharts 系列要展开 `useChartMotion()`**：`<Line>` / `<Area>` 的 `isAnimationActive` / 时长 / 缓动 / `animationMatchBy`（按 `time` 配对）统一来自 `@/lib/motion/chart-motion`，数据行必须带 `time` 字段。recharts 在 JS 里做动画，CSS 的 reduced-motion 守卫管不到，`still` 档只能靠这个 hook 关掉。
 - **刷新不重绘没变的图**：recharts 只要 points 换引用就重放动画，而 points 依赖 data 与坐标轴配置。① 图表 data 用 `useMemo` 按各自的源曲线派生，源数据经 `replaceEqualDeep`（`@/lib/structural-share`）结构共享，内容不变则引用不变；② `XAxis`/`YAxis` 的 `tickFormatter`、`domain` 不要写内联函数/数组（每次渲染新引用会让坐标轴选择器失效、整图重放），用 `useCallback` 或模块级常量；③ 换时间范围属于换视图，用 scope 作 `ChartContainer` 的 key 整图重新入场。
@@ -150,12 +150,12 @@ Maple Mono CN 每个字重 228 个 `unicode-range` 分片、`font-display: swap`
 
 ### 切换过渡
 
-`setLocale` 经 `lib/motion/locale-transition.ts` 包进一次 View Transition：带 `origin`（账户菜单的胶囊格、语言下拉里点中的菜单项，均用 `lib/motion/theme-transition.ts` 的 `centerOf` 取中心）时新语言从点击处软边晕开；没有 `origin` 时整页根快照交叉淡化 240ms（`styles/motion-signature.css` 的 `html[data-locale-vt]` 段，保留 UA 的 plus-lighter 混合，中途不变暗）。布局是 Locale-Stable 的，新旧快照对得齐，看到的只是字形原地替换。`still` 档或浏览器不支持时直接切换。标记用 `data-locale-vt`，与主题转场的 `data-vt` 分开，两边清理互不误删；样式带 `:not([data-vt])`，主题转场叠上来时让位。
+偏好入口通过 `lib/motion/preference-sweep.ts` 的 `centerOf` 取控件中心，未传 `origin` 时采用视口中心。悬停或聚焦时预热，切换时只播放一次 `sweepPage`，在 `change` 中用 `flushSync` 提交 React 状态。系统限制动效或浏览器无法启动时直接切换。沿用 Locale-Stable 布局，避免快照错位。
 
 - 页面无需任何接线，**不要再给页面根包淡入组件**，也不要在 `width`/`height` 上加 CSS transition。
 - **滚动条槽要预留**：页面随译文变长/变短时，滚动条出现或消失会让整列宽度跳 ~15px。控制台主体滚动区与分享页阅读列已加 `[scrollbar-gutter:stable]`，门户 / 登录 / 回调这类文档滚动页由 `globals.css` 给 `html` 统一预留（控制台页面用 `:has(sidebar-wrapper)` 排除）。新增独立滚动容器照此处理。
 - **网格里的 `auto` 列会随译文伸缩并挤压相邻列**（dataset 导出区曾因此整页高度跳 500px+）：放文字的列用定宽（如 `lg:grid-cols-[1fr_22rem]`）。
-- 验证：构建产物 + chrome-headless-shell CDP，三语循环切换，比对侧栏 / 主体容器 / 滚动区 `clientWidth` / 全部 `[data-slot=button|badge|tabs-trigger]` 宽度，前后应完全一致；切换后 40ms 内 `document.getAnimations()` 应含 `::view-transition-*(root)` 且 240ms，结束后 `data-locale-vt` 已清除。
+- 验证时用构建产物在 Chrome 中循环切换三语，比对侧栏、主体容器、滚动区 `clientWidth` 和所有 `[data-slot=button|badge|tabs-trigger]` 的宽度。切换前后宽度应一致。运行 [Liquid Glass 浏览器回归](../../test/e2e/web_glass/README.md)，确认转场结束后 `data-sweep` 和 `[data-sweep-band]` 都已清除。
 
 ## 移动端适配契约（lint 强制）
 

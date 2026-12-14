@@ -13,8 +13,7 @@ import React, {
 import en from "@/locales/en.json";
 import zh from "@/locales/zh.json";
 import ja from "@/locales/ja.json";
-import { startLocaleTransition } from "@/lib/motion/locale-transition";
-import type { Point } from "@/lib/motion/theme-transition";
+import { changePreference, type Point } from "@/lib/motion/preference-sweep";
 
 export type Locale = "en" | "zh" | "ja";
 
@@ -33,7 +32,7 @@ export function detectBrowserLocale(): Locale {
 
 interface I18nContextValue {
   locale: Locale;
-  /** `origin` (viewport px) anchors the soft-edge reveal; omit for a cross-fade. */
+  /** 从触发位置展开 Sweep，省略时从视口中心展开。 */
   setLocale: (locale: Locale, origin?: Point) => void;
   t: (key: string, fallback?: string) => string;
 }
@@ -61,15 +60,12 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const setLocale = useCallback((next: Locale, origin?: Point) => {
-    if (next === activeLocaleRef.current) return;
-    const apply = () => {
+    localStorage.setItem("locale", next);
+    changePreference("locale", next, origin, () => {
       activeLocaleRef.current = next;
       document.documentElement.lang = next;
       setLocaleState(next);
-    };
-    localStorage.setItem("locale", next);
-    // 带 origin 时从点击处软边晕开，否则整页交叉淡化；不支持 View Transitions 或 still 档时直接切换
-    if (!startLocaleTransition(apply, origin)) apply();
+    });
   }, []);
 
   const t = useCallback((key: string, fallback?: string): string => {

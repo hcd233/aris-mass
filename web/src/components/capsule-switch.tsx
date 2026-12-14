@@ -3,7 +3,7 @@
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { useMoonshotGlass } from "@/components/glass/use-moonshot-glass";
 import { TooltipContent, TooltipRoot, TooltipTrigger } from "@/components/ui/tooltip";
-import { centerOf, type Point } from "@/lib/motion/theme-transition";
+import { centerOf, warmPreferenceSweep, type Point } from "@/lib/motion/preference-sweep";
 import { cn } from "@/lib/utils";
 
 export interface CapsuleOption<T extends string> {
@@ -73,6 +73,8 @@ export function CapsuleSwitch<T extends string>({
       data-glass-host={glass ? "" : undefined}
       aria-label={label}
       onKeyDown={onKeyDown}
+      onPointerEnter={warmPreferenceSweep}
+      onFocus={warmPreferenceSweep}
       onPointerDownCapture={() => {
         pickedByLens.current = false;
       }}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useI18n, type Locale } from "@/lib/i18n";
-import { centerOf } from "@/lib/motion/theme-transition";
+import { centerOf } from "@/lib/motion/preference-sweep";
 import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -72,7 +72,7 @@ export function LanguageSwitcher({
           <DropdownMenuRadioGroup
             value={locale}
             onValueChange={(v, { event }) => {
-              // 与账户菜单的胶囊一致：新语言从点中的菜单项晕开（找不到时退回整页淡入淡出）
+              // 菜单会随选择关闭，先记下触发位置。
               const item =
                 event.target instanceof Element
                   ? event.target.closest('[role="menuitemradio"]')
@@ -81,7 +81,7 @@ export function LanguageSwitcher({
             }}
           >
             {LOCALE_LIST.map(([code, lang]) => (
-              <DropdownMenuRadioItem key={code} value={code}>
+              <DropdownMenuRadioItem key={code} value={code} closeOnClick>
                 {lang.native}
               </DropdownMenuRadioItem>
             ))}

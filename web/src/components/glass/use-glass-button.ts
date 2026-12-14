@@ -14,7 +14,7 @@ function assignRef<T>(target: Ref<T> | undefined, node: T | null) {
   else target.current = node;
 }
 
-/** 异步画布卸载后，渲染器不能再通过 parentElement 找到宿主。 */
+/** 画布卸载后，渲染器不能再通过 parentElement 找到宿主。 */
 export function useGlassHost<T extends HTMLElement>(enabled: boolean, forwarded?: Ref<T>) {
   const host = useRef<T | null>(null);
   const forwardedRef = useRef(forwarded);

@@ -211,7 +211,9 @@ export function TimeRangePicker({
           )}
         >
           <CalendarIcon />
-          <span className="hidden sm:inline">{customDisplayLabel}</span>
+          <span className="hidden sm:inline @max-[34rem]/filters:hidden!">
+            {customDisplayLabel}
+          </span>
         </PopoverTrigger>
         <PopoverContent
           className="max-h-[min(80dvh,640px)] w-auto overflow-y-auto rounded-lg border bg-popover p-0 shadow-sm"

@@ -1,52 +1,21 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
+import { useMoonshotGlass } from "./use-moonshot-glass";
+import * as glass from "./moonshot-glass";
 
-const engine = vi.hoisted(() => vi.fn(() => ({})));
-vi.mock("./moonshot-glass", () => ({ getGlassEngine: engine }));
-vi.mock("@/lib/theme", () => ({ useTheme: () => ({ theme: "moonshot" }) }));
-vi.mock("@/lib/motion/tier-store", () => ({ useGlassMotion: () => true }));
-vi.mock("react", () => ({
-  useEffect: (effect: () => void) => effect(),
-  useState: () => [null, vi.fn()],
-  useSyncExternalStore: (_: unknown, read: () => boolean) => read(),
+const preferences = vi.hoisted(() => ({ theme: "moonshot", motion: true }));
+vi.mock("@/lib/theme", () => ({ useTheme: () => preferences }));
+vi.mock("@/lib/motion/tier-store", () => ({
+  useGlassMotion: (active: boolean) => active && preferences.motion,
 }));
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.clearAllMocks();
-  vi.resetModules();
-});
-
-it.each(["(forced-colors: active)", "(prefers-reduced-transparency: reduce)"])(
-  "系统开启 %s 时不初始化引擎，恢复后仅为活动控件加载",
-  async (preference) => {
-    let blocked = true;
-    vi.stubGlobal("window", {
-      matchMedia: (query: string) => ({
-        get matches() {
-          return blocked && query.includes(preference);
-        },
-      }),
-    });
-    const { useMoonshotGlass } = await import("./use-moonshot-glass");
-    useMoonshotGlass();
-    await vi.dynamicImportSettled();
-    expect(engine).not.toHaveBeenCalled();
-    blocked = false;
-    useMoonshotGlass(false);
-    await vi.dynamicImportSettled();
-    expect(engine).not.toHaveBeenCalled();
-    useMoonshotGlass();
-    await vi.dynamicImportSettled();
-    expect(engine).toHaveBeenCalledTimes(1);
-  },
-);
-
-it("组件加载中切到不透明显示时，不再初始化引擎", async () => {
-  const media = { matches: false };
-  vi.stubGlobal("window", { matchMedia: () => media });
-  const { useMoonshotGlass } = await import("./use-moonshot-glass");
-  useMoonshotGlass();
-  media.matches = true;
-  await vi.dynamicImportSettled();
-  expect(engine).not.toHaveBeenCalled();
+it("符合条件时同步返回同一套组件，未激活或关闭动效时不挂载", () => {
+  expect(useMoonshotGlass()).toBe(glass);
+  expect(useMoonshotGlass(false)).toBeNull();
+  preferences.motion = false;
+  expect(useMoonshotGlass()).toBeNull();
+  preferences.motion = true;
+  preferences.theme = "anthropic";
+  expect(useMoonshotGlass()).toBeNull();
+  preferences.theme = "moonshot";
+  expect(useMoonshotGlass()).toBe(glass);
 });

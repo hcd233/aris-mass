@@ -5,6 +5,8 @@ import { Combobox as ComboboxPrimitive } from "@base-ui/react";
 import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n";
+import { useGlassMotion } from "@/lib/motion/tier-store";
+import { GlassSelect } from "@/components/liquid-glass/glass-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,14 +41,14 @@ type SuggestionRow =
 
 const COLON_RE = /[:：]/;
 
-/** input 是否为「facet 前缀 + 冒号」的值编辑态；前缀按 key 或 label 匹配（首个命中） */
+/** Select 写入的完整 key 优先，手输时也支持 key 或 label 的前缀。 */
 function matchDraftFacet(input: string, facets: FacetDef[]) {
   const match = input.match(COLON_RE);
   if (!match || match.index === undefined || match.index === 0) return null;
   const prefix = input.slice(0, match.index);
-  const facet = facets.find(
-    (f) => !f.hidden && (f.key.startsWith(prefix) || f.label.startsWith(prefix)),
-  );
+  const facet =
+    facets.find((f) => !f.hidden && f.key === prefix) ??
+    facets.find((f) => !f.hidden && (f.key.startsWith(prefix) || f.label.startsWith(prefix)));
   if (!facet) return null;
   return { facet, valueQuery: input.slice(match.index + 1) };
 }
@@ -61,7 +63,7 @@ function rowKey(row: SuggestionRow) {
  * 筛选条：已选条件以标签形式内联在输入框前，建议弹层由 shadcn Combobox 承载
  * （弹层 Portal 到 body、键盘高亮与选中、点击外部收起都交给 Base UI）。
  *
- * 两步选择：先选 facet（输入变为 `key:`，弹层保持打开展示值建议），再选值生成标签；
+ * 两步选择：GlassSelect 选维度，或直接键入前缀；输入变为 `key:` 后选值生成标签。
  * 无匹配 facet 的输入作为关键词标签。Combobox 的 value 恒为 null，只把「选中事件」
  * 当作动作；输入框文本完全受控，只接受用户键入引起的变化。
  */
@@ -77,6 +79,11 @@ export function FilterBar({
   className,
 }: FilterBarProps) {
   const t = useT();
+  const fields = useMemo(
+    () => facets.filter((f) => !f.hidden).map(({ key, label }) => ({ value: key, label })),
+    [facets],
+  );
+  const effects = useGlassMotion(fields.length > 0);
   const anchorRef = useComboboxAnchor();
   const inputRef = useRef<HTMLInputElement>(null);
   const highlighted = useRef<SuggestionRow | undefined>(undefined);
@@ -130,10 +137,11 @@ export function FilterBar({
       };
     }
     const q = input.trim().toLowerCase();
+    if (!q) return { heading: "", rows: [] };
     const matched = facets.filter(
-      (f) => !f.hidden && (!q || f.key.toLowerCase().includes(q) || f.label.includes(input.trim())),
+      (f) => !f.hidden && (f.key.toLowerCase().includes(q) || f.label.includes(input.trim())),
     );
-    if (q && matched.length === 0) {
+    if (matched.length === 0) {
       return { heading: t("filter_bar.keyword"), rows: [{ kind: "keyword", text: input.trim() }] };
     }
     return {
@@ -215,7 +223,7 @@ export function FilterBar({
       }}
       open={open && (rows.length > 0 || loading || !!draft)}
       onOpenChange={(next, details) => {
-        // 选中后保持打开：选完 facet 展示值建议，选完值继续展示 facet 便于连续添加条件
+        // 选中前缀或翻页后保持值建议打开。
         if (!next && details.reason === "item-press") return;
         setOpen(next);
       }}
@@ -226,67 +234,96 @@ export function FilterBar({
       autoHighlight
     >
       <div
-        ref={anchorRef}
         className={cn(
-          "flex min-h-10 min-w-0 flex-1 cursor-text flex-wrap items-center gap-1.5 rounded-lg border border-input bg-background px-2.5 py-1.5 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30",
-          className,
+          "@container/filter flex min-w-0 flex-1 flex-wrap items-start gap-2",
+          fields.length > 0 && "basis-[28rem] @max-[64rem]/filters:basis-full",
         )}
-        onClick={() => inputRef.current?.focus()}
       >
-        <Search className="size-4 shrink-0 text-muted-foreground" />
-        {tokens.map((tk, i) => {
-          const label = tokenLabel(tk);
-          return (
-            <Badge
-              key={`${tk.key ?? "kw"}:${tk.value}:${i}`}
-              variant="outline"
-              className={cn("h-7 gap-1 pr-0.5", label.free && "border-dashed")}
-            >
-              <span className="text-muted-foreground">{label.k}</span>
-              <TruncatedText className="max-w-40">{label.v}</TruncatedText>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label={t("filter_bar.remove_token")}
-                className="rounded-full"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  removeToken(i);
-                }}
-              >
-                <X />
-              </Button>
-            </Badge>
-          );
-        })}
-        <ComboboxPrimitive.Input
-          ref={inputRef}
-          placeholder={tokens.length === 0 ? placeholder : undefined}
-          /* placeholder 会在输入 token 后消失，不能当可访问名：单独给一个稳定的 aria-label */
-          aria-label={placeholder ?? t("common.search")}
-          autoComplete="off"
-          spellCheck={false}
-          className="min-w-32 flex-1 bg-transparent text-sm outline-none pointer-coarse:text-base placeholder:text-muted-foreground/60"
-          onFocus={() => setOpen(true)}
-          onKeyDown={onKeyDown}
-        />
-        {tokens.length > 0 && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            className="min-w-0"
-            onClick={(e) => {
-              e.stopPropagation();
-              clearTokens();
-              setInput("");
+        {fields.length > 0 && (
+          <GlassSelect
+            label={t("filter_bar.add")}
+            placeholder={t("filter_bar.add")}
+            options={fields}
+            value={null}
+            effects={effects}
+            tempo="quick"
+            className="filter-field w-full! @min-[25rem]/filter:w-44! [&>div]:sr-only"
+            onValueChange={(key) => {
+              if (!key) return;
+              setInput(`${key}:`);
+              setOpen(true);
+              // Select 收起时先归还焦点，下一帧再交给值输入框。
+              requestAnimationFrame(() => inputRef.current?.focus());
             }}
-          >
-            <X data-icon="inline-start" />
-            {t("filter_bar.clear_all")}
-          </Button>
+          />
         )}
+        <div
+          ref={anchorRef}
+          className={cn(
+            "flex min-h-10 min-w-0 flex-1 cursor-text flex-wrap items-center gap-1.5 rounded-lg border border-input bg-background px-2.5 py-1.5 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30",
+            fields.length > 0 && "min-h-12 basis-48 rounded-3xl px-4",
+            className,
+          )}
+          onClick={() => inputRef.current?.focus()}
+        >
+          {tokens.length === 0 && <Search className="size-4 shrink-0 text-muted-foreground" />}
+          {tokens.map((tk, i) => {
+            const label = tokenLabel(tk);
+            return (
+              <Badge
+                key={`${tk.key ?? "kw"}:${tk.value}:${i}`}
+                variant="outline"
+                className={cn("h-7 max-w-full gap-1 pr-0.5", label.free && "border-dashed")}
+              >
+                <span className="text-muted-foreground">{label.k}</span>
+                <TruncatedText className="min-w-0 max-w-40">{label.v}</TruncatedText>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={t("filter_bar.remove_token")}
+                  className="rounded-full"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    removeToken(i);
+                  }}
+                >
+                  <X />
+                </Button>
+              </Badge>
+            );
+          })}
+          <ComboboxPrimitive.Input
+            ref={inputRef}
+            placeholder={tokens.length === 0 ? placeholder : undefined}
+            /* placeholder 会在输入 token 后消失，不能当可访问名：单独给一个稳定的 aria-label */
+            aria-label={placeholder ?? t("common.search")}
+            autoComplete="off"
+            spellCheck={false}
+            className={cn(
+              "flex-1 bg-transparent text-ellipsis text-sm outline-none placeholder:text-muted-foreground/60 pointer-coarse:text-base",
+              tokens.length > 0 ? "min-w-20" : "min-w-[min(8rem,100%)]",
+            )}
+            onFocus={() => setOpen(true)}
+            onKeyDown={onKeyDown}
+          />
+          {tokens.length > 0 && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="min-w-0"
+              onClick={(e) => {
+                e.stopPropagation();
+                clearTokens();
+                setInput("");
+              }}
+            >
+              <X data-icon="inline-start" />
+              {t("filter_bar.clear_all")}
+            </Button>
+          )}
+        </div>
       </div>
       <ComboboxContent anchor={anchorRef} className="w-72 data-[chips=true]:min-w-0">
         <div className="px-2 pt-2 pb-1 text-xs text-muted-foreground">

@@ -206,6 +206,7 @@
   "endpoints.openai_decision_label": "OpenAI Decision API",
   "endpoints.update": "更新",
   "models.title": "モデル",
+  "filter_bar.add": "条件を追加",
   "filter_bar.applied_count": "{count} 件の条件を適用中",
   "filter_bar.clear_all": "すべてクリア",
   "filter_bar.keyword": "キーワード",

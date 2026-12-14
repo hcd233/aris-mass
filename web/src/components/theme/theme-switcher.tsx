@@ -9,7 +9,7 @@ import {
   TooltipContent,
 } from "@/components/ui/tooltip";
 import { useT } from "@/lib/i18n";
-import { centerOf } from "@/lib/motion/theme-transition";
+import { centerOf } from "@/lib/motion/preference-sweep";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
