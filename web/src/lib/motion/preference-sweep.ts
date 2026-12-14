@@ -23,6 +23,41 @@ const colors = {
 };
 const revision = { theme: 0, locale: 0 };
 
+/* 换肤会一次性重新匹配 [data-theme] 规则：不标记的话，表格逐行、图表点火、导航错峰等
+ * 挂载入场动画会在新画面里整页重播（实测门户/仪表盘页 140+ 个动画同时起跑）。
+ * 给页面上已可见的这类元素打上 data-enter-skip 跳过重放；之后挂载的新节点不受影响。 */
+const ENTRY_ANIMATED = [
+  ".motion-title",
+  ".nav-items > *",
+  '[data-slot="table-body"] > [data-slot="table-row"]',
+  '[data-slot="table-container"]',
+  '[data-slot="alert"]',
+  '[data-slot="empty"] [data-slot="empty-icon"]',
+  '[data-slot="empty"] [data-slot="empty-title"]',
+  '[data-slot="empty"] [data-slot="empty-description"]',
+  "[data-sonner-toast]",
+  ".ratio-track",
+  ".recharts-area-area",
+  ".recharts-line-curve",
+  ".turn-enter",
+  '[data-slot="toggle"][data-pressed]',
+  '[data-slot="toggle-group-item"][data-pressed]',
+  ".login-stage .login-mark",
+  ".login-stage .login-title .split-char",
+  ".login-stage .login-at",
+].join(", ");
+
+function quietEntryAnimations(): void {
+  for (const el of document.querySelectorAll(ENTRY_ANIMATED)) {
+    if (el.hasAttribute("data-enter-skip")) continue;
+    // 折叠中的分组等隐藏节点不标记：之后展开时仍应播放入场动画。
+    if (el.getClientRects().length === 0) continue;
+    el.setAttribute("data-enter-skip", "");
+  }
+}
+
+const noop = () => {};
+
 export function changePreference(
   key: keyof typeof revision,
   next: string,
@@ -34,7 +69,10 @@ export function changePreference(
   const theme = key === "theme" ? next : root.dataset.theme;
   // 已排队的 View Transition 回调仍会执行。只覆盖同类偏好的旧操作。
   const id = ++revision[key];
+  // 换肤前标记在场入场元素，避免主题规则重匹配触发整页入场动画重播。
+  const quiet = key === "theme" ? quietEntryAnimations : noop;
   if (current === next || !isGlassMotionAllowed()) {
+    quiet();
     apply();
     return;
   }
@@ -42,13 +80,12 @@ export function changePreference(
     from: "center",
     at: origin ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 },
     colors: theme === "moonshot" ? colors.moonshot : colors.anthropic,
+    // 偏好切换不拍整页 DOM 快照、不做透镜/模糊：只画波色层，页面由 View Transition 快照承接。
+    bare: true,
     tune: {
       wave: {
         anticipation: 0.12,
         travel: key === "locale" ? 1 : 1.4,
-        blur: key === "locale" ? 3 : 6,
-        blurBehind: 72,
-        lensWidth: 60,
         linger: 0,
         rimFade: 0.65,
         hairlineLinger: 0.12,
@@ -59,8 +96,13 @@ export function changePreference(
     },
     work: Promise.resolve(),
     change: () => {
-      if (revision[key] === id) flushSync(apply);
+      if (revision[key] !== id) return;
+      quiet();
+      flushSync(apply);
     },
   });
-  if (!started) apply();
+  if (!started) {
+    quiet();
+    apply();
+  }
 }

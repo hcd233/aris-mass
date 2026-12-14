@@ -33,7 +33,7 @@ _Avoid_: per-key reservation, dynamic min-width
 _Avoid_: max-width label, ghost text
 
 **Preference Sweep（偏好切换过渡）**
-切换语言或主题时，Liquid Glass Sweep 从触发控件中心展开，未指定位置时从视口中心展开。语言切换采用更轻的模糊，保持字形可辨。布局继续满足 Locale-Stable，避免新旧快照错位。系统限制动效或浏览器无法播放时直接应用偏好。
+切换语言或主题时，Liquid Glass Sweep 从触发控件中心展开，未指定位置时从视口中心展开。偏好切换为轻量波：不拍页面快照、不做透镜与模糊，只保留波色/边缘/粒子层，新旧页面由 View Transition 快照承接；主题切换会跳过换肤触发的入场动画重放。布局继续满足 Locale-Stable，避免新旧快照错位。系统限制动效或浏览器无法播放时直接应用偏好。
 
 **Text Floor（字号下限）**:
 全站任何文字不小于 11px：密集数据标签（表头、环比、坐标轴）用 11px，正文与说明不小于 12px。三种语言共用同一套字号，不按语言缩放（缩放会让切换语言时整页重排）。

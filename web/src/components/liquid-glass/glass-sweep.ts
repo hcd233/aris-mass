@@ -645,7 +645,7 @@ function onLight(css: string): boolean {
   return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b) > 0.3
 }
 
-type WaveTurn = Pick<SweepOptions, 'keep' | 'under' | 'span' | 'above' | 'work' | 'change'> & {
+type WaveTurn = Pick<SweepOptions, 'keep' | 'under' | 'span' | 'above' | 'work' | 'change' | 'bare'> & {
   point: { x: number; y: number }
   S: typeof SWEEP
   from: SweepFrom
@@ -656,7 +656,7 @@ type WaveTurn = Pick<SweepOptions, 'keep' | 'under' | 'span' | 'above' | 'work' 
 }
 
 /** The page turns behind the wave: the lean and the blow are the band's own, to the number; what crosses the screen after them is the wave. */
-function turnBehindWave({ point, keep, under, span, above, work, change, S, from, colors, taken, engine, w }: WaveTurn) {
+function turnBehindWave({ point, keep, under, span, above, work, change, bare = false, S, from, colors, taken, engine, w }: WaveTurn) {
   playing = true
   // What was pressed takes no second press until the page has turned. (It gets the focus back if it had it.)
   const pressed = keep instanceof HTMLElement ? keep : null
@@ -731,10 +731,13 @@ function turnBehindWave({ point, keep, under, span, above, work, change, S, from
   const src: Rect = { x: css.x / k, y: css.y / k, w: css.w / k, h: css.h / k }
 
   // The pictures the lens reads: the viewport, as the page is in it now.
-  const bs = Math.min(2, devicePixelRatio || 1, Math.sqrt(MOST / (W * H)))
+  // 偏好切换没有透镜/模糊，只画柔和波色层：1.5× 已足够清晰，省掉 44% 的片元与纹理开销。
+  const bs = Math.min(bare ? 1.5 : 2, devicePixelRatio || 1, Math.sqrt(MOST / (W * H)))
   const PW = Math.max(1, Math.round(W * bs))
   const PH = Math.max(1, Math.round(H * bs))
   const skip = (el: Element) => el.hasAttribute('data-glass-skip') || el === keep
+  // (`bare` never calls this: without pictures the renderer's gain is 0, so it skips lens and
+  // blur and only lays the wave colour, rim and specks over the live page.)
   const take = (which: 0 | 1, slot: 'content' | 'revealed') => {
     const picture = pictures[which]
     if (!picture.isConnected) document.body.appendChild(picture)
@@ -839,14 +842,14 @@ function turnBehindWave({ point, keep, under, span, above, work, change, S, from
     changed.catch(() => {}).then(() => {
       leave()
       two = false
-      take(0, 'content')
+      if (!bare) take(0, 'content')
       requestAnimationFrame(run)
     })
   const turn = () => {
     phase = 'turn'
     // The page under the lean is about to be another page: its picture stays as it is.
     lean?.still()
-    take(0, 'content')
+    if (!bare) take(0, 'content')
     document.body.appendChild(canvas)
     unname(unnamed)
     root.setAttribute('data-sweep', '')
@@ -859,7 +862,7 @@ function turnBehindWave({ point, keep, under, span, above, work, change, S, from
       late = !(await Promise.race([changed.then(() => true, () => true), wait(FREEZE).then(() => false)]))
       // The new page is there, under the browser's picture of the old one: its own picture is taken now.
       if (!late) {
-        two = take(1, 'revealed')
+        if (!bare) two = take(1, 'revealed')
         unname(unnamed)
       }
     })
@@ -1152,13 +1155,20 @@ export type SweepOptions = {
   work: Promise<unknown>
   /** Turns the page. It runs inside the view transition, so what it returns is waited for (200 ms at most). */
   change: () => unknown
+  /**
+   * Project extension (not upstream): draw the wave colour, rim and specks only. The two page
+   * pictures are not painted (`drawDom`) and the lens / progressive blur is skipped; the live
+   * View Transition snapshots carry the page swap. Used by preference switches, where taking
+   * two full-page pictures and blurring them stalled the UI for hundreds of ms.
+   */
+  bare?: boolean
 }
 
 /**
  * Turns the page behind a band. `false` when nothing plays (reduced motion, no WebGL, no view
  * transitions, a hidden page, or a sweep already on the screen): `change` is not called then.
  */
-export function sweepPage({ at: point, keep, under = keep, span, above, tune, work, change, ...own }: SweepOptions): boolean {
+export function sweepPage({ at: point, keep, under = keep, span, above, bare, tune, work, change, ...own }: SweepOptions): boolean {
   /** The numbers of this turn: `SWEEP`'s, with what this call brings of its own. */
   const S = { ...SWEEP, ...tune }
   const from = own.from ?? S.from
@@ -1169,7 +1179,7 @@ export function sweepPage({ at: point, keep, under = keep, span, above, tune, wo
   const engine = canSweep() && !playing ? getGlassEngine() : null
   // The wave, where it can be drawn (WebGL2); the band where it cannot.
   const w = engine && S.look === 'wave' ? waveOf() : null
-  if (engine && w) return turnBehindWave({ point, keep, under, span, above, work, change, S, from, colors: given?.length ? given : null, taken, engine, w })
+  if (engine && w) return turnBehindWave({ point, keep, under, span, above, work, change, bare, S, from, colors: given?.length ? given : null, taken, engine, w })
   const b = engine && bandOf()
   if (!engine || !b) {
     taken?.lean.end()
