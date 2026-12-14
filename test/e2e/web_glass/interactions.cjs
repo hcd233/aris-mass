@@ -180,16 +180,18 @@ test("Moonshot 局部交互", async (t) => {
   });
 
   await t.test(
-    "添加筛选保持普通字段选择，选完字段后的值建议下拉为液态玻璃，继续键盘选值和清空",
+    "聚焦输入框展开维度选择，选完维度后的值建议下拉为液态玻璃，继续键盘选值和清空",
     async (t) => {
       const { page: p } = await open(t, browser, "users/");
-      const add = p.getByRole("combobox", { name: "添加筛选" });
       const input = p.getByRole("combobox", { name: "搜索昵称或邮箱" });
-      await add.click();
-      const option = p.locator("[data-glass-select] [role=option]").first();
+      await input.click();
+      const option = p.getByRole("option").first();
       await option.waitFor();
       assert.equal(await p.locator("[data-glass-popup]").count(), 0);
-      assert.equal(await p.locator("[data-glass-select] canvas").count(), 0);
+      assert.equal(
+        await p.locator('[data-slot="combobox-content"] canvas').count(),
+        0,
+      );
       await option.click();
       await p.waitForFunction(
         () => document.activeElement?.value === "permission:",
@@ -207,44 +209,46 @@ test("Moonshot 局部交互", async (t) => {
       await p.keyboard.press("ArrowDown");
       await p.keyboard.press("Enter");
       await p.getByRole("button", { name: "移除此条件" }).waitFor();
-      await panel.waitFor({ state: "detached" });
+      assert.equal(await panel.count(), 0);
       assert.equal(await input.inputValue(), "");
+      await p.getByRole("option").first().waitFor();
+      await p.keyboard.press("Escape");
+      await p
+        .locator('[data-slot="combobox-content"]')
+        .waitFor({ state: "detached" });
       await p.getByRole("button", { name: "清除全部" }).click();
       assert.equal(
         await p.getByRole("button", { name: "移除此条件" }).count(),
         0,
       );
-      await add.focus();
-      await p.keyboard.press("Enter");
-      await option.waitFor();
+      await input.focus();
+      await p.getByRole("option").first().waitFor();
+      assert.equal(await p.locator("[data-glass-popup]").count(), 0);
       await p.keyboard.press("Escape");
       await p
-        .locator("[data-glass-select][data-open]")
+        .locator('[data-slot="combobox-content"]')
         .waitFor({ state: "detached" });
-      assert.ok(await add.evaluate((el) => document.activeElement === el));
+      assert.ok(await input.evaluate((el) => document.activeElement === el));
     },
   );
 
   await t.test(
-    "平板与手机上添加筛选保留输入空间，减弱动态时可选值",
+    "平板与手机上输入框保留空间，减弱动态时可选值",
     async (t) => {
       const { page: p } = await open(t, browser, "sessions/", {
         touch: true,
         theme: "anthropic",
         reducedMotion: "reduce",
       });
-      const add = p.getByRole("combobox", { name: "添加筛选" });
       const input = p.locator('main input[role="combobox"]');
       for (const width of [768, 375, 320]) {
         await p.setViewportSize({ width, height: width === 768 ? 480 : 812 });
         assert.ok((await input.boundingBox()).width >= 128);
-        assert.ok((await add.boundingBox()).width >= 132);
         assert.ok(
           await p.evaluate(() => document.body.scrollWidth <= innerWidth),
         );
       }
-      await add.tap();
-      assert.equal(await p.locator("[data-glass-select] canvas").count(), 0);
+      await input.tap();
       await p.getByRole("option", { name: "模型" }).tap();
       await p.waitForFunction(() => document.activeElement?.value === "model:");
       await input.fill("示例123456789012345678901234567890");
@@ -267,8 +271,9 @@ test("Moonshot 局部交互", async (t) => {
     const { page: p } = await open(t, browser, "upstream/", {
       theme: "anthropic",
     });
-    await p.getByRole("combobox", { name: "添加筛选" }).click();
-    const field = p.locator("[data-glass-select] [role=option]");
+    const input = p.getByRole("combobox", { name: "搜索端点或模型..." });
+    await input.click();
+    const field = p.getByRole("option");
     await field.first().waitFor();
     assert.equal(await field.count(), 1);
     await field.click();

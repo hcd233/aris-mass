@@ -343,32 +343,6 @@
   background-clip: content-box;
 }
 
-/* UI SDK 的选择列表会移到顶层，单独用主题 token 保持触发器和列表可读。 */
-.filter-field [role="combobox"] {
-  background-color: var(--card);
-  border-color: var(--input);
-  color: var(--foreground);
-}
-.filter-field [role="combobox"]:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-[data-glass-select] {
-  color: var(--popover-foreground);
-}
-[data-glass-select]:not([data-glass-popup]),
-[data-glass-select][data-glass-off] {
-  border: 1px solid var(--border);
-  background: var(--popover);
-  box-shadow: var(--shadow-md);
-}
-[data-glass-select] [role="listbox"] {
-  max-height: min(18rem, calc(var(--available-height, 100dvh) - 1rem));
-}
-[data-glass-select] [role="option"][data-highlighted] {
-  background-color: color-mix(in srgb, currentColor 12%, transparent);
-}
-
 /* === Motion system: shared entrance utilities ===
  * The per-world grammar (tokens, keyframes, component motion) lives in
  * styles/motion-anthropic.css (纸与墨) and styles/motion-moonshot.css (月光与
