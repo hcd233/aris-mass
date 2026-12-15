@@ -91,7 +91,7 @@ export function usePopupSurface(children: ReactNode) {
           {surface}
           <div
             data-glass-list=""
-            className="flex max-h-[inherit] flex-col gap-[inherit] overflow-y-auto"
+            className="flex max-h-[inherit] flex-col gap-[inherit] overflow-x-hidden overflow-y-auto"
           >
             {children}
           </div>
