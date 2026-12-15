@@ -19,6 +19,7 @@ import { HtmlLangUpdater } from "@/components/html-lang-updater";
 import { MapleFontLoader } from "@/components/maple-font-loader";
 import { Toaster } from "@/components/ui/sonner";
 import { InteractionLayer } from "@/components/motion/interaction-layer";
+import { SweepRouteWatcher } from "@/components/motion/sweep-route-watcher";
 import "./globals.css";
 
 const sourceSerif = Source_Serif_4({
@@ -67,6 +68,7 @@ export default function RootLayout({
             <HtmlLangUpdater />
             <MapleFontLoader />
             <AuthProvider>{children}</AuthProvider>
+            <SweepRouteWatcher />
             <InteractionLayer />
             <Toaster />
           </ThemeProvider>
