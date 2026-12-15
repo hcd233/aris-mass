@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { defaultStyle, duration, type WaveStyle } from "@/components/liquid-glass/glass-wave-model";
 import { sweepPage } from "@/components/liquid-glass/glass-sweep";
 import {
   HANDOFF_FALLBACK_MS,
@@ -60,6 +61,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("离站与揭幕的 wave 时长短于兜底定时器", () => {
+  const waveTune = ((HANDOFF_SWEEP_TUNE as { wave?: Partial<WaveStyle> }).wave ??
+    {}) as Partial<WaveStyle>;
+  expect(duration({ ...defaultStyle("center"), ...waveTune })).toBeLessThan(
+    HANDOFF_FALLBACK_MS / 1000,
+  );
+  expect(duration({ ...defaultStyle("vertical"), ...waveTune })).toBeLessThan(
+    HANDOFF_FALLBACK_MS / 1000,
+  );
+});
+
 it("揭幕在 Sweep 不可用时直接切换，可用时传入主题色与从顶部展开", () => {
   vi.mocked(sweepPage).mockReturnValueOnce(false);
   const change = vi.fn();
@@ -75,6 +87,7 @@ it("揭幕在 Sweep 不可用时直接切换，可用时传入主题色与从顶
     at: { x: 400, y: 0 },
     colors: ["#a"],
     bare: true,
+    replace: true,
     tune: HANDOFF_SWEEP_TUNE,
   });
   expect(arg.work).toBeInstanceOf(Promise);
@@ -117,6 +130,7 @@ it("离站 Sweep 完整播完 data-sweep 出现再清除后才导航", () => {
   expect(arg).toMatchObject({
     colors: ["#a"],
     bare: true,
+    replace: true,
     tune: HANDOFF_SWEEP_TUNE,
   });
   expect((arg.change as () => void)()).toBeUndefined();
@@ -177,6 +191,9 @@ it("路由导航在 Sweep 可用时在 change 内导航并等待路由提交", a
   expect(arg).toMatchObject({
     colors: ["#a"],
     at: { x: 10, y: 20 },
+    bare: true,
+    replace: true,
+    tune: HANDOFF_SWEEP_TUNE,
   });
   const ret = arg.change as () => Promise<void>;
   const changeResult = ret();
@@ -184,4 +201,27 @@ it("路由导航在 Sweep 可用时在 change 内导航并等待路由提交", a
   reportRouteCommit("/dashboard/");
   await changeResult;
   await expect(p).resolves.toBeUndefined();
+});
+
+it("路由提交等待在 change 内才开始计时，不被前置动画耗尽", async () => {
+  vi.useFakeTimers();
+  vi.mocked(sweepPage).mockReturnValue(true);
+  const navigate = vi.fn();
+  const done = vi.fn();
+  const p = navigateWithSweep({
+    control: {} as Element,
+    href: "/dashboard/",
+    colors: ["#a"],
+    navigate,
+  }).then(done);
+  const arg = vi.mocked(sweepPage).mock.calls[0][0];
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(navigate).not.toHaveBeenCalled();
+  expect(done).not.toHaveBeenCalled();
+  const changed = (arg.change as () => Promise<void>)();
+  expect(navigate).toHaveBeenCalledOnce();
+  reportRouteCommit("/dashboard/");
+  await changed;
+  await p;
+  expect(done).toHaveBeenCalledOnce();
 });

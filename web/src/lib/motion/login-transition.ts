@@ -10,6 +10,15 @@ export const HANDOFF_SWEEP_TUNE = {
   release: 160,
   run: 520,
   letGo: 120,
+  wave: {
+    anticipation: 0.12,
+    travel: 0.9,
+    linger: 0,
+    rimFade: 0.3,
+    hairlineLinger: 0.06,
+    hairlineFade: 0.25,
+    particleLife: 0.5,
+  },
 };
 
 export const HANDOFF_FALLBACK_MS = 900;
@@ -40,6 +49,7 @@ export function playHandoffSweep({
     ...sweepFrom(control, "center"),
     colors,
     bare: true,
+    replace: true,
     tune: HANDOFF_SWEEP_TUNE,
     work: Promise.resolve(),
     change: () => {
@@ -78,6 +88,7 @@ export function playArrivalSweep({
     at: { x: window.innerWidth / 2, y: 0 },
     colors,
     bare: true,
+    replace: true,
     tune: HANDOFF_SWEEP_TUNE,
     work: Promise.resolve(),
     change: () => {
@@ -98,20 +109,30 @@ export function navigateWithSweep({
   colors: readonly string[];
   navigate: () => void;
 }): Promise<void> {
-  const commit = waitForRouteCommit(href);
+  let release: () => void = () => {};
+  const result = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   const change = () => {
+    const commit = waitForRouteCommit(href);
     navigate();
+    void commit.then(() => release());
     return commit;
   };
   if (control) {
     const started = sweepPage({
       ...sweepFrom(control, "center"),
       colors,
+      bare: true,
+      replace: true,
+      tune: HANDOFF_SWEEP_TUNE,
       work: Promise.resolve(),
       change,
     });
-    if (started) return commit;
+    if (started) return result;
   }
+  const commit = waitForRouteCommit(href);
   navigate();
+  void commit.then(() => release());
   return commit;
 }
