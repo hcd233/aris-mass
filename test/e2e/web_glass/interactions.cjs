@@ -184,6 +184,17 @@ test("Moonshot 局部交互", async (t) => {
     async (t) => {
       const { page: p } = await open(t, browser, "users/");
       const input = p.getByRole("combobox", { name: "搜索昵称或邮箱" });
+      const boxLook = () =>
+        input.evaluate((el) => {
+          const box = el.parentElement;
+          const s = getComputedStyle(box);
+          return {
+            host: box.hasAttribute("data-glass-host"),
+            ready: box.hasAttribute("data-glass-ready"),
+            bg: s.backgroundColor,
+            borderWidth: s.borderTopWidth,
+          };
+        });
       await input.click();
       const option = p.getByRole("option").first();
       await option.waitFor();
@@ -192,6 +203,8 @@ test("Moonshot 局部交互", async (t) => {
         await p.locator('[data-slot="combobox-content"] canvas').count(),
         0,
       );
+      const beforeGlass = await boxLook();
+      assert.deepEqual([beforeGlass.host, beforeGlass.ready], [false, false]);
       await option.click();
       await p.waitForFunction(
         () => document.activeElement?.value === "permission:",
@@ -206,6 +219,12 @@ test("Moonshot 局部交互", async (t) => {
           document.querySelector("[data-glass-popup] canvas")?.width > 0
         );
       });
+      const afterGlass = await boxLook();
+      assert.deepEqual([afterGlass.host, afterGlass.ready], [false, false]);
+      assert.equal(afterGlass.bg, beforeGlass.bg);
+      assert.notEqual(afterGlass.bg, "rgba(0, 0, 0, 0)");
+      assert.equal(afterGlass.borderWidth, beforeGlass.borderWidth);
+      assert.notEqual(afterGlass.borderWidth, "0px");
       await p.keyboard.press("ArrowDown");
       await p.keyboard.press("Enter");
       await p.getByRole("button", { name: "移除此条件" }).waitFor();

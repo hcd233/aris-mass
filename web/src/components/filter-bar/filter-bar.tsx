@@ -245,14 +245,21 @@ export function FilterBar({
     >
       <div
         ref={anchorRef}
-        data-glass-host={glassOn ? "" : undefined}
         className={cn(
-          "flex min-h-10 min-w-0 flex-1 basis-[28rem] cursor-text flex-wrap items-center gap-1.5 rounded-lg border border-input bg-background px-2.5 py-1.5 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 @max-[64rem]/filters:basis-full",
+          "relative flex min-h-10 min-w-0 flex-1 basis-[28rem] cursor-text flex-wrap items-center gap-1.5 rounded-lg border border-input bg-background px-2.5 py-1.5 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 @max-[64rem]/filters:basis-full",
           className,
         )}
         onClick={() => inputRef.current?.focus()}
       >
-        {glassOn && <GlassPopupAnchor popup={glassPopup} />}
+        {glassOn && (
+          <div
+            aria-hidden
+            data-glass-host=""
+            className="pointer-events-none absolute inset-0 [&>canvas]:opacity-0"
+          >
+            <GlassPopupAnchor popup={glassPopup} />
+          </div>
+        )}
         {tokens.length === 0 && <Search className="size-4 shrink-0 text-muted-foreground" />}
         {tokens.map((tk, i) => {
           const label = tokenLabel(tk);
