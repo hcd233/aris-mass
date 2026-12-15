@@ -77,6 +77,8 @@ export function playArrivalSweep({
     from: "top",
     at: { x: window.innerWidth / 2, y: 0 },
     colors,
+    bare: true,
+    tune: HANDOFF_SWEEP_TUNE,
     work: Promise.resolve(),
     change: () => {
       flushSync(change);

@@ -74,6 +74,8 @@ it("揭幕在 Sweep 不可用时直接切换，可用时传入主题色与从顶
     from: "top",
     at: { x: 400, y: 0 },
     colors: ["#a"],
+    bare: true,
+    tune: HANDOFF_SWEEP_TUNE,
   });
   expect(arg.work).toBeInstanceOf(Promise);
   expect(change2).not.toHaveBeenCalled();
