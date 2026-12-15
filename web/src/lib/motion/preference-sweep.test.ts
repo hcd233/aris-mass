@@ -26,27 +26,64 @@ it("语言和主题从触发点展开，互不覆盖待提交的偏好", () => {
   changePreference("locale", "ja", { x: 80, y: 20 }, locale);
   changePreference("theme", "moonshot", undefined, theme);
   const [[first], [second]] = vi.mocked(sweepPage).mock.calls;
-  expect(first).toMatchObject({ from: "center", at: { x: 80, y: 20 } });
+  expect(first).toMatchObject({ from: "center", at: { x: 80, y: 20 }, replace: true });
   expect(first.bare).toBeUndefined();
   expect(second.at).toEqual({ x: 400, y: 300 });
-  expect(locale).not.toHaveBeenCalled();
+  // 新切换开始前排空上一段尚未提交的偏好
+  expect(locale).toHaveBeenCalledOnce();
+  expect(theme).not.toHaveBeenCalled();
   second.change();
   first.change();
   expect(locale).toHaveBeenCalledOnce();
   expect(theme).toHaveBeenCalledOnce();
 });
 
+it("连续切换时每一段都请求 replace 播放，旧回调不会重复提交或覆盖最后一次操作", () => {
+  const first = vi.fn(() => {
+    document.documentElement.dataset.theme = "moonshot";
+  });
+  const second = vi.fn(() => {
+    document.documentElement.dataset.theme = "anthropic";
+  });
+  changePreference("theme", "moonshot", undefined, first);
+  expect(first).not.toHaveBeenCalled();
+  changePreference("theme", "anthropic", undefined, second);
+  expect(sweepPage).toHaveBeenCalledTimes(2);
+  for (const call of vi.mocked(sweepPage).mock.calls) {
+    expect(call[0]).toMatchObject({ replace: true });
+  }
+  // 第一段尚未提交时被第二段打断：先落盘旧值，第二段再动画提交最终值
+  expect(first).toHaveBeenCalledOnce();
+  vi.mocked(sweepPage).mock.calls[0][0].change();
+  vi.mocked(sweepPage).mock.calls[1][0].change();
+  expect(first).toHaveBeenCalledOnce();
+  expect(second).toHaveBeenCalledOnce();
+  expect(document.documentElement.dataset.theme).toBe("anthropic");
+});
+
 it.each(["theme", "locale"] as const)(
   "连续切换 %s 回到原值时，旧回调不能覆盖最后一次操作",
   (key) => {
-    const previous = vi.fn();
-    const latest = vi.fn();
+    const previous = vi.fn(() => {
+      if (key === "theme") document.documentElement.dataset.theme = "moonshot";
+      else document.documentElement.lang = "en";
+    });
+    const latest = vi.fn(() => {
+      if (key === "theme") document.documentElement.dataset.theme = "anthropic";
+      else document.documentElement.lang = "zh";
+    });
     changePreference(key, key === "theme" ? "moonshot" : "en", undefined, previous);
     changePreference(key, key === "theme" ? "anthropic" : "zh", undefined, latest);
-    expect(sweepPage).toHaveBeenCalledOnce();
+    // 上一段尚未提交的旧值先落盘，第二次切换再请求一段新的 Wave
+    expect(previous).toHaveBeenCalledOnce();
+    expect(sweepPage).toHaveBeenCalledTimes(2);
     vi.mocked(sweepPage).mock.calls[0][0].change();
-    expect(previous).not.toHaveBeenCalled();
+    expect(latest).not.toHaveBeenCalled();
+    vi.mocked(sweepPage).mock.calls[1][0].change();
     expect(latest).toHaveBeenCalledOnce();
+    expect(
+      key === "theme" ? document.documentElement.dataset.theme : document.documentElement.lang,
+    ).toBe(key === "theme" ? "anthropic" : "zh");
   },
 );
 

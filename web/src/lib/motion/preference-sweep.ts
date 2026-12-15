@@ -22,6 +22,16 @@ const colors = {
   moonshot: ["#595959", "#6e7b8c", "#a8bdd8", "#ffeed9"],
 };
 const revision = { theme: 0, locale: 0 };
+type PreferenceKey = keyof typeof revision;
+/** 已开始转场但尚未提交的偏好 apply：新切换打断上一段转场时先补提交，避免丢失。 */
+const pending = new Map<PreferenceKey, { id: number; commit: () => void }>();
+
+function flushPending() {
+  for (const [key, item] of [...pending]) {
+    pending.delete(key);
+    if (revision[key] === item.id) item.commit();
+  }
+}
 
 /* 换肤会一次性重新匹配 [data-theme] 规则：不标记的话，表格逐行、图表点火、导航错峰等
  * 挂载入场动画会在新画面里整页重播（实测门户/仪表盘页 140+ 个动画同时起跑）。
@@ -59,27 +69,39 @@ function quietEntryAnimations(): void {
 const noop = () => {};
 
 export function changePreference(
-  key: keyof typeof revision,
+  key: PreferenceKey,
   next: string,
   origin: Point | undefined,
   apply: () => void,
 ) {
   const root = document.documentElement;
+  // 上一段转场若尚未提交，先落盘再读取当前偏好；连续的同类操作由 revision 丢弃旧提交。
+  flushPending();
   const current = key === "theme" ? root.dataset.theme : root.lang;
   const theme = key === "theme" ? next : root.dataset.theme;
   // 已排队的 View Transition 回调仍会执行。只覆盖同类偏好的旧操作。
   const id = ++revision[key];
   // 换肤前标记在场入场元素，避免主题规则重匹配触发整页入场动画重播。
   const quiet = key === "theme" ? quietEntryAnimations : noop;
-  if (current === next || !isGlassMotionAllowed()) {
+  let committed = false;
+  const commit = () => {
+    if (committed) return;
+    committed = true;
+    if (pending.get(key)?.id === id) pending.delete(key);
     quiet();
-    apply();
+    flushSync(apply);
+  };
+  if (current === next || !isGlassMotionAllowed()) {
+    commit();
     return;
   }
+  pending.set(key, { id, commit });
   const started = sweepPage({
     from: "center",
     at: origin ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 },
     colors: theme === "moonshot" ? colors.moonshot : colors.anthropic,
+    // 连续切换时允许新的 Wave 打断上一段，保证每次都播放动效。
+    replace: true,
     tune: {
       wave: {
         anticipation: 0.12,
@@ -95,12 +117,8 @@ export function changePreference(
     work: Promise.resolve(),
     change: () => {
       if (revision[key] !== id) return;
-      quiet();
-      flushSync(apply);
+      commit();
     },
   });
-  if (!started) {
-    quiet();
-    apply();
-  }
+  if (!started) commit();
 }

@@ -179,6 +179,55 @@ test("Moonshot 局部交互", async (t) => {
     assert.equal(await p.locator("html[data-sweep]").count(), 0);
   });
 
+  await t.test("连续切换主题时每次都会打断上一段并重新播放 Sweep", async (t) => {
+    const { page: p } = await open(t, browser, "login/", {
+      theme: "anthropic",
+    });
+    await p.evaluate(() => {
+      window.__sweep = { added: 0, removed: 0, waves: 0 };
+      const html = document.documentElement;
+      new MutationObserver(() => {
+        if (html.hasAttribute("data-sweep")) window.__sweep.added++;
+        else window.__sweep.removed++;
+      }).observe(html, { attributes: true, attributeFilter: ["data-sweep"] });
+      new MutationObserver((records) => {
+        for (const record of records)
+          for (const node of record.addedNodes)
+            if (
+              node instanceof HTMLCanvasElement &&
+              node.hasAttribute("data-sweep-band")
+            )
+              window.__sweep.waves++;
+      }).observe(document.body, { childList: true });
+    });
+    const toggle = p.getByRole("button", {
+      name: /切换为 (Moonshot|Anthropic)/,
+    });
+    for (const [index, theme] of ["moonshot", "anthropic", "moonshot"].entries()) {
+      await toggle.click();
+      await p.waitForFunction(
+        ({ theme, count }) => {
+          const html = document.documentElement;
+          return (
+            window.__sweep.waves >= count &&
+            html.hasAttribute("data-sweep") &&
+            html.dataset.theme === theme
+          );
+        },
+        { theme, count: index + 1 },
+      );
+    }
+    assert.equal(await p.locator("[data-sweep-band]").count(), 1);
+    await p.locator("[data-sweep-band]").waitFor({ state: "detached" });
+    await p.locator("html[data-sweep]").waitFor({ state: "detached" });
+    assert.equal(await p.evaluate(() => localStorage.getItem("theme")), "moonshot");
+    const sweep = await p.evaluate(() => window.__sweep);
+    assert.ok(sweep.waves >= 3, `expected 3 waves, got ${sweep.waves}`);
+    assert.ok(sweep.removed >= 1);
+    assert.equal(await p.locator("html[data-sweep]").count(), 0);
+    assert.equal(await p.locator("[data-sweep-band]").count(), 0);
+  });
+
   await t.test(
     "聚焦输入框展开维度选择，选完维度后的值建议下拉为液态玻璃，继续键盘选值和清空",
     async (t) => {
