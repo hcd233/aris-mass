@@ -6,6 +6,7 @@
 - `glass-popup.tsx` 在清理锚点时重置绘制状态，保证系统偏好恢复后能重新显示。
 - `glass-sweep.ts` 保留 `bare` 选项（项目扩展）：不拍 `drawDom` 双页快照、跳过透镜与渐进模糊，只画波色/边缘/粒子，波画布像素比上限 1.5；新旧页面由 View Transition 快照承接。另有 `replace` 选项（项目扩展）：播放中的 sweep 可被新的调用中止并替换，用于连续切换偏好时每次都重播 Wave。当前偏好切换走完整 Wave，未启用 `bare`；升级上游时保留这两处分支。
 - `controls/glass` 沿用 [7780238 版本](https://github.com/bilalgursen/liquid-glass/tree/7780238992b64e7938f45a8273a42c84c7e68f1c/src/components/liquid-glass/controls/glass)，其中 `runtime.ts` 增加了上下文变化的 `contextChange` 通知。开关与复选框沿用 Base UI 的受控值、事件和焦点。
+- `glass-slide-to-confirm.tsx` 自上游逐字复制（MIT — https://github.com/bilalgursen/liquid-glass），用于登录完成后的滑入控制台；不在本项目内修改。
 
 ## 接入与渲染
 
@@ -18,6 +19,7 @@
 | 语言、主题 | Sweep | 在悬停或聚焦偏好控件时调用 `warmSweep`，由 [changePreference](../../lib/motion/preference-sweep.ts) 在 `change` 中同步提交新画面。无法启动转场时直接提交 |
 | 筛选 | GlassPopup | 聚焦输入框时展开普通 Combobox 维度建议；仅在输入 `key:` 的值编辑态挂载不可见锚点与玻璃表面，锚点不绘制触发端玻璃，输入框始终保持普通样式；选择维度或关键词建议时不使用玻璃 |
 | 门户主链接、登录、保存、创建分享 | GlassLayer、GlassSwap | 卸载时恢复宿主缩放与位移。只有增强后的主链接关闭原生拖放。成功反馈期间保持防重 |
+| 登录完成滑入控制台 | GlassSlideToConfirm | 拖动确认后触发 sweepPage 进入控制台；Moonshot 玻璃、Anthropic 纸墨普通滑块 |
 | 导航、刷新组合、消息跳转 | GlassLayer | 保持定位，手动刷新图标与频率菜单独立反馈 |
 | 账户偏好、分段选择和时间预设 | GlassLens | 保留单选语义，拖动只提交一次。自定义日期独立于预设 |
 | 门户四步引导、分享弹窗 | GlassLayer、GlassCard | 展开和收起复用表面。设置 data-glass-skip 避免把前景文字画入背景 |

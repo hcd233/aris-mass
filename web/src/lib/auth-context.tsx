@@ -19,7 +19,7 @@ interface AuthContextValue {
   user: DetailedUser | null;
   accessToken: string | null;
   isLoading: boolean;
-  login: (provider: OAuth2Provider) => void;
+  login: (provider: OAuth2Provider) => Promise<string | null>;
   handleCallback: (accessToken: string, refreshToken: string) => Promise<void>;
   logout: () => void;
   applyProfileName: (updated: DetailedUser) => void;
@@ -85,14 +85,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [fetchUser]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  const login = useCallback(async (provider: OAuth2Provider) => {
+  const login = useCallback(async (provider: OAuth2Provider): Promise<string | null> => {
     try {
       const rsp = await api.oauth2Login(provider);
-      if (rsp.redirectURL) {
-        window.location.href = rsp.redirectURL;
-      }
+      return rsp.redirectURL ?? null;
     } catch (err) {
       console.error("[Auth] Login error", err);
+      return null;
     }
   }, []);
 

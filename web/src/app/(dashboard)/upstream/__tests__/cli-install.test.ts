@@ -14,7 +14,9 @@ it("offers Aris CLI installation on the upstream page", () => {
     user: { id: 1, permission: "user" },
     accessToken: "test-access-token",
     isLoading: false,
-    login() {},
+    async login() {
+      return null;
+    },
     async handleCallback() {},
     logout() {},
     applyProfileName() {},

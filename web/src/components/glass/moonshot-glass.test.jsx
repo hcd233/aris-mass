@@ -24,6 +24,9 @@ import { ActionButton } from "./action-button";
 import { PopupScope, usePopupSurface, usePopupTrigger } from "./popup";
 
 vi.mock("@/components/provider-icon", () => ({ ProviderIcon: () => null }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: () => {}, replace: () => {}, prefetch: () => {} }),
+}));
 const useGlass = vi.hoisted(() => vi.fn());
 vi.mock("./use-moonshot-glass", () => ({ useMoonshotGlass: useGlass }));
 const scroll = vi.hoisted(() => ({ active: true }));

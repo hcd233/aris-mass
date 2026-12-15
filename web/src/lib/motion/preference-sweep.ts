@@ -1,5 +1,6 @@
 import { flushSync } from "react-dom";
 import { sweepPage, warmSweep } from "@/components/liquid-glass/glass-sweep";
+import { SWEEP_PALETTE } from "./sweep-palette";
 import { isGlassMotionAllowed } from "./tier-store";
 
 export interface Point {
@@ -17,10 +18,6 @@ export function warmPreferenceSweep() {
   if (isGlassMotionAllowed()) warmSweep();
 }
 
-const colors = {
-  anthropic: ["#8b7355", "#b5543a", "#d97757", "#faf8f5"],
-  moonshot: ["#595959", "#6e7b8c", "#a8bdd8", "#ffeed9"],
-};
 const revision = { theme: 0, locale: 0 };
 type PreferenceKey = keyof typeof revision;
 /** 已开始转场但尚未提交的偏好 apply：新切换打断上一段转场时先补提交，避免丢失。 */
@@ -99,7 +96,7 @@ export function changePreference(
   const started = sweepPage({
     from: "center",
     at: origin ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 },
-    colors: theme === "moonshot" ? colors.moonshot : colors.anthropic,
+    colors: theme === "moonshot" ? SWEEP_PALETTE.moonshot : SWEEP_PALETTE.anthropic,
     // 连续切换时允许新的 Wave 打断上一段，保证每次都播放动效。
     replace: true,
     tune: {

@@ -6,6 +6,7 @@ import { useGlassButton } from "@/components/glass/use-glass-button";
 import { ProviderIcon } from "@/components/provider-icon";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/i18n";
+import { useSweepLink } from "@/lib/motion/use-sweep-link";
 import { GITHUB_REPO_URL, type PortalCtaLabelKey } from "@/lib/portal";
 import { cn } from "@/lib/utils";
 
@@ -18,6 +19,7 @@ export function PortalActions({
 }) {
   const t = useT();
   const { glass, ref: primary } = useGlassButton<HTMLAnchorElement>();
+  const onCtaClick = useSweepLink(cta.href);
 
   return (
     <div
@@ -27,7 +29,14 @@ export function PortalActions({
         size="lg"
         className="rounded-full"
         nativeButton={false}
-        render={<Link ref={primary} href={cta.href} draggable={glass ? false : undefined} />}
+        render={
+          <Link
+            ref={primary}
+            href={cta.href}
+            onClick={onCtaClick}
+            draggable={glass ? false : undefined}
+          />
+        }
         data-glass-host={glass ? "" : undefined}
       >
         {glass && <glass.GlassLayer material="tinted" />}
