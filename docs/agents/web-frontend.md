@@ -71,7 +71,7 @@
   - `@keyframes` 名在所有样式文件中必须唯一：同名不会报错，后加载的整段覆盖前者（曾经 `atelier-stamp` 重名，导致复选框一直播的是登录页的封面压印）。
 - **能用 CSS 就不用 JS**：只有需要逐帧物理的效果（磁吸弹簧、倾斜跟随）才进 `InteractionLayer`；弹簧参数在 `lib/motion/tokens.ts`，CSS 侧的 `--ease-orbit` 由 `lib/motion/spring.ts` 采样生成，`spring.test.ts` 保证两者一致——改弹簧参数要同步重新生成 CSS。
 - **入场动画用 `backwards` 填充**：动画结束后不残留 `transform/filter/clip-path`，否则会覆盖元素自身的 transform（如卡片倾斜）或形成 containing block。moonshot 下不要在包含玻璃卡片的祖先元素上做 `filter` 动画（祖先会成为 backdrop root，入场期间玻璃失效）；页面包裹层只用 `--animate-page`（透明度 + 缩放），blur 放在内部块上。
-- **主题和语言共用 Liquid Glass Sweep**。通过 `setTheme(next, origin)`、`setPreference(next, origin)` 或 `setLocale(next, origin)` 切换。由 `lib/motion/preference-sweep.ts` 统一处理触发位置、动效偏好和状态提交；偏好切换传 `bare: true`（跳过整页 DOM 快照与透镜/模糊，只画波色层），换肤前给可见的入场动画元素打 `data-enter-skip` 避免 `[data-theme]` 重匹配整页重播，`html[data-sweep]` 期间关闭元素过渡。
+- **主题和语言共用 Liquid Glass Sweep**。通过 `setTheme(next, origin)`、`setPreference(next, origin)` 或 `setLocale(next, origin)` 切换。由 `lib/motion/preference-sweep.ts` 统一处理触发位置、动效偏好和状态提交；偏好切换走完整 Wave（新旧页面快照 + 透镜/渐进模糊 + 波色/边缘/粒子），换肤前给可见的入场动画元素打 `data-enter-skip` 避免 `[data-theme]` 重匹配整页重播，`html[data-sweep]` 期间关闭元素过渡。
 - **侧栏激活态由 `NavIndicator` 承担**：导航项只输出 `data-nav-item` / `data-active`，激活背景是那个随弹簧移动的指示器；新增导航项不要再给激活项加背景色。
 - **recharts 系列要展开 `useChartMotion()`**：`<Line>` / `<Area>` 的 `isAnimationActive` / 时长 / 缓动 / `animationMatchBy`（按 `time` 配对）统一来自 `@/lib/motion/chart-motion`，数据行必须带 `time` 字段。recharts 在 JS 里做动画，CSS 的 reduced-motion 守卫管不到，`still` 档只能靠这个 hook 关掉。
 - **刷新不重绘没变的图**：recharts 只要 points 换引用就重放动画，而 points 依赖 data 与坐标轴配置。① 图表 data 用 `useMemo` 按各自的源曲线派生，源数据经 `replaceEqualDeep`（`@/lib/structural-share`）结构共享，内容不变则引用不变；② `XAxis`/`YAxis` 的 `tickFormatter`、`domain` 不要写内联函数/数组（每次渲染新引用会让坐标轴选择器失效、整图重放），用 `useCallback` 或模块级常量；③ 换时间范围属于换视图，用 scope 作 `ChartContainer` 的 key 整图重新入场。
@@ -150,7 +150,7 @@ Maple Mono CN 每个字重 228 个 `unicode-range` 分片、`font-display: swap`
 
 ### 切换过渡
 
-偏好入口通过 `lib/motion/preference-sweep.ts` 的 `centerOf` 取控件中心，未传 `origin` 时采用视口中心。悬停或聚焦时预热，切换时只播放一次 `sweepPage`，在 `change` 中用 `flushSync` 提交 React 状态。偏好切换走 `bare: true` 轻量波（不拍页面快照、不做透镜模糊）；换肤前先给可见入场元素打 `data-enter-skip`，`html[data-sweep]` 期间元素过渡关闭。系统限制动效或浏览器无法启动时直接切换。沿用 Locale-Stable 布局，避免快照错位。
+偏好入口通过 `lib/motion/preference-sweep.ts` 的 `centerOf` 取控件中心，未传 `origin` 时采用视口中心。悬停或聚焦时预热，切换时只播放一次 `sweepPage`，在 `change` 中用 `flushSync` 提交 React 状态。偏好切换走完整 Wave（新旧页面快照 + 透镜/渐进模糊 + 波色/边缘/粒子）；换肤前先给可见入场元素打 `data-enter-skip`，`html[data-sweep]` 期间元素过渡关闭。系统限制动效或浏览器无法启动时直接切换。沿用 Locale-Stable 布局，避免快照错位。
 
 - 页面无需任何接线，**不要再给页面根包淡入组件**，也不要在 `width`/`height` 上加 CSS transition。
 - **滚动条槽要预留**：页面随译文变长/变短时，滚动条出现或消失会让整列宽度跳 ~15px。控制台主体滚动区与分享页阅读列已加 `[scrollbar-gutter:stable]`，门户 / 登录 / 回调这类文档滚动页由 `globals.css` 给 `html` 统一预留（控制台页面用 `:has(sidebar-wrapper)` 排除）。新增独立滚动容器照此处理。

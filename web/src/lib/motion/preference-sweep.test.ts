@@ -26,7 +26,8 @@ it("语言和主题从触发点展开，互不覆盖待提交的偏好", () => {
   changePreference("locale", "ja", { x: 80, y: 20 }, locale);
   changePreference("theme", "moonshot", undefined, theme);
   const [[first], [second]] = vi.mocked(sweepPage).mock.calls;
-  expect(first).toMatchObject({ from: "center", at: { x: 80, y: 20 }, bare: true });
+  expect(first).toMatchObject({ from: "center", at: { x: 80, y: 20 } });
+  expect(first.bare).toBeUndefined();
   expect(second.at).toEqual({ x: 400, y: 300 });
   expect(locale).not.toHaveBeenCalled();
   second.change();

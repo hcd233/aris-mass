@@ -80,8 +80,6 @@ export function changePreference(
     from: "center",
     at: origin ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 },
     colors: theme === "moonshot" ? colors.moonshot : colors.anthropic,
-    // 偏好切换不拍整页 DOM 快照、不做透镜/模糊：只画波色层，页面由 View Transition 快照承接。
-    bare: true,
     tune: {
       wave: {
         anticipation: 0.12,
