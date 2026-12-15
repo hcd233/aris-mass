@@ -14,6 +14,14 @@ import { DASHBOARD_HOME_URL } from "@/lib/nav";
 import { useT } from "@/lib/i18n";
 import { api } from "@/lib/api-client";
 import { parseOAuthCallbackParams, resolveOAuthPlatform } from "@/lib/oauth";
+import {
+  cleanAuthUrl,
+  markLoginHandoff,
+  shouldAutoRedirectToDashboard,
+} from "@/lib/motion/login-flow";
+import { playHandoffSweep } from "@/lib/motion/login-transition";
+import { sweepColorsForTheme } from "@/lib/motion/sweep-palette";
+import { useTheme } from "@/lib/theme";
 import type { OAuth2Provider } from "@/lib/types";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -21,6 +29,9 @@ import { useGlassButton } from "@/components/glass/use-glass-button";
 import { PreferenceControls } from "@/components/preference-controls";
 import { ProviderIcon } from "@/components/provider-icon";
 import { SplitText } from "@/components/motion/split-text";
+import { LoginComplete } from "@/components/auth/login-complete";
+import { LoginHandoffCover } from "@/components/auth/login-handoff";
+import { useArrivalReveal } from "@/components/auth/use-arrival-reveal";
 
 /* Runs during HTML parsing, before the first animated frame: marks repeat
  * visits in this browser session so the choreography plays at 40% length
@@ -46,24 +57,37 @@ function LoginButton({
 
 export default function LoginPage() {
   const { login, handleCallback, accessToken, user } = useAuth();
+  const { theme } = useTheme();
+  const { coverVisible } = useArrivalReveal();
   const [error, setError] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
+  const [completed, setCompleted] = useState(false);
   const [demoAvailable, setDemoAvailable] = useState(false);
   const [pending, setPending] = useState<OAuth2Provider | null>(null);
+  const [leaving, setLeaving] = useState<OAuth2Provider | null>(null);
   // 回调 code 一次性：语言切换会让 processCallback 换引用并重跑 effect，
   // 用 ref 保证同一次挂载只兑换一次。
   const callbackStartedRef = useRef(false);
+  const completingRef = useRef(false);
   const t = useT();
 
-  const startOAuth = (provider: OAuth2Provider) => {
+  const startOAuth = async (provider: OAuth2Provider, control: HTMLElement) => {
+    if (pending) return;
     setPending(provider);
-    // The redirect is never delayed for the effect. login() resolves once
-    // navigation has started (or failed silently), so the waiting cue stays
-    // up while the provider page loads and only clears if we are still here.
-    // login() is typed `void` in the auth context but is async at runtime.
-    void Promise.resolve(login(provider)).finally(() =>
-      window.setTimeout(() => setPending(null), PENDING_RESET_MS),
-    );
+    const url = await login(provider);
+    if (!url) {
+      window.setTimeout(() => setPending(null), PENDING_RESET_MS);
+      return;
+    }
+    playHandoffSweep({
+      control,
+      colors: sweepColorsForTheme(theme),
+      onCover: () => setLeaving(provider),
+      onStarted: markLoginHandoff,
+      navigate: () => {
+        window.location.href = url;
+      },
+    });
   };
 
   const processCallback = useCallback(async () => {
@@ -85,8 +109,15 @@ export default function LoginPage() {
         state: params.state,
       });
       if (rsp.accessToken && rsp.refreshToken) {
+        completingRef.current = true;
         await handleCallback(rsp.accessToken, rsp.refreshToken);
-        window.location.href = DASHBOARD_HOME_URL;
+        history.replaceState(
+          null,
+          "",
+          cleanAuthUrl(window.location.pathname, window.location.search),
+        );
+        setProcessing(false);
+        setCompleted(true);
       } else {
         setError(t("login.failed_no_tokens"));
         setProcessing(false);
@@ -116,10 +147,16 @@ export default function LoginPage() {
   }, []);
 
   useEffect(() => {
-    if (accessToken && user) {
+    if (
+      shouldAutoRedirectToDashboard({
+        completed: completed || completingRef.current,
+        accessToken,
+        user,
+      })
+    ) {
       window.location.href = DASHBOARD_HOME_URL;
     }
-  }, [accessToken, user]);
+  }, [accessToken, user, completed]);
 
   const demoLogin = useCallback(async () => {
     setError(null);
@@ -127,8 +164,15 @@ export default function LoginPage() {
     try {
       const rsp = await api.demoLogin();
       if (rsp.accessToken && rsp.refreshToken) {
+        completingRef.current = true;
         await handleCallback(rsp.accessToken, rsp.refreshToken);
-        window.location.href = DASHBOARD_HOME_URL;
+        history.replaceState(
+          null,
+          "",
+          cleanAuthUrl(window.location.pathname, window.location.search),
+        );
+        setProcessing(false);
+        setCompleted(true);
       } else {
         setError(t("login.failed_no_tokens"));
         setProcessing(false);
@@ -139,24 +183,36 @@ export default function LoginPage() {
     }
   }, [handleCallback, t]);
 
+  if (completed) {
+    return (
+      <>
+        <LoginComplete />
+        {(coverVisible || leaving) && <LoginHandoffCover provider={leaving ?? undefined} />}
+      </>
+    );
+  }
+
   if (processing) {
     return (
-      <div className="page-surface flex min-h-dvh items-center justify-center bg-background px-6">
-        <div className="animate-scale-in flex flex-col items-center gap-7 text-center">
-          <span className="flex size-12 items-center justify-center rounded-[0.7rem] bg-primary font-display text-2xl font-semibold text-primary-foreground">
-            A
-          </span>
-          <div>
-            <p className="font-display text-3xl font-semibold tracking-tight text-foreground">
-              Aris MaaS
-            </p>
-            <p className="mt-2 text-sm text-muted-foreground">{t("common.loading")}</p>
+      <>
+        <div className="page-surface flex min-h-dvh items-center justify-center bg-background px-6">
+          <div className="animate-scale-in flex flex-col items-center gap-7 text-center">
+            <span className="flex size-12 items-center justify-center rounded-[0.7rem] bg-primary font-display text-2xl font-semibold text-primary-foreground">
+              A
+            </span>
+            <div>
+              <p className="font-display text-3xl font-semibold tracking-tight text-foreground">
+                Aris MaaS
+              </p>
+              <p className="mt-2 text-sm text-muted-foreground">{t("common.loading")}</p>
+            </div>
+            <span className="h-0.5 w-28 overflow-hidden rounded-full bg-border">
+              <span className="block h-full w-1/2 animate-shimmer bg-foreground/50" />
+            </span>
           </div>
-          <span className="h-0.5 w-28 overflow-hidden rounded-full bg-border">
-            <span className="block h-full w-1/2 animate-shimmer bg-foreground/50" />
-          </span>
         </div>
-      </div>
+        {(coverVisible || leaving) && <LoginHandoffCover provider={leaving ?? undefined} />}
+      </>
     );
   }
 
@@ -216,7 +272,7 @@ export default function LoginPage() {
               className="relative h-12 w-full justify-center gap-2.5 rounded-xl bg-foreground text-background hover:bg-foreground/90"
               data-pending={pending === "github" ? "" : undefined}
               aria-busy={pending === "github"}
-              onClick={() => startOAuth("github")}
+              onClick={(event) => void startOAuth("github", event.currentTarget)}
             >
               <ProviderIcon protocol="github" size={18} className="size-[18px]" />
               {t("auth.login_github")}
@@ -227,7 +283,7 @@ export default function LoginPage() {
               className="relative h-12 w-full justify-center gap-2.5 rounded-xl"
               data-pending={pending === "google" ? "" : undefined}
               aria-busy={pending === "google"}
-              onClick={() => startOAuth("google")}
+              onClick={(event) => void startOAuth("google", event.currentTarget)}
             >
               <ProviderIcon protocol="google" size={18} className="size-[18px]" />
               {t("auth.login_google")}
@@ -256,6 +312,7 @@ export default function LoginPage() {
           </p>
         </div>
       </div>
+      {(coverVisible || leaving) && <LoginHandoffCover provider={leaving ?? undefined} />}
     </div>
   );
 }
