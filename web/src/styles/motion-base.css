@@ -51,6 +51,11 @@ html[data-sweep] *::after {
   }
 }
 
+/* 玻璃弹层中列表外的文案（标题、加载态、空态）随玻璃回收同步淡出，避免文字残留。 */
+[data-glass-popup]:not([data-glass-off]) [data-glass-fade] {
+  opacity: var(--glass-out, 0);
+}
+
 /* Auto refresh countdown: the ring fills over one interval (--refresh-ms)
  * and the data refreshes when it closes. Restarted by re-keying the node. */
 @keyframes refresh-countdown {

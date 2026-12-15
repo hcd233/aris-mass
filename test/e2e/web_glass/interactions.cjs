@@ -251,6 +251,47 @@ test("Moonshot 局部交互", async (t) => {
     },
   );
 
+  await t.test("值建议液态玻璃回收时列表外标题随玻璃淡出", async (t) => {
+    const { page: p } = await open(t, browser, "users/");
+    const input = p.getByRole("combobox", { name: "搜索昵称或邮箱" });
+    await input.click();
+    await p.getByRole("option").first().click();
+    await p.waitForFunction(() => document.activeElement?.value === "permission:");
+    await p.waitForFunction(() => {
+      const heading = document.querySelector("[data-glass-popup] [data-glass-fade]");
+      const list = document.querySelector("[data-glass-popup] [role=listbox]");
+      return (
+        heading &&
+        list &&
+        getComputedStyle(heading).opacity === "1" &&
+        getComputedStyle(list).opacity === "1"
+      );
+    });
+    await p.evaluate(() => {
+      window.__glassFadeMin = 1;
+      const sample = () => {
+        const popup = document.querySelector("[data-glass-popup]");
+        if (!popup) return;
+        if (popup.hasAttribute("data-ending-style")) {
+          const fade = popup.querySelector("[data-glass-fade]");
+          if (fade) {
+            window.__glassFadeMin = Math.min(
+              window.__glassFadeMin,
+              parseFloat(getComputedStyle(fade).opacity),
+            );
+          }
+        }
+        requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    });
+    await p.mouse.click(1200, 700);
+    await p
+      .locator('[data-slot="combobox-content"]')
+      .waitFor({ state: "detached" });
+    assert.ok((await p.evaluate(() => window.__glassFadeMin)) < 0.5);
+  });
+
   await t.test(
     "平板与手机上输入框保留空间，减弱动态时可选值",
     async (t) => {

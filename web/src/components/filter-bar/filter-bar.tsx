@@ -326,17 +326,20 @@ export function FilterBar({
         className="w-72 data-[chips=true]:min-w-0"
       >
         {glassOn && <GlassPopupSurface popup={glassPopup} />}
-        <div className="px-2 pt-2 pb-1 text-xs text-muted-foreground">
+        <div data-glass-fade="" className="px-2 pt-2 pb-1 text-xs text-muted-foreground">
           {loading ? t("filter_bar.loading_options") : heading}
         </div>
         {loading && rows.length === 0 ? (
-          <div className="flex items-center gap-2 px-2 pb-2 text-xs text-muted-foreground">
+          <div
+            data-glass-fade=""
+            className="flex items-center gap-2 px-2 pb-2 text-xs text-muted-foreground"
+          >
             <Spinner />
             {t("filter_bar.loading_options")}
           </div>
         ) : (
           <>
-            <ComboboxEmpty>{t("filter_bar.no_options")}</ComboboxEmpty>
+            <ComboboxEmpty data-glass-fade="">{t("filter_bar.no_options")}</ComboboxEmpty>
             <ComboboxList>
               {(row: SuggestionRow, index: number) => (
                 <ComboboxItem
