@@ -187,20 +187,30 @@ function drawFitted(ctx: CanvasRenderingContext2D, source: Drawable, sw: number,
   if (clips) ctx.restore()
 }
 
-const svgCache = new WeakMap<Element, { key: string; image: HTMLImageElement }>()
+const svgCache = new WeakMap<Element, Map<string, { image: HTMLImageElement }>>()
+/** Identical SVGs reused by many elements (icons, markers) share one decoded image and one probe. */
+const svgImages = new Map<string, HTMLImageElement>()
+const SVG_IMAGE_CACHE_MAX = 256
 /** Set when this browser treats an SVG image as unreadable: icons are then left out. */
 let svgTaints = false
+const SVG_CACHE_PER_ELEMENT = 4
 
 /**
  * Draws an inline SVG as an image. Colours that come from classes are inlined first.
  * Built once per element and rebuilt when the colour, the cache key or the size
  * changes, so an animated SVG keeps its first frame instead of rebuilding every call.
+ * The last few variants are kept: switching theme back and forth reuses them.
  */
 function drawSvg(ctx: CanvasRenderingContext2D, svg: SVGSVGElement, color: string, box: Box, onStale: (() => void) | undefined, cacheKey: string) {
   if (svgTaints) return
   const key = `${color}|${cacheKey}|${Math.round(box.w)}x${Math.round(box.h)}`
-  let entry = svgCache.get(svg)
-  if (!entry || entry.key !== key) {
+  let variants = svgCache.get(svg)
+  if (!variants) {
+    variants = new Map()
+    svgCache.set(svg, variants)
+  }
+  let entry = variants.get(key)
+  if (!entry) {
     const clone = svg.cloneNode(true) as SVGSVGElement
     const originals = [svg, ...svg.querySelectorAll('*')]
     const clones = [clone, ...clone.querySelectorAll('*')]
@@ -216,10 +226,26 @@ function drawSvg(ctx: CanvasRenderingContext2D, svg: SVGSVGElement, color: strin
     clone.setAttribute('width', String(box.w))
     clone.setAttribute('height', String(box.h))
     clone.style.color = color
-    const image = new Image()
-    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(clone))}`
-    entry = { key, image }
-    svgCache.set(svg, entry)
+    const src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(clone))}`
+    let image = svgImages.get(src)
+    if (image) {
+      svgImages.delete(src)
+      svgImages.set(src, image)
+    } else {
+      image = new Image()
+      image.src = src
+      if (svgImages.size >= SVG_IMAGE_CACHE_MAX) {
+        const oldest = svgImages.keys().next().value
+        if (oldest !== undefined) svgImages.delete(oldest)
+      }
+      svgImages.set(src, image)
+    }
+    entry = { image }
+    if (variants.size >= SVG_CACHE_PER_ELEMENT) {
+      const oldest = variants.keys().next().value
+      if (oldest !== undefined) variants.delete(oldest)
+    }
+    variants.set(key, entry)
   }
   if (!isLoaded(entry.image, onStale)) return
   if (isClean(entry.image)) ctx.drawImage(entry.image, box.x, box.y, box.w, box.h)
@@ -814,6 +840,19 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
         if (summary !== undefined && node !== summary) continue
         if (!(node instanceof Element)) {
           children.push({ node, childStyle: null, layer: 1, z: 0 })
+          continue
+        }
+        // Reading a style is far dearer than reading a box. A child with a box off the region, or
+        // without a box unless it is `display: contents`, never paints, so it is dropped before
+        // its style is asked for (`found` reports off-screen pinned elements, so it reads them).
+        if (!found) {
+          const box = node.getBoundingClientRect()
+          const empty = isEmpty(box)
+          if (!empty && region && !intersects(box)) continue
+          const childStyle = getComputedStyle(node)
+          if (empty && childStyle.display !== 'contents') continue
+          const [layer, z] = layerOf(childStyle, inFlexOrGrid)
+          children.push({ node, childStyle, layer, z, rect: empty ? undefined : box })
           continue
         }
         const childStyle = getComputedStyle(node)

@@ -58,13 +58,14 @@ uniform float uSigma;
 out vec4 outColor;
 void main() {
   float r = ceil(uSigma * 3.0);
-  vec4 acc = vec4(0.0);
-  float wsum = 0.0;
-  for (float i = -48.0; i <= 48.0; i += 1.0) {
-    if (abs(i) > r) continue;
-    float w = exp(-0.5 * i * i / (uSigma * uSigma));
-    acc += texture(uTex, vUv + uStep * i) * w;
-    wsum += w;
+  vec4 acc = texture(uTex, vUv);
+  float wsum = 1.0;
+  for (int i = 1; i <= 48; i++) {
+    float fi = float(i);
+    if (fi > r) break;
+    float w = exp(-0.5 * fi * fi / (uSigma * uSigma));
+    acc += (texture(uTex, vUv + uStep * fi) + texture(uTex, vUv - uStep * fi)) * w;
+    wsum += 2.0 * w;
   }
   outColor = acc / wsum;
 }`
@@ -83,12 +84,15 @@ precision highp float;
 uniform vec2 uSize;
 uniform vec2 uPx;
 uniform float uF[19];
+uniform vec2 uTilt;
+uniform vec4 uRing;
 uniform sampler2D uC0;
 uniform sampler2D uC1;
 uniform sampler2D uC2;
 uniform sampler2D uR0;
 uniform sampler2D uR1;
 uniform sampler2D uR2;
+uniform sampler2D uRimTex;
 uniform int uContent;
 uniform int uRevealed;
 uniform int uLens;
@@ -120,7 +124,6 @@ uniform float uHairW;
 uniform float uHairO;
 uniform float uHairWhite;
 uniform float uLight;
-uniform vec3 uLumps[${LUMPS}];
 out vec4 outColor;
 
 const float coverZone = ${COVER_ZONE.toFixed(1)};
@@ -135,7 +138,7 @@ float heldAt(vec2 p) {
 
 Field fieldAt(vec2 p) {
   vec2 raw = p - vec2(uF[0], uF[1]);
-  float cs = cos(uF[14]), sn = sin(uF[14]);
+  float cs = uTilt.x, sn = uTilt.y;
   vec2 q = vec2(cs * raw.x + sn * raw.y, -sn * raw.x + cs * raw.y);
   float spine = uF[2], radius = uF[3], squash = uF[4], time = uF[5], swell = uF[7];
   float mx = q.x * squash;
@@ -145,8 +148,14 @@ Field fieldAt(vec2 p) {
   float g = max(length(grad), 1e-3);
   float bend;
   if (uF[15] > 0.5) {
-    float a = atan(q.y, q.x);
-    bend = 0.62 * sin(2.0 * a + time * 1.1) + 0.38 * sin(3.0 * a - time * 1.5 + 1.7);
+    float ql = length(q);
+    vec2 dir = ql > 1e-6 ? q / ql : vec2(1.0, 0.0);
+    float nx = dir.x, ny = dir.y;
+    float sin2 = 2.0 * nx * ny;
+    float cos2 = nx * nx - ny * ny;
+    float sin3 = ny * (3.0 - 4.0 * ny * ny);
+    float cos3 = nx * (1.0 - 4.0 * ny * ny);
+    bend = 0.62 * (sin2 * uRing.y + cos2 * uRing.x) + 0.38 * (sin3 * uRing.w + cos3 * uRing.z);
   } else {
     float s = mx * 0.0058;
     bend = 0.62 * sin(s + time * 1.1) + 0.38 * sin(s * 2.1 - time * 1.5 + 1.7);
@@ -170,9 +179,9 @@ Field fieldAt(vec2 p) {
    read a far smaller level, and draw the boundary as a thin dotted line. */
 vec3 side(sampler2D a, sampler2D b, sampler2D c, vec2 s, float tn, float tf) {
   vec2 uv = clamp(s, vec2(0.5), uSize - 0.5) / uSize;
+  if (tf > 0.0) return mix(textureLod(b, uv, 0.0).rgb, textureLod(c, uv, 0.0).rgb, tf);
   vec3 col = textureLod(a, uv, 0.0).rgb;
   if (tn > 0.0) col = mix(col, textureLod(b, uv, 0.0).rgb, tn);
-  if (tf > 0.0) col = mix(col, textureLod(c, uv, 0.0).rgb, tf);
   return col;
 }
 
@@ -233,15 +242,19 @@ vec2 perimeterAt(vec2 p, vec2 halfSize, float r) {
   return vec2(p.y < 0.0 ? (p.x >= 0.0 ? p.x : P + p.x) : ex + 2.0 * arc + 2.0 * ey + (ex - p.x), P);
 }
 
+const float RIM_TEXELS = 512.0;
+float rimUnpack(vec2 t) {
+  return 8.0 * (floor(t.r * 255.0 + 0.5) * 256.0 + floor(t.g * 255.0 + 0.5)) / 65535.0;
+}
 float rimThickness(float s, float P) {
-  float t = 0.08;
-  for (int i = 0; i < ${LUMPS}; i++) {
-    float ds = s - uLumps[i].x;
-    ds -= P * floor(ds / P + 0.5);
-    float k = ds / uLumps[i].y;
-    t += uLumps[i].z * exp(-k * k);
-  }
-  return t / 1.0498;
+  float x = fract(s / P) * RIM_TEXELS - 0.5;
+  float x0 = floor(x);
+  float f = x - x0;
+  float i0 = mod(x0, RIM_TEXELS);
+  float i1 = mod(x0 + 1.0, RIM_TEXELS);
+  vec2 t0 = textureLod(uRimTex, vec2((i0 + 0.5) / RIM_TEXELS, 0.5), 0.0).rg;
+  vec2 t1 = textureLod(uRimTex, vec2((i1 + 0.5) / RIM_TEXELS, 0.5), 0.0).rg;
+  return mix(rimUnpack(t0), rimUnpack(t1), f);
 }
 
 float dither(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))) - 0.5; }
@@ -279,6 +292,21 @@ void main() {
   Field w = fieldAt(p);
   float energy = uF[6], gravity = uF[10];
   float held = heldAt(p);
+
+  // Everything this pixel draws lives in a band of d around the front, or on the screen's
+  // edge: outside it the canvas stays clear and the rest of the shader can be skipped.
+  float d = w.d, time = uF[5], glow = uF[11], rim = uF[13];
+  vec2 c = p - uSize * 0.5;
+  float inset = max(-edgeSDF(c, uSize * 0.5, uCorner), 0.0);
+  bool nearEdge = rim > 0.0 && inset < max(uRimWidth * 2.2 * (1.0 + 1.9 * uUneven), uHairW * 0.5 + 0.75);
+  bool bandPossible = glow > 0.0 && d < uLead && d > -uTail * 1.3;
+  float dLow = -max(max(uTail * 1.3, 3.2 * uBlurBehind), max(2.9 * uLensWidth * 1.5, uRelease + 45.0));
+  float dHigh = max(max(uLead, 3.2 * uBlurAhead), 2.9 * uLensWidth * 0.85) + 10.0;
+  bool lensPossible = gravity > 0.0 || (d >= dLow && d <= dHigh);
+  if (uFloor <= 0.0 && !nearEdge && !bandPossible && !lensPossible && (uSame == 1 || uRelease > 0.0)) {
+    outColor = vec4(0.0);
+    return;
+  }
 
   // ─── The two screens, through the swell (waveLens) ───
   vec2 s = p;
@@ -331,10 +359,6 @@ void main() {
   }
 
   // ─── The colour (waveBand) ───
-  float d = w.d, time = uF[5], glow = uF[11], rim = uF[13];
-  vec2 c = p - uSize * 0.5;
-  float inset = max(-edgeSDF(c, uSize * 0.5, uCorner), 0.0);
-  bool nearEdge = rim > 0.0 && inset < max(uRimWidth * 2.2 * (1.0 + 1.9 * uUneven), uHairW * 0.5 + 0.75);
   if (glow <= 0.0 && !nearEdge) {
     outColor = vec4((col + dither(gl_FragCoord.xy) / 255.0) * own, own);
     return;
@@ -539,6 +563,7 @@ export class WaveRenderer {
   private dot: ReturnType<typeof program>
   private screens: Record<ScreenSlot, Screen | null> = { content: null, revealed: null }
   private blank: WebGLTexture | null = null
+  private rim: { tex: WebGLTexture; data: Uint8Array } | null = null
   private sizePt = { w: 1, h: 1 }
   private farBlur = -1
   /* Reused every frame, so a wave allocates nothing as it plays. */
@@ -800,6 +825,47 @@ export class WaveRenderer {
     return this.blank
   }
 
+  /** The rim's uneven thickness around the perimeter, sampled into a strip so the
+      fragment shader reads it instead of summing every lump for every edge pixel. */
+  private rimTexture(lumps: Float32Array, corner: number): WebGLTexture {
+    const gl = this.gl
+    const N = 512
+    let r = this.rim
+    if (!r) {
+      const tex = gl.createTexture()!
+      gl.bindTexture(gl.TEXTURE_2D, tex)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      r = { tex, data: new Uint8Array(N * 4) }
+      this.rim = r
+    }
+    const ex = Math.max(this.sizePt.w / 2 - corner, 0)
+    const ey = Math.max(this.sizePt.h / 2 - corner, 0)
+    const P = 4 * (ex + ey + 0.5 * Math.PI * corner)
+    if (P <= 0) return r.tex
+    const data = r.data
+    for (let i = 0; i < N; i++) {
+      const s = P * ((i + 0.5) / N)
+      let t = 0.08
+      for (let k = 0; k < LUMPS; k++) {
+        let ds = s - lumps[k * 3]
+        ds -= P * Math.floor(ds / P + 0.5)
+        const kk = ds / lumps[k * 3 + 1]
+        t += lumps[k * 3 + 2] * Math.exp(-kk * kk)
+      }
+      const n = Math.round(Math.min(Math.max(t / 1.0498, 0), 8) / 8 * 65535)
+      data[i * 4] = n >> 8
+      data[i * 4 + 1] = n & 255
+      data[i * 4 + 2] = 0
+      data[i * 4 + 3] = 255
+    }
+    gl.bindTexture(gl.TEXTURE_2D, r.tex)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, N, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, data)
+    return r.tex
+  }
+
   /** One frame. `front` null draws the content at rest — or, over a page,
       nothing: the page is the picture.
 
@@ -863,6 +929,16 @@ export class WaveRenderer {
     f[17] = front.launched ? 1 : 0
     f[18] = front.hairClearRadius
     gl.uniform1fv(m.loc('uF'), f)
+    gl.uniform2f(m.loc('uTilt'), Math.cos(front.tilt), Math.sin(front.tilt))
+    const phaseA = front.time * 1.1
+    const phaseB = -front.time * 1.5 + 1.7
+    gl.uniform4f(
+      m.loc('uRing'),
+      Math.sin(phaseA),
+      Math.cos(phaseA),
+      Math.sin(phaseB),
+      Math.cos(phaseB),
+    )
     const acting = energy > 0
     gl.uniform1i(m.loc('uContent'), front.hasCleared ? 0 : 1)
     gl.uniform1i(m.loc('uRevealed'), front.launched ? 1 : 0)
@@ -901,7 +977,9 @@ export class WaveRenderer {
     gl.uniform1f(m.loc('uHairO'), style.hairlineOpacity)
     gl.uniform1f(m.loc('uHairWhite'), style.hairlineWhite)
     gl.uniform1f(m.loc('uLight'), options.light ? 1 : 0)
-    gl.uniform3fv(m.loc('uLumps'), lumps)
+    gl.activeTexture(gl.TEXTURE0 + 6)
+    gl.bindTexture(gl.TEXTURE_2D, this.rimTexture(lumps, style.cornerRadius))
+    gl.uniform1i(m.loc('uRimTex'), 6)
     this.quadDraw(m)
 
     if (dots && dots.count > 0) {
@@ -954,6 +1032,8 @@ export class WaveRenderer {
     this.screens = { content: null, revealed: null }
     if (this.blank) gl.deleteTexture(this.blank)
     this.blank = null
+    if (this.rim) gl.deleteTexture(this.rim.tex)
+    this.rim = null
     for (const t of this.scratches.values()) this.drop(t)
     this.scratches.clear()
     for (const p of [this.main, this.blur, this.copy, this.dot]) gl.deleteProgram(p.p)
