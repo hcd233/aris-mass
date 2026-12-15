@@ -13,6 +13,15 @@ const user = {
   permission: "admin",
 };
 const now = "2026-12-11T12:34:00+08:00";
+const emptyStats = {
+  requests: 0,
+  success: 0,
+  failures: [],
+  tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  cost: 0,
+  pricedSuccess: 0,
+  latency: {},
+};
 const pageInfo = { page: 1, pageSize: 20, total: 3, totalPages: 1 };
 const session = {
   id: 44,
@@ -55,6 +64,23 @@ const mock = {
     ),
   },
   "demo/config": { config: { loginEnabled: true, modules: [] } },
+  "oauth2/login": {
+    redirectURL: "/web/callback/?code=test-code&state=provider:github:test",
+  },
+  "oauth2/callback": { accessToken: "mock-access", refreshToken: "mock-refresh" },
+  "audit/stats/dashboard/overview": {
+    data: {
+      currency: "USD",
+      current: { summary: emptyStats, series: [] },
+      previous: { summary: emptyStats, series: [] },
+      uptime: [],
+    },
+  },
+  "audit/stats/dashboard/model/series": { data: [] },
+  "audit/stats/dashboard/endpoint/list": { data: [] },
+  "audit/stats/dashboard/error/list": { data: [] },
+  "audit/stats/dashboard/top/list": { data: { items: [], otherRequests: 0 } },
+  "audit/stats/dashboard/heatmap": { data: [] },
 };
 async function open(
   t,
@@ -678,6 +704,71 @@ test("Moonshot 局部交互", async (t) => {
     assert.equal(await p.locator("main [role=checkbox]").count(), 10);
     assert.ok(await input.evaluate((el) => document.activeElement === el));
   });
+
+  await t.test("门户主 CTA 用 Sweep 进入登录页，修饰键不拦截", async (t) => {
+    const { page: p } = await open(t, browser, "", { theme: "moonshot" });
+    const cta = p.locator('main a[href*="/login"]').first();
+    await cta.waitFor();
+    const modifiedPrevented = await cta.evaluate((el) => {
+      const event = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        metaKey: true,
+      });
+      el.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+    assert.equal(modifiedPrevented, false);
+    await p.waitForTimeout(150);
+    assert.equal(new URL(p.url()).pathname, "/web/");
+    await cta.click();
+    await p.waitForURL("**/web/login/");
+    await p.locator("h2", { hasText: "欢迎回来" }).waitFor();
+    await p.waitForFunction(() => !document.documentElement.hasAttribute("data-sweep"));
+    assert.equal(await p.locator("html[data-sweep]").count(), 0);
+  });
+
+  await t.test("登录点击后用 Sweep 交接离站，回调返回后可滑入控制台", async (t) => {
+    const { page: p } = await open(t, browser, "login/", { theme: "moonshot" });
+    await p
+      .locator("button")
+      .filter({ hasText: "GitHub" })
+      .first()
+      .click();
+    await p.locator("[data-login-handoff]").waitFor();
+    await p.waitForURL("**/web/callback/**");
+    await p.locator("[data-login-complete]").waitFor();
+    assert.equal(await p.locator("[data-login-handoff]").count(), 0);
+    assert.notEqual(new URL(p.url()).search, "?code=test-code&state=provider:github:test");
+    assert.ok(!new URL(p.url()).search.includes("code="));
+    const slider = p.locator('[data-login-complete] [role="slider"]');
+    await slider.waitFor();
+    await slider.focus();
+    await p.keyboard.press("End");
+    await p.waitForURL("**/web/dashboard/");
+    await p.waitForFunction(() => !document.documentElement.hasAttribute("data-sweep"));
+  });
+
+  for (const [name, options] of [
+    ["Anthropic 普通滑块", { theme: "anthropic" }],
+    ["减少动态效果", { theme: "moonshot", reducedMotion: "reduce" }],
+  ]) {
+    await t.test(name + "下降级滑块可键盘滑入控制台", async (t) => {
+      const { page: p } = await open(
+        t,
+        browser,
+        "callback/?code=test-code&state=provider:github:test",
+        options,
+      );
+      await p.locator("[data-login-complete]").waitFor();
+      const slider = p.locator('[data-login-complete] [role="slider"]');
+      await slider.focus();
+      await p.keyboard.press("End");
+      await p.waitForURL("**/web/dashboard/");
+      await p.waitForFunction(() => !document.documentElement.hasAttribute("data-sweep"));
+      assert.equal(await p.locator("html[data-sweep]").count(), 0);
+    });
+  }
 
   for (const [name, options] of [
     ["日间主题", { theme: "anthropic" }],
