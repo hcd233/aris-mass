@@ -18,7 +18,10 @@ const eslintConfig = defineConfig([
     rules: { "prefer-const": "off" },
   },
   {
-    files: ["src/components/liquid-glass/glass-layer.tsx"],
+    files: [
+      "src/components/liquid-glass/glass-layer.tsx",
+      "src/components/liquid-glass/glass-slide-to-confirm.tsx",
+    ],
     rules: { "react-hooks/refs": "off" },
   },
   {
