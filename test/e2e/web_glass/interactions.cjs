@@ -473,15 +473,41 @@ test("Moonshot 局部交互", async (t) => {
     await p.locator("button[aria-busy=false][aria-disabled=true]").waitFor();
     assert.equal(await save.innerText(), "已保存");
     assert.deepEqual(writes, ["user"]);
-    const account = p
-      .locator("[data-slot=popover-trigger][data-glass-host]")
-      .first();
-    const panel = await popup(p, account);
-    assert.equal(await panel.locator("[role=radiogroup]").count(), 2);
-    await p.keyboard.press("Escape");
-    await panel.waitFor({ state: "detached" });
-    assert.ok(await account.evaluate((el) => document.activeElement === el));
   });
+
+  for (const collapsed of [false, true]) {
+    const state = collapsed ? "折叠" : "展开";
+    await t.test(`侧栏${state}时账户弹层保留入口且不挤压主体`, async (t) => {
+      const { page: p } = await open(t, browser, "users/", {
+        setup: collapsed
+          ? () => localStorage.setItem("sidebar-collapsed", "true")
+          : undefined,
+      });
+      const account = p.locator(
+        "[data-slot=sidebar-footer] [data-slot=popover-trigger]",
+      );
+      const layout = () =>
+        account.evaluate((el) => {
+          const avatar = el.querySelector("[data-slot=avatar]");
+          return {
+            avatarVisible:
+              avatar.checkVisibility({ opacityProperty: true }) &&
+              !getComputedStyle(avatar).filter.includes("opacity(0)"),
+            mainWidth: document.querySelector("main").clientWidth,
+            pageHeight: document.documentElement.scrollHeight,
+          };
+        });
+      const before = await layout();
+      assert.ok(before.avatarVisible);
+      const panel = await popup(p, account);
+      assert.deepEqual(await layout(), before);
+      assert.equal(await panel.locator("[role=radiogroup]").count(), 2);
+      await p.keyboard.press("Escape");
+      await panel.waitFor({ state: "detached" });
+      assert.deepEqual(await layout(), before);
+      assert.ok(await account.evaluate((el) => document.activeElement === el));
+    });
+  }
   await t.test("计划任务拖动、锁定和失败回滚", async (t) => {
     const { page: p, writes } = await open(t, browser, "cron/");
     const controls = p.locator("main [role=switch]");

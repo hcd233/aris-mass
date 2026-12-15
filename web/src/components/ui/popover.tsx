@@ -28,13 +28,20 @@ function PopoverContent({
   alignOffset = 0,
   side = "bottom",
   sideOffset = 4,
+  positionMethod,
   collisionPadding = 8,
   collisionAvoidance,
   ...props
 }: PopoverPrimitive.Popup.Props &
   Pick<
     PopoverPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "side" | "sideOffset" | "collisionPadding" | "collisionAvoidance"
+    | "align"
+    | "alignOffset"
+    | "side"
+    | "sideOffset"
+    | "positionMethod"
+    | "collisionPadding"
+    | "collisionAvoidance"
   >) {
   const surface = usePopupSurface(props.children);
   return (
@@ -44,6 +51,7 @@ function PopoverContent({
         alignOffset={alignOffset}
         side={side}
         sideOffset={surface.stretch ? 12 : sideOffset}
+        positionMethod={positionMethod}
         collisionPadding={collisionPadding}
         collisionAvoidance={collisionAvoidance}
         className="isolate z-50"

@@ -269,7 +269,7 @@ function UserBar({ collapsed = false }: { collapsed?: boolean }) {
   // 底部只留一行身份；语言、主题、登出收进与侧栏同款的弹层。窄栏只剩头像，点开是同一个弹层。
   // 用 Popover 而非 Menu：胶囊是单选组，点选后弹层保持打开，Tab 能在控件间正常移动。
   return (
-    <Popover glass="grow">
+    <Popover glass="stretch">
       <PopoverTrigger
         data-glass-skip=""
         aria-label={t("layout.account_menu")}
@@ -298,6 +298,7 @@ function UserBar({ collapsed = false }: { collapsed?: boolean }) {
         )}
       </PopoverTrigger>
       <PopoverContent
+        positionMethod="fixed"
         side={collapsed ? "right" : "top"}
         align={collapsed ? "end" : "start"}
         sideOffset={collapsed ? 10 : 6}
