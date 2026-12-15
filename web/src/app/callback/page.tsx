@@ -25,8 +25,9 @@ export default function CallbackPage() {
   // OAuth code 是一次性的：effect 依赖 t/handleCallback，语言切换或 StrictMode
   // 重跑都会再次兑换并必然失败。用 ref 保证本次挂载只兑换一次。
   const startedRef = useRef(false);
-  const hasParams =
-    typeof window !== "undefined" && !!parseOAuthCallbackParams(window.location.search);
+  const [hasParams] = useState(
+    () => typeof window !== "undefined" && !!parseOAuthCallbackParams(window.location.search),
+  );
   const entry = resolveCallbackEntry({
     hasParams,
     isLoading,
