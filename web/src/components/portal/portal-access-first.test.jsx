@@ -13,6 +13,9 @@ import { PortalHeader, PortalHero } from "./portal-hero";
 import { Reveal } from "./reveal";
 
 vi.mock("@/components/provider-icon", () => ({ ProviderIcon: () => null }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: () => {}, replace: () => {}, prefetch: () => {} }),
+}));
 
 function render(children, theme = "anthropic", tier = "immersive") {
   return parse(

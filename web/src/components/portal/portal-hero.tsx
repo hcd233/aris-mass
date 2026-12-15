@@ -17,6 +17,7 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer";
 import { useT } from "@/lib/i18n";
+import { useSweepLink } from "@/lib/motion/use-sweep-link";
 import { GITHUB_REPO_URL, PORTAL_SECTION_IDS, type PortalCtaLabelKey } from "@/lib/portal";
 import { cn } from "@/lib/utils";
 import { PortalActions } from "./portal-actions";
@@ -83,6 +84,7 @@ export function PortalHeader({ cta }: { cta: Cta }) {
   const t = useT();
   const [menuOpen, setMenuOpen] = useState(false);
   const { glass, ref } = useGlassButton<HTMLElement>();
+  const onCtaClick = useSweepLink(cta.href);
 
   return (
     <header className="sticky top-0 z-30 px-4 pt-3.5">
@@ -129,7 +131,7 @@ export function PortalHeader({ cta }: { cta: Cta }) {
           size="sm"
           className="rounded-full max-md:hidden"
           nativeButton={false}
-          render={<Link href={cta.href} />}
+          render={<Link href={cta.href} onClick={onCtaClick} />}
         >
           {t(cta.labelKey)}
         </Button>
@@ -175,7 +177,7 @@ export function PortalHeader({ cta }: { cta: Cta }) {
               size="lg"
               className="w-full rounded-full"
               nativeButton={false}
-              render={<Link href={cta.href} />}
+              render={<Link href={cta.href} onClick={onCtaClick} />}
             >
               {t(cta.labelKey)}
               <ArrowRight data-icon="inline-end" />
