@@ -17,7 +17,12 @@ it("offers Aris CLI installation on the upstream page", () => {
     async login() {
       return null;
     },
-    async handleCallback() {},
+    async handleCallback() {
+      return true;
+    },
+    async retryUser() {
+      return true;
+    },
     logout() {},
     applyProfileName() {},
     isAdmin: () => false,

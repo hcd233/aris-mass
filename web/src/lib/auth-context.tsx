@@ -20,7 +20,8 @@ interface AuthContextValue {
   accessToken: string | null;
   isLoading: boolean;
   login: (provider: OAuth2Provider) => Promise<string | null>;
-  handleCallback: (accessToken: string, refreshToken: string) => Promise<void>;
+  handleCallback: (accessToken: string, refreshToken: string) => Promise<boolean>;
+  retryUser: () => Promise<boolean>;
   logout: () => void;
   applyProfileName: (updated: DetailedUser) => void;
   isAdmin: () => boolean;
@@ -40,25 +41,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [demoModules, setDemoModules] = useState<DemoModule[] | null>(null);
   const initRan = useRef(false);
 
+  // 客户端导航会保留 Provider。旧会话的成功、失败及 Demo 配置都不能写入新会话。
+  const session = useRef(0);
   const fetchUser = useCallback(async () => {
+    const version = session.current;
     try {
-      const rsp = await api.getCurrentUser();
-      setAccessToken(getAccessToken());
-      setUser(rsp.user ?? null);
-      // demo 用户加载模块配置（导航/守卫渲染用）；失败按空模块处理（fail-closed）
-      if (rsp.user?.permission === "demo") {
+      const { user } = await api.getCurrentUser();
+      if (version !== session.current) return false;
+      let modules: DemoModule[] | null = null;
+      if (user?.permission === "demo") {
         try {
-          const cfgRsp = await api.getDemoConfig();
-          setDemoModules(normalizeDemoModules(cfgRsp.config?.modules));
+          const { config } = await api.getDemoConfig();
+          modules = normalizeDemoModules(config?.modules);
         } catch {
-          setDemoModules([]);
+          modules = [];
         }
-      } else {
+      }
+      if (version !== session.current) return false;
+      const token = getAccessToken();
+      setAccessToken(token);
+      setUser(token ? (user ?? null) : null);
+      setDemoModules(token ? modules : null);
+      return !!(user && token);
+    } catch {
+      if (version === session.current) {
+        setUser(null);
         setDemoModules(null);
       }
-    } catch {
-      setUser(null);
-      setDemoModules(null);
+      return false;
     }
   }, []);
 
@@ -67,18 +77,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (initRan.current) return;
     initRan.current = true;
 
+    const version = session.current;
+    const finishInit = () => {
+      if (version === session.current) setIsLoading(false);
+    };
     const storedAccess = getAccessToken();
     const storedRefresh = getRefreshToken();
 
     if (storedAccess) {
-      fetchUser().finally(() => setIsLoading(false));
+      fetchUser().finally(finishInit);
     } else if (storedRefresh) {
       refreshSession()
-        .then(fetchUser)
+        .then(() => version === session.current && fetchUser())
         .catch(() => {
           // 临时故障保留 refresh token；只有鉴权层确认失效才清理凭据。
         })
-        .finally(() => setIsLoading(false));
+        .finally(finishInit);
     } else {
       setIsLoading(false);
     }
@@ -98,30 +112,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const handleCallback = useCallback(
     async (newAccessToken: string, newRefreshToken: string) => {
       saveTokens({ accessToken: newAccessToken, refreshToken: newRefreshToken });
+      session.current++;
+      setUser(null);
+      setDemoModules(null);
       setAccessToken(newAccessToken);
-      await fetchUser();
+      try {
+        return await fetchUser();
+      } finally {
+        setIsLoading(false);
+      }
     },
     [fetchUser],
   );
 
-  const logout = useCallback(() => {
-    clearTokens();
+  const resetSession = useCallback(() => {
+    session.current++;
+    setIsLoading(false);
     setAccessToken(null);
     setUser(null);
     setDemoModules(null);
   }, []);
 
+  const logout = useCallback(() => {
+    clearTokens();
+    resetSession();
+  }, [resetSession]);
+
   // api-client 在确认凭据失效时清 storage 并广播；同步清 React 内存态，
   // 否则守卫仍按「已登录」渲染，后续每个请求都会再触发一次 401。
   useEffect(() => {
-    const onExpired = () => {
-      setAccessToken(null);
-      setUser(null);
-      setDemoModules(null);
-    };
-    window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
-    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
-  }, []);
+    window.addEventListener(AUTH_EXPIRED_EVENT, resetSession);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, resetSession);
+  }, [resetSession]);
 
   // demo 授权是登录时的一次性快照；回到前台时重新拉取，避免管理员关闭模块后
   // 长开标签页仍显示「可进入」而后端已拒绝。
@@ -129,9 +151,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (user?.permission !== "demo") return;
     const refreshOnVisible = () => {
       if (document.visibilityState !== "visible") return;
+      const version = session.current;
       void api
         .getDemoConfig()
-        .then((rsp) => setDemoModules(normalizeDemoModules(rsp.config?.modules)))
+        .then((rsp) => {
+          if (version === session.current)
+            setDemoModules(normalizeDemoModules(rsp.config?.modules));
+        })
         .catch(() => {
           // 读取失败保持当前快照，登录时的 fail-closed 逻辑仍然生效
         });
@@ -159,6 +185,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isLoading,
         login,
         handleCallback,
+        retryUser: fetchUser,
         logout,
         applyProfileName: (updated) => {
           setUser((current) =>

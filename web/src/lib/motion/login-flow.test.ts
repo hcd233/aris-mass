@@ -1,13 +1,23 @@
 import { expect, it } from "vitest";
+import { readOAuthCallback } from "@/lib/oauth";
 import {
   cleanAuthUrl,
   consumeLoginHandoff,
-  hasLoginHandoff,
   isModifiedClick,
   markLoginHandoff,
   resolveCallbackEntry,
-  shouldAutoRedirectToDashboard,
 } from "./login-flow";
+
+it.each([
+  ["?ref=x", "none"],
+  ["?error=access_denied&state=provider:github:test&code=old", "denied"],
+  ["?code=abc", "incomplete"],
+  ["?state=s", "incomplete"],
+  ["?state=unknown&code=x", "invalid"],
+  ["?code=x&state=provider:google:abc", "exchange"],
+])("回调参数 %s 识别为 %s", (query, kind) => {
+  expect(readOAuthCallback(query).kind).toBe(kind);
+});
 
 const click = (over = {}) => ({
   button: 0,
@@ -31,6 +41,9 @@ it("清理 code/state，保留其它查询参数", () => {
   expect(cleanAuthUrl("/web/callback/", "?code=a&state=b")).toBe("/web/callback/");
   expect(cleanAuthUrl("/web/callback/", "?x=1&code=a&state=b&y=2")).toBe("/web/callback/?x=1&y=2");
   expect(cleanAuthUrl("/web/login/", "")).toBe("/web/login/");
+  expect(cleanAuthUrl("/web/login/", "?error=denied&error_description=refused&state=x&ref=1")).toBe(
+    "/web/login/?ref=1",
+  );
 });
 
 it("交接标记只消费一次，存储异常不抛错", () => {
@@ -40,9 +53,7 @@ it("交接标记只消费一次，存储异常不抛错", () => {
     setItem: (k: string, v: string) => void store.set(k, v),
     removeItem: (k: string) => void store.delete(k),
   };
-  expect(hasLoginHandoff(storage)).toBe(false);
   markLoginHandoff(storage);
-  expect(hasLoginHandoff(storage)).toBe(true);
   expect(consumeLoginHandoff(storage)).toBe(true);
   expect(consumeLoginHandoff(storage)).toBe(false);
   const broken = {
@@ -56,8 +67,24 @@ it("交接标记只消费一次，存储异常不抛错", () => {
       throw new Error("x");
     },
   };
-  expect(hasLoginHandoff(broken)).toBe(false);
   expect(consumeLoginHandoff(broken)).toBe(false);
+});
+
+it("sessionStorage 属性访问被拒绝时仍可登录", () => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    get() {
+      throw new DOMException("disabled", "SecurityError");
+    },
+  });
+  try {
+    expect(markLoginHandoff).not.toThrow();
+    expect(consumeLoginHandoff()).toBe(false);
+  } finally {
+    if (before) Object.defineProperty(globalThis, "sessionStorage", before);
+    else Reflect.deleteProperty(globalThis, "sessionStorage");
+  }
 });
 
 it("回调入口在有参数/等待鉴权/已登录重定向/未登录报错间判定", () => {
@@ -72,17 +99,5 @@ it("回调入口在有参数/等待鉴权/已登录重定向/未登录报错间�
   );
   expect(resolveCallbackEntry({ hasParams: false, isLoading: false, authenticated: false })).toBe(
     "error",
-  );
-});
-
-it("完成视图展示期间不触发已登录自动跳转", () => {
-  expect(shouldAutoRedirectToDashboard({ completed: true, accessToken: "a", user: {} })).toBe(
-    false,
-  );
-  expect(shouldAutoRedirectToDashboard({ completed: false, accessToken: "a", user: {} })).toBe(
-    true,
-  );
-  expect(shouldAutoRedirectToDashboard({ completed: false, accessToken: null, user: {} })).toBe(
-    false,
   );
 });
