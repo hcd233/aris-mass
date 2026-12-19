@@ -1,6 +1,8 @@
 // 在静态导出上检查真实指针、WebGL 像素与 Base UI 生命周期。所有请求都在本地拦截。
 const assert = require("node:assert/strict");
 const path = require("node:path");
+const { readFileSync } = require("node:fs");
+const { gzipSync } = require("node:zlib");
 const { test } = require("node:test");
 const { chromium } = require("playwright");
 
@@ -181,6 +183,41 @@ async function popup(page, trigger) {
   });
   return panel;
 }
+
+// 相同 Webpack 静态导出下，HTML 引用的脚本逐文件去重压缩。给常规业务改动保留余量。
+test("静态入口不再打包整套玻璃渲染器", () => {
+  const limits = {
+    "": 430,
+    login: 410,
+    callback: 400,
+    dashboard: 585,
+    sessions: 510,
+    share: 555,
+  };
+  for (const [view, limit] of Object.entries(limits)) {
+    const html = readFileSync(path.join(root, view, "index.html"), "utf8");
+    const scripts = new Set(
+      Array.from(
+        html.matchAll(/<script[^>]*?src="\/web\/([^"]+?\.js)"/g),
+        (m) => m[1],
+      ),
+    );
+    assert.ok(scripts.size > 0, view + " 未找到入口脚本");
+    let bytes = 0;
+    for (const file of scripts)
+      bytes += gzipSync(readFileSync(path.join(root, file))).length;
+    assert.ok(
+      bytes <= limit * 1024,
+      "/" +
+        view +
+        " 入口 JS " +
+        (bytes / 1024).toFixed(1) +
+        " KiB 超过 " +
+        limit +
+        " KiB",
+    );
+  }
+});
 
 const callbackQuery = "?code=test-code&state=provider:github:test";
 const callbackView = "callback/" + callbackQuery;
@@ -379,6 +416,189 @@ test("登录身份与恢复", async (t) => {
     assert.equal(new URL(p.url()).pathname, "/web/login/");
     await p.locator("[data-login-complete]").waitFor();
     assert.equal(new URL(p.url()).search, "");
+  });
+});
+
+test("登录转场与滑块", async (t) => {
+  const browser = await chromium.launch({
+    channel: process.env.CHROME_CHANNEL || "chrome",
+    args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+  });
+  t.after(() => browser.close());
+  for (const touch of [false, true]) {
+    await t.test(
+      "普通滑块拖到可见圆心 " + (touch ? "触屏" : "鼠标"),
+      async (t) => {
+        const { page: p } = await open(t, browser, callbackView, {
+          touch,
+          theme: "anthropic",
+          reducedMotion: "reduce",
+        });
+        const slider = p.getByRole("slider");
+        const box = await slider.boundingBox();
+        const y = box.y + box.height / 2;
+        const start = box.x + 24,
+          travel = box.width - 48;
+        const drag = async (fraction, cancel = false) => {
+          const end = start + travel * fraction;
+          if (touch) {
+            const cdp = await p.context().newCDPSession(p);
+            const send = (type, x) =>
+              cdp.send("Input.dispatchTouchEvent", {
+                type,
+                touchPoints: x ? [{ x, y }] : [],
+              });
+            await send("touchStart", start);
+            await send("touchMove", start + travel / 2);
+            await send("touchMove", end);
+            await send(cancel ? "touchCancel" : "touchEnd");
+            await cdp.detach();
+          } else {
+            await p.mouse.move(start, y);
+            await p.mouse.down();
+            await p.mouse.move(end, y, { steps: 5 });
+            await p.mouse.up();
+          }
+        };
+        if (touch) {
+          await drag(0.55, true);
+          await p.locator('[role=slider][aria-valuenow="0"]').waitFor();
+        }
+        await drag(0.87);
+        await p.locator('[role=slider][aria-valuenow="0"]').waitFor();
+        await drag(1);
+        await p.waitForURL("**/web/dashboard/", { timeout: 3000 });
+      },
+    );
+  }
+  await t.test("普通滑块失焦释放拖动画布，切换主题后重新绑定", async (t) => {
+    const { page: p } = await open(t, browser, callbackView, {
+      theme: "anthropic",
+    });
+    const slider = p.getByRole("slider");
+    for (let i = 0; i < 2; i++) {
+      await slider.press("PageUp");
+      await p.locator("[data-glass-gather]").waitFor({ timeout: 2000 });
+      await p.keyboard.press("Tab");
+      await p
+        .locator("[data-glass-gather]")
+        .waitFor({ state: "detached", timeout: 2000 });
+      assert.equal(await slider.getAttribute("aria-valuenow"), "0");
+      if (i === 0)
+        for (const theme of ["Moonshot", "Anthropic"]) {
+          await p.getByRole("button", { name: "切换为 " + theme }).click();
+          await p
+            .locator('html[data-theme="' + theme.toLowerCase() + '"]')
+            .waitFor();
+          await p.locator("[data-sweep-band]").waitFor({ state: "detached" });
+        }
+    }
+  });
+  await t.test("确认后立刻换肤仍完成导航", async (t) => {
+    const { page: p } = await open(t, browser, callbackView, {
+      theme: "anthropic",
+    });
+    const slider = p.getByRole("slider");
+    await slider.press("PageUp");
+    await p.locator("[data-glass-gather]").waitFor();
+    const toggle = p.getByRole("button", { name: /切换为 Moonshot/ });
+    await p.mouse.move(...(await center(toggle)));
+    await p.keyboard.press("End");
+    await p.mouse.down();
+    await p.mouse.up();
+    await p.waitForURL("**/web/dashboard/", { timeout: 4000 });
+    assert.equal(
+      await p.evaluate(() => localStorage.getItem("theme")),
+      "moonshot",
+    );
+  });
+  for (const [name, options] of [
+    ["强制颜色", { forcedColors: "active" }],
+    ["减少动态效果", { reducedMotion: "reduce" }],
+    [
+      "低配置",
+      {
+        setup: () =>
+          Object.defineProperty(navigator, "hardwareConcurrency", { value: 2 }),
+      },
+    ],
+    [
+      "省流量",
+      {
+        setup: () =>
+          Object.defineProperty(navigator.connection, "saveData", {
+            value: true,
+          }),
+      },
+    ],
+    [
+      "减少透明度",
+      {
+        setup: () => {
+          const match = window.matchMedia.bind(window);
+          window.matchMedia = (query) =>
+            query.includes("prefers-reduced-transparency")
+              ? match("all")
+              : match(query);
+        },
+      },
+    ],
+  ])
+    await t.test(name + "禁用拖动和页面转场", async (t) => {
+      const { page: p } = await open(t, browser, callbackView, options);
+      await p.evaluate(() => {
+        window.canvasCount = 0;
+        new MutationObserver((records) => {
+          for (const r of records)
+            for (const n of r.addedNodes)
+              if (n.matches?.("[data-glass-gather],[data-sweep-band]"))
+                window.canvasCount++;
+        }).observe(document.body, { childList: true, subtree: true });
+      });
+      await p.getByRole("slider").press("PageUp");
+      await p.keyboard.press("End");
+      await p.waitForURL("**/web/dashboard/");
+      assert.equal(await p.evaluate(() => window.canvasCount), 0);
+    });
+  await t.test("按需脚本加载失败时仍可换肤并使用登录按钮", async (t) => {
+    const { page: p } = await open(t, browser, "login/", {
+      theme: "anthropic",
+    });
+    let aborted = 0;
+    await p.route("**/_next/static/chunks/**.js", (route) => {
+      aborted++;
+      return route.abort();
+    });
+    await p.getByRole("button", { name: /切换为 Moonshot/ }).click();
+    await p.locator('html[data-theme="moonshot"]').waitFor();
+    assert.ok(aborted > 0);
+    assert.ok(await p.getByRole("button", { name: /GitHub/ }).isEnabled());
+    assert.equal(await p.locator("[data-glass-host]").count(), 0);
+  });
+  await t.test("主题在首次提交前连按两次回到原值", async (t) => {
+    const { page: p } = await open(t, browser, "login/", {
+      theme: "anthropic",
+    });
+    const toggle = p.getByRole("button", { name: /切换为 Moonshot/ });
+    await toggle.hover();
+    const choices = await toggle.evaluate((el) => {
+      el.click();
+      const first = localStorage.getItem("theme");
+      el.click();
+      return [first, localStorage.getItem("theme")];
+    });
+    assert.deepEqual(choices, ["moonshot", "anthropic"]);
+    // 分块未加载时画布可能尚未挂载，先等第二次选择提交到页面。
+    await p.locator('html[data-theme="anthropic"]').waitFor();
+    await p.locator("[data-sweep-band]").waitFor({ state: "detached" });
+    assert.equal(
+      await p.locator("html").getAttribute("data-theme"),
+      "anthropic",
+    );
+    assert.equal(
+      await p.evaluate(() => localStorage.getItem("theme")),
+      "anthropic",
+    );
   });
 });
 

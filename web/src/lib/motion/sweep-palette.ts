@@ -6,6 +6,6 @@ export const SWEEP_PALETTE: Record<SweepTheme, readonly [string, string, string,
   moonshot: ["#595959", "#6e7b8c", "#a8bdd8", "#ffeed9"],
 };
 
-export function sweepColorsForTheme(theme: string): readonly string[] {
+export function sweepColorsForTheme(theme?: string): readonly string[] {
   return theme === "moonshot" ? SWEEP_PALETTE.moonshot : SWEEP_PALETTE.anthropic;
 }

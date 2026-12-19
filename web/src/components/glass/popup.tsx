@@ -1,7 +1,14 @@
 "use client";
 
-import { createContext, useContext, type AnimationEvent, type ReactNode, type Ref } from "react";
-import { useGlassPopup } from "@/components/liquid-glass/glass-popup";
+import {
+  createContext,
+  useContext,
+  useState,
+  type AnimationEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
+import type { GlassPopup } from "@/components/liquid-glass/glass-popup";
 import { useGlassHost } from "./use-glass-button";
 import { stabilizeLabels } from "@/components/locale-stable-text";
 import { useMoonshotGlass } from "./use-moonshot-glass";
@@ -23,13 +30,13 @@ export function PopupScope({
   children: ReactNode;
 }) {
   const glass = useMoonshotGlass(active);
-  const popup = useGlassPopup({ opening, tempo: "quick" });
+  const [popup, connect] = useState<GlassPopup | null>(null);
   return (
     <PopupContext.Provider
       value={{
         opening,
-        anchor: glass && <glass.GlassPopupAnchor popup={popup} />,
-        surface: glass && <glass.GlassPopupSurface popup={popup} />,
+        anchor: glass && <glass.PopupAnchor opening={opening} connect={connect} />,
+        surface: glass && popup && <glass.GlassPopupSurface popup={popup} />,
       }}
     >
       {children}

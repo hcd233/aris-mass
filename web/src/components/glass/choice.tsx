@@ -4,7 +4,6 @@ import { useEffect, useRef, type ComponentProps } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
 import { useMoonshotGlass } from "./use-moonshot-glass";
-import { mountChoice } from "./choice-view";
 import type { GlassViewHandle } from "@/components/liquid-glass/controls/glass/runtime";
 
 function ChoiceCanvas({ kind, checked }: { kind: "switch" | "checkbox"; checked?: boolean }) {
@@ -14,7 +13,10 @@ function ChoiceCanvas({ kind, checked }: { kind: "switch" | "checkbox"; checked?
     const element = canvas.current;
     if (!element) return;
     const controller = new AbortController();
-    void mountChoice(element, kind, controller.signal)
+    void import("./choice-view")
+      .then(({ mountChoice }) =>
+        controller.signal.aborted ? null : mountChoice(element, kind, controller.signal),
+      )
       .then((handle) => {
         if (controller.signal.aborted) handle?.dispose();
         else view.current = handle ?? null;

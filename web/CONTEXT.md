@@ -33,7 +33,7 @@ _Avoid_: per-key reservation, dynamic min-width
 _Avoid_: max-width label, ghost text
 
 **Preference Sweep（偏好切换过渡）**
-切换语言或主题时，Liquid Glass Sweep 从触发控件中心展开，未指定位置时从视口中心展开。偏好切换走完整 Wave：拍新旧页面快照，波前经过时对页面做透镜折射与渐进模糊，并保留波色/边缘/粒子层；主题切换会跳过换肤触发的入场动画重放。布局继续满足 Locale-Stable，避免新旧快照错位。系统限制动效或浏览器无法播放时直接应用偏好；连续切换时新的过渡会中止上一段并重新播放，最终状态以最后一次选择为准。
+切换语言或主题时，Liquid Glass Sweep 从触发控件中心展开，未指定位置时从视口中心展开。偏好切换走完整 Wave：拍新旧页面快照，波前经过时对页面做透镜折射与渐进模糊，并保留波色/边缘/粒子层；主题切换会跳过换肤触发的入场动画重放。布局继续满足 Locale-Stable，避免新旧快照错位。系统限制动效或浏览器无法播放时直接应用偏好；连续切换时按最近一次选择计算目标。只有偏好过渡可以相互替换，已确认的导航继续执行。
 
 **Text Floor（字号下限）**:
 全站任何文字不小于 11px：密集数据标签（表头、环比、坐标轴）用 11px，正文与说明不小于 12px。三种语言共用同一套字号，不按语言缩放（缩放会让切换语言时整页重排）。
@@ -237,7 +237,7 @@ _Avoid_: animation theme, motion skin
 _Avoid_: animation level, quality setting
 
 **Liquid Glass（液态玻璃）**
-两个主题共用 Sweep 和筛选值建议下拉框的 GlassPopup，其他局部玻璃效果用于 Moonshot。仅因粗指针进入轻量档时保留控件反馈，页面仍为轻量档。省流量、低配、减少动态效果、强制颜色、减少透明度或缺少 WebGL2 时关闭玻璃绘制，控件仍可操作。
+两个主题共用 Sweep 和筛选值建议下拉框的 GlassPopup，其他局部玻璃效果用于 Moonshot。首屏保留原生控件，动效允许时按需加载渲染器。仅因粗指针进入轻量档时保留控件反馈，页面仍为轻量档。省流量、低配、减少动态效果、强制颜色、减少透明度或缺少 WebGL2 时关闭玻璃绘制，控件仍可操作。
 
 **Interaction Layer（交互委托层）**:
 根布局挂载一次的文档级指针监听（`components/motion/interaction-layer.tsx`），按 `data-slot` / `data-variant` / `data-interactive` / `data-magnetic` 命中目标并写 CSS 变量，驱动磁吸按钮、卡片倾斜与边缘光、点击冲击波。业务组件不需要任何接线。
@@ -256,5 +256,5 @@ _Avoid_: hero animation, special effect
 _Avoid_: login cover, redirect screen
 
 **Enter Slide（滑入控制台）**:
-认证完成后出现的拖动确认条，确认后由 `sweepPage` 从滑块末端展开进入控制台；Moonshot 用 `GlassSlideToConfirm`，Anthropic 与降级环境用普通 CSS 滑块。不自动跳转，键盘与拖拽均可确认。
+令牌与账号资料都就绪后出现的拖动确认条，确认后由 `sweepPage` 从滑块末端展开进入控制台；Moonshot 用 `GlassSlideToConfirm`，Anthropic 与降级环境用普通 CSS 滑块。不自动跳转，键盘与拖拽均可确认。两种滑块共用 90% 的拖动确认阈值。
 _Avoid_: login slider, confirm bar

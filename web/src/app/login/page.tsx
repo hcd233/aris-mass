@@ -8,6 +8,7 @@ import { useT } from "@/lib/i18n";
 import { api } from "@/lib/api-client";
 import { useLoginCompletion } from "@/components/auth/use-login-completion";
 import { consumeLoginHandoff, markLoginHandoff } from "@/lib/motion/login-flow";
+import { loadSweep } from "@/lib/motion/sweep-loader";
 import { playHandoffSweep } from "@/lib/motion/login-transition";
 import { sweepColorsForTheme } from "@/lib/motion/sweep-palette";
 import { useTheme } from "@/lib/theme";
@@ -75,6 +76,7 @@ export default function LoginPage() {
     if (pending || processing) return;
     const id = ++attempt.current;
     setPending(provider);
+    void loadSweep();
     const url = await login(provider);
     if (id !== attempt.current) return;
     if (!url) {

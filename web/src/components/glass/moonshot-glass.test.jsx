@@ -39,7 +39,7 @@ vi.mock("@/components/ui/message-scroller", () => ({
 }));
 
 const glass = {
-  GlassPopupAnchor: () => <canvas data-anchor="" />,
+  PopupAnchor: () => <canvas data-anchor="" />,
   GlassPopupSurface: () => <canvas data-surface="" />,
   GlassCard: (props) => (
     <div data-glass-host="" {...props}>

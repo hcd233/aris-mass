@@ -9,7 +9,7 @@ import {
   TooltipContent,
 } from "@/components/ui/tooltip";
 import { useT } from "@/lib/i18n";
-import { centerOf } from "@/lib/motion/preference-sweep";
+import { centerOf, nextToggleTheme } from "@/lib/motion/preference-sweep";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -33,7 +33,6 @@ export function ThemeSwitcher({
   const t = useT();
   const { theme, setTheme } = useTheme();
 
-  const next = theme === "moonshot" ? "anthropic" : "moonshot";
   const label = theme === "moonshot" ? t("theme.to_anthropic") : t("theme.to_moonshot");
   const icon =
     theme === "moonshot" ? <Feather className="size-4" /> : <Sparkles className="size-4" />;
@@ -46,7 +45,7 @@ export function ThemeSwitcher({
             <Button
               variant="ghost"
               size="icon-sm"
-              onClick={(e) => setTheme(next, centerOf(e.currentTarget))}
+              onClick={(e) => setTheme(nextToggleTheme(), centerOf(e.currentTarget))}
               aria-label={label}
               className={cn(PREFERENCE_TONE_CLASS[tone], className)}
             >

@@ -733,7 +733,7 @@ function turnBehindWave({ point, keep, under, span, above, work, change, bare = 
   const src: Rect = { x: css.x / k, y: css.y / k, w: css.w / k, h: css.h / k }
 
   // The pictures the lens reads: the viewport, as the page is in it now.
-  // 偏好切换没有透镜/模糊，只画柔和波色层：1.5× 已足够清晰，省掉 44% 的片元与纹理开销。
+  // 登录 bare 模式跳过透镜和模糊，只画柔和波色层：1.5× 已足够清晰，省掉 44% 的片元与纹理开销。
   const bs = Math.min(bare ? 1.5 : 2, devicePixelRatio || 1, Math.sqrt(MOST / (W * H)))
   const PW = Math.max(1, Math.round(W * bs))
   const PH = Math.max(1, Math.round(H * bs))
@@ -1092,6 +1092,7 @@ function veilOf({ zone, along, lag, center, sideways, far }: { zone: number; alo
 }
 
 let playing = false
+let replaceable = false
 /** 中止当前正在播放的 sweep（项目扩展：偏好切换允许打断上一段 Wave）。 */
 let cancelPlaying: (() => void) | null = null
 
@@ -1185,13 +1186,13 @@ export type SweepOptions = {
   /**
    * Project extension (not upstream): draw the wave colour, rim and specks only. The two page
    * pictures are not painted (`drawDom`) and the lens / progressive blur is skipped; the live
-   * View Transition snapshots carry the page swap. Used by preference switches, where taking
-   * two full-page pictures and blurring them stalled the UI for hundreds of ms.
+   * View Transition snapshots carry the page swap. Login transitions use this lighter mode.
+   * Preferences use the full wave with both page pictures.
    */
   bare?: boolean
   /**
-   * Project extension (not upstream): cancel a sweep that is still playing and start this one
-   * instead. Default `false`: return `false` while a sweep is on the screen.
+   * Project extension (not upstream): allow replacement only when both sweeps opt in.
+   * Leave off for navigation, which must never lose its change callback.
    */
   replace?: boolean
 }
@@ -1209,12 +1210,14 @@ export function sweepPage({ at: point, keep, under = keep, span, above, bare, re
   const taken = pulled
   pulled = null
   const able = canSweep()
-  const engine = able && (!playing || replace) ? getGlassEngine() : null
-  if (engine && playing && replace) cancelPlaying?.()
+  // Only preference changes may interrupt one another. A route change must reach change().
+  const engine = able && (!playing || (replace && replaceable)) ? getGlassEngine() : null
+  if (engine && playing) cancelPlaying?.()
   if (playing) {
     taken?.lean.end()
     return false
   }
+  replaceable = !!replace
   // The wave, where it can be drawn (WebGL2); the band where it cannot.
   const w = engine && S.look === 'wave' ? waveOf() : null
   if (engine && w) return turnBehindWave({ point, keep, under, span, above, work, change, bare, S, from, colors: given?.length ? given : null, taken, engine, w })

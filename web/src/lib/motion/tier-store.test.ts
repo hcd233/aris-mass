@@ -1,6 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
 
-vi.mock("@/components/liquid-glass/engine", () => ({ getGlassEngine: () => ({}) }));
 vi.mock("react", () => ({
   useSyncExternalStore: (subscribe: (listener: () => void) => () => void, read: () => string) => {
     subscribe(() => {});
