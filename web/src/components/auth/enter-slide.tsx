@@ -1,9 +1,12 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useMoonshotGlass } from "@/components/glass/use-moonshot-glass";
-import { GlassSlideToConfirm } from "@/components/liquid-glass/glass-slide-to-confirm";
+import { loadSweep } from "@/lib/motion/sweep-loader";
+import { useGlassMotion } from "@/lib/motion/tier-store";
 import { cn } from "@/lib/utils";
+
+const CONFIRM_THRESHOLD = 0.9;
 
 export type EnterSlideProps = {
   instruction: string;
@@ -16,6 +19,12 @@ function PlainEnterSlide({ instruction, pendingLabel, errorLabel, onConfirm }: E
   const [value, setValue] = useState(0);
   const [state, setState] = useState<"idle" | "pending" | "error">("idle");
   const running = useRef(false);
+
+  const dragging = useRef(false);
+  const reset = () => {
+    dragging.current = false;
+    if (!running.current) setValue(0);
+  };
 
   const confirm = async () => {
     if (running.current) return;
@@ -55,15 +64,22 @@ function PlainEnterSlide({ instruction, pendingLabel, errorLabel, onConfirm }: E
         aria-valuenow={Math.round(value * 100)}
         aria-valuetext={state === "pending" ? pendingLabel : undefined}
         aria-busy={state === "pending"}
-        className="peer absolute inset-0 z-20 h-12 w-full cursor-grab touch-pan-y appearance-none bg-transparent opacity-0 disabled:cursor-default"
+        className="peer absolute inset-0 z-20 h-12 w-full cursor-grab touch-pan-y appearance-none bg-transparent opacity-0 disabled:cursor-default [&::-webkit-slider-thumb]:size-12 [&::-webkit-slider-thumb]:appearance-none [&::-moz-range-thumb]:size-12"
+        onPointerDown={() => {
+          dragging.current = true;
+        }}
         onChange={(event) => {
           const next = Number(event.target.value) / 100;
           setValue(next);
-          if (next >= 1) void confirm();
+          if (!dragging.current && next >= CONFIRM_THRESHOLD) void confirm();
         }}
-        onPointerUp={() => {
-          if (value < 1) setValue(0);
+        onPointerUp={(event) => {
+          if (dragging.current && event.currentTarget.valueAsNumber >= CONFIRM_THRESHOLD * 100)
+            void confirm();
+          reset();
         }}
+        onBlur={reset}
+        onPointerCancel={reset}
         onKeyDown={onKeyDown}
       />
       <div
@@ -110,19 +126,38 @@ function PlainEnterSlide({ instruction, pendingLabel, errorLabel, onConfirm }: E
 
 export function EnterSlide(props: EnterSlideProps) {
   const glass = useMoonshotGlass();
-  if (glass) {
-    return (
-      <GlassSlideToConfirm
-        size="md"
-        className="w-full"
-        fillClassName="bg-foreground text-background"
-        pendingLabel={props.pendingLabel}
-        errorLabel={props.errorLabel}
-        onConfirm={props.onConfirm}
-      >
-        {props.instruction}
-      </GlassSlideToConfirm>
-    );
-  }
-  return <PlainEnterSlide {...props} />;
+  const allowPull = useGlassMotion();
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const slider = root.current?.querySelector('[role="slider"]');
+    if (!allowPull || !slider) return;
+    let disposed = false;
+    let stop: (() => void) | undefined;
+    void loadSweep().then((sweep) => {
+      if (!disposed) stop = sweep?.pullPage(slider);
+    });
+    return () => {
+      disposed = true;
+      stop?.();
+    };
+  }, [glass, allowPull]);
+  return (
+    <div ref={root} className="w-full">
+      {glass ? (
+        <glass.GlassSlideToConfirm
+          threshold={CONFIRM_THRESHOLD}
+          size="md"
+          className="w-full"
+          fillClassName="bg-foreground text-background"
+          pendingLabel={props.pendingLabel}
+          errorLabel={props.errorLabel}
+          onConfirm={props.onConfirm}
+        >
+          {props.instruction}
+        </glass.GlassSlideToConfirm>
+      ) : (
+        <PlainEnterSlide {...props} />
+      )}
+    </div>
+  );
 }

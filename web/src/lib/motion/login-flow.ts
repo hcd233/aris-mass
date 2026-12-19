@@ -1,11 +1,14 @@
 export const LOGIN_HANDOFF_KEY = "login.handoff.v1";
 
-type ReadStorage = Pick<Storage, "getItem">;
 type WriteStorage = Pick<Storage, "setItem">;
 type RemoveStorage = Pick<Storage, "getItem" | "removeItem">;
 
 function defaultStorage(): Storage | null {
-  return typeof sessionStorage === "undefined" ? null : sessionStorage;
+  try {
+    return typeof sessionStorage === "undefined" ? null : sessionStorage;
+  } catch {
+    return null;
+  }
 }
 
 export function isModifiedClick(
@@ -18,17 +21,11 @@ export function cleanAuthUrl(pathname: string, search: string): string {
   const params = new URLSearchParams(search);
   params.delete("code");
   params.delete("state");
+  params.delete("error");
+  params.delete("error_description");
+  params.delete("error_uri");
   const query = params.toString().replaceAll("+", "%20");
   return query ? `${pathname}?${query}` : pathname;
-}
-
-export function hasLoginHandoff(storage: ReadStorage | null = defaultStorage()): boolean {
-  if (!storage) return false;
-  try {
-    return storage.getItem(LOGIN_HANDOFF_KEY) !== null;
-  } catch {
-    return false;
-  }
 }
 
 export function markLoginHandoff(storage: WriteStorage | null = defaultStorage()): void {
@@ -61,12 +58,4 @@ export function resolveCallbackEntry(input: {
   if (input.hasParams) return "params";
   if (input.isLoading) return "wait";
   return input.authenticated ? "redirect" : "error";
-}
-
-export function shouldAutoRedirectToDashboard(input: {
-  completed: boolean;
-  accessToken: string | null;
-  user: unknown | null;
-}): boolean {
-  return !input.completed && !!input.accessToken && !!input.user;
 }

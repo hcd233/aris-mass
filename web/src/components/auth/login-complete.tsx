@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { pullPage } from "@/components/liquid-glass/glass-sweep";
 import { PreferenceControls } from "@/components/preference-controls";
 import { useAuth } from "@/lib/auth-context";
 import { useT } from "@/lib/i18n";
@@ -22,12 +21,6 @@ export function LoginComplete() {
   useEffect(() => {
     router.prefetch(DASHBOARD_HOME_PATH);
   }, [router]);
-
-  useEffect(() => {
-    const slider = rootRef.current?.querySelector<Element>('[role="slider"]');
-    if (!slider) return;
-    return pullPage(slider);
-  }, []);
 
   const confirm = useCallback(() => {
     const slider = rootRef.current?.querySelector<Element>('[role="slider"]') ?? null;

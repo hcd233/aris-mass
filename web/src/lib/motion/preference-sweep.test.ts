@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { sweepPage } from "@/components/liquid-glass/glass-sweep";
 import { isGlassMotionAllowed } from "./tier-store";
-import { changePreference } from "./preference-sweep";
+import { loadSweep } from "./sweep-loader";
+import { sweepColorsForTheme } from "./sweep-palette";
+import { changePreference, nextToggleTheme } from "./preference-sweep";
 
 vi.mock("@/components/liquid-glass/glass-sweep", () => ({ sweepPage: vi.fn() }));
 vi.mock("./tier-store", () => ({ isGlassMotionAllowed: vi.fn() }));
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.stubGlobal("document", {
     documentElement: { lang: "zh", dataset: { theme: "anthropic" } },
     querySelectorAll: () => [],
@@ -14,6 +16,7 @@ beforeEach(() => {
   vi.stubGlobal("window", { innerWidth: 800, innerHeight: 600 });
   vi.mocked(isGlassMotionAllowed).mockReturnValue(true);
   vi.mocked(sweepPage).mockReturnValue(true);
+  await loadSweep();
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -128,3 +131,21 @@ it("系统限制动效或浏览器拒绝播放时直接提交一次", () => {
   changePreference("theme", "moonshot", undefined, apply);
   expect(apply).toHaveBeenCalledTimes(2);
 });
+
+it("第一次换肤提交前，下一次以待提交的主题为准", () => {
+  expect(nextToggleTheme()).toBe("moonshot");
+  changePreference("theme", "moonshot", undefined, vi.fn());
+  expect(nextToggleTheme()).toBe("anthropic");
+  vi.mocked(sweepPage).mock.calls[0][0].change();
+});
+
+it.each(["moonshot", "anthropic", "unknown", undefined])(
+  "语言切换复用主题 %s 的调色板",
+  (theme) => {
+    document.documentElement.dataset.theme = theme;
+    changePreference("locale", "en", undefined, vi.fn());
+    const options = vi.mocked(sweepPage).mock.calls[0][0];
+    expect(options.colors).toBe(sweepColorsForTheme(theme));
+    options.change();
+  },
+);

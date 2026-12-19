@@ -656,6 +656,7 @@
   "login.slide_error": "進めませんでした。もう一度スライドしてください",
   "login.sign_in": "サインインして管理コンソールにアクセス",
   "login.invalid_state": "無効な認可ステートです",
+  "login.profile_failed": "アカウント情報を読み込めませんでした。もう一度お試しください。",
   "login.failed": "ログインに失敗しました",
   "login.failed_no_tokens": "ログイン失敗：トークンを受信できませんでした",
   "login.demo_or": "または",

@@ -1,6 +1,6 @@
 import { flushSync } from "react-dom";
-import { sweepPage, warmSweep } from "@/components/liquid-glass/glass-sweep";
-import { SWEEP_PALETTE } from "./sweep-palette";
+import { loadSweep, withSweep } from "./sweep-loader";
+import { sweepColorsForTheme } from "./sweep-palette";
 import { isGlassMotionAllowed } from "./tier-store";
 
 export interface Point {
@@ -15,13 +15,19 @@ export function centerOf(el: Element): Point {
 
 // 只在用户靠近偏好控件时利用空闲帧编译波纹着色器，无需预拍页面。
 export function warmPreferenceSweep() {
-  if (isGlassMotionAllowed()) warmSweep();
+  void loadSweep().then((sweep) => sweep?.warmSweep());
 }
 
 const revision = { theme: 0, locale: 0 };
 type PreferenceKey = keyof typeof revision;
 /** 已开始转场但尚未提交的偏好 apply：新切换打断上一段转场时先补提交，避免丢失。 */
-const pending = new Map<PreferenceKey, { id: number; commit: () => void }>();
+const pending = new Map<PreferenceKey, { id: number; next: string; commit: () => void }>();
+
+// 点击时读取最近一次选择。Wave 的 change 可能尚未把它提交给 React 和 DOM。
+export function nextToggleTheme() {
+  const current = pending.get("theme")?.next ?? document.documentElement.dataset.theme;
+  return current === "moonshot" ? "anthropic" : "moonshot";
+}
 
 function flushPending() {
   for (const [key, item] of [...pending]) {
@@ -92,30 +98,33 @@ export function changePreference(
     commit();
     return;
   }
-  pending.set(key, { id, commit });
-  const started = sweepPage({
-    from: "center",
-    at: origin ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 },
-    colors: theme === "moonshot" ? SWEEP_PALETTE.moonshot : SWEEP_PALETTE.anthropic,
-    // 连续切换时允许新的 Wave 打断上一段，保证每次都播放动效。
-    replace: true,
-    tune: {
-      wave: {
-        anticipation: 0.12,
-        travel: key === "locale" ? 1 : 1.4,
-        linger: 0,
-        rimFade: 0.65,
-        hairlineLinger: 0.12,
-        hairlineFade: 0.65,
-        particleCount: 24,
-        particleLife: 0.8,
+  pending.set(key, { id, next, commit });
+  withSweep((sweep) => {
+    if (committed) return;
+    const started = sweep?.sweepPage({
+      from: "center",
+      at: origin ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 },
+      colors: sweepColorsForTheme(theme),
+      // 连续切换时允许新的 Wave 打断上一段，保证每次都播放动效。
+      replace: true,
+      tune: {
+        wave: {
+          anticipation: 0.12,
+          travel: key === "locale" ? 1 : 1.4,
+          linger: 0,
+          rimFade: 0.65,
+          hairlineLinger: 0.12,
+          hairlineFade: 0.65,
+          particleCount: 24,
+          particleLife: 0.8,
+        },
       },
-    },
-    work: Promise.resolve(),
-    change: () => {
-      if (revision[key] !== id) return;
-      commit();
-    },
+      work: Promise.resolve(),
+      change: () => {
+        if (revision[key] !== id) return;
+        commit();
+      },
+    });
+    if (!started) commit();
   });
-  if (!started) commit();
 }

@@ -1,24 +1,14 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { AlertCircle, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { DASHBOARD_HOME_URL } from "@/lib/nav";
 import { useT } from "@/lib/i18n";
 import { api } from "@/lib/api-client";
-import { parseOAuthCallbackParams, resolveOAuthPlatform } from "@/lib/oauth";
-import {
-  cleanAuthUrl,
-  markLoginHandoff,
-  shouldAutoRedirectToDashboard,
-} from "@/lib/motion/login-flow";
+import { useLoginCompletion } from "@/components/auth/use-login-completion";
+import { consumeLoginHandoff, markLoginHandoff } from "@/lib/motion/login-flow";
+import { loadSweep } from "@/lib/motion/sweep-loader";
 import { playHandoffSweep } from "@/lib/motion/login-transition";
 import { sweepColorsForTheme } from "@/lib/motion/sweep-palette";
 import { useTheme } from "@/lib/theme";
@@ -40,8 +30,6 @@ const LOGIN_SEEN_SCRIPT =
   "(function(){try{var k='motion.login.seen';if(sessionStorage.getItem(k))" +
   "document.documentElement.dataset.loginSeen='1';sessionStorage.setItem(k,'1');}catch(e){}})();";
 
-const PENDING_RESET_MS = 4000;
-
 function LoginButton({
   children,
   ...props
@@ -56,85 +44,57 @@ function LoginButton({
 }
 
 export default function LoginPage() {
-  const { login, handleCallback, accessToken, user } = useAuth();
+  const { login, accessToken, user } = useAuth();
   const { theme } = useTheme();
   const { coverVisible } = useArrivalReveal();
-  const [error, setError] = useState<string | null>(null);
-  const [processing, setProcessing] = useState(false);
-  const [completed, setCompleted] = useState(false);
+  const { hasCallback, completed, processing, error, retry, demoLogin } = useLoginCompletion();
   const [demoAvailable, setDemoAvailable] = useState(false);
   const [pending, setPending] = useState<OAuth2Provider | null>(null);
   const [leaving, setLeaving] = useState<OAuth2Provider | null>(null);
-  // 回调 code 一次性：语言切换会让 processCallback 换引用并重跑 effect，
-  // 用 ref 保证同一次挂载只兑换一次。
-  const callbackStartedRef = useRef(false);
-  const completingRef = useRef(false);
+  const attempt = useRef(0);
   const t = useT();
 
+  useEffect(() => {
+    const invalidate = () => {
+      attempt.current++;
+    };
+    const reset = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      invalidate();
+      setPending(null);
+      setLeaving(null);
+      consumeLoginHandoff();
+    };
+    window.addEventListener("pageshow", reset);
+    return () => {
+      invalidate();
+      window.removeEventListener("pageshow", reset);
+    };
+  }, []);
+
   const startOAuth = async (provider: OAuth2Provider, control: HTMLElement) => {
-    if (pending) return;
+    if (pending || processing) return;
+    const id = ++attempt.current;
     setPending(provider);
+    void loadSweep();
     const url = await login(provider);
+    if (id !== attempt.current) return;
     if (!url) {
-      window.setTimeout(() => setPending(null), PENDING_RESET_MS);
+      setPending(null);
       return;
     }
     playHandoffSweep({
       control,
       colors: sweepColorsForTheme(theme),
-      onCover: () => setLeaving(provider),
+      onCover: () => {
+        if (id === attempt.current) setLeaving(provider);
+      },
       onStarted: markLoginHandoff,
       navigate: () => {
-        window.location.href = url;
+        if (id === attempt.current) window.location.href = url;
       },
     });
   };
-
-  const processCallback = useCallback(async () => {
-    const params = parseOAuthCallbackParams(window.location.search);
-    if (!params) return;
-
-    setProcessing(true);
-    const platform = resolveOAuthPlatform(params.state);
-    if (!platform) {
-      setError(t("login.invalid_state"));
-      setProcessing(false);
-      return;
-    }
-
-    try {
-      const rsp = await api.oauth2Callback({
-        platform,
-        code: params.code,
-        state: params.state,
-      });
-      if (rsp.accessToken && rsp.refreshToken) {
-        completingRef.current = true;
-        await handleCallback(rsp.accessToken, rsp.refreshToken);
-        history.replaceState(
-          null,
-          "",
-          cleanAuthUrl(window.location.pathname, window.location.search),
-        );
-        setProcessing(false);
-        setCompleted(true);
-      } else {
-        setError(t("login.failed_no_tokens"));
-        setProcessing(false);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("login.failed"));
-      setProcessing(false);
-    }
-  }, [handleCallback, t]);
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (!params.get("code") || !params.get("state")) return;
-    if (callbackStartedRef.current) return;
-    callbackStartedRef.current = true;
-    void processCallback();
-  }, [processCallback]);
 
   useEffect(() => {
     // demo 入口显隐：开关开启且已配置 demo 账户时展示按钮
@@ -147,41 +107,10 @@ export default function LoginPage() {
   }, []);
 
   useEffect(() => {
-    if (
-      shouldAutoRedirectToDashboard({
-        completed: completed || completingRef.current,
-        accessToken,
-        user,
-      })
-    ) {
+    if (!hasCallback && !processing && !completed && !pending && accessToken && user) {
       window.location.href = DASHBOARD_HOME_URL;
     }
-  }, [accessToken, user, completed]);
-
-  const demoLogin = useCallback(async () => {
-    setError(null);
-    setProcessing(true);
-    try {
-      const rsp = await api.demoLogin();
-      if (rsp.accessToken && rsp.refreshToken) {
-        completingRef.current = true;
-        await handleCallback(rsp.accessToken, rsp.refreshToken);
-        history.replaceState(
-          null,
-          "",
-          cleanAuthUrl(window.location.pathname, window.location.search),
-        );
-        setProcessing(false);
-        setCompleted(true);
-      } else {
-        setError(t("login.failed_no_tokens"));
-        setProcessing(false);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("login.failed"));
-      setProcessing(false);
-    }
-  }, [handleCallback, t]);
+  }, [accessToken, user, hasCallback, processing, completed, pending]);
 
   if (completed) {
     return (
@@ -262,7 +191,14 @@ export default function LoginPage() {
           {error && (
             <Alert variant="destructive" className="animate-fade mt-6">
               <AlertCircle />
-              <AlertDescription>{error}</AlertDescription>
+              <AlertDescription>
+                {error}
+                {retry && (
+                  <Button disabled={!!pending} onClick={retry}>
+                    {t("common.retry")}
+                  </Button>
+                )}
+              </AlertDescription>
             </Alert>
           )}
 
@@ -270,6 +206,7 @@ export default function LoginPage() {
             <LoginButton
               size="lg"
               className="relative h-12 w-full justify-center gap-2.5 rounded-xl bg-foreground text-background hover:bg-foreground/90"
+              disabled={!!pending}
               data-pending={pending === "github" ? "" : undefined}
               aria-busy={pending === "github"}
               onClick={(event) => void startOAuth("github", event.currentTarget)}
@@ -281,6 +218,7 @@ export default function LoginPage() {
               size="lg"
               variant="secondary"
               className="relative h-12 w-full justify-center gap-2.5 rounded-xl"
+              disabled={!!pending}
               data-pending={pending === "google" ? "" : undefined}
               aria-busy={pending === "google"}
               onClick={(event) => void startOAuth("google", event.currentTarget)}
@@ -298,6 +236,7 @@ export default function LoginPage() {
                 <LoginButton
                   variant="ghost"
                   className="h-11 w-full justify-center text-muted-foreground hover:text-foreground"
+                  disabled={!!pending}
                   onClick={demoLogin}
                 >
                   {t("login.demo_continue")}

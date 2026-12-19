@@ -656,6 +656,7 @@
   "login.slide_error": "未能进入，滑动重试",
   "login.sign_in": "登录以继续管理。",
   "login.invalid_state": "无效的授权状态参数",
+  "login.profile_failed": "未能加载账号资料，请重试。",
   "login.failed": "登录失败",
   "login.failed_no_tokens": "登录失败：未收到令牌",
   "login.demo_or": "或",

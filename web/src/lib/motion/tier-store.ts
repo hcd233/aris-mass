@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from "react";
-import { getGlassEngine } from "@/components/liquid-glass/engine";
 import { canRenderGlass, isMotionTier, resolveMotionTier, type MotionTier } from "./tier";
 
 /* DOM-backed Motion Tier store. <html data-motion-tier> (written before first
@@ -70,24 +69,7 @@ export function isGlassMotionAllowed() {
   return glassMotion;
 }
 
-// 上游引擎按页面共享并记住 WebGL2 检测结果。仅在有活动控件时初始化，避免渲染期间创建上下文。
-let supported = false;
-function subscribeGlass(listener: () => void) {
-  const check = () => {
-    if (glassMotion) supported = !!getGlassEngine();
-  };
-  const unsubscribe = subscribe(() => {
-    check();
-    listener();
-  });
-  check();
-  return unsubscribe;
-}
-
-export function useGlassMotion(active = true) {
-  return useSyncExternalStore(
-    active ? subscribeGlass : subscribe,
-    () => active && glassMotion && supported,
-    () => false,
-  );
+// 这里只订阅设备和无障碍信号，渲染器由实际使用它的控件按需加载。
+export function useGlassMotion() {
+  return useSyncExternalStore(subscribe, isGlassMotionAllowed, () => false);
 }

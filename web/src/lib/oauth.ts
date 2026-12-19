@@ -5,13 +5,22 @@ export interface OAuthCallbackParams {
   state: string;
 }
 
-/** 从 OAuth2 回调 URL 解析 code/state；任一缺失返回 null。 */
-export function parseOAuthCallbackParams(search: string): OAuthCallbackParams | null {
-  const params = new URLSearchParams(search);
-  const code = params.get("code");
-  const state = params.get("state");
-  if (!code || !state) return null;
-  return { code, state };
+export type OAuthCallback =
+  | { kind: "none" | "denied" | "incomplete" | "invalid" }
+  | { kind: "exchange"; body: OAuthCallbackParams & { platform: OAuth2Provider } };
+
+/** 仅真正没有回调信息的入口允许恢复已有会话。 */
+export function readOAuthCallback(search: string): OAuthCallback {
+  const query = new URLSearchParams(search);
+  if (query.has("error") || query.has("error_description") || query.has("error_uri"))
+    return { kind: "denied" };
+  if (!query.has("code") && !query.has("state")) return { kind: "none" };
+  const code = query.get("code");
+  const state = query.get("state");
+  if (!code || !state) return { kind: "incomplete" };
+  const platform = resolveOAuthPlatform(state);
+  if (!platform) return { kind: "invalid" };
+  return { kind: "exchange", body: { code, state, platform } };
 }
 
 /**

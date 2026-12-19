@@ -8,6 +8,8 @@ import {
   playArrivalSweep,
   playHandoffSweep,
 } from "./login-transition";
+import { isGlassMotionAllowed } from "./tier-store";
+import { loadSweep } from "./sweep-loader";
 import { reportRouteCommit } from "./route-sweep";
 
 vi.mock("@/components/liquid-glass/glass-sweep", () => ({
@@ -19,6 +21,7 @@ vi.mock("@/components/liquid-glass/glass-sweep", () => ({
     from: "center",
   })),
 }));
+vi.mock("./tier-store", () => ({ isGlassMotionAllowed: vi.fn(() => true) }));
 vi.mock("react-dom", () => ({ flushSync: (fn: () => void) => fn() }));
 
 type ObserverCallback = () => void;
@@ -51,7 +54,9 @@ function stubHandoffDom() {
   };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  vi.mocked(isGlassMotionAllowed).mockReturnValue(true);
+  await loadSweep();
   vi.mocked(sweepPage).mockReset();
   vi.stubGlobal("window", { innerWidth: 800, innerHeight: 600 });
 });
@@ -87,7 +92,7 @@ it("揭幕在 Sweep 不可用时直接切换，可用时传入主题色与从顶
     at: { x: 400, y: 0 },
     colors: ["#a"],
     bare: true,
-    replace: true,
+    replace: false,
     tune: HANDOFF_SWEEP_TUNE,
   });
   expect(arg.work).toBeInstanceOf(Promise);
@@ -130,7 +135,7 @@ it("离站 Sweep 完整播完 data-sweep 出现再清除后才导航", () => {
   expect(arg).toMatchObject({
     colors: ["#a"],
     bare: true,
-    replace: true,
+    replace: false,
     tune: HANDOFF_SWEEP_TUNE,
   });
   expect((arg.change as () => void)()).toBeUndefined();
@@ -192,7 +197,7 @@ it("路由导航在 Sweep 可用时在 change 内导航并等待路由提交", a
     colors: ["#a"],
     at: { x: 10, y: 20 },
     bare: true,
-    replace: true,
+    replace: false,
     tune: HANDOFF_SWEEP_TUNE,
   });
   const ret = arg.change as () => Promise<void>;
@@ -224,4 +229,38 @@ it("路由提交等待在 change 内才开始计时，不被前置动画耗尽",
   await changed;
   await p;
   expect(done).toHaveBeenCalledOnce();
+});
+
+it("禁用动效时离站、揭幕和站内导航均不调用渲染器", async () => {
+  vi.mocked(isGlassMotionAllowed).mockReturnValue(false);
+  const navigate = vi.fn(),
+    onCover = vi.fn(),
+    change = vi.fn();
+  const opts = { control: {} as Element, colors: ["#a"], navigate };
+  playHandoffSweep({ ...opts, onCover });
+  playArrivalSweep({ ...opts, change });
+  const route = navigateWithSweep({ ...opts, href: "/login/" });
+  reportRouteCommit("/login/");
+  await route;
+  expect(sweepPage).not.toHaveBeenCalled();
+  expect(navigate).toHaveBeenCalledTimes(2);
+  expect(onCover).not.toHaveBeenCalled();
+  expect(change).toHaveBeenCalledOnce();
+});
+
+it.each([true, false])("路由异常传给滑块并且只触发一次导航，Sweep %s", async (started) => {
+  vi.mocked(sweepPage).mockReturnValue(started);
+  const navigate = vi.fn(() => {
+    throw new Error("navigation failed");
+  });
+  const result = navigateWithSweep({
+    control: {} as Element,
+    href: "/login/",
+    colors: [],
+    navigate,
+  });
+  if (started) vi.mocked(sweepPage).mock.calls[0][0].change();
+  await expect(result).rejects.toThrow("navigation failed");
+  expect(navigate).toHaveBeenCalledOnce();
+  reportRouteCommit("/login/");
 });

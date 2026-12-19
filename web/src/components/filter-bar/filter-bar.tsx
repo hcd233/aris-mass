@@ -5,12 +5,8 @@ import { Combobox as ComboboxPrimitive } from "@base-ui/react";
 import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n";
-import { useGlassMotion } from "@/lib/motion/tier-store";
-import {
-  GlassPopupAnchor,
-  GlassPopupSurface,
-  useGlassPopup,
-} from "@/components/liquid-glass/glass-popup";
+import { useGlassKit } from "@/components/glass/use-moonshot-glass";
+import type { GlassPopup } from "@/components/liquid-glass/glass-popup";
 import { finishExit } from "@/components/glass/popup";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -84,8 +80,7 @@ export function FilterBar({
   className,
 }: FilterBarProps) {
   const t = useT();
-  const effects = useGlassMotion();
-  const glassPopup = useGlassPopup({ tempo: "quick" });
+  const [glassPopup, connectPopup] = useState<GlassPopup | null>(null);
   const anchorRef = useComboboxAnchor();
   const inputRef = useRef<HTMLInputElement>(null);
   const highlighted = useRef<SuggestionRow | undefined>(undefined);
@@ -94,6 +89,7 @@ export function FilterBar({
   const [valueOptions, setValueOptions] = useState<string[]>([]);
   const [glassShell, setGlassShell] = useState(false);
 
+  const glass = useGlassKit(open || glassShell);
   const draft = matchDraftFacet(input, facets);
   const draftKey = draft?.facet.key ?? null;
   const remote = useOptionSearch(
@@ -155,9 +151,9 @@ export function FilterBar({
   const loading = draft?.facet.searchOptions ? remote.loading : loadingKey !== null && !!draft;
   const popupOpen = open && (rows.length > 0 || loading || !!draft);
   // 值建议弹层打开期间保留玻璃外壳到退场动画结束；切回维度/关键词建议时立即撤下。
-  if (effects && draft && popupOpen && !glassShell) setGlassShell(true);
-  if (glassShell && (!effects || (popupOpen && !draft))) setGlassShell(false);
-  const glassOn = effects && glassShell;
+  if (glass && draft && popupOpen && !glassShell) setGlassShell(true);
+  if (glassShell && (!glass || (popupOpen && !draft))) setGlassShell(false);
+  const glassOn = !!(glass && glassPopup && glassShell);
 
   const pick = (row: SuggestionRow) => {
     if (row.kind === "more" || row.kind === "retry") {
@@ -251,13 +247,13 @@ export function FilterBar({
         )}
         onClick={() => inputRef.current?.focus()}
       >
-        {glassOn && (
+        {glass && glassShell && (
           <div
             aria-hidden
             data-glass-host=""
             className="pointer-events-none absolute inset-0 [&>canvas]:opacity-0"
           >
-            <GlassPopupAnchor popup={glassPopup} />
+            <glass.PopupAnchor opening="stretch" connect={connectPopup} />
           </div>
         )}
         {tokens.length === 0 && <Search className="size-4 shrink-0 text-muted-foreground" />}
@@ -325,7 +321,7 @@ export function FilterBar({
         onAnimationEndCapture={glassOn ? finishExit : undefined}
         className="w-72 data-[chips=true]:min-w-0"
       >
-        {glassOn && <GlassPopupSurface popup={glassPopup} />}
+        {glassOn && <glass.GlassPopupSurface popup={glassPopup} />}
         <div data-glass-fade="" className="px-2 pt-2 pb-1 text-xs text-muted-foreground">
           {loading ? t("filter_bar.loading_options") : heading}
         </div>

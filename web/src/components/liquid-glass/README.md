@@ -4,7 +4,7 @@
 
 - 引擎、GlassLayer、GlassLens、GlassCard 及其波纹和聚拢渲染文件与上游一致；`glass-sweep.ts`、`dom-snapshot.ts`、`glass-wave-renderer.ts` 保留项目扩展（见下），升级上游时同步保留。
 - `glass-popup.tsx` 在清理锚点时重置绘制状态，保证系统偏好恢复后能重新显示。
-- `glass-sweep.ts` 保留 `bare` 选项（项目扩展）：不拍 `drawDom` 双页快照、跳过透镜与渐进模糊，只画波色/边缘/粒子，波画布像素比上限 1.5；新旧页面由 View Transition 快照承接。另有 `replace` 选项（项目扩展）：播放中的 sweep 可被新的调用中止并替换，用于连续切换偏好时每次都重播 Wave。当前偏好切换走完整 Wave，未启用 `bare`；升级上游时保留这两处分支。
+- `glass-sweep.ts` 保留 `bare` 选项（项目扩展）：不拍 `drawDom` 双页快照、跳过透镜与渐进模糊，只画波色/边缘/粒子，波画布像素比上限 1.5；新旧页面由 View Transition 快照承接。另有 `replace` 选项（项目扩展）：仅前后两段都声明 `replace: true` 时允许替换。偏好切换可互相打断并播放完整 Wave，登录及站内导航使用 `bare` 且不可被替换；升级上游时保留这两处分支。
 - `glass-wave-renderer.ts` 保留性能扩展（外观不变）：环形的角度弯曲改用三角多项式与每帧 `uTilt` / `uRing` uniform，去掉逐像素 `atan` / `sin`；片段着色器对波带与屏幕边缘之外（且无重力阶段）的像素提前透明退出；高斯模糊改为对称采样并在 `±3σ` 处提前结束循环；边缘厚度用 512 点条纹纹理 `uRimTex` 采样代替逐像素累加 7 个 lump 的 `exp`。高分辨率（4K）屏幕上这四项是主要填充率开销。
 - `dom-snapshot.ts` 保留性能扩展（像素一致）：未传 `found` 时按盒子先过滤视口外 / 无盒子的子节点，再读取样式；每个元素的 SVG 变体保留最近 4 份，并按 data URL 复用解码后的图片，减少反复切换主题时的重建与 `getImageData` 探针。
 - `controls/glass` 沿用 [7780238 版本](https://github.com/bilalgursen/liquid-glass/tree/7780238992b64e7938f45a8273a42c84c7e68f1c/src/components/liquid-glass/controls/glass)，其中 `runtime.ts` 增加了上下文变化的 `contextChange` 通知。开关与复选框沿用 Base UI 的受控值、事件和焦点。
@@ -12,7 +12,7 @@
 
 ## 接入与渲染
 
-组件静态导入，业务层没有模块加载占位或加载失败分支。两个主题都使用 [Sweep](https://liquidglass.onemorethink.dev/docs/sweep) 和筛选值建议的 GlassPopup。其他控件通过 [useMoonshotGlass](../glass/use-moonshot-glass.ts) 在 Moonshot 下启用。按[布局指南](https://liquidglass.onemorethink.dev/docs/layout)为相邻控件留出间距，保持触发器周围可见。
+设备和辅助功能信号独立于 WebGL。控件先提供原生交互，符合条件时按需载入渲染器。偏好控件在悬停或聚焦时预热，登录按钮在请求授权地址时预热。分块加载失败或冷启动超过 120 ms 时直接执行操作。两个主题都使用 [Sweep](https://liquidglass.onemorethink.dev/docs/sweep) 和筛选值建议的 GlassPopup。其他控件通过 [useMoonshotGlass](../glass/use-moonshot-glass.ts) 在 Moonshot 下启用。按[布局指南](https://liquidglass.onemorethink.dev/docs/layout)为相邻控件留出间距，保持触发器周围可见。
 
 动效档位和系统偏好共用一组监听。仅因触控进入轻量档时保留局部反馈。省流量、低配、减少动效、强制颜色、减少透明度或 WebGL2 不可用时关闭玻璃绘制，保留键盘、焦点与业务交互。页面转场还需要浏览器支持 View Transitions。
 

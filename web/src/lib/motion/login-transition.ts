@@ -1,5 +1,5 @@
 import { flushSync } from "react-dom";
-import { sweepFrom, sweepPage } from "@/components/liquid-glass/glass-sweep";
+import { withSweep } from "./sweep-loader";
 import { waitForRouteCommit } from "./route-sweep";
 
 export const HANDOFF_SWEEP_TUNE = {
@@ -36,44 +36,46 @@ export function playHandoffSweep({
   onStarted?: () => void;
   navigate: () => void;
 }): void {
-  let finished = false;
-  const finish = () => {
-    if (finished) return;
-    finished = true;
-    clearTimeout(timer);
-    observer.disconnect();
-    navigate();
-  };
+  withSweep((sweep) => {
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      observer.disconnect();
+      navigate();
+    };
 
-  const started = sweepPage({
-    ...sweepFrom(control, "center"),
-    colors,
-    bare: true,
-    replace: true,
-    tune: HANDOFF_SWEEP_TUNE,
-    work: Promise.resolve(),
-    change: () => {
-      flushSync(onCover);
-    },
-  });
+    const started = sweep?.sweepPage({
+      ...sweep.sweepFrom(control, "center"),
+      colors,
+      bare: true,
+      replace: false,
+      tune: HANDOFF_SWEEP_TUNE,
+      work: Promise.resolve(),
+      change: () => {
+        flushSync(onCover);
+      },
+    });
 
-  if (!started) {
-    navigate();
-    return;
-  }
-
-  onStarted?.();
-  const root = document.documentElement;
-  let seen = root.hasAttribute("data-sweep");
-  const observer = new MutationObserver(() => {
-    if (root.hasAttribute("data-sweep")) {
-      seen = true;
+    if (!started) {
+      navigate();
       return;
     }
-    if (seen) finish();
+
+    onStarted?.();
+    const root = document.documentElement;
+    let seen = root.hasAttribute("data-sweep");
+    const observer = new MutationObserver(() => {
+      if (root.hasAttribute("data-sweep")) {
+        seen = true;
+        return;
+      }
+      if (seen) finish();
+    });
+    observer.observe(root, { attributes: true, attributeFilter: ["data-sweep"] });
+    const timer = setTimeout(finish, HANDOFF_FALLBACK_MS);
   });
-  observer.observe(root, { attributes: true, attributeFilter: ["data-sweep"] });
-  const timer = setTimeout(finish, HANDOFF_FALLBACK_MS);
 }
 
 export function playArrivalSweep({
@@ -83,19 +85,21 @@ export function playArrivalSweep({
   colors: readonly string[];
   change: () => void;
 }): void {
-  const started = sweepPage({
-    from: "top",
-    at: { x: window.innerWidth / 2, y: 0 },
-    colors,
-    bare: true,
-    replace: true,
-    tune: HANDOFF_SWEEP_TUNE,
-    work: Promise.resolve(),
-    change: () => {
-      flushSync(change);
-    },
+  withSweep((sweep) => {
+    const started = sweep?.sweepPage({
+      from: "top",
+      at: { x: window.innerWidth / 2, y: 0 },
+      colors,
+      bare: true,
+      replace: false,
+      tune: HANDOFF_SWEEP_TUNE,
+      work: Promise.resolve(),
+      change: () => {
+        flushSync(change);
+      },
+    });
+    if (!started) change();
   });
-  if (!started) change();
 }
 
 export function navigateWithSweep({
@@ -109,30 +113,32 @@ export function navigateWithSweep({
   colors: readonly string[];
   navigate: () => void;
 }): Promise<void> {
-  let release: () => void = () => {};
-  const result = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const change = () => {
-    const commit = waitForRouteCommit(href);
-    navigate();
-    void commit.then(() => release());
-    return commit;
-  };
-  if (control) {
-    const started = sweepPage({
-      ...sweepFrom(control, "center"),
-      colors,
-      bare: true,
-      replace: true,
-      tune: HANDOFF_SWEEP_TUNE,
-      work: Promise.resolve(),
-      change,
+  return new Promise<void>((resolve, reject) => {
+    const change = () => {
+      const commit = waitForRouteCommit(href);
+      try {
+        navigate();
+        resolve(commit);
+      } catch (error) {
+        reject(error);
+      }
+      return commit;
+    };
+    if (!control) {
+      change();
+      return;
+    }
+    withSweep((sweep) => {
+      const started = sweep?.sweepPage({
+        ...sweep.sweepFrom(control, "center"),
+        colors,
+        bare: true,
+        replace: false,
+        tune: HANDOFF_SWEEP_TUNE,
+        work: Promise.resolve(),
+        change,
+      });
+      if (!started) change();
     });
-    if (started) return result;
-  }
-  const commit = waitForRouteCommit(href);
-  navigate();
-  void commit.then(() => release());
-  return commit;
+  });
 }

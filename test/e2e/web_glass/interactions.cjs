@@ -1,6 +1,8 @@
 // 在静态导出上检查真实指针、WebGL 像素与 Base UI 生命周期。所有请求都在本地拦截。
 const assert = require("node:assert/strict");
 const path = require("node:path");
+const { readFileSync } = require("node:fs");
+const { gzipSync } = require("node:zlib");
 const { test } = require("node:test");
 const { chromium } = require("playwright");
 
@@ -63,11 +65,15 @@ const mock = {
       Array.from({ length: 10 }, (_, i) => ["Model-" + i, 10 - i]),
     ),
   },
+  "demo/login": { accessToken: "mock-demo", refreshToken: "demo-refresh" },
   "demo/config": { config: { loginEnabled: true, modules: [] } },
   "oauth2/login": {
     redirectURL: "/web/callback/?code=test-code&state=provider:github:test",
   },
-  "oauth2/callback": { accessToken: "mock-access", refreshToken: "mock-refresh" },
+  "oauth2/callback": {
+    accessToken: "mock-access",
+    refreshToken: "mock-refresh",
+  },
   "audit/stats/dashboard/overview": {
     data: {
       currency: "USD",
@@ -92,6 +98,9 @@ async function open(
     reducedMotion,
     forcedColors,
     setup,
+    authenticated = view !== "" && !/^(login|callback)\//.test(view),
+    respond,
+    waitUntil = "networkidle",
   } = {},
 ) {
   const page = await browser.newPage({
@@ -118,6 +127,8 @@ async function open(
     if (url.origin !== origin) return route.abort();
     if (url.pathname.startsWith("/api/")) {
       const key = url.pathname.split("/v1/").pop();
+      const response = await respond?.(key, req);
+      if (response) return route.fulfill(response);
       if (req.method() !== "GET") {
         writes.push(key);
         await new Promise((resolve) => setTimeout(resolve, 500));
@@ -147,10 +158,10 @@ async function open(
       localStorage.setItem("theme", theme);
       if (auth) localStorage.setItem("access_token", "mock-local");
     },
-    { theme, auth: view !== "" && view !== "login/" },
+    { theme, auth: authenticated },
   );
   if (setup) await page.addInitScript(setup);
-  await page.goto(origin + "/web/" + view, { waitUntil: "networkidle" });
+  await page.goto(origin + "/web/" + view, { waitUntil });
   return { page, writes };
 }
 
@@ -172,6 +183,424 @@ async function popup(page, trigger) {
   });
   return panel;
 }
+
+// 相同 Webpack 静态导出下，HTML 引用的脚本逐文件去重压缩。给常规业务改动保留余量。
+test("静态入口不再打包整套玻璃渲染器", () => {
+  const limits = {
+    "": 430,
+    login: 410,
+    callback: 400,
+    dashboard: 585,
+    sessions: 510,
+    share: 555,
+  };
+  for (const [view, limit] of Object.entries(limits)) {
+    const html = readFileSync(path.join(root, view, "index.html"), "utf8");
+    const scripts = new Set(
+      Array.from(
+        html.matchAll(/<script[^>]*?src="\/web\/([^"]+?\.js)"/g),
+        (m) => m[1],
+      ),
+    );
+    assert.ok(scripts.size > 0, view + " 未找到入口脚本");
+    let bytes = 0;
+    for (const file of scripts)
+      bytes += gzipSync(readFileSync(path.join(root, file))).length;
+    assert.ok(
+      bytes <= limit * 1024,
+      "/" +
+        view +
+        " 入口 JS " +
+        (bytes / 1024).toFixed(1) +
+        " KiB 超过 " +
+        limit +
+        " KiB",
+    );
+  }
+});
+
+const callbackQuery = "?code=test-code&state=provider:github:test";
+const callbackView = "callback/" + callbackQuery;
+
+test("登录身份与恢复", async (t) => {
+  const browser = await chromium.launch({
+    channel: process.env.CHROME_CHANNEL || "chrome",
+    ignoreDefaultArgs: ["--disable-back-forward-cache"],
+    args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+  });
+  t.after(() => browser.close());
+
+  for (const status of [200, 503]) {
+    await t.test("旧会话资料晚到不覆盖新身份 " + status, async (t) => {
+      const old = Promise.withResolvers();
+      const { page: p } = await open(t, browser, callbackView, {
+        authenticated: true,
+        reducedMotion: "reduce",
+        waitUntil: "load",
+        async respond(key, req) {
+          if (key !== "user/current") return;
+          if (req.headers().authorization === "Bearer mock-local") {
+            await old.promise;
+            return { status, json: { user: { ...user, name: "旧管理员" } } };
+          }
+          return {
+            json: {
+              user: { ...user, id: 2, name: "新账号", permission: "user" },
+            },
+          };
+        },
+      });
+      const panel = p.locator("[data-login-complete]");
+      await panel.getByText("新账号").waitFor();
+      const late = p.waitForResponse((r) => r.url().endsWith("/user/current"));
+      old.resolve();
+      await (await late).finished();
+      await panel.getByRole("slider").press("End");
+      await p.waitForURL("**/web/dashboard/");
+      await p.locator("[data-slot=sidebar-footer]").waitFor({ timeout: 3000 });
+      const footer = await p.locator("[data-slot=sidebar-footer]").innerText();
+      assert.match(footer, /新账号/);
+      assert.doesNotMatch(footer, /管理员/);
+      assert.equal(
+        await p.evaluate(() => localStorage.getItem("access_token")),
+        "mock-access",
+      );
+    });
+  }
+
+  await t.test("直接访问回调页仅在已有身份时跳转", async (t) => {
+    const { page: guest } = await open(t, browser, "callback/", {
+      reducedMotion: "reduce",
+    });
+    await guest.getByText("缺少授权码或状态参数").waitFor();
+    const { page: member } = await open(t, browser, "callback/", {
+      authenticated: true,
+      reducedMotion: "reduce",
+    });
+    await member.waitForURL("**/web/dashboard/");
+  });
+
+  await t.test("sessionStorage 被禁用时仍可完成登录", async (t) => {
+    const { page: p } = await open(t, browser, "login/", {
+      setup: () =>
+        Object.defineProperty(window, "sessionStorage", {
+          get() {
+            throw new DOMException("denied", "SecurityError");
+          },
+        }),
+    });
+    await p.getByRole("button", { name: /GitHub/ }).click();
+    await p.locator("[data-login-complete]").waitFor();
+    assert.equal(await p.locator("[data-login-handoff]").count(), 0);
+  });
+
+  for (const page of ["callback/", "login/"]) {
+    for (const query of [
+      "?error=access_denied&state=test",
+      "?code=incomplete",
+    ]) {
+      await t.test(
+        page + " 拒绝或残缺回调不得进入旧账号 " + query,
+        async (t) => {
+          const { page: p, writes } = await open(t, browser, page + query, {
+            authenticated: true,
+            reducedMotion: "reduce",
+          });
+          assert.equal(new URL(p.url()).pathname, "/web/" + page);
+          assert.equal(await p.locator("[data-login-complete]").count(), 0);
+          assert.ok(
+            (await p
+              .locator(page === "login/" ? "[role=alert]" : "h1")
+              .count()) > 0,
+          );
+          assert.deepEqual(writes, []);
+        },
+      );
+    }
+  }
+  for (const view of [callbackView, "login/" + callbackQuery, "login/"]) {
+    await t.test("资料失败只重试当前身份 " + view, async (t) => {
+      let attempts = 0;
+      const { page: p, writes } = await open(t, browser, view, {
+        reducedMotion: "reduce",
+        respond(key) {
+          if (key === "demo/status")
+            return { json: { loginEnabled: true, demoUserExists: true } };
+          if (key === "user/current" && ++attempts === 1)
+            return view === "login/" + callbackQuery
+              ? { json: { user: null } }
+              : { status: 503, json: { message: "unavailable" } };
+        },
+      });
+      if (view === "login/")
+        await p.getByRole("button", { name: /Demo/ }).click();
+      const retry = p.getByRole("button", { name: "重试" });
+      await retry.waitFor({ timeout: 3000 });
+      assert.ok(await p.getByText("未能加载账号资料，请重试。").isVisible());
+      assert.equal(await p.locator("[data-login-complete]").count(), 0);
+      assert.equal(new URL(p.url()).search, "");
+      await retry.click();
+      await p.locator("[data-login-complete]").getByText("Luna").waitFor();
+      assert.equal(attempts, 2);
+      assert.deepEqual(writes, [
+        view === "login/" ? "demo/login" : "oauth2/callback",
+      ]);
+    });
+  }
+
+  await t.test("离站等待期间禁止更换方式或启动 Demo", async (t) => {
+    const delayed = Promise.withResolvers();
+    const { page: p, writes } = await open(t, browser, "login/", {
+      reducedMotion: "reduce",
+      respond(key) {
+        if (key === "demo/status")
+          return { json: { loginEnabled: true, demoUserExists: true } };
+        if (key === "oauth2/login") return delayed.promise;
+      },
+    });
+    await p.getByRole("button", { name: /GitHub/ }).click();
+    try {
+      assert.ok(await p.getByRole("button", { name: /Demo/ }).isDisabled());
+      assert.ok(await p.getByRole("button", { name: /Google/ }).isDisabled());
+      assert.deepEqual(writes, []);
+    } finally {
+      delayed.resolve({ json: {} });
+    }
+    await p.waitForFunction(
+      () => !document.querySelector("button[aria-busy=true]"),
+    );
+  });
+
+  for (const reducedMotion of ["reduce", "no-preference"]) {
+    await t.test("后退恢复后可以重新登录 " + reducedMotion, async (t) => {
+      let calls = 0;
+      const { page: p } = await open(t, browser, "login/", {
+        reducedMotion,
+        theme: "anthropic",
+        setup: () => {
+          window.restored = false;
+          addEventListener("pageshow", (e) => {
+            window.restored = e.persisted;
+          });
+        },
+        respond(key) {
+          if (key === "oauth2/login")
+            return {
+              json: { redirectURL: ++calls === 1 ? "/web/mock-provider" : "" },
+            };
+        },
+      });
+      await p.route("**/web/mock-provider", (route) =>
+        route.fulfill({ contentType: "text/html", body: "<p>Mock OAuth</p>" }),
+      );
+      await p.getByRole("button", { name: /GitHub/ }).click();
+      await p.waitForURL("**/mock-provider");
+      await p.goBack({ waitUntil: "commit" });
+      await p.waitForFunction(() => location.pathname === "/web/login/");
+      assert.ok(await p.evaluate(() => window.restored));
+      await p
+        .locator("[data-login-handoff]")
+        .waitFor({ state: "detached", timeout: 2000 });
+      await p.getByRole("button", { name: /Google/ }).click({ timeout: 2000 });
+      await p.waitForFunction(
+        () => !document.querySelector("button[aria-busy=true]"),
+      );
+      assert.equal(calls, 2);
+    });
+  }
+  await t.test("登录页带回调参数时优先兑换，即使已有会话", async (t) => {
+    const { page: p } = await open(t, browser, "login/" + callbackQuery, {
+      authenticated: true,
+      reducedMotion: "reduce",
+    });
+    assert.equal(new URL(p.url()).pathname, "/web/login/");
+    await p.locator("[data-login-complete]").waitFor();
+    assert.equal(new URL(p.url()).search, "");
+  });
+});
+
+test("登录转场与滑块", async (t) => {
+  const browser = await chromium.launch({
+    channel: process.env.CHROME_CHANNEL || "chrome",
+    args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+  });
+  t.after(() => browser.close());
+  for (const touch of [false, true]) {
+    await t.test(
+      "普通滑块拖到可见圆心 " + (touch ? "触屏" : "鼠标"),
+      async (t) => {
+        const { page: p } = await open(t, browser, callbackView, {
+          touch,
+          theme: "anthropic",
+          reducedMotion: "reduce",
+        });
+        const slider = p.getByRole("slider");
+        const box = await slider.boundingBox();
+        const y = box.y + box.height / 2;
+        const start = box.x + 24,
+          travel = box.width - 48;
+        const drag = async (fraction, cancel = false) => {
+          const end = start + travel * fraction;
+          if (touch) {
+            const cdp = await p.context().newCDPSession(p);
+            const send = (type, x) =>
+              cdp.send("Input.dispatchTouchEvent", {
+                type,
+                touchPoints: x ? [{ x, y }] : [],
+              });
+            await send("touchStart", start);
+            await send("touchMove", start + travel / 2);
+            await send("touchMove", end);
+            await send(cancel ? "touchCancel" : "touchEnd");
+            await cdp.detach();
+          } else {
+            await p.mouse.move(start, y);
+            await p.mouse.down();
+            await p.mouse.move(end, y, { steps: 5 });
+            await p.mouse.up();
+          }
+        };
+        if (touch) {
+          await drag(0.55, true);
+          await p.locator('[role=slider][aria-valuenow="0"]').waitFor();
+        }
+        await drag(0.87);
+        await p.locator('[role=slider][aria-valuenow="0"]').waitFor();
+        await drag(1);
+        await p.waitForURL("**/web/dashboard/", { timeout: 3000 });
+      },
+    );
+  }
+  await t.test("普通滑块失焦释放拖动画布，切换主题后重新绑定", async (t) => {
+    const { page: p } = await open(t, browser, callbackView, {
+      theme: "anthropic",
+    });
+    const slider = p.getByRole("slider");
+    for (let i = 0; i < 2; i++) {
+      await slider.press("PageUp");
+      await p.locator("[data-glass-gather]").waitFor({ timeout: 2000 });
+      await p.keyboard.press("Tab");
+      await p
+        .locator("[data-glass-gather]")
+        .waitFor({ state: "detached", timeout: 2000 });
+      assert.equal(await slider.getAttribute("aria-valuenow"), "0");
+      if (i === 0)
+        for (const theme of ["Moonshot", "Anthropic"]) {
+          await p.getByRole("button", { name: "切换为 " + theme }).click();
+          await p
+            .locator('html[data-theme="' + theme.toLowerCase() + '"]')
+            .waitFor();
+          await p.locator("[data-sweep-band]").waitFor({ state: "detached" });
+        }
+    }
+  });
+  await t.test("确认后立刻换肤仍完成导航", async (t) => {
+    const { page: p } = await open(t, browser, callbackView, {
+      theme: "anthropic",
+    });
+    const slider = p.getByRole("slider");
+    await slider.press("PageUp");
+    await p.locator("[data-glass-gather]").waitFor();
+    const toggle = p.getByRole("button", { name: /切换为 Moonshot/ });
+    await p.mouse.move(...(await center(toggle)));
+    await p.keyboard.press("End");
+    await p.mouse.down();
+    await p.mouse.up();
+    await p.waitForURL("**/web/dashboard/", { timeout: 4000 });
+    assert.equal(
+      await p.evaluate(() => localStorage.getItem("theme")),
+      "moonshot",
+    );
+  });
+  for (const [name, options] of [
+    ["强制颜色", { forcedColors: "active" }],
+    ["减少动态效果", { reducedMotion: "reduce" }],
+    [
+      "低配置",
+      {
+        setup: () =>
+          Object.defineProperty(navigator, "hardwareConcurrency", { value: 2 }),
+      },
+    ],
+    [
+      "省流量",
+      {
+        setup: () =>
+          Object.defineProperty(navigator.connection, "saveData", {
+            value: true,
+          }),
+      },
+    ],
+    [
+      "减少透明度",
+      {
+        setup: () => {
+          const match = window.matchMedia.bind(window);
+          window.matchMedia = (query) =>
+            query.includes("prefers-reduced-transparency")
+              ? match("all")
+              : match(query);
+        },
+      },
+    ],
+  ])
+    await t.test(name + "禁用拖动和页面转场", async (t) => {
+      const { page: p } = await open(t, browser, callbackView, options);
+      await p.evaluate(() => {
+        window.canvasCount = 0;
+        new MutationObserver((records) => {
+          for (const r of records)
+            for (const n of r.addedNodes)
+              if (n.matches?.("[data-glass-gather],[data-sweep-band]"))
+                window.canvasCount++;
+        }).observe(document.body, { childList: true, subtree: true });
+      });
+      await p.getByRole("slider").press("PageUp");
+      await p.keyboard.press("End");
+      await p.waitForURL("**/web/dashboard/");
+      assert.equal(await p.evaluate(() => window.canvasCount), 0);
+    });
+  await t.test("按需脚本加载失败时仍可换肤并使用登录按钮", async (t) => {
+    const { page: p } = await open(t, browser, "login/", {
+      theme: "anthropic",
+    });
+    let aborted = 0;
+    await p.route("**/_next/static/chunks/**.js", (route) => {
+      aborted++;
+      return route.abort();
+    });
+    await p.getByRole("button", { name: /切换为 Moonshot/ }).click();
+    await p.locator('html[data-theme="moonshot"]').waitFor();
+    assert.ok(aborted > 0);
+    assert.ok(await p.getByRole("button", { name: /GitHub/ }).isEnabled());
+    assert.equal(await p.locator("[data-glass-host]").count(), 0);
+  });
+  await t.test("主题在首次提交前连按两次回到原值", async (t) => {
+    const { page: p } = await open(t, browser, "login/", {
+      theme: "anthropic",
+    });
+    const toggle = p.getByRole("button", { name: /切换为 Moonshot/ });
+    await toggle.hover();
+    const choices = await toggle.evaluate((el) => {
+      el.click();
+      const first = localStorage.getItem("theme");
+      el.click();
+      return [first, localStorage.getItem("theme")];
+    });
+    assert.deepEqual(choices, ["moonshot", "anthropic"]);
+    // 分块未加载时画布可能尚未挂载，先等第二次选择提交到页面。
+    await p.locator('html[data-theme="anthropic"]').waitFor();
+    await p.locator("[data-sweep-band]").waitFor({ state: "detached" });
+    assert.equal(
+      await p.locator("html").getAttribute("data-theme"),
+      "anthropic",
+    );
+    assert.equal(
+      await p.evaluate(() => localStorage.getItem("theme")),
+      "anthropic",
+    );
+  });
+});
 
 test("Moonshot 局部交互", async (t) => {
   const browser = await chromium.launch({
