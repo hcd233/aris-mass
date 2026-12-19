@@ -81,20 +81,8 @@ if printf '%s\n' "$STAGED" | grep -Eq '^(\.agents/skills/|script/sync-|(AGENTS|C
 
     printf "%b Running skills symlink sync ...\n" "$INFO"
     if [ -f script/sync-skills-symlinks.sh ]; then
-        if ! sh script/sync-skills-symlinks.sh; then
+        if ! sh script/sync-skills-symlinks.sh --stage; then
             fail "skills symlink sync failed. Please fix the issues above before committing."
-        fi
-        SKILLS_CHANGES=$(git status --porcelain -- .claude/skills .codebuddy/skills .workbuddy/skills .zcode/skills .dsh/skills .qoder/skills)
-        if [ -n "$SKILLS_CHANGES" ]; then
-            printf "%b skills symlinks changed after sync (auto-staging):\n" "$INFO"
-            echo "$SKILLS_CHANGES" | sed 's/^/       /'
-            echo ""
-            # 只暂存「已跟踪项的变更」+「软链本身」：这些目录同时被各 agent 当作个人
-            # skill / 配置区，整目录 `git add` 会把未跟踪的个人文件一并带入提交。
-            git add -u -- .claude/skills .codebuddy/skills .workbuddy/skills .zcode/skills .dsh/skills .qoder/skills \
-                || fail "git add -u failed for skills symlink dirs"
-            find .claude/skills .codebuddy/skills .workbuddy/skills .zcode/skills .dsh/skills .qoder/skills -type l -print0 2>/dev/null \
-                | xargs -0 git add -- || fail "git add failed for new skill symlinks"
         fi
     else
         printf "%b script/sync-skills-symlinks.sh not found — skipping\n" "$INFO"
