@@ -29,8 +29,6 @@ func NewListSessionMessagesHandler(readRepo session.SessionReadRepository, metaQ
 
 // Handle 复用 metaQuery 完成"权限校验+元数据获取"，再在内存中切片+缓存批读
 func (h *listSessionMessagesHandler) Handle(ctx context.Context, q sessionport.ListSessionMessagesQuery) (*sessionport.ListSessionMessagesResult, error) {
-	log := logger.WithCtx(ctx)
-
 	meta, err := h.metaQuery.Handle(ctx, sessionport.GetSessionMetaByUserQuery{
 		UserID:            q.UserID,
 		IsAdmin:           q.IsAdmin,
@@ -43,48 +41,20 @@ func (h *listSessionMessagesHandler) Handle(ctx context.Context, q sessionport.L
 	}
 
 	total := int64(len(meta.MessageIDs))
-	if total == 0 {
-		return &sessionport.ListSessionMessagesResult{Messages: []*sessionport.MessageView{}, Total: 0}, nil
-	}
-
-	start := (q.Page - 1) * q.PageSize
-	start = min(start, len(meta.MessageIDs))
-	end := start + q.PageSize
-	end = min(end, len(meta.MessageIDs))
-	pageIDs := meta.MessageIDs[start:end]
+	pageIDs, start := detailPageIDs(meta.MessageIDs, q.Page, q.PageSize)
 	if len(pageIDs) == 0 {
 		return &sessionport.ListSessionMessagesResult{Messages: []*sessionport.MessageView{}, Total: total}, nil
 	}
 
-	hits, missing, cacheErr := h.cache.GetMessages(ctx, pageIDs)
-	if cacheErr != nil {
-		log.Warn("[SessionQuery] GetMessages cache failed, fallback to DB",
-			zap.Error(cacheErr), zap.Int("idsLen", len(pageIDs)))
-		hits = map[uint]*sessionport.MessageCacheRecord{}
-		missing = pageIDs
-	}
-
-	if len(missing) > 0 {
-		records, repoErr := h.readRepo.FindMessagesByIDs(ctx, lo.Uniq(missing))
-		if repoErr != nil {
-			log.Error("[SessionQuery] FindMessagesByIDs failed", zap.Error(repoErr))
-			return nil, ierr.Wrap(ierr.ErrDBQuery, repoErr, "find messages by ids")
-		}
-
-		fetched := lo.Map(records, func(m *session.MessageDetailProjection, _ int) *sessionport.MessageCacheRecord {
-			return &sessionport.MessageCacheRecord{
-				ID:        m.ID,
-				ModelID:   m.ModelID,
-				Message:   m.Message,
-				CreatedAt: m.CreatedAt,
-			}
-		})
-		hits = lo.Assign(hits, lo.SliceToMap(fetched, func(rec *sessionport.MessageCacheRecord) (uint, *sessionport.MessageCacheRecord) {
-			return rec.ID, rec
-		}))
-		if setErr := h.cache.SetMessages(ctx, fetched); setErr != nil {
-			log.Warn("[SessionQuery] SetMessages cache failed", zap.Error(setErr))
-		}
+	hits, err := loadDetailRecords(
+		ctx,
+		pageIDs,
+		h.cache.GetMessages,
+		h.fetchMessages,
+		h.cache.SetMessages,
+	)
+	if err != nil {
+		return nil, err
 	}
 
 	views := lo.FilterMap(pageIDs, func(id uint, i int) (*sessionport.MessageView, bool) {
@@ -102,4 +72,18 @@ func (h *listSessionMessagesHandler) Handle(ctx context.Context, q sessionport.L
 		}, true
 	})
 	return &sessionport.ListSessionMessagesResult{Messages: views, Total: total}, nil
+}
+
+func (h *listSessionMessagesHandler) fetchMessages(
+	ctx context.Context,
+	ids []uint,
+) (map[uint]*sessionport.MessageCacheRecord, error) {
+	records, err := h.readRepo.FindMessagesByIDs(ctx, ids)
+	if err != nil {
+		logger.WithCtx(ctx).Error("[SessionQuery] FindMessagesByIDs failed", zap.Error(err))
+		return nil, ierr.Wrap(ierr.ErrDBQuery, err, "find messages by ids")
+	}
+	return lo.SliceToMap(records, func(row *session.MessageDetailProjection) (uint, *sessionport.MessageCacheRecord) {
+		return row.ID, (*sessionport.MessageCacheRecord)(row)
+	}), nil
 }

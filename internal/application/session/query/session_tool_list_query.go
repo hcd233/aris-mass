@@ -30,8 +30,6 @@ func NewListSessionToolsHandler(readRepo session.SessionReadRepository, metaQuer
 
 // Handle 处理 tools 分页查询
 func (h *listSessionToolsHandler) Handle(ctx context.Context, q sessionport.ListSessionToolsQuery) (*sessionport.ListSessionToolsResult, error) {
-	log := logger.WithCtx(ctx)
-
 	meta, err := h.metaQuery.Handle(ctx, sessionport.GetSessionMetaByUserQuery{
 		UserID:            q.UserID,
 		IsAdmin:           q.IsAdmin,
@@ -44,51 +42,24 @@ func (h *listSessionToolsHandler) Handle(ctx context.Context, q sessionport.List
 	}
 
 	total := int64(len(meta.ToolIDs))
-	if total == 0 {
-		return &sessionport.ListSessionToolsResult{Tools: []*sessionport.ToolView{}, Total: 0}, nil
-	}
-
-	if keyword := strings.TrimSpace(q.Keyword); keyword != "" {
+	if keyword := strings.TrimSpace(q.Keyword); keyword != "" && total > 0 {
 		return h.searchByName(ctx, meta.ToolIDs, keyword, q.Page, q.PageSize)
 	}
 
-	start := (q.Page - 1) * q.PageSize
-	start = min(start, len(meta.ToolIDs))
-	end := start + q.PageSize
-	end = min(end, len(meta.ToolIDs))
-	pageIDs := meta.ToolIDs[start:end]
+	pageIDs, _ := detailPageIDs(meta.ToolIDs, q.Page, q.PageSize)
 	if len(pageIDs) == 0 {
 		return &sessionport.ListSessionToolsResult{Tools: []*sessionport.ToolView{}, Total: total}, nil
 	}
 
-	hits, missing, cacheErr := h.cache.GetTools(ctx, pageIDs)
-	if cacheErr != nil {
-		log.Warn("[SessionQuery] GetTools cache failed, fallback to DB",
-			zap.Error(cacheErr), zap.Int("idsLen", len(pageIDs)))
-		hits = map[uint]*sessionport.ToolCacheRecord{}
-		missing = pageIDs
-	}
-
-	if len(missing) > 0 {
-		records, repoErr := h.readRepo.FindToolsByIDs(ctx, lo.Uniq(missing))
-		if repoErr != nil {
-			log.Error("[SessionQuery] FindToolsByIDs failed", zap.Error(repoErr))
-			return nil, ierr.Wrap(ierr.ErrDBQuery, repoErr, "find tools by ids")
-		}
-
-		fetched := lo.Map(records, func(t *session.ToolDetailProjection, _ int) *sessionport.ToolCacheRecord {
-			return &sessionport.ToolCacheRecord{
-				ID:        t.ID,
-				Tool:      t.Tool,
-				CreatedAt: t.CreatedAt,
-			}
-		})
-		hits = lo.Assign(hits, lo.SliceToMap(fetched, func(rec *sessionport.ToolCacheRecord) (uint, *sessionport.ToolCacheRecord) {
-			return rec.ID, rec
-		}))
-		if setErr := h.cache.SetTools(ctx, fetched); setErr != nil {
-			log.Warn("[SessionQuery] SetTools cache failed", zap.Error(setErr))
-		}
+	hits, err := loadDetailRecords(
+		ctx,
+		pageIDs,
+		h.cache.GetTools,
+		h.fetchTools,
+		h.cache.SetTools,
+	)
+	if err != nil {
+		return nil, err
 	}
 
 	views := lo.FilterMap(pageIDs, func(id uint, _ int) (*sessionport.ToolView, bool) {
@@ -103,6 +74,20 @@ func (h *listSessionToolsHandler) Handle(ctx context.Context, q sessionport.List
 		}, true
 	})
 	return &sessionport.ListSessionToolsResult{Tools: views, Total: total}, nil
+}
+
+func (h *listSessionToolsHandler) fetchTools(
+	ctx context.Context,
+	ids []uint,
+) (map[uint]*sessionport.ToolCacheRecord, error) {
+	records, err := h.readRepo.FindToolsByIDs(ctx, ids)
+	if err != nil {
+		logger.WithCtx(ctx).Error("[SessionQuery] FindToolsByIDs failed", zap.Error(err))
+		return nil, ierr.Wrap(ierr.ErrDBQuery, err, "find tools by ids")
+	}
+	return lo.SliceToMap(records, func(row *session.ToolDetailProjection) (uint, *sessionport.ToolCacheRecord) {
+		return row.ID, (*sessionport.ToolCacheRecord)(row)
+	}), nil
 }
 
 // searchByName 按工具名搜索：过滤与分页都在数据库完成，不经工具缓存
