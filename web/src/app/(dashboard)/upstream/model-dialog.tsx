@@ -48,7 +48,12 @@ import { api } from "@/lib/api-client";
 import type { ModelCapability, ReasoningEffort } from "@/lib/types";
 import { applyModelSpec, REASONING_EFFORTS } from "./model-efforts";
 import { formatTokenCount } from "@/lib/utils";
-import { DEFAULT_CONTEXT_LENGTH, DEFAULT_MAX_OUTPUT, type ModelForm } from "./shared";
+import {
+  canSyncHistory,
+  DEFAULT_CONTEXT_LENGTH,
+  DEFAULT_MAX_OUTPUT,
+  type ModelForm,
+} from "./model-form";
 
 // 输入模态 chips：text 必选（保存校验的 UI 呈现），其余点击切换
 const CAPABILITY_CHIPS: { value: ModelCapability; labelKey: string; Icon: LucideIcon }[] = [
@@ -117,15 +122,8 @@ function TokenPresetPopover({
 export interface ModelDialogProps {
   open: boolean;
   onOpenChange: (v: boolean) => void;
-  editing: boolean;
   form: ModelForm;
   setForm: React.Dispatch<React.SetStateAction<ModelForm>>;
-  onModelIdTouched: () => void;
-  modelIdTouched: boolean;
-  /** 仅编辑模式且 modelId 相对原值变化时为 true（此时展示同步历史开关） */
-  showSyncHistory: boolean;
-  syncHistory: boolean;
-  onSyncHistoryChange: (v: boolean) => void;
   saving: boolean;
   onSave: () => void;
 }
@@ -134,18 +132,13 @@ export interface ModelDialogProps {
 export function ModelDialog({
   open,
   onOpenChange,
-  editing,
   form,
   setForm,
-  onModelIdTouched,
-  modelIdTouched,
-  showSyncHistory,
-  syncHistory,
-  onSyncHistoryChange,
   saving,
   onSave,
 }: ModelDialogProps) {
   const t = useT();
+  const editing = !!form.original;
   const [fetching, setFetching] = useState(false);
   // 提示绑定触发时的模型名：改名后提示自然失效，无需在 effect 里清理状态
   const [autofillHint, setAutofillHint] = useState<{
@@ -197,7 +190,7 @@ export function ModelDialog({
                   ...f,
                   alias,
                   // 未手动改过 modelId 时新建表单跟随 alias 同步输入
-                  ...(modelIdTouched ? {} : { modelId: alias }),
+                  ...(f.modelIdTouched ? {} : { modelId: alias }),
                 }));
               }}
             />
@@ -209,13 +202,12 @@ export function ModelDialog({
               placeholder={t("models.model_id_placeholder")}
               value={form.modelId}
               onChange={(e) => {
-                onModelIdTouched();
-                setForm((f) => ({ ...f, modelId: e.target.value }));
+                setForm((f) => ({ ...f, modelId: e.target.value, modelIdTouched: true }));
               }}
             />
             <FieldDescription>{t("models.model_id_hint")}</FieldDescription>
           </Field>
-          {showSyncHistory && (
+          {canSyncHistory(form) && (
             <FieldLabel htmlFor="model-sync-history">
               <Field orientation="horizontal">
                 <FieldContent>
@@ -225,8 +217,8 @@ export function ModelDialog({
                 <Switch
                   id="model-sync-history"
                   size="sm"
-                  checked={syncHistory}
-                  onCheckedChange={onSyncHistoryChange}
+                  checked={form.syncHistory}
+                  onCheckedChange={(syncHistory) => setForm((f) => ({ ...f, syncHistory }))}
                 />
               </Field>
             </FieldLabel>

@@ -216,7 +216,7 @@ export interface GroupedViewProps {
   onReauthOAuth: (ep: UpstreamEndpointItem) => void;
   onProbeOAuthQuota: (ep: UpstreamEndpointItem) => void;
   onAddModel: (ep: UpstreamEndpointItem) => void;
-  onEditModel: (m: UpstreamModelItem, ep: UpstreamEndpointItem) => void;
+  onEditModel: (m: UpstreamModelItem) => void;
   onPricingModel: (m: UpstreamModelItem) => void;
   onDeleteModel: (m: UpstreamModelItem) => void;
   onCopyAlias: (alias: string) => void;
@@ -407,7 +407,7 @@ export function GroupedView({
                               variant="ghost"
                               size="icon-sm"
                               disabled={locked}
-                              onClick={() => onEditModel(m, ep)}
+                              onClick={() => onEditModel(m)}
                               className="text-muted-foreground hover:text-foreground"
                             >
                               {locked ? (
@@ -636,7 +636,7 @@ export function GroupedView({
                       isDemo={isDemo}
                       readOnly={readOnly}
                       deleting={deletingModelID === m.id}
-                      onEdit={() => onEditModel(m, ep)}
+                      onEdit={() => onEditModel(m)}
                       onPricing={() => onPricingModel(m)}
                       onDelete={() => onDeleteModel(m)}
                     />

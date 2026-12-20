@@ -1,5 +1,5 @@
 import type { ModelCapability, ModelSpecPrefillRsp, ReasoningEffort } from "@/lib/types";
-import type { ModelForm } from "./shared";
+import type { ModelForm } from "./model-form";
 
 // 推理强度档位全集（由弱到强，与后端 enum.ReasoningEfforts 一致）
 export const REASONING_EFFORTS: ReasoningEffort[] = [

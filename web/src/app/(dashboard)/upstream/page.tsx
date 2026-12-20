@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useOptimisticUpdate } from "@/hooks/use-optimistic-update";
 import { usePaginatedList } from "@/hooks/use-paginated-list";
@@ -33,21 +33,13 @@ import { useI18n } from "@/lib/i18n";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { formatInteger } from "@/lib/utils";
 
-import {
-  DEFAULT_CONTEXT_LENGTH,
-  DEFAULT_MAX_OUTPUT,
-  MODEL_CAPABILITIES,
-  emptyEndpointForm,
-  emptyModelForm,
-} from "./shared";
-import type { EndpointForm, ModelForm } from "./shared";
-import type { ModelCapability, PricingDTO, ReasoningEffort } from "@/lib/types";
+import { emptyEndpointForm, type EndpointForm } from "./shared";
 import type { EndpointAuthType } from "@/lib/types";
 import { ArisCliInstall } from "./aris-cli-install";
 import { EndpointDialog } from "./endpoint-dialog";
 import { createEndpointPayload, endpointEditForm, updateEndpointPayload } from "./endpoint-form";
 import { authSelectionForDialog, normalizeOAuthCodeInput } from "./oauth-form";
-import { reasoningEffortsPatch } from "./model-efforts";
+import { initialModelForm, modelPayload } from "./model-form";
 import { ModelDialog } from "./model-dialog";
 import { PricingDialog } from "./pricing-dialog";
 import { usePricingDialog } from "./use-pricing-dialog";
@@ -65,17 +57,21 @@ export default function UpstreamPage() {
   const { t, locale } = useI18n();
   const { isDemo, isAdmin, user: currentUser } = useAuth();
   const isMobile = useIsMobile();
+  const groupedRequest = useRef<AbortSignal | null>(null);
   const {
     items: groups,
     setItems: setGroups,
     pageInfo,
     loading,
     load,
+    reload,
+    cancel,
   } = usePaginatedList({
     persistKey: "dashboard.upstream",
     defaultPageSize: DEFAULT_PAGE_SIZE,
     errorTitle: t("upstream.load_error"),
     fetchPage: async (page, pageSize, qp: FilterBarQueryParams, signal: AbortSignal) => {
+      groupedRequest.current = signal;
       const safeSize = VALID_PAGE_SIZES.includes(pageSize) ? pageSize : DEFAULT_PAGE_SIZE;
       const rsp = await api.listUpstream(
         page,
@@ -103,20 +99,9 @@ export default function UpstreamPage() {
 
   // 模型弹窗状态：模型绑定所在组 endpoint，不可跨组移动
   const [modelDialogOpen, setModelDialogOpen] = useState(false);
-  // 只用到 id（更新路径），故收窄为最小形状，两视图共用
-  const [editingModel, setEditingModel] = useState<{ id: number } | null>(null);
   const [targetEndpointID, setTargetEndpointID] = useState(0);
-  const [modelForm, setModelForm] = useState<ModelForm>(emptyModelForm);
-  // 标记用户是否手动改过 modelId；未手动改时新建表单跟随 alias 同步输入
-  const [modelIdTouched, setModelIdTouched] = useState(false);
-  // modelId 相对打开弹窗时的原值变化时，展示「同步更新历史记录」开关。
-  const [originalModelId, setOriginalModelId] = useState("");
-  const [syncHistory, setSyncHistory] = useState(false);
-  // 必须用 trim 后的非空值判定：提交时 modelId 会 trim，纯空白/尾随空格若按原值比较，
-  // 会出现「开关显示但后端未收到 modelId、未实际同步」的误导。
-  const trimmedModelId = modelForm.modelId.trim();
-  const showSyncHistory =
-    editingModel !== null && trimmedModelId !== "" && trimmedModelId !== originalModelId.trim();
+  const [modelForm, setModelForm] = useState(() => initialModelForm());
+  const editingModel = modelForm.original;
 
   // 当前视图：分组（端点为组）/ 平铺（模型为行）
   const [view, setView] = usePersistentState<"grouped" | "flat">(
@@ -191,32 +176,25 @@ export default function UpstreamPage() {
     enabled: view === "flat",
   });
 
-  const fetchUpstream = useCallback(
-    async (page: number, pageSize: number, qp: FilterBarQueryParams) => {
-      const total = (await load(page, pageSize, qp))?.extra;
-      if (total !== undefined) setModelTotal(total);
+  const refresh = useCallback(
+    async (page?: number, pageSize?: number, qp?: FilterBarQueryParams) => {
+      const result = await (qp ? load(page, pageSize, qp) : reload(page, pageSize));
+      if (result?.extra !== undefined) setModelTotal(result.extra);
     },
-    [load],
+    [load, reload],
   );
 
-  /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps -- 关键词 token 变化回到第 1 页查询；挂载时以持久化关键词发起首次查询 */
   useEffect(() => {
-    if (view === "grouped") fetchUpstream(1, pageInfo.pageSize, groupedQueryParams);
-  }, [groupedQueryParams, view]);
-  /* eslint-enable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
+    if (view !== "grouped") return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 视图激活或筛选变化时加载首页，模型总数在响应返回后更新。
+    void refresh(1, undefined, groupedQueryParams);
+    return cancel;
+  }, [groupedQueryParams, view, refresh, cancel]);
 
-  const refresh = (page: number, pageSize?: number) =>
-    fetchUpstream(page, pageSize ?? pageInfo.pageSize, groupedQueryParams);
-
-  // 删除末页最后一条后按当前页刷新会取回空页：本页行数为 1 且不在第 1 页时回退一页
-  const pageAfterRemoval = (rowsOnPage: number, page: number) =>
-    rowsOnPage <= 1 && page > 1 ? page - 1 : Math.max(1, page);
-
-  // 只刷新活动视图；另一视图在切换激活时会重新查询。
-  const refreshAll = (pages?: { grouped?: number; flat?: number }) => {
-    if (view === "grouped") refresh(pages?.grouped ?? pageInfo.page);
-    flat.refresh(pages?.flat ?? flat.page, flat.pageSize);
-    flat.reload();
+  // 写入期间可能已经切换视图，只有仍持有活动查询的一侧会发请求。
+  const refreshAll = () => {
+    void refresh();
+    void flat.refresh();
   };
 
   // 定价弹窗：定价是模型行的平级操作，只作用于已保存模型（新建弹窗不再含定价）
@@ -346,8 +324,7 @@ export default function UpstreamPage() {
     onConfirm: async (ep) => {
       await api.deleteEndpoint(ep.id);
       toast.success(t("endpoints.deleted_success"));
-      // 端点是分组视图的行：删除末页最后一条会把当前页刷成空页，需钳制页码
-      refreshAll({ grouped: pageAfterRemoval(groups.length, pageInfo.page) });
+      refreshAll();
     },
     onError: (err) => showErrorToast(err, { title: t("endpoints.delete_error") }),
   });
@@ -355,56 +332,18 @@ export default function UpstreamPage() {
   /* ─── 模型 CRUD ─────────────────────────────────────────────── */
 
   const openCreateModel = (ep: UpstreamEndpointItem) => {
-    setEditingModel(null);
-    setModelIdTouched(false);
-    setOriginalModelId("");
-    setSyncHistory(false);
     setTargetEndpointID(ep.id);
-    setModelForm(emptyModelForm);
+    setModelForm(initialModelForm());
     setModelDialogOpen(true);
   };
 
-  const openEditModel = (
-    model: {
-      id: number;
-      alias: string;
-      modelId?: string;
-      upstreamModel: string;
-      contextLength: number;
-      maxOutputTokens: number;
-      capabilities?: string[];
-      reasoningEfforts?: ReasoningEffort[];
-      pricing?: PricingDTO;
-      priority?: number;
-      weight?: number;
-    },
-    ep: UpstreamEndpointItem,
-  ) => {
-    setEditingModel({ id: model.id });
-    setModelIdTouched(true);
-    setOriginalModelId(model.modelId ?? "");
-    setSyncHistory(false);
-    setTargetEndpointID(ep.id);
-    setModelForm({
-      alias: model.alias,
-      modelId: model.modelId ?? "",
-      upstreamModel: model.upstreamModel,
-      contextLength: model.contextLength || DEFAULT_CONTEXT_LENGTH,
-      maxOutputTokens: model.maxOutputTokens || DEFAULT_MAX_OUTPUT,
-      capabilities: (model.capabilities?.length
-        ? [...model.capabilities]
-        : ["text"]) as ModelCapability[],
-      reasoningEfforts: [...(model.reasoningEfforts ?? [])],
-      reasoningEffortsDirty: false,
-      priority: model.priority ?? 0,
-      weight: model.weight ?? 1,
-    });
+  const openEditModel = (model: UpstreamModelItem) => {
+    setModelForm(initialModelForm(model));
     setModelDialogOpen(true);
   };
 
   const handleSaveModel = async () => {
-    // 端点绑定仅创建必填：更新路径不改绑定（绑定不可移动）；孤儿模型（所属端点
-    // 已删、endpoint 缺省）编辑保存时 targetEndpointID 为 0，不应被误判为缺字段
+    // 仅创建需要端点。更新不改变绑定，所属端点已删除的模型仍可保存。
     if (
       !modelForm.alias.trim() ||
       !modelForm.upstreamModel.trim() ||
@@ -417,27 +356,12 @@ export default function UpstreamPage() {
       toast.error(t("models.capabilities_require_text"));
       return;
     }
-    const capabilities = MODEL_CAPABILITIES.filter((c) => modelForm.capabilities.includes(c));
-    const efforts = reasoningEffortsPatch(
-      !editingModel || modelForm.reasoningEffortsDirty,
-      modelForm.reasoningEfforts,
-    );
+    const body = modelPayload(modelForm);
     setSaving(true);
     try {
       if (editingModel) {
-        const rsp = await api.updateModel(editingModel.id, {
-          alias: modelForm.alias,
-          ...(trimmedModelId ? { modelId: trimmedModelId } : {}),
-          ...(showSyncHistory && syncHistory ? { syncHistory: true } : {}),
-          upstreamModel: modelForm.upstreamModel,
-          contextLength: modelForm.contextLength,
-          maxOutputTokens: modelForm.maxOutputTokens,
-          capabilities,
-          ...efforts,
-          priority: modelForm.priority,
-          weight: modelForm.weight,
-        });
-        if (showSyncHistory && syncHistory) {
+        const rsp = await api.updateModel(editingModel.id, body);
+        if (body.syncHistory) {
           toast.success(
             `${t("models.history_synced")}: ${formatInteger(rsp.auditCount)} / ${formatInteger(rsp.sessionCount)} / ${formatInteger(rsp.messageCount)}`,
           );
@@ -445,18 +369,7 @@ export default function UpstreamPage() {
           toast.success(t("models.updated_success"));
         }
       } else {
-        await api.createModel({
-          alias: modelForm.alias,
-          ...(modelForm.modelId.trim() ? { modelId: modelForm.modelId.trim() } : {}),
-          upstreamModel: modelForm.upstreamModel,
-          endpointID: targetEndpointID,
-          contextLength: modelForm.contextLength,
-          maxOutputTokens: modelForm.maxOutputTokens,
-          capabilities,
-          ...efforts,
-          priority: modelForm.priority,
-          weight: modelForm.weight,
-        });
+        await api.createModel({ ...body, endpointID: targetEndpointID });
         toast.success(t("models.created_success"));
       }
       setModelDialogOpen(false);
@@ -478,8 +391,7 @@ export default function UpstreamPage() {
     onConfirm: async ({ model }) => {
       await api.deleteModel(model.id);
       toast.success(t("models.deleted_success"));
-      // 模型是平铺视图的行：删除末页最后一条会把当前页刷成空页，需钳制页码
-      refreshAll({ flat: pageAfterRemoval(flat.items.length, flat.page) });
+      refreshAll();
     },
     onError: (err) => showErrorToast(err, { title: t("models.delete_error") }),
   });
@@ -500,7 +412,10 @@ export default function UpstreamPage() {
     },
     getKey: (m) => m.id,
     update: async (m) => {
+      const original = groupedRequest.current;
       await api.updateModel(m.id, { enabled: m.enabled });
+      // 已换视图或查询时，原列表上的乐观更新已失效。
+      if (original?.aborted) refreshAll();
     },
     onSuccess: (m) => toast.success(m.enabled ? t("models.enabled") : t("models.disabled")),
     onError: (err) => showErrorToast(err, { title: t("models.toggle_error") }),
@@ -513,32 +428,10 @@ export default function UpstreamPage() {
     try {
       await api.updateModel(m.id, { enabled: !m.enabled });
       toast.success(!m.enabled ? t("models.enabled") : t("models.disabled"));
-      flat.reload();
+      refreshAll();
     } catch (err) {
       showErrorToast(err, { title: t("models.toggle_error") });
     }
-  };
-
-  // 平铺行的编辑：所属端点从行内 endpoint.id 取（更新不改绑定，无需完整端点对象）
-  const handleFlatEdit = (m: ModelListItem) => {
-    setEditingModel({ id: m.id });
-    setModelIdTouched(true);
-    setOriginalModelId(m.modelId ?? "");
-    setSyncHistory(false);
-    setTargetEndpointID(m.endpoint?.id ?? 0);
-    setModelForm({
-      alias: m.alias,
-      modelId: m.modelId ?? "",
-      upstreamModel: m.upstreamModel,
-      contextLength: m.contextLength || DEFAULT_CONTEXT_LENGTH,
-      maxOutputTokens: m.maxOutputTokens || DEFAULT_MAX_OUTPUT,
-      capabilities: (m.capabilities?.length ? [...m.capabilities] : ["text"]) as ModelCapability[],
-      reasoningEfforts: [...(m.reasoningEfforts ?? [])],
-      reasoningEffortsDirty: false,
-      priority: m.priority ?? 0,
-      weight: m.weight ?? 1,
-    });
-    setModelDialogOpen(true);
   };
 
   // 与 trigger 页一致：点击 alias 文本复制到剪贴板
@@ -692,7 +585,7 @@ export default function UpstreamPage() {
                     sort={flat.sort}
                     onSort={flat.toggleSort}
                     onToggleEnabled={handleFlatToggle}
-                    onEditModel={handleFlatEdit}
+                    onEditModel={openEditModel}
                     onPricingModel={pricing.openFor}
                     onDeleteModel={(m) => deleteModelConfirm.openDelete({ model: m })}
                     onCopyAlias={handleCopyAlias}
@@ -703,7 +596,7 @@ export default function UpstreamPage() {
 
                   <PaginationBar
                     pageInfo={flat.pageInfo}
-                    onChange={(page, pageSize) => flat.refresh(page, pageSize)}
+                    onChange={flat.refresh}
                     totalLabel={t("pagination.models")}
                   />
                 </>
@@ -776,14 +669,8 @@ export default function UpstreamPage() {
             key={`model-${modelDialogOpen}-${editingModel?.id ?? 0}`}
             open={modelDialogOpen}
             onOpenChange={setModelDialogOpen}
-            editing={editingModel !== null}
             form={modelForm}
             setForm={setModelForm}
-            onModelIdTouched={() => setModelIdTouched(true)}
-            modelIdTouched={modelIdTouched}
-            showSyncHistory={showSyncHistory}
-            syncHistory={syncHistory}
-            onSyncHistoryChange={setSyncHistory}
             saving={saving}
             onSave={handleSaveModel}
           />

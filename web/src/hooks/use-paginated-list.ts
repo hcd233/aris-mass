@@ -23,6 +23,8 @@ export interface UsePaginatedListOptions<T, Q, X> {
   ) => Promise<PageResult<T, X>>;
   /** 页码与页大小持久化到 localStorage 的 `${persistKey}.page` / `.pageSize`；不传则不持久化 */
   persistKey?: string;
+  /** 请求发起时即保存目标页，与已持久化的筛选、排序同步。默认只保存成功页。 */
+  persistOnRequest?: boolean;
   /** 加载失败 toast 标题；不传则静默失败 */
   errorTitle?: string;
   defaultPageSize?: number;
@@ -38,7 +40,9 @@ export interface LoadOptions {
  *
  * 查询条件由调用方经 `load(page, pageSize, query)` 显式传入，不读闭包里的 state——
  * 切换排序/时间范围时 setState 尚未生效，必须把新值直接带进请求。
- * `load` 引用永久稳定；返回本次结果，过期或失败时返回 undefined。
+ * 页码或每页条数传 undefined 时沿用目标值（含在途请求及越界回页）。
+ * `reload` 复用最近的查询条件，取消或卸载后不再发请求。
+ * `load` 和 `reload` 引用稳定，返回本次结果，过期或失败时返回 undefined。
  */
 export function usePaginatedList<T, Q = void, X = undefined>(
   options: UsePaginatedListOptions<T, Q, X>,
@@ -61,23 +65,42 @@ export function usePaginatedList<T, Q = void, X = undefined>(
     optionsRef.current = options;
   });
   const requestSeq = useRequestSeq();
-  const abortRef = useRef<AbortController | null>(null);
+  const active = useRef<{ controller: AbortController; query: Q } | null>(null);
+  const target = useRef<Pick<PageInfo, "page" | "pageSize">>(pageInfo);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  // 切换到其他视图时组件仍挂载。即使请求忽略 abort，也不能回写数据或提示错误。
+  const cancel = useCallback(() => {
+    requestSeq.begin();
+    active.current?.controller.abort();
+    active.current = null;
+    setLoading(false);
+  }, [requestSeq]);
+
+  useEffect(() => cancel, [cancel]);
 
   const load = useCallback(
     async (
-      page: number,
-      pageSize: number,
+      page: number | undefined,
+      pageSize: number | undefined,
       query: Q,
       { silent = false }: LoadOptions = {},
     ): Promise<PageResult<T, X> | undefined> => {
-      const { fetchPage, errorTitle, persistKey: key } = optionsRef.current;
+      const { fetchPage, errorTitle, persistKey: key, persistOnRequest } = optionsRef.current;
+      const setTarget = (next: Pick<PageInfo, "page" | "pageSize">, save = persistOnRequest) => {
+        target.current = next;
+        if (save) {
+          writeStored(key && `${key}.page`, next.page);
+          writeStored(key && `${key}.pageSize`, next.pageSize);
+        }
+      };
       const seq = requestSeq.begin();
       // 上一轮请求直接中止：只丢结果不取消会让连点时请求堆积、后端压力不降。
-      abortRef.current?.abort();
+      active.current?.controller.abort();
       const controller = new AbortController();
-      abortRef.current = controller;
+      active.current = { controller, query };
+      page ??= target.current.page;
+      pageSize ??= target.current.pageSize;
+      setTarget({ page, pageSize });
       setFailed(false);
       if (!silent) setLoading(true);
       try {
@@ -90,6 +113,7 @@ export function usePaginatedList<T, Q = void, X = undefined>(
         const size = rsp.pageInfo?.pageSize ?? pageSize;
         const targetPage = clampPage(rsp.pageInfo?.page ?? page, total, size);
         if (rsp.pageInfo && targetPage !== rsp.pageInfo.page) {
+          setTarget({ page: targetPage, pageSize: size });
           const clamped = await fetchPage(targetPage, size, query, controller.signal);
           if (!requestSeq.isCurrent(seq)) return undefined;
           rsp = clamped;
@@ -97,9 +121,8 @@ export function usePaginatedList<T, Q = void, X = undefined>(
 
         setItems(rsp.items ?? []);
         if (rsp.pageInfo) {
+          setTarget(rsp.pageInfo, true);
           setPageInfo(rsp.pageInfo);
-          writeStored(key && `${key}.page`, rsp.pageInfo.page);
-          writeStored(key && `${key}.pageSize`, rsp.pageInfo.pageSize);
         }
         return rsp;
       } catch (err) {
@@ -116,7 +139,14 @@ export function usePaginatedList<T, Q = void, X = undefined>(
     [requestSeq],
   );
 
-  return { items, setItems, pageInfo, loading, failed, load };
+  const reload = useCallback(
+    async (page?: number, pageSize?: number) => {
+      if (active.current) return load(page, pageSize, active.current.query);
+    },
+    [load],
+  );
+
+  return { items, setItems, pageInfo, loading, failed, load, reload, cancel };
 }
 
 function readStored(key: string | undefined, fallback: number): number {

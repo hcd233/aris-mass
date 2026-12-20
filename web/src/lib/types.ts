@@ -654,28 +654,8 @@ export interface ModelListEndpoint {
   visibility: EndpointVisibility;
 }
 
-export interface ModelListItem {
-  id: number;
-  user?: UpstreamUser;
+export interface ModelListItem extends UpstreamModelItem {
   endpoint?: ModelListEndpoint;
-  alias: string;
-  modelId: string;
-  upstreamModel: string;
-  enabled: boolean;
-  contextLength: number;
-  maxOutputTokens: number;
-  capabilities: ModelCapability[];
-  /** 支持的推理强度档位（枚举序；空=未配置） */
-  reasoningEfforts?: ReasoningEffort[];
-  pricing?: PricingDTO;
-  /** 配置缺失项：pricing(未计价)/spec(未填规格) */
-  configMissing?: ConfigMissing[];
-  /** 调度优先级（数字小=优先级高） */
-  priority: number;
-  /** 同优先级加权随机权重 */
-  weight: number;
-  createdAt: string;
-  updatedAt: string;
 }
 
 export interface ListModelsPageRsp extends CommonRsp {

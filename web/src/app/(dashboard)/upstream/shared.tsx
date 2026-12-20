@@ -23,20 +23,9 @@ import {
 import { useT } from "@/lib/i18n";
 import { formatCost } from "@/lib/money";
 import { cn, formatInteger, formatTokenCount } from "@/lib/utils";
-import type {
-  ConfigMissing,
-  ModelCapability,
-  ReasoningEffort,
-  PricingDTO,
-  PricingRuleDTO,
-  UpstreamUser,
-} from "@/lib/types";
+import type { ConfigMissing, PricingDTO, PricingRuleDTO, UpstreamUser } from "@/lib/types";
 import { isDefaultRule } from "./pricing-rule";
 import { TruncatedText } from "@/components/truncated-text";
-
-// 模型表单默认规格：新建表单初值、编辑回填空值兜底、输入框占位共用同一口径
-export const DEFAULT_CONTEXT_LENGTH = 256000;
-export const DEFAULT_MAX_OUTPUT = 65536;
 
 // 规格值展示：未填（0）渲染 —，其余按量级缩写（128000 -> 128K，1048576 -> 1M）
 function formatSpecTokens(n: number): string {
@@ -95,9 +84,6 @@ export function OwnerCell({ user }: { user?: UpstreamUser }) {
     </TooltipRoot>
   );
 }
-
-// 输入模态全集（枚举序，与后端 enum.InputModalities 一致）
-export { MODEL_CAPABILITIES } from "./model-list-params";
 
 const CAPABILITY_ICONS: Record<string, LucideIcon> = {
   text: Type,
@@ -361,32 +347,3 @@ export function ModelActionsCell({
 }
 
 export { emptyEndpointForm, type EndpointForm } from "./endpoint-form";
-
-export interface ModelForm {
-  alias: string;
-  modelId: string;
-  upstreamModel: string;
-  contextLength: number;
-  maxOutputTokens: number;
-  capabilities: ModelCapability[];
-  /** 支持的推理强度档位（空=未配置） */
-  reasoningEfforts: ReasoningEffort[];
-  reasoningEffortsDirty: boolean;
-  /** 调度优先级（数字小=优先级高） */
-  priority: number;
-  /** 同优先级加权随机权重 */
-  weight: number;
-}
-
-export const emptyModelForm: ModelForm = {
-  alias: "",
-  modelId: "",
-  upstreamModel: "",
-  contextLength: DEFAULT_CONTEXT_LENGTH,
-  maxOutputTokens: DEFAULT_MAX_OUTPUT,
-  capabilities: ["text"],
-  reasoningEfforts: [],
-  reasoningEffortsDirty: false,
-  priority: 0,
-  weight: 1,
-};
