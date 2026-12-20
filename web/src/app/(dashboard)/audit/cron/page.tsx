@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { usePaginatedList } from "@/hooks/use-paginated-list";
+import { useAuditList } from "@/app/(dashboard)/audit/use-audit-list";
 import { api } from "@/lib/api-client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -21,11 +20,7 @@ import { useI18n } from "@/lib/i18n";
 import { PageHeader } from "@/components/page-header";
 import { PermissionGuard } from "@/components/permission-guard";
 import { TimeRangePicker } from "@/components/ui/time-range-picker";
-import type { TimeRangeKey } from "@/lib/time-range";
-import { computeRange } from "@/lib/time-range";
 import { FilterBar } from "@/components/filter-bar/filter-bar";
-import { useFilterBar } from "@/components/filter-bar/use-filter-bar";
-import type { FacetDef, FilterBarQueryParams } from "@/components/filter-bar/types";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { cronJobLabel, formatDateTime, formatDurationMs } from "@/lib/utils";
 import {
@@ -37,7 +32,7 @@ import {
 import { TruncatedText } from "@/components/truncated-text";
 
 export default function CronAuditPage() {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const statusLabelMap: Record<string, string> = {
     success: t("cron_audit.status_success"),
     failed: t("cron_audit.status_failed"),
@@ -63,105 +58,27 @@ export default function CronAuditPage() {
     if (entries.length === 0) return "—";
     return entries.map(([key, val]) => `${metadataLabelMap[key] ?? key}: ${val}`).join(" | ");
   }
-  const [timeRange, setTimeRange] = useState<TimeRangeKey>("24h");
-  const [customStart, setCustomStart] = useState("");
-  const [customEnd, setCustomEnd] = useState("");
 
-  const fetchOptionsFor = useCallback(
-    (field: "type" | "status") => async () => {
-      const { startTime, endTime } = computeRange(timeRange, customStart, customEnd);
-      const rsp = await api.listCronCallAuditOptions({ field, startTime, endTime });
-      return rsp.items ?? [];
-    },
-    [timeRange, customStart, customEnd],
-  );
-
-  const facets = useMemo<FacetDef[]>(
-    () => [
+  const { timeRange, filterBar, logs, pageInfo, loading, onPageChange } = useAuditList({
+    persistKey: "dashboard.cronAudit",
+    errorTitle: t("common.error"),
+    placeholder: t("cron_audit.search_placeholder"),
+    list: api.listCronCallAudits,
+    loadOptions: async (params) => (await api.listCronCallAuditOptions(params)).items ?? [],
+    facets: [
       {
         key: "type",
         label: t("cron_audit.filter_type"),
-        options: fetchOptionsFor("type"),
         // 后端选项是模块名（ThinkExtractCron 等），筛选项与任务名列统一走 cron.job_* 文案
         formatValue: (v) => cronJobLabel(v, t),
       },
       {
         key: "status",
         label: t("cron_audit.filter_status"),
-        options: fetchOptionsFor("status"),
         formatValue: (v) => statusLabelMap[v] ?? v,
       },
     ],
-    // locale 必须在依赖里：t 引用已稳定（见 lib/i18n.tsx），翻译文本刷新只能靠 locale 驱动重算
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [locale, fetchOptionsFor],
-  );
-
-  const filterBar = useFilterBar({
-    persistKey: "dashboard.cronAudit",
-    facets,
-    freeTextPlaceholder: t("cron_audit.search_placeholder"),
-    optionsCacheKey: `${timeRange}:${customStart}:${customEnd}`,
   });
-  const { queryParams } = filterBar;
-
-  interface CronAuditQuery {
-    page: number;
-    pageSize: number;
-    range: TimeRangeKey;
-    cs: string;
-    ce: string;
-    qp: FilterBarQueryParams;
-  }
-
-  const {
-    items: logs,
-    pageInfo,
-    loading,
-    load,
-  } = usePaginatedList({
-    persistKey: "dashboard.cronAudit",
-    errorTitle: t("common.error"),
-    fetchPage: async (
-      page,
-      pageSize,
-      q: Omit<CronAuditQuery, "page" | "pageSize">,
-      signal: AbortSignal,
-    ) => {
-      const { startTime, endTime } = computeRange(q.range, q.cs, q.ce);
-      const rsp = await api.listCronCallAudits(
-        {
-          page,
-          pageSize,
-          query: q.qp.freeText || undefined,
-          sort: "desc",
-          sortField: "created_at",
-          startTime,
-          endTime,
-          filter: q.qp.filter,
-        },
-        signal,
-      );
-      return { items: rsp.logs, pageInfo: rsp.pageInfo };
-    },
-  });
-  const fetchLogs = ({ page, pageSize, ...q }: CronAuditQuery) => load(page, pageSize, q);
-
-  const currentQuery = (): Omit<CronAuditQuery, "page" | "pageSize"> => ({
-    range: timeRange,
-    cs: customStart,
-    ce: customEnd,
-    qp: queryParams,
-  });
-
-  /* eslint-disable react-hooks/exhaustive-deps -- token 变化回到第 1 页查询；挂载时以持久化筛选发起首次查询 */
-  useEffect(() => {
-    fetchLogs({ page: 1, pageSize: pageInfo.pageSize, ...currentQuery() });
-  }, [queryParams]);
-  /* eslint-enable react-hooks/exhaustive-deps */
-
-  const refresh = (page: number, pageSize?: number) =>
-    fetchLogs({ page, pageSize: pageSize ?? pageInfo.pageSize, ...currentQuery() });
 
   const handleCopyTrace = (traceId: string) => {
     if (!traceId) return;
@@ -199,29 +116,8 @@ export default function CronAuditPage() {
           <CardContent>
             {/* Filters — faceted bar */}
             <div className="@container/filters mb-4 flex flex-wrap items-center gap-3">
-              <TimeRangePicker
-                value={timeRange}
-                customStart={customStart}
-                customEnd={customEnd}
-                onChange={(key, cs, ce) => {
-                  setTimeRange(key);
-                  setCustomStart(cs);
-                  setCustomEnd(ce);
-                  fetchLogs({
-                    page: 1,
-                    pageSize: pageInfo.pageSize,
-                    range: key,
-                    cs,
-                    ce,
-                    qp: queryParams,
-                  });
-                }}
-              />
-              <FilterBar
-                {...filterBar}
-                facets={facets}
-                placeholder={t("cron_audit.search_placeholder")}
-              />
+              <TimeRangePicker {...timeRange} />
+              <FilterBar {...filterBar} />
             </div>
             {filterBar.tokens.length > 0 && (
               <p className="-mt-2 mb-3 text-xs text-muted-foreground">
@@ -331,7 +227,7 @@ export default function CronAuditPage() {
 
             <PaginationBar
               pageInfo={pageInfo}
-              onChange={(page, pageSize) => refresh(page, pageSize)}
+              onChange={onPageChange}
               totalLabel={t("pagination.logs")}
             />
           </CardContent>

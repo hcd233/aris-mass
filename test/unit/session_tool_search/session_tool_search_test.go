@@ -6,6 +6,7 @@ package session_tool_search
 
 import (
 	"context"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -89,6 +90,20 @@ func TestSearchToolsByName_SQLShape(t *testing.T) {
 	}
 }
 
+func TestSearchToolsByName_OverflowingOffsetReturnsEmptyPage(t *testing.T) {
+	t.Parallel()
+	dry, captured := newDryRunDB(t)
+	repo := repository.NewSessionReadRepository(dry, nil)
+
+	rows, _, err := repo.SearchToolsByName(t.Context(), []uint{1, 2}, "test", math.MaxInt/2+2, 2)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("expected empty page, got rows=%v err=%v", rows, err)
+	}
+	if len(*captured) != 1 || !strings.Contains(strings.ToLower((*captured)[0].sql), "count(*)") {
+		t.Fatalf("expected only COUNT for overflowing offset, got %v", *captured)
+	}
+}
+
 // TestSearchToolsByName_EmptyScopeSkipsDB 会话无工具时不发 SQL
 func TestSearchToolsByName_EmptyScopeSkipsDB(t *testing.T) {
 	t.Parallel()
@@ -125,6 +140,7 @@ func (r *fakeReadRepo) SearchToolsByName(_ context.Context, ids []uint, keyword 
 type fakeCache struct {
 	sessionport.SessionDetailCache
 	getToolsCalls int
+	setToolsCalls int
 }
 
 func (c *fakeCache) GetTools(_ context.Context, ids []uint) (hits map[uint]*sessionport.ToolCacheRecord, missing []uint, err error) {
@@ -134,9 +150,12 @@ func (c *fakeCache) GetTools(_ context.Context, ids []uint) (hits map[uint]*sess
 	}), nil, nil
 }
 
-func (c *fakeCache) SetTools(context.Context, []*sessionport.ToolCacheRecord) error { return nil }
+func (c *fakeCache) SetTools(context.Context, []*sessionport.ToolCacheRecord) error {
+	c.setToolsCalls++
+	return nil
+}
 
-// TestListSessionTools_KeywordGoesToRepository 带关键词时整段交给数据库搜索（不读工具缓存），
+// TestListSessionTools_KeywordGoesToRepository 带关键词时整段交给数据库搜索（不读写工具缓存），
 // 总数取匹配数；关键词首尾空白被去除。
 func TestListSessionTools_KeywordGoesToRepository(t *testing.T) {
 	t.Parallel()
@@ -151,8 +170,8 @@ func TestListSessionTools_KeywordGoesToRepository(t *testing.T) {
 	if repo.searchCalls != 1 || repo.searchKeyword != "bash" || repo.searchPage != 2 || repo.searchSize != 10 || !slices.Equal(repo.searchIDs, []uint{5, 2, 9}) {
 		t.Fatalf("unexpected search call: %+v", repo)
 	}
-	if detailCache.getToolsCalls != 0 {
-		t.Errorf("keyword search must not read tool cache")
+	if detailCache.getToolsCalls != 0 || detailCache.setToolsCalls != 0 {
+		t.Errorf("keyword search must not read or write tool cache")
 	}
 	if res.Total != 7 || len(res.Tools) != 1 || res.Tools[0].Tool.Name != "Bash" {
 		t.Errorf("unexpected result: total=%d tools=%v", res.Total, res.Tools)
@@ -172,6 +191,9 @@ func TestListSessionTools_BlankKeywordKeepsCachedPath(t *testing.T) {
 	}
 	if repo.searchCalls != 0 || detailCache.getToolsCalls != 1 {
 		t.Fatalf("blank keyword must use cached path: search=%d getTools=%d", repo.searchCalls, detailCache.getToolsCalls)
+	}
+	if detailCache.setToolsCalls != 0 {
+		t.Fatal("full cache hit must not write back tools")
 	}
 	if res.Total != 3 || len(res.Tools) != 2 || res.Tools[0].ID != 5 || res.Tools[1].ID != 2 {
 		t.Errorf("unexpected result: total=%d tools=%v", res.Total, res.Tools)

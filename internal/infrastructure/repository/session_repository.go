@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -533,6 +534,11 @@ func (r *sessionReadRepository) SearchToolsByName(ctx context.Context, ids []uin
 	var total int64
 	if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		return nil, 0, ierr.Wrap(ierr.ErrDBQuery, err, "count tools by name")
+	}
+
+	// 偏移溢出时 GORM 可能省略 OFFSET，导致极大页码意外返回第一页。
+	if page < 1 || pageSize < 1 || page-1 > math.MaxInt/pageSize {
+		return []*session.ToolDetailProjection{}, total, nil
 	}
 
 	// Order(clause.Expr) 会被 GORM 静默丢弃，带参数的排序表达式必须走 clause.OrderBy

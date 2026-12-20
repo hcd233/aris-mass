@@ -3,6 +3,7 @@ package model_list_query
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -154,6 +155,42 @@ func TestListModel_NestedBackfill(t *testing.T) {
 	// userID=0 不得进入用户批查
 	if lo.Contains(uRepo.gotIDs, uint(0)) {
 		t.Errorf("userID 0 must be filtered out, got %v", uRepo.gotIDs)
+	}
+}
+
+func TestListModel_PreservesModelConfiguration(t *testing.T) {
+	t.Parallel()
+	m := mustModel(t, 11, 1, 101, "alias", "provider-model")
+	m.SetModelID("billing-model")
+	if err := m.SetScheduling(3, 7); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetReasoningEfforts([]enum.ReasoningEffort{enum.ReasoningEffortHigh}); err != nil {
+		t.Fatal(err)
+	}
+	price, err := llmvo.NewPricing(enum.CurrencyUSD, []llmvo.PricingRule{{InputMicro: 42}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.UpdatePricing(price)
+	h := query.NewListModelHandler(&fakeModelRepo{models: []*llmagg.Model{m}}, &fakeEndpointRepo{}, &fakeUserRepo{})
+	rows, _, err := h.Handle(t.Context(), port.ListModelQuery{CommonParam: baseParam()})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("list models: %d rows, err %v", len(rows), err)
+	}
+	got := rows[0]
+	if got.ID != 11 || got.ModelID != "billing-model" || got.UpstreamModel != "provider-model" || got.Alias != "alias" {
+		t.Errorf("unexpected model identity: %+v", got)
+	}
+	if !got.Enabled || got.Priority != 3 || got.Weight != 7 {
+		t.Errorf("unexpected model scheduling: %+v", got)
+	}
+	if got.ContextLength != 1000 || got.MaxOutputTokens != 100 ||
+		!slices.Equal(got.Capabilities, textCaps) || !slices.Equal(got.ReasoningEfforts, m.ReasoningEfforts()) {
+		t.Errorf("unexpected model spec: %+v", got)
+	}
+	if !got.Pricing.IsPriced() || got.Pricing.Rules()[0].InputMicro != 42 || len(got.ConfigMissing) != 0 {
+		t.Errorf("unexpected model pricing or missing configuration: %+v", got)
 	}
 }
 

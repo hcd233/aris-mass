@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { usePaginatedList } from "@/hooks/use-paginated-list";
+import { useAuditList } from "@/app/(dashboard)/audit/use-audit-list";
 import { api } from "@/lib/api-client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -20,16 +19,12 @@ import { useI18n } from "@/lib/i18n";
 import { PageHeader } from "@/components/page-header";
 import { PermissionGuard } from "@/components/permission-guard";
 import { TimeRangePicker } from "@/components/ui/time-range-picker";
-import type { TimeRangeKey } from "@/lib/time-range";
-import { computeRange } from "@/lib/time-range";
 import { FilterBar } from "@/components/filter-bar/filter-bar";
-import { useFilterBar } from "@/components/filter-bar/use-filter-bar";
-import type { FacetDef, FilterBarQueryParams } from "@/components/filter-bar/types";
 import { formatDateTime } from "@/lib/utils";
 import { TruncatedText } from "@/components/truncated-text";
 
 export default function DemoAccessAuditPage() {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const actionLabelMap: Record<string, string> = {
     login: t("demo_access_audit.action_login"),
     login_denied: t("demo_access_audit.action_login_denied"),
@@ -45,105 +40,29 @@ export default function DemoAccessAuditPage() {
   // 未知模块回退键名，后端新增模块时前端不至于显示空白
   const moduleLabel = (module: string) => (module ? t(`demo.module_${module}`, module) : "—");
 
-  const [timeRange, setTimeRange] = useState<TimeRangeKey>("24h");
-  const [customStart, setCustomStart] = useState("");
-  const [customEnd, setCustomEnd] = useState("");
-
-  const fetchOptionsFor = useCallback(
-    (field: "action" | "module") => async () => {
-      const { startTime, endTime } = computeRange(timeRange, customStart, customEnd);
-      const rsp = await api.listDemoAccessAuditOptions({ field, startTime, endTime });
+  const { timeRange, filterBar, logs, pageInfo, loading, onPageChange } = useAuditList({
+    persistKey: "dashboard.demoAccessAudit",
+    errorTitle: t("common.error"),
+    placeholder: t("demo_access_audit.search_placeholder"),
+    list: api.listDemoAccessAudits,
+    loadOptions: async (params) => {
+      const rsp = await api.listDemoAccessAuditOptions(params);
       // 登录类记录 module 为空串，distinct 结果会带上它：作为筛选项只会得到一个空白条目
       return (rsp.items ?? []).filter((v) => v !== "");
     },
-    [timeRange, customStart, customEnd],
-  );
-
-  const facets = useMemo<FacetDef[]>(
-    () => [
+    facets: [
       {
         key: "action",
         label: t("demo_access_audit.filter_action"),
-        options: fetchOptionsFor("action"),
         formatValue: (v) => actionLabelMap[v] ?? v,
       },
       {
         key: "module",
         label: t("demo_access_audit.filter_module"),
-        options: fetchOptionsFor("module"),
         formatValue: moduleLabel,
       },
     ],
-    // locale 必须在依赖里：t 引用已稳定（见 lib/i18n.tsx），翻译文本刷新只能靠 locale 驱动重算
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [locale, fetchOptionsFor],
-  );
-
-  const filterBar = useFilterBar({
-    persistKey: "dashboard.demoAccessAudit",
-    facets,
-    freeTextPlaceholder: t("demo_access_audit.search_placeholder"),
-    optionsCacheKey: `${timeRange}:${customStart}:${customEnd}`,
   });
-  const { queryParams } = filterBar;
-
-  interface DemoAuditQuery {
-    page: number;
-    pageSize: number;
-    range: TimeRangeKey;
-    cs: string;
-    ce: string;
-    qp: FilterBarQueryParams;
-  }
-
-  const {
-    items: logs,
-    pageInfo,
-    loading,
-    load,
-  } = usePaginatedList({
-    persistKey: "dashboard.demoAccessAudit",
-    errorTitle: t("common.error"),
-    fetchPage: async (
-      page,
-      pageSize,
-      q: Omit<DemoAuditQuery, "page" | "pageSize">,
-      signal: AbortSignal,
-    ) => {
-      const { startTime, endTime } = computeRange(q.range, q.cs, q.ce);
-      const rsp = await api.listDemoAccessAudits(
-        {
-          page,
-          pageSize,
-          query: q.qp.freeText || undefined,
-          sort: "desc",
-          sortField: "created_at",
-          startTime,
-          endTime,
-          filter: q.qp.filter,
-        },
-        signal,
-      );
-      return { items: rsp.logs, pageInfo: rsp.pageInfo };
-    },
-  });
-  const fetchLogs = ({ page, pageSize, ...q }: DemoAuditQuery) => load(page, pageSize, q);
-
-  const currentQuery = (): Omit<DemoAuditQuery, "page" | "pageSize"> => ({
-    range: timeRange,
-    cs: customStart,
-    ce: customEnd,
-    qp: queryParams,
-  });
-
-  /* eslint-disable react-hooks/exhaustive-deps -- token 变化回到第 1 页查询；挂载时以持久化筛选发起首次查询 */
-  useEffect(() => {
-    fetchLogs({ page: 1, pageSize: pageInfo.pageSize, ...currentQuery() });
-  }, [queryParams]);
-  /* eslint-enable react-hooks/exhaustive-deps */
-
-  const refresh = (page: number, pageSize?: number) =>
-    fetchLogs({ page, pageSize: pageSize ?? pageInfo.pageSize, ...currentQuery() });
 
   const actionBadgeVariant = (action: string) => {
     switch (action) {
@@ -174,29 +93,8 @@ export default function DemoAccessAuditPage() {
           <CardContent>
             {/* Filters — faceted bar */}
             <div className="@container/filters mb-4 flex flex-wrap items-center gap-3">
-              <TimeRangePicker
-                value={timeRange}
-                customStart={customStart}
-                customEnd={customEnd}
-                onChange={(key, cs, ce) => {
-                  setTimeRange(key);
-                  setCustomStart(cs);
-                  setCustomEnd(ce);
-                  fetchLogs({
-                    page: 1,
-                    pageSize: pageInfo.pageSize,
-                    range: key,
-                    cs,
-                    ce,
-                    qp: queryParams,
-                  });
-                }}
-              />
-              <FilterBar
-                {...filterBar}
-                facets={facets}
-                placeholder={t("demo_access_audit.search_placeholder")}
-              />
+              <TimeRangePicker {...timeRange} />
+              <FilterBar {...filterBar} />
             </div>
 
             {loading ? (
@@ -267,7 +165,7 @@ export default function DemoAccessAuditPage() {
 
             <PaginationBar
               pageInfo={pageInfo}
-              onChange={(page, pageSize) => refresh(page, pageSize)}
+              onChange={onPageChange}
               totalLabel={t("pagination.logs")}
             />
           </CardContent>

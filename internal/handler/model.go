@@ -198,6 +198,7 @@ func (h *modelHandler) HandleListModels(ctx context.Context, req *dto.ListModels
 func toModelListItem(v *port.ListModelView) *dto.ModelListItem {
 	item := &dto.ModelListItem{
 		ID:               v.ID,
+		User:             toUpstreamUserItem(v.User),
 		Alias:            v.Alias,
 		ModelID:          v.ModelID,
 		UpstreamModel:    v.UpstreamModel,
@@ -212,9 +213,6 @@ func toModelListItem(v *port.ListModelView) *dto.ModelListItem {
 		ConfigMissing:    v.ConfigMissing,
 		CreatedAt:        v.CreatedAt,
 		UpdatedAt:        v.UpdatedAt,
-	}
-	if v.User != nil {
-		item.User = &dto.UpstreamUserItem{ID: v.User.ID, Name: v.User.Name, Avatar: v.User.Avatar}
 	}
 	if v.Endpoint != nil {
 		item.Endpoint = &dto.ModelListEndpointItem{ID: v.Endpoint.ID, Name: v.Endpoint.Name, Visibility: v.Endpoint.Visibility}

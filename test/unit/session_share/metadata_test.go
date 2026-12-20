@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	sessionport "github.com/hcd233/aris-mass/internal/application/session/port"
+	"github.com/hcd233/aris-mass/internal/application/session/query"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/dto"
 	"github.com/hcd233/aris-mass/internal/handler"
@@ -47,5 +48,51 @@ func TestShareMetadataProjectsOnlyPublicFields(t *testing.T) {
 	}
 	if !maps.Equal(view.Metadata, original) || !maps.Equal(owner.Body.Session.Metadata, original) {
 		t.Error("sharing changed the source or the owner's metadata")
+	}
+}
+
+type messageCache struct{ sessionport.SessionDetailCache }
+
+func (messageCache) GetMessages(
+	context.Context,
+	[]uint,
+) (hits map[uint]*sessionport.MessageCacheRecord, missing []uint, err error) {
+	return map[uint]*sessionport.MessageCacheRecord{9: {ID: 9}}, nil, nil
+}
+
+func TestShareMessagesOmitPrivatePositions(t *testing.T) {
+	t.Parallel()
+	shares := newMockShareCache()
+	shareID, _, err := shares.CreateShare(
+		t.Context(),
+		42,
+		1,
+		constant.ShareTTLDefault,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := sessionMetadataSource{view: &sessionport.SessionMetaView{ID: 1, MessageIDs: []uint{9}}}
+	h := handler.NewSessionHandler(handler.SessionDependencies{
+		ShareCache:   shares,
+		ListMessages: query.NewListSessionMessagesHandler(nil, meta, messageCache{}),
+	})
+	owner, err := h.HandleListSessionMessages(ctxWithUser(42), &dto.ListSessionMessagesReq{
+		SessionID: 1, Page: 1, PageSize: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if items := owner.Body.Messages; len(items) != 1 || items[0].MessageIndex == nil || *items[0].MessageIndex != 0 {
+		t.Fatalf("private messages = %+v, want index 0", items)
+	}
+	public, err := h.HandleListShareMessages(t.Context(), &dto.ListShareMessagesReq{
+		ShareID: shareID, Page: 1, PageSize: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if items := public.Body.Messages; len(items) != 1 || items[0].ID != 9 || items[0].MessageIndex != nil {
+		t.Fatalf("public messages = %+v, want message 9 without index", items)
 	}
 }

@@ -1,18 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { ModelForm } from "../shared";
+import { initialModelForm, type ModelForm } from "../model-form";
 import { applyModelSpec, reasoningEffortsPatch } from "../model-efforts";
 
 const form: ModelForm = {
-  alias: "sample",
-  modelId: "sample",
+  ...initialModelForm(),
   upstreamModel: "sample",
-  contextLength: 8192,
-  maxOutputTokens: 1024,
-  capabilities: ["text"],
   reasoningEfforts: ["high"],
-  reasoningEffortsDirty: false,
-  priority: 0,
-  weight: 1,
 };
 
 describe("模型推理档位", () => {

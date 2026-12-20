@@ -6,6 +6,9 @@ import (
 
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/model"
+	commonutil "github.com/hcd233/aris-mass/internal/common/util"
+	identityaggregate "github.com/hcd233/aris-mass/internal/domain/identity/aggregate"
+	llmagg "github.com/hcd233/aris-mass/internal/domain/llmproxy/aggregate"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/vo"
 )
 
@@ -25,11 +28,10 @@ type ListModelEndpointView struct {
 	Visibility string // private / public
 }
 
-// ListModelView 平铺模型列表行投影
-type ListModelView struct {
+// ModelView 是端点分组与平铺列表共用的模型信息。
+type ModelView struct {
 	ID               uint
-	User             *ListModelUserView     // 归属用户；用户缺失或已删除时为 nil
-	Endpoint         *ListModelEndpointView // 所属端点；端点缺失时为 nil
+	User             *ListModelUserView // 归属用户；用户缺失或已删除时为 nil
 	Alias            string
 	ModelID          string
 	UpstreamModel    string // demo 权限下已脱敏
@@ -44,6 +46,46 @@ type ListModelView struct {
 	ConfigMissing    []enum.ConfigMissing // 配置缺失项：pricing（未计价）/spec（未填规格）
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+}
+
+// NewListModelUserView 仅返回展示归属所需的用户字段。
+func NewListModelUserView(u *identityaggregate.User) *ListModelUserView {
+	if u == nil {
+		return nil
+	}
+	return &ListModelUserView{ID: u.AggregateID(), Name: string(u.Name()), Avatar: string(u.Avatar())}
+}
+
+// NewModelView 在构造列表行时统一对 Demo 用户隐藏上游模型名。
+func NewModelView(m *llmagg.Model, owner *identityaggregate.User, isDemo bool) ModelView {
+	upstreamModel := m.UpstreamModel()
+	if isDemo {
+		upstreamModel = commonutil.MaskSecret(upstreamModel)
+	}
+	return ModelView{
+		ID:               m.AggregateID(),
+		User:             NewListModelUserView(owner),
+		Alias:            m.Alias().String(),
+		ModelID:          m.ModelID(),
+		UpstreamModel:    upstreamModel,
+		Enabled:          m.Enabled(),
+		Priority:         m.Priority(),
+		Weight:           m.Weight(),
+		ContextLength:    m.ContextLength(),
+		MaxOutputTokens:  m.MaxOutputTokens(),
+		Capabilities:     m.Capabilities(),
+		ReasoningEfforts: m.ReasoningEfforts(),
+		Pricing:          m.Pricing(),
+		ConfigMissing:    m.MissingConfig(),
+		CreatedAt:        m.CreatedAt(),
+		UpdatedAt:        m.UpdatedAt(),
+	}
+}
+
+// ListModelView 平铺模型列表额外提供端点摘要，未找到端点时留空。
+type ListModelView struct {
+	ModelView
+	Endpoint *ListModelEndpointView
 }
 
 // ListModelQuery 平铺模型列表查询命令

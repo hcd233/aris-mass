@@ -8,7 +8,6 @@ import (
 
 	"github.com/hcd233/aris-mass/internal/application/model/port"
 	"github.com/hcd233/aris-mass/internal/common/model"
-	commonutil "github.com/hcd233/aris-mass/internal/common/util"
 	"github.com/hcd233/aris-mass/internal/domain/identity"
 	identityaggregate "github.com/hcd233/aris-mass/internal/domain/identity/aggregate"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy"
@@ -56,7 +55,11 @@ func (h *listModelHandler) Handle(ctx context.Context, q port.ListModelQuery) ([
 	usersByID := h.loadUsers(ctx, models)
 
 	views := lo.Map(models, func(m *llmagg.Model, _ int) *port.ListModelView {
-		return toListModelView(m, epsByID, usersByID, q.IsDemo)
+		v := &port.ListModelView{ModelView: port.NewModelView(m, usersByID[m.UserID()], q.IsDemo)}
+		if ep := epsByID[m.EndpointID()]; ep != nil {
+			v.Endpoint = &port.ListModelEndpointView{ID: ep.AggregateID(), Name: ep.Name(), Visibility: string(ep.Visibility())}
+		}
+		return v
 	})
 	log.Info("[ModelQuery] List models", zap.Int("rows", len(views)), zap.Int64("total", pageInfo.Total))
 	return views, pageInfo, nil
@@ -87,35 +90,4 @@ func (h *listModelHandler) loadUsers(ctx context.Context, models []*llmagg.Model
 // uniqNonZero 去重并剔除 0（未归属），结果作为批量查询入参
 func uniqNonZero(ids []uint) []uint {
 	return lo.Uniq(lo.Filter(ids, func(id uint, _ int) bool { return id != 0 }))
-}
-
-func toListModelView(m *llmagg.Model, epsByID map[uint]*llmagg.Endpoint, usersByID map[uint]*identityaggregate.User, isDemo bool) *port.ListModelView {
-	upstreamModel := m.UpstreamModel()
-	if isDemo {
-		upstreamModel = commonutil.MaskSecret(upstreamModel)
-	}
-	v := &port.ListModelView{
-		ID:               m.AggregateID(),
-		Alias:            m.Alias().String(),
-		ModelID:          m.ModelID(),
-		UpstreamModel:    upstreamModel,
-		Enabled:          m.Enabled(),
-		Priority:         m.Priority(),
-		Weight:           m.Weight(),
-		ContextLength:    m.ContextLength(),
-		MaxOutputTokens:  m.MaxOutputTokens(),
-		Capabilities:     m.Capabilities(),
-		ReasoningEfforts: m.ReasoningEfforts(),
-		Pricing:          m.Pricing(),
-		ConfigMissing:    m.MissingConfig(),
-		CreatedAt:        m.CreatedAt(),
-		UpdatedAt:        m.UpdatedAt(),
-	}
-	if ep := epsByID[m.EndpointID()]; ep != nil {
-		v.Endpoint = &port.ListModelEndpointView{ID: ep.AggregateID(), Name: ep.Name(), Visibility: string(ep.Visibility())}
-	}
-	if u := usersByID[m.UserID()]; u != nil {
-		v.User = &port.ListModelUserView{ID: u.AggregateID(), Name: string(u.Name()), Avatar: string(u.Avatar())}
-	}
-	return v
 }

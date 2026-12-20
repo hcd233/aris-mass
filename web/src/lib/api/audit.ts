@@ -8,32 +8,12 @@ import type {
   ListAuditLogsRsp,
   ListDemoAccessAuditsRsp,
 } from "../types";
+import { auditListQuery, auditOptionQuery, type AuditListParams } from "./audit-query";
 import { API_PREFIX, request } from "./core";
 
 export const auditApi = {
-  async listAuditLogs(
-    params: {
-      page: number;
-      pageSize: number;
-      query?: string;
-      sort?: string;
-      sortField?: string;
-      startTime?: string;
-      endTime?: string;
-      filter?: string;
-    },
-    signal?: AbortSignal,
-  ): Promise<ListAuditLogsRsp> {
-    const sp = new URLSearchParams({
-      page: String(params.page),
-      pageSize: String(params.pageSize),
-    });
-    if (params.query) sp.set("query", params.query);
-    if (params.sort) sp.set("sort", params.sort);
-    if (params.sortField) sp.set("sortField", params.sortField);
-    if (params.startTime) sp.set("startTime", params.startTime);
-    if (params.endTime) sp.set("endTime", params.endTime);
-    if (params.filter) sp.set("filter", params.filter);
+  async listAuditLogs(params: AuditListParams, signal?: AbortSignal): Promise<ListAuditLogsRsp> {
+    const sp = auditListQuery(params);
     return request<ListAuditLogsRsp>(`${API_PREFIX}/audit/model/log/list?${sp}`, { signal });
   },
 
@@ -41,11 +21,7 @@ export const auditApi = {
     params: AuditOptionListReq,
     signal?: AbortSignal,
   ): Promise<AuditOptionListRsp> {
-    const sp = new URLSearchParams();
-    sp.set("field", params.field);
-    if (params.keyword) sp.set("keyword", params.keyword);
-    if (params.startTime) sp.set("startTime", params.startTime);
-    if (params.endTime) sp.set("endTime", params.endTime);
+    const sp = auditOptionQuery(params);
     return request<AuditOptionListRsp>(`${API_PREFIX}/audit/model/option/list?${sp}`, { signal });
   },
 
@@ -53,39 +29,17 @@ export const auditApi = {
     params: CronCallAuditOptionListReq,
     signal?: AbortSignal,
   ): Promise<CronCallAuditOptionListRsp> {
-    const sp = new URLSearchParams();
-    sp.set("field", params.field);
-    if (params.keyword) sp.set("keyword", params.keyword);
-    if (params.startTime) sp.set("startTime", params.startTime);
-    if (params.endTime) sp.set("endTime", params.endTime);
+    const sp = auditOptionQuery(params);
     return request<CronCallAuditOptionListRsp>(`${API_PREFIX}/audit/cron/option/list?${sp}`, {
       signal,
     });
   },
 
   async listDemoAccessAudits(
-    params: {
-      page: number;
-      pageSize: number;
-      query?: string;
-      sort?: string;
-      sortField?: string;
-      startTime?: string;
-      endTime?: string;
-      filter?: string;
-    },
+    params: AuditListParams,
     signal?: AbortSignal,
   ): Promise<ListDemoAccessAuditsRsp> {
-    const sp = new URLSearchParams({
-      page: String(params.page),
-      pageSize: String(params.pageSize),
-    });
-    if (params.query) sp.set("query", params.query);
-    if (params.sort) sp.set("sort", params.sort);
-    if (params.sortField) sp.set("sortField", params.sortField);
-    if (params.startTime) sp.set("startTime", params.startTime);
-    if (params.endTime) sp.set("endTime", params.endTime);
-    if (params.filter) sp.set("filter", params.filter);
+    const sp = auditListQuery(params);
     return request<ListDemoAccessAuditsRsp>(`${API_PREFIX}/audit/demo/log/list?${sp}`, { signal });
   },
 
@@ -93,11 +47,7 @@ export const auditApi = {
     params: DemoAccessAuditOptionListReq,
     signal?: AbortSignal,
   ): Promise<DemoAccessAuditOptionListRsp> {
-    const sp = new URLSearchParams();
-    sp.set("field", params.field);
-    if (params.keyword) sp.set("keyword", params.keyword);
-    if (params.startTime) sp.set("startTime", params.startTime);
-    if (params.endTime) sp.set("endTime", params.endTime);
+    const sp = auditOptionQuery(params);
     return request<DemoAccessAuditOptionListRsp>(`${API_PREFIX}/audit/demo/option/list?${sp}`, {
       signal,
     });

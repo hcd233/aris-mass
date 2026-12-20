@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { api } from "@/lib/api-client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -20,7 +20,7 @@ import { ScrollText } from "lucide-react";
 import { ProviderIcon } from "@/components/provider-icon";
 import { toast } from "sonner";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { usePaginatedList } from "@/hooks/use-paginated-list";
+import { useAuditList } from "@/app/(dashboard)/audit/use-audit-list";
 import { useI18n } from "@/lib/i18n";
 import { PageHeader } from "@/components/page-header";
 import { PermissionGuard } from "@/components/permission-guard";
@@ -33,11 +33,7 @@ import {
   TooltipContent,
 } from "@/components/ui/tooltip";
 import { TimeRangePicker } from "@/components/ui/time-range-picker";
-import type { TimeRangeKey } from "@/lib/time-range";
-import { computeRange } from "@/lib/time-range";
 import { FilterBar } from "@/components/filter-bar/filter-bar";
-import { useFilterBar } from "@/components/filter-bar/use-filter-bar";
-import type { FacetDef, FilterBarQueryParams } from "@/components/filter-bar/types";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { TruncatedText } from "@/components/truncated-text";
 import { AuditDetails, AuditDetailsButton } from "./audit-details";
@@ -91,102 +87,27 @@ function formatStatusCode(code: string, t: (key: string, fallback?: string) => s
 
 export default function AuditPage() {
   const isMobile = useIsMobile();
-  const { t, locale } = useI18n();
-  const [timeRange, setTimeRange] = useState<TimeRangeKey>("24h");
-  const [customStart, setCustomStart] = useState("");
-  const [customEnd, setCustomEnd] = useState("");
+  const { t } = useI18n();
   const [expandedId, setExpandedId] = useState<number | null>(null);
 
-  const fetchOptionsFor = useCallback(
-    (field: "user" | "model" | "status" | "ua") => async () => {
-      const { startTime, endTime } = computeRange(timeRange, customStart, customEnd);
-      const rsp = await api.listAuditOptions({ field, startTime, endTime });
-      return rsp.items ?? [];
-    },
-    [timeRange, customStart, customEnd],
-  );
-
-  const facets = useMemo<FacetDef[]>(
-    () => [
-      { key: "user", label: t("audit.filter_user"), options: fetchOptionsFor("user") },
-      { key: "model", label: t("audit.filter_model"), options: fetchOptionsFor("model") },
+  const { timeRange, filterBar, logs, pageInfo, loading, onPageChange } = useAuditList({
+    persistKey: "dashboard.auditModel",
+    persistPagination: false,
+    errorTitle: t("common.error"),
+    placeholder: t("audit.search_placeholder"),
+    list: api.listAuditLogs,
+    loadOptions: async (params) => (await api.listAuditOptions(params)).items ?? [],
+    facets: [
+      { key: "user", label: t("audit.filter_user") },
+      { key: "model", label: t("audit.filter_model") },
       {
         key: "status",
         label: t("audit.filter_status"),
-        options: fetchOptionsFor("status"),
         formatValue: (v) => formatStatusCode(v, t),
       },
-      { key: "ua", label: t("audit.filter_ua"), options: fetchOptionsFor("ua") },
+      { key: "ua", label: t("audit.filter_ua") },
     ],
-    // locale 必须在依赖里：t 引用已稳定（见 lib/i18n.tsx），翻译文本刷新只能靠 locale 驱动重算
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [locale, fetchOptionsFor],
-  );
-
-  const filterBar = useFilterBar({
-    persistKey: "dashboard.auditModel",
-    facets,
-    freeTextPlaceholder: t("audit.search_placeholder"),
-    optionsCacheKey: `${timeRange}:${customStart}:${customEnd}`,
   });
-  const { queryParams } = filterBar;
-
-  interface AuditLogsQuery {
-    page: number;
-    pageSize: number;
-    range: TimeRangeKey;
-    cs: string;
-    ce: string;
-    qp: FilterBarQueryParams;
-  }
-
-  const {
-    items: logs,
-    pageInfo,
-    loading,
-    load,
-  } = usePaginatedList({
-    errorTitle: t("common.error"),
-    fetchPage: async (
-      page,
-      pageSize,
-      q: Omit<AuditLogsQuery, "page" | "pageSize">,
-      signal: AbortSignal,
-    ) => {
-      const { startTime, endTime } = computeRange(q.range, q.cs, q.ce);
-      const rsp = await api.listAuditLogs(
-        {
-          page,
-          pageSize,
-          query: q.qp.freeText || undefined,
-          sort: "desc",
-          sortField: "created_at",
-          startTime,
-          endTime,
-          filter: q.qp.filter,
-        },
-        signal,
-      );
-      return { items: rsp.logs, pageInfo: rsp.pageInfo };
-    },
-  });
-  const fetchLogs = ({ page, pageSize, ...q }: AuditLogsQuery) => load(page, pageSize, q);
-
-  const currentQuery = (): Omit<AuditLogsQuery, "page" | "pageSize"> => ({
-    range: timeRange,
-    cs: customStart,
-    ce: customEnd,
-    qp: queryParams,
-  });
-
-  /* eslint-disable react-hooks/exhaustive-deps -- token 变化回到第 1 页查询；挂载时以持久化筛选发起首次查询 */
-  useEffect(() => {
-    fetchLogs({ page: 1, pageSize: pageInfo.pageSize, ...currentQuery() });
-  }, [queryParams]);
-  /* eslint-enable react-hooks/exhaustive-deps */
-
-  const refresh = (page: number, pageSize?: number) =>
-    fetchLogs({ page, pageSize: pageSize ?? pageInfo.pageSize, ...currentQuery() });
 
   const handleCopyTrace = (traceId: string) => {
     if (!traceId) return;
@@ -210,29 +131,8 @@ export default function AuditPage() {
           <CardContent className="@container">
             {/* Filters — faceted bar */}
             <div className="@container/filters mb-4 flex flex-wrap items-center gap-3">
-              <TimeRangePicker
-                value={timeRange}
-                customStart={customStart}
-                customEnd={customEnd}
-                onChange={(key, cs, ce) => {
-                  setTimeRange(key);
-                  setCustomStart(cs);
-                  setCustomEnd(ce);
-                  fetchLogs({
-                    page: 1,
-                    pageSize: pageInfo.pageSize,
-                    range: key,
-                    cs,
-                    ce,
-                    qp: queryParams,
-                  });
-                }}
-              />
-              <FilterBar
-                {...filterBar}
-                facets={facets}
-                placeholder={t("audit.search_placeholder")}
-              />
+              <TimeRangePicker {...timeRange} />
+              <FilterBar {...filterBar} />
             </div>
             {filterBar.tokens.length > 0 && (
               <p className="-mt-2 mb-3 text-xs text-muted-foreground">
@@ -690,7 +590,7 @@ export default function AuditPage() {
 
             <PaginationBar
               pageInfo={pageInfo}
-              onChange={(page, pageSize) => refresh(page, pageSize)}
+              onChange={onPageChange}
               totalLabel={t("pagination.logs")}
             />
           </CardContent>

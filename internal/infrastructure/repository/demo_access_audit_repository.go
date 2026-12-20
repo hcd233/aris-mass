@@ -10,7 +10,6 @@ import (
 
 	demoauditport "github.com/hcd233/aris-mass/internal/application/demoaccessaudit/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
-	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/filter"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 	"github.com/hcd233/aris-mass/internal/common/model"
@@ -67,7 +66,8 @@ func (r *demoAccessAuditRepository) List(ctx context.Context, param model.Common
 	if filterErr != nil {
 		return nil, nil, ierr.Wrap(ierr.ErrDBQuery, filterErr, "build demo access audit filter SQL")
 	}
-	sql = applySort(sql, param.Sort, param.SortField)
+	sql = applyAuditKeyword(sql, param.Query, param.QueryFields)
+	sql = applyAuditSort(sql, param.Sort, param.SortField)
 
 	pageInfo := &model.PageInfo{Page: param.Page, PageSize: param.PageSize}
 	if err := sql.Count(&pageInfo.Total).Error; err != nil {
@@ -162,12 +162,4 @@ func (r *demoAccessAuditRepository) applyFilter(db *gorm.DB, filterExp string) (
 		db = db.Where(filterSQL, filterArgs...)
 	}
 	return db, nil
-}
-
-func applySort(db *gorm.DB, sort enum.Sort, sortField string) *gorm.DB {
-	if sort == "" || sortField == "" {
-		return db
-	}
-	sortField = util.SafeSortField(sortField)
-	return db.Order(clause.OrderByColumn{Column: clause.Column{Name: sortField}, Desc: sort == enum.SortDesc})
 }
