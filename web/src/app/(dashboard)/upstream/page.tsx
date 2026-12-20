@@ -523,6 +523,8 @@ export default function UpstreamPage() {
   const handleFlatEdit = (m: ModelListItem) => {
     setEditingModel({ id: m.id });
     setModelIdTouched(true);
+    setOriginalModelId(m.modelId ?? "");
+    setSyncHistory(false);
     setTargetEndpointID(m.endpoint?.id ?? 0);
     setModelForm({
       alias: m.alias,
