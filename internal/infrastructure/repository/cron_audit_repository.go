@@ -6,11 +6,9 @@ import (
 
 	"github.com/samber/lo"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"github.com/hcd233/aris-mass/internal/application/cronaudit/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
-	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/filter"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 	"github.com/hcd233/aris-mass/internal/common/model"
@@ -76,8 +74,8 @@ func (r *cronCallAuditRepository) List(ctx context.Context, param model.CommonPa
 	if filterErr != nil {
 		return nil, nil, ierr.Wrap(ierr.ErrDBQuery, filterErr, "build filter SQL")
 	}
-	sql = r.applyKeywordSearch(r.db.WithContext(ctx), sql, param.Query, param.QueryFields)
-	sql = r.applySort(sql, param.Sort, param.SortField)
+	sql = applyAuditKeyword(sql, param.Query, param.QueryFields)
+	sql = applyAuditSort(sql, param.Sort, param.SortField)
 
 	pageInfo := &model.PageInfo{Page: param.Page, PageSize: param.PageSize}
 	if err := sql.Count(&pageInfo.Total).Error; err != nil {
@@ -193,35 +191,4 @@ func (r *cronCallAuditRepository) applyFilter(db *gorm.DB, filterExp string) (*g
 		db = db.Where(filterSQL, filterArgs...)
 	}
 	return db, nil
-}
-
-// applyKeywordSearch 注入关键词搜索条件（显式 ESCAPE，与 audit 侧同形）
-func (r *cronCallAuditRepository) applyKeywordSearch(db, sql *gorm.DB, query string, queryFields []string) *gorm.DB {
-	if query == "" || len(queryFields) == 0 {
-		return sql
-	}
-	like := "%" + util.EscapeLikePattern(query) + "%"
-	expressions := lo.FilterMap(queryFields, func(field string, _ int) (clause.Expression, bool) {
-		if field == "" {
-			return nil, false
-		}
-		return clause.Expr{SQL: field + constant.SqlLikeEscapeSuffix, Vars: []any{like}}, true
-	})
-	if len(expressions) > 0 {
-		sub := db.Session(&gorm.Session{NewDB: true}).Where(expressions[0])
-		for _, expr := range expressions[1:] {
-			sub = sub.Or(expr)
-		}
-		sql = sql.Where(sub)
-	}
-	return sql
-}
-
-// applySort 注入排序条件
-func (r *cronCallAuditRepository) applySort(db *gorm.DB, sort enum.Sort, sortField string) *gorm.DB {
-	if sort == "" || sortField == "" {
-		return db
-	}
-	sortField = util.SafeSortField(sortField)
-	return db.Order(clause.OrderByColumn{Column: clause.Column{Name: sortField}, Desc: sort == enum.SortDesc})
 }

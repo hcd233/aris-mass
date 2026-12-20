@@ -330,7 +330,7 @@ func (r *auditRepository) paginate(ctx context.Context, db *gorm.DB, scope []uin
 	if filterErr != nil {
 		return nil, nil, ierr.Wrap(ierr.ErrDBQuery, filterErr, "build filter SQL")
 	}
-	sql = r.applyKeywordSearch(db, sql, param.Query)
+	sql = applyAuditKeyword(sql, param.Query, constant.AuditQueryFields)
 
 	// COUNT 必须在 applySort 之前取：带 ORDER BY 的 COUNT 会对全部命中行排序。
 	countSQL := sql
@@ -441,28 +441,6 @@ func (r *auditRepository) applyFilter(db *gorm.DB, criteria *filter.FilterCriter
 		db = db.Where(filterSQL, filterArgs...)
 	}
 	return db, nil
-}
-
-// applyKeywordSearch 注入关键词搜索条件（OR 链；显式 ESCAPE，不依赖数据库默认转义符）
-func (r *auditRepository) applyKeywordSearch(db, sql *gorm.DB, query string) *gorm.DB {
-	if query == "" || len(constant.AuditQueryFields) == 0 {
-		return sql
-	}
-	like := "%" + util.EscapeLikePattern(query) + "%"
-	expressions := lo.FilterMap(constant.AuditQueryFields, func(field string, _ int) (clause.Expression, bool) {
-		if field == "" {
-			return nil, false
-		}
-		return clause.Expr{SQL: field + constant.SqlLikeEscapeSuffix, Vars: []any{like}}, true
-	})
-	if len(expressions) > 0 {
-		sub := db.Session(&gorm.Session{NewDB: true}).Where(expressions[0])
-		for _, expr := range expressions[1:] {
-			sub = sub.Or(expr)
-		}
-		sql = sql.Where(sub)
-	}
-	return sql
 }
 
 // applySort 注入排序条件
