@@ -66,6 +66,7 @@ func (r *demoAccessAuditRepository) List(ctx context.Context, param model.Common
 	if filterErr != nil {
 		return nil, nil, ierr.Wrap(ierr.ErrDBQuery, filterErr, "build demo access audit filter SQL")
 	}
+	sql = applyAuditKeyword(sql, param.Query, param.QueryFields)
 	sql = applyAuditSort(sql, param.Sort, param.SortField)
 
 	pageInfo := &model.PageInfo{Page: param.Page, PageSize: param.PageSize}

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	cronquery "github.com/hcd233/aris-mass/internal/application/cronaudit/query"
+	demoquery "github.com/hcd233/aris-mass/internal/application/demoaccessaudit/query"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/model"
 	dbmodel "github.com/hcd233/aris-mass/internal/infrastructure/database/model"
@@ -65,5 +66,50 @@ func TestCronAuditKeywordMatchesNameOrTrace(t *testing.T) {
 	}
 	if page.Total != 2 || len(rows) != 2 || rows[0].CronName != "alpha" || rows[1].CronName != "z%job" {
 		t.Fatalf("expected two literal matches in name order, got %+v and %+v", page, rows)
+	}
+}
+
+func TestDemoAuditKeywordBeforePagination(t *testing.T) {
+	t.Parallel()
+	db := sqlitetest.OpenPrivateMemoryDB(t)
+	if err := db.AutoMigrate(&dbmodel.DemoAccessAudit{}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	current := dbmodel.BaseModel{CreatedAt: now}
+	seed := []dbmodel.DemoAccessAudit{
+		{BaseModel: current, Module: "audit", Path: "/v1/192.0.2"},
+		{BaseModel: current, Module: "audit", IP: "192.0.2.4"},
+		{BaseModel: current, Module: "audit", Path: "/v1/%_"},
+		{BaseModel: current, Module: "audit", UserAgent: "192.0.2"},
+		{BaseModel: current, Module: "other", IP: "192.0.2.5"},
+		{BaseModel: dbmodel.BaseModel{CreatedAt: now.Add(-time.Hour)}, Module: "audit", IP: "192.0.2.6"},
+	}
+	if err := db.Create(&seed).Error; err != nil {
+		t.Fatal(err)
+	}
+	h := demoquery.NewListDemoAccessAuditsHandler(repository.NewDemoAccessAuditRepository(db))
+	for _, tc := range []struct {
+		query  string
+		page   int
+		total  int64
+		wantID uint
+	}{
+		{query: "192.0.2", page: 1, total: 2, wantID: seed[1].ID},
+		{query: "192.0.2", page: 2, total: 2, wantID: seed[0].ID},
+		{query: "%_", page: 1, total: 1, wantID: seed[2].ID},
+		{query: "", page: 1, total: 4, wantID: seed[3].ID},
+	} {
+		var param model.CommonParam
+		param.Page, param.PageSize = tc.page, 1
+		param.Query, param.SortField, param.Sort = tc.query, "created_at", enum.SortDesc
+		rows, page, err := h.Handle(t.Context(), param, now.Add(-time.Minute), time.Time{}, "module:audit")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if page.Total != tc.total || len(rows) != 1 || rows[0].ID != tc.wantID {
+			t.Errorf("query %q page %d expected total %d and ID %d, got %+v and %+v",
+				tc.query, tc.page, tc.total, tc.wantID, page, rows)
+		}
 	}
 }
