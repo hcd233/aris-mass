@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	modelport "github.com/hcd233/aris-mass/internal/application/model/port"
 	"github.com/hcd233/aris-mass/internal/application/upstream/port"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/model"
@@ -49,7 +50,7 @@ func newDemoMaskFixture(t *testing.T) port.ListUpstreamHandler {
 }
 
 // handleDemoMaskGroup 取 fixture 唯一分组的 endpoint/model 视图
-func handleDemoMaskGroup(t *testing.T, h port.ListUpstreamHandler, isDemo bool) (epView *port.UpstreamEndpointView, modelView *port.UpstreamModelView) {
+func handleDemoMaskGroup(t *testing.T, h port.ListUpstreamHandler, isDemo bool) (epView *port.UpstreamEndpointView, modelView *modelport.ModelView) {
 	t.Helper()
 	groups, _, _, err := h.Handle(context.Background(), port.ListUpstreamQuery{
 		CommonParam: model.CommonParam{PageParam: model.PageParam{Page: 1, PageSize: 10}},
@@ -71,6 +72,10 @@ func TestListUpstream_DemoMasksSecrets(t *testing.T) {
 
 	epView, modelView := handleDemoMaskGroup(t, newDemoMaskFixture(t), true)
 
+	if modelView.User == nil || modelView.User.ID != uAlice || modelView.User.Name != "alice" ||
+		modelView.Alias != "gpt-4o" || len(modelView.ConfigMissing) != 1 || modelView.ConfigMissing[0] != enum.ConfigMissingPricing {
+		t.Fatalf("unexpected grouped model: %+v", modelView)
+	}
 	if epView.OpenaiBaseURL != commonutil.MaskSecret(demoMaskOpenaiBaseURL) {
 		t.Errorf("demo OpenaiBaseURL = %q, want masked %q", epView.OpenaiBaseURL, commonutil.MaskSecret(demoMaskOpenaiBaseURL))
 	}

@@ -5,22 +5,14 @@ import (
 	"context"
 	"time"
 
-	"github.com/hcd233/aris-mass/internal/common/enum"
+	modelport "github.com/hcd233/aris-mass/internal/application/model/port"
 	"github.com/hcd233/aris-mass/internal/common/model"
-	"github.com/hcd233/aris-mass/internal/domain/llmproxy/vo"
 )
-
-// UpstreamUserView 归属用户只读投影（嵌套展示）
-type UpstreamUserView struct {
-	ID     uint
-	Name   string
-	Avatar string
-}
 
 // UpstreamEndpointView Endpoint 只读投影（分组头）
 type UpstreamEndpointView struct {
 	ID                          uint
-	User                        *UpstreamUserView // 归属用户；用户缺失/软删时为 nil
+	User                        *modelport.ListModelUserView // 归属用户；用户缺失/软删时为 nil
 	Name                        string
 	OpenaiBaseURL               string
 	AnthropicBaseURL            string
@@ -66,30 +58,10 @@ type UpstreamOAuthView struct {
 	QuotaUpdatedAt *time.Time
 }
 
-// UpstreamModelView Model 只读投影（组内行）
-type UpstreamModelView struct {
-	ID               uint
-	User             *UpstreamUserView // 归属用户；用户缺失/软删时为 nil
-	Alias            string
-	ModelID          string
-	UpstreamModel    string
-	Enabled          bool
-	Priority         int
-	Weight           int
-	ContextLength    int
-	MaxOutputTokens  int
-	Capabilities     []enum.InputModality
-	ReasoningEfforts []enum.ReasoningEffort
-	Pricing          vo.Pricing
-	ConfigMissing    []enum.ConfigMissing // 配置缺失项：pricing（未计价）/spec（未填规格）
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
-}
-
 // UpstreamGroupView 单个 endpoint 及其名下全部模型的分组视图
 type UpstreamGroupView struct {
 	Endpoint        *UpstreamEndpointView
-	Models          []*UpstreamModelView
+	Models          []*modelport.ModelView
 	ModelCount      int  // 展示计数（截断后口径）
 	TotalModelCount int  // 截断前口径；未截断时等于 ModelCount
 	Truncated       bool // 组内模型是否超过单组上限被截断

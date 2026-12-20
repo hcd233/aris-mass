@@ -7,6 +7,7 @@ import (
 	"github.com/samber/lo"
 	"go.uber.org/zap"
 
+	modelport "github.com/hcd233/aris-mass/internal/application/model/port"
 	"github.com/hcd233/aris-mass/internal/application/upstream/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
@@ -160,8 +161,8 @@ func (h *listUpstreamHandler) loadOAuthDisplays(ctx context.Context, pageIDs []u
 }
 
 func (h *listUpstreamHandler) toGroupView(ctx context.Context, ep *llmagg.Endpoint, models []*llmagg.Model, usersByID map[uint]*identityaggregate.User, cred *vo.OAuthCredentialDisplay, isDemo, maskOAuth bool) *port.UpstreamGroupView {
-	mvs := lo.Map(models, func(m *llmagg.Model, _ int) *port.UpstreamModelView {
-		return toModelView(m, usersByID, isDemo)
+	mvs := lo.Map(models, func(m *llmagg.Model, _ int) *modelport.ModelView {
+		return lo.ToPtr(modelport.NewModelView(m, usersByID[m.UserID()], isDemo))
 	})
 	// totalModelCount 是截断前口径：UI 据此显示"N 中显示 M"，
 	// 否则用户无法判断该端点到底有多少模型被藏起来了。
@@ -204,7 +205,7 @@ func toEndpointView(ep *llmagg.Endpoint, usersByID map[uint]*identityaggregate.U
 	}
 	return &port.UpstreamEndpointView{
 		ID:                          ep.AggregateID(),
-		User:                        toUserView(usersByID[ep.UserID()]),
+		User:                        modelport.NewListModelUserView(usersByID[ep.UserID()]),
 		Name:                        name,
 		OpenaiBaseURL:               openaiBaseURL,
 		AnthropicBaseURL:            anthropicBaseURL,
@@ -270,40 +271,4 @@ func toUpstreamQuotaView(snapshot vo.QuotaSnapshot) *port.UpstreamQuotaSnapshotV
 		}
 	})
 	return &port.UpstreamQuotaSnapshotView{Windows: windows, PlanType: snapshot.PlanType, CapturedAt: snapshot.CapturedAt}
-}
-
-func toModelView(m *llmagg.Model, usersByID map[uint]*identityaggregate.User, isDemo bool) *port.UpstreamModelView {
-	upstreamModel := m.UpstreamModel()
-	if isDemo {
-		upstreamModel = commonutil.MaskSecret(upstreamModel)
-	}
-	return &port.UpstreamModelView{
-		ID:               m.AggregateID(),
-		User:             toUserView(usersByID[m.UserID()]),
-		Alias:            m.Alias().String(),
-		ModelID:          m.ModelID(),
-		UpstreamModel:    upstreamModel,
-		Enabled:          m.Enabled(),
-		Priority:         m.Priority(),
-		Weight:           m.Weight(),
-		ContextLength:    m.ContextLength(),
-		MaxOutputTokens:  m.MaxOutputTokens(),
-		Capabilities:     m.Capabilities(),
-		ReasoningEfforts: m.ReasoningEfforts(),
-		Pricing:          m.Pricing(),
-		ConfigMissing:    m.MissingConfig(),
-		CreatedAt:        m.CreatedAt(),
-		UpdatedAt:        m.UpdatedAt(),
-	}
-}
-
-func toUserView(u *identityaggregate.User) *port.UpstreamUserView {
-	if u == nil {
-		return nil
-	}
-	return &port.UpstreamUserView{
-		ID:     u.AggregateID(),
-		Name:   string(u.Name()),
-		Avatar: string(u.Avatar()),
-	}
 }

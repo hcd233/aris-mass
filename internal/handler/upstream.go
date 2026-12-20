@@ -94,7 +94,7 @@ func (h *upstreamHandler) HandleListUpstream(ctx context.Context, req *dto.ListU
 	rsp.Groups = lo.Map(groups, func(g *upstreamport.UpstreamGroupView, _ int) *dto.UpstreamGroupItem {
 		return &dto.UpstreamGroupItem{
 			Endpoint:        toUpstreamEndpointItem(g.Endpoint),
-			Models:          lo.Map(g.Models, func(m *upstreamport.UpstreamModelView, _ int) *dto.UpstreamModelItem { return toUpstreamModelItem(m) }),
+			Models:          lo.Map(g.Models, func(m *modelport.ModelView, _ int) *dto.UpstreamModelItem { return toUpstreamModelItem(m) }),
 			ModelCount:      g.ModelCount,
 			TotalModelCount: g.TotalModelCount,
 			Truncated:       g.Truncated,
@@ -105,7 +105,7 @@ func (h *upstreamHandler) HandleListUpstream(ctx context.Context, req *dto.ListU
 	return response.WrapHTTPResponse(rsp, nil)
 }
 
-func toUpstreamUserItem(u *upstreamport.UpstreamUserView) *dto.UpstreamUserItem {
+func toUpstreamUserItem(u *modelport.ListModelUserView) *dto.UpstreamUserItem {
 	if u == nil {
 		return nil
 	}
@@ -166,7 +166,7 @@ func toUpstreamOAuthItem(v *upstreamport.UpstreamOAuthView) *dto.UpstreamOAuthIt
 	return item
 }
 
-func toUpstreamModelItem(v *upstreamport.UpstreamModelView) *dto.UpstreamModelItem {
+func toUpstreamModelItem(v *modelport.ModelView) *dto.UpstreamModelItem {
 	return &dto.UpstreamModelItem{
 		ID:               v.ID,
 		User:             toUpstreamUserItem(v.User),
