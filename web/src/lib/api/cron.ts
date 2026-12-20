@@ -4,6 +4,7 @@ import type {
   ListCronJobsRsp,
   UpdateCronJobReqBody,
 } from "../types";
+import { auditListQuery, type AuditListParams } from "./audit-query";
 import { API_PREFIX, request } from "./core";
 
 export const cronApi = {
@@ -44,28 +45,10 @@ export const cronApi = {
   },
 
   async listCronCallAudits(
-    params: {
-      page: number;
-      pageSize: number;
-      query?: string;
-      sort?: string;
-      sortField?: string;
-      startTime?: string;
-      endTime?: string;
-      filter?: string;
-    },
+    params: AuditListParams,
     signal?: AbortSignal,
   ): Promise<ListCronCallAuditsRsp> {
-    const sp = new URLSearchParams({
-      page: String(params.page),
-      pageSize: String(params.pageSize),
-    });
-    if (params.query) sp.set("query", params.query);
-    if (params.sort) sp.set("sort", params.sort);
-    if (params.sortField) sp.set("sortField", params.sortField);
-    if (params.startTime) sp.set("startTime", params.startTime);
-    if (params.endTime) sp.set("endTime", params.endTime);
-    if (params.filter) sp.set("filter", params.filter);
+    const sp = auditListQuery(params);
     return request<ListCronCallAuditsRsp>(`${API_PREFIX}/audit/cron/log/list?${sp}`, { signal });
   },
 };
