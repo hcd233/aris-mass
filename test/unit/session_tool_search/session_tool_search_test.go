@@ -6,6 +6,7 @@ package session_tool_search
 
 import (
 	"context"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -86,6 +87,20 @@ func TestSearchToolsByName_SQLShape(t *testing.T) {
 	// page=2, pageSize=20 → LIMIT 20 OFFSET 20（占位符参数）
 	if n := len(page.vars); n < 2 || page.vars[n-2] != any(20) || page.vars[n-1] != any(20) {
 		t.Errorf("want LIMIT 20 OFFSET 20, vars: %v", page.vars)
+	}
+}
+
+func TestSearchToolsByName_OverflowingOffsetReturnsEmptyPage(t *testing.T) {
+	t.Parallel()
+	dry, captured := newDryRunDB(t)
+	repo := repository.NewSessionReadRepository(dry, nil)
+
+	rows, _, err := repo.SearchToolsByName(t.Context(), []uint{1, 2}, "test", math.MaxInt/2+2, 2)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("expected empty page, got rows=%v err=%v", rows, err)
+	}
+	if len(*captured) != 1 || !strings.Contains(strings.ToLower((*captured)[0].sql), "count(*)") {
+		t.Fatalf("expected only COUNT for overflowing offset, got %v", *captured)
 	}
 }
 
