@@ -80,13 +80,13 @@ export function useFilterBar(opts: UseFilterBarOptions): UseFilterBarReturn {
   }, []);
   /* eslint-enable react-hooks/exhaustive-deps */
 
-  // optionsCacheKey 变化时清空异步选项缓存
+  // 每个范围使用独立缓存，旧请求即使晚到也只能写回原来的 Map。
   const optionsCacheRef = useRef(new Map<string, string[]>());
   const prevCacheKeyRef = useRef(opts.optionsCacheKey);
   useEffect(() => {
     if (prevCacheKeyRef.current !== opts.optionsCacheKey) {
       prevCacheKeyRef.current = opts.optionsCacheKey;
-      optionsCacheRef.current.clear();
+      optionsCacheRef.current = new Map();
     }
   }, [opts.optionsCacheKey]);
 
@@ -95,12 +95,13 @@ export function useFilterBar(opts: UseFilterBarOptions): UseFilterBarReturn {
   const loadOptions = useCallback(async (facet: FacetDef): Promise<string[]> => {
     if (!facet.options) return [];
     if (Array.isArray(facet.options)) return facet.options;
-    const cached = optionsCacheRef.current.get(facet.key);
+    const cache = optionsCacheRef.current;
+    const cached = cache.get(facet.key);
     if (cached) return cached;
     setLoadingKey(facet.key);
     try {
       const items = (await facet.options()) ?? [];
-      optionsCacheRef.current.set(facet.key, items);
+      cache.set(facet.key, items);
       return items;
     } catch {
       return [];

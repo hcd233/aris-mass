@@ -80,6 +80,25 @@ it("切换到自定义时间后列表和选项都用新范围，清空筛选不�
   expect(list.mock.calls[3][0]).toMatchObject({ page: 1, query: undefined, startTime, endTime });
 });
 
+it("上个时间范围的选项晚到时不能覆盖新范围的缓存", async () => {
+  const { hook } = await renderAudit("dashboard.demoAccessAudit");
+  const old = Promise.withResolvers<string[]>();
+  const bar = hook.current.filterBar;
+  let first!: Promise<string[]>;
+  await act(async () => {
+    first = bar.loadOptions({ ...bar.facets[0], options: () => old.promise });
+  });
+  await act(async () => hook.current.timeRange.onChange("1h", "", ""));
+  const options = () => hook.current.filterBar.loadOptions(hook.current.filterBar.facets[0]);
+  await act(async () => {
+    const expected = ["status", "2026-12-20T07:00:00.000Z"];
+    expect(await options()).toEqual(expected);
+    old.resolve(["outdated"]);
+    await first;
+    expect(await options()).toEqual(expected);
+  });
+});
+
 it("时间范围解析失败仍走分页错误提示，保留上一次的列表", async () => {
   const error = vi.spyOn(toast, "error").mockReturnValue(1);
   const { hook, list } = await renderAudit("dashboard.cronAudit");
