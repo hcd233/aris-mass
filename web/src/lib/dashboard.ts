@@ -219,7 +219,11 @@ const DELTA_PCT_CAP = 999;
  */
 export function formatDelta(kind: KpiKind, delta: number | null): string {
   if (delta == null || !Number.isFinite(delta)) return DASH;
-  const arrow = delta >= 0 ? "\u25B2" : "\u25BC";
+  if (delta === 0) {
+    if (kind === "latency") return formatDurationMs(0);
+    return kind === "successRate" || kind === "cacheHitRate" ? "0pt" : "0%";
+  }
+  const arrow = delta > 0 ? "\u25B2" : "\u25BC";
   const abs = Math.abs(delta);
   if (kind === "latency") return `${arrow} ${formatDurationMs(abs)}`;
   if (kind === "successRate" || kind === "cacheHitRate") {

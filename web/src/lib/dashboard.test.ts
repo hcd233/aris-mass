@@ -212,6 +212,11 @@ describe("formatDelta", () => {
     expect(formatDelta("latency", -210)).toBe("▼ 210ms");
     expect(formatDelta("latency", 1500)).toBe("▲ 1.5s");
   });
+  it("does not imply a trend for unchanged values", () => {
+    expect(formatDelta("cacheHitRate", 0)).toBe("0pt");
+    expect(formatDelta("cost", 0)).toBe("0%");
+    expect(formatDelta("latency", 0)).toBe("0ms");
+  });
   it("renders a dash without a delta", () => {
     expect(formatDelta("requests", null)).toBe("—");
   });

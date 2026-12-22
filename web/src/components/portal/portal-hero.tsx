@@ -205,11 +205,10 @@ export function PortalHeader({ cta }: { cta: Cta }) {
 export function PortalHero({ cta }: { cta: Cta }) {
   const t = useT();
   return (
-    <section className="relative isolate px-5 pt-24 pb-10 text-center sm:px-8 sm:pt-28">
+    <section className="relative isolate px-5 pt-16 pb-6 text-center sm:px-8 sm:pt-24 sm:pb-10">
       <div aria-hidden="true" className="portal-glow" />
-      <div className="mx-auto flex max-w-4xl flex-col items-center">
-        <PortalEyebrow className="portal-rise">{t("portal.kicker")}</PortalEyebrow>
-        <h1 className="mt-6 font-display text-[clamp(2.75rem,7vw,5.5rem)] leading-[1.04] font-normal tracking-[-0.045em] text-balance text-foreground">
+      <div className="@container mx-auto flex max-w-4xl flex-col items-center">
+        <h1 className="max-w-full font-display text-[clamp(1.75rem,10.5cqw,5.5rem)] leading-[1.1] font-normal tracking-[-0.035em] text-balance text-foreground">
           <SplitText text={t("portal.tagline")} className="portal-hero-title" />
         </h1>
         <p

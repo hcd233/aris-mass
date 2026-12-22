@@ -291,7 +291,7 @@ export function FilterBar({
           autoComplete="off"
           spellCheck={false}
           className={cn(
-            "flex-1 bg-transparent text-ellipsis text-sm outline-none placeholder:text-muted-foreground/60 pointer-coarse:text-base",
+            "flex-1 bg-transparent text-ellipsis text-sm caret-primary-ink outline-none placeholder:text-muted-foreground pointer-coarse:text-base",
             tokens.length > 0 ? "min-w-20" : "min-w-[min(8rem,100%)]",
           )}
           onFocus={() => setOpen(true)}

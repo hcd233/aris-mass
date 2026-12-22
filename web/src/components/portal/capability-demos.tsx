@@ -257,7 +257,7 @@ export function TriggerActions() {
     <dl className="flex flex-col gap-1.5 text-xs">
       {items.map((k) => (
         <div key={k} className="flex items-baseline gap-2">
-          <dt className="w-10 shrink-0 font-medium text-primary">
+          <dt className="w-14 shrink-0 font-medium text-primary-ink">
             {t(`portal.cap.governance.trigger_${k}`)}
           </dt>
           <dd className="text-muted-foreground">{t(`portal.cap.governance.trigger_${k}_desc`)}</dd>

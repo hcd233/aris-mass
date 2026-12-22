@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { useMemo } from "react";
 import { useI18n } from "@/lib/i18n";
 import { cn, formatDurationMs, formatInteger, formatTokenCount, formatDecimal } from "@/lib/utils";
 import {
@@ -22,10 +22,7 @@ import {
   type KpiKind,
 } from "@/lib/dashboard";
 import type { DashboardStats, DashboardStatsPoint } from "@/lib/types";
-import { Card } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { MetricNumber } from "@/components/motion/metric-number";
-import { Sparkline } from "@/components/dashboard/sparkline";
+import { MetricCell, MetricStrip, type Metric } from "@/components/dashboard/metric-strip";
 import { useOverview } from "@/components/dashboard/overview-context";
 import { CacheSavingsDialog } from "@/components/dashboard/cache-savings-panel";
 import type { DashboardRange } from "@/components/dashboard/use-dashboard-range";
@@ -36,67 +33,9 @@ const TONE_CLASS: Record<DeltaTone, string> = {
   neutral: "text-muted-foreground",
 };
 
-interface KpiSpec {
+interface KpiSpec extends Metric {
   kind: KpiKind;
-  label: string;
-  value: string;
-  unit?: string;
   delta: number | null;
-  sub: string[];
-  series: number[];
-  previous: number[];
-  lineClass: string;
-}
-
-function KpiCard({
-  spec,
-  loading,
-  action,
-}: {
-  spec: KpiSpec;
-  loading: boolean;
-  action?: ReactNode;
-}) {
-  const tone = deltaTone(spec.kind, spec.delta);
-  return (
-    <Card size="sm" className="gap-1 px-3 py-3" data-interactive>
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">
-          {spec.label}
-        </span>
-        {!loading && (
-          <span
-            className={cn(
-              "font-mono text-[11px] font-medium whitespace-nowrap tabular-nums",
-              TONE_CLASS[tone],
-            )}
-          >
-            {formatDelta(spec.kind, spec.delta)}
-          </span>
-        )}
-      </div>
-      {loading ? (
-        <>
-          <Skeleton className="h-7 w-24" />
-          <Skeleton className="h-3 w-full" />
-          {action}
-          <Skeleton className="h-6 w-full" />
-        </>
-      ) : (
-        <>
-          <div className="font-display text-2xl leading-tight font-normal whitespace-nowrap text-foreground tabular-nums">
-            <MetricNumber value={spec.value} />
-            {spec.unit && <span className="ml-1 text-xs text-muted-foreground">{spec.unit}</span>}
-          </div>
-          <div className="min-h-[2lh] flex-1 text-[11px] leading-snug text-muted-foreground tabular-nums">
-            {spec.sub.join(" · ")}
-          </div>
-          {action}
-          <Sparkline values={spec.series} previous={spec.previous} className={spec.lineClass} />
-        </>
-      )}
-    </Card>
-  );
 }
 
 function pick(
@@ -156,7 +95,8 @@ export function KpiRow({ range }: { range: DashboardRange }) {
         value: formatTokenCount(curTokens),
         delta: deltaPct(curTokens, totalTokens(prev.tokens)),
         sub: [
-          `${t("dashboard.kpi.input")} ${formatTokenCount(promptTokens(cur.tokens))} · ${t("dashboard.kpi.output")} ${formatTokenCount(cur.tokens.output)}`,
+          `${t("dashboard.kpi.input")} ${formatTokenCount(promptTokens(cur.tokens))}`,
+          `${t("dashboard.kpi.output")} ${formatTokenCount(cur.tokens.output)}`,
           `${formatTokenCount(cur.success > 0 ? curTokens / cur.success : 0)} ${t("dashboard.kpi.per_request")}`,
         ],
         series: pick(cs, (s) => totalTokens(s.tokens)),
@@ -169,7 +109,8 @@ export function KpiRow({ range }: { range: DashboardRange }) {
         value: formatCostShort(cur.cost, currency),
         delta: deltaPct(cur.cost, prev.cost),
         sub: [
-          `${t("dashboard.kpi.daily_avg")} ${formatCostShort(cur.cost / days, currency)} · ${formatCostShort(cur.pricedSuccess > 0 ? (cur.cost / cur.pricedSuccess) * 1000 : 0, currency)}${t("dashboard.kpi.per_1k")}`,
+          `${t("dashboard.kpi.daily_avg")} ${formatCostShort(cur.cost / days, currency)}`,
+          `${formatCostShort(cur.pricedSuccess > 0 ? (cur.cost / cur.pricedSuccess) * 1000 : 0, currency)}${t("dashboard.kpi.per_1k")}`,
           `${t("dashboard.kpi.priced")} ${formatRate(cur.success > 0 ? cur.pricedSuccess / cur.success : null)}`,
         ],
         series: pick(cs, (s) => s.cost),
@@ -202,7 +143,8 @@ export function KpiRow({ range }: { range: DashboardRange }) {
         value: formatRate(curHit),
         delta: deltaDiff(curHit, cacheHitRate(prev.tokens)),
         sub: [
-          `${t("dashboard.kpi.cache_read")} ${formatTokenCount(cur.tokens.cacheRead)} · ${t("dashboard.kpi.cache_write")} ${formatTokenCount(cur.tokens.cacheWrite)}`,
+          `${t("dashboard.kpi.cache_read")} ${formatTokenCount(cur.tokens.cacheRead)}`,
+          `${t("dashboard.kpi.cache_write")} ${formatTokenCount(cur.tokens.cacheWrite)}`,
           `${t("dashboard.kpi.cache_miss")} ${formatTokenCount(cur.tokens.input)}`,
         ],
         series: pick(cs, (s) => cacheHitRate(s.tokens)),
@@ -228,15 +170,25 @@ export function KpiRow({ range }: { range: DashboardRange }) {
   }, [data, locale, range.startTime, range.endTime]);
 
   return (
-    <div className="stagger-rise grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+    <MetricStrip loading={isLoading}>
       {specs.map((spec) => (
-        <KpiCard
+        <MetricCell
           key={spec.kind}
+          delta={
+            <span
+              className={cn(
+                "text-[11px] font-medium whitespace-nowrap",
+                TONE_CLASS[deltaTone(spec.kind, spec.delta)],
+              )}
+            >
+              {formatDelta(spec.kind, spec.delta)}
+            </span>
+          }
           spec={spec}
           loading={isLoading}
           action={spec.kind === "cacheHitRate" ? <CacheSavingsDialog range={range} /> : undefined}
         />
       ))}
-    </div>
+    </MetricStrip>
   );
 }

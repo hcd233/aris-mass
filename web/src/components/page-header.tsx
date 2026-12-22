@@ -13,18 +13,19 @@ interface PageHeaderProps {
   actions?: ReactNode;
 }
 
-/**
- * Dashboard 页面的统一标题区：左侧 title + description，右侧可选操作区。
- * 所有列表页共用同一套布局（flex-col → md:flex-row），保证跨页面视觉一致。
- */
+// 侧栏与操作区都占宽，按剩余空间换行，避免平板上标题被挤成单字列。
 export function PageHeader({ title, description, actions }: PageHeaderProps) {
   return (
-    <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-      <div>
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+      <div className="min-w-0 flex-1 basis-full md:basis-72">
         <h1 className={PAGE_TITLE_CLASS}>{title}</h1>
-        {description && <p className="mt-1.5 text-sm text-muted-foreground">{description}</p>}
+        {description && (
+          <p className="mt-1.5 max-w-prose text-sm leading-relaxed text-pretty text-muted-foreground">
+            {description}
+          </p>
+        )}
       </div>
-      {actions && <div className="shrink-0">{actions}</div>}
+      {actions && <div className="min-w-0 max-w-full max-md:w-full">{actions}</div>}
     </div>
   );
 }

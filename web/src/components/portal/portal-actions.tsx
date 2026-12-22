@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { useGlassButton } from "@/components/glass/use-glass-button";
 import { ProviderIcon } from "@/components/provider-icon";
 import { Button } from "@/components/ui/button";
@@ -23,11 +23,14 @@ export function PortalActions({
 
   return (
     <div
-      className={cn("flex flex-wrap gap-3", closing ? "mt-2" : "mt-9 items-center justify-center")}
+      className={cn(
+        "grid w-full max-w-72 gap-3 md:w-fit md:max-w-none md:grid-cols-2",
+        closing ? "mt-2 max-md:mx-auto" : "mt-8",
+      )}
     >
       <Button
         size="lg"
-        className="rounded-full"
+        className="h-12 w-full rounded-full px-3 text-sm md:w-64"
         nativeButton={false}
         render={
           <Link
@@ -41,18 +44,19 @@ export function PortalActions({
       >
         {glass && <glass.GlassLayer material="tinted" />}
         {t(cta.labelKey)}
-        <ArrowRight data-icon="inline-end" />
       </Button>
       <Button
         size="lg"
         variant="outline"
-        className={cn("rounded-full", closing && "bg-transparent")}
+        className={cn("h-12 w-full rounded-full px-3 text-sm md:w-64", closing && "bg-transparent")}
         nativeButton={false}
         render={<a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" />}
       >
-        <ProviderIcon decorative protocol="github" size={16} />
-        {t("portal.cta.github")}
-        <ArrowUpRight data-icon="inline-end" />
+        <span className="inline-flex items-center gap-2">
+          <ProviderIcon decorative protocol="github" size={16} />
+          {t("portal.cta.github")}
+          <ArrowUpRight aria-hidden="true" className="size-3.5" />
+        </span>
       </Button>
     </div>
   );

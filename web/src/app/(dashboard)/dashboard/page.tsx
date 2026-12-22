@@ -46,13 +46,13 @@ export default function DashboardPage() {
       <TooltipProvider>
         <OverviewProvider range={range}>
           <div className="flex flex-col gap-3 xl:h-[calc(100dvh-5rem)] xl:min-h-[680px]">
-            <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+            <header className="@container/filters grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-3 sm:flex sm:flex-wrap sm:justify-between">
               <div className="min-w-0">
                 <h1 className={PAGE_TITLE_CLASS}>{t("dashboard.title")}</h1>
               </div>
-              {/* 窄屏独占一行并撑满：范围条 + 刷新按钮不再把自己挤出视口 */}
-              <div className="flex max-w-full min-w-0 items-center gap-2 max-sm:w-full max-sm:justify-between">
+              <div className="contents sm:flex sm:max-w-full sm:flex-wrap sm:items-center sm:justify-end sm:gap-2">
                 <TimeRangePicker
+                  className="max-sm:col-span-full max-sm:row-start-2"
                   value={range.key}
                   customStart={range.customStart}
                   customEnd={range.customEnd}
@@ -64,7 +64,7 @@ export default function DashboardPage() {
 
             <KpiRow range={range} />
 
-            <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] gap-3 max-xl:grid-rows-none">
+            <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] gap-3 max-xl:grid-rows-none xl:min-h-[32.5rem]">
               <div className="stagger-rise grid min-h-0 gap-3 max-xl:auto-rows-[18rem] lg:grid-cols-2 xl:grid-cols-[5fr_3fr_3fr]">
                 <UsageTrendPanel range={range} />
                 <ReliabilityPanel range={range} />

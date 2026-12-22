@@ -123,10 +123,11 @@ export function TopRankingPanel({ range }: { range: DashboardRange }) {
       error={error}
       empty={!data || data.items.length === 0}
       onRetry={retry}
-      bodyClassName="@container px-1.5"
+      bodyClassName="@container overflow-y-auto px-1.5"
       action={
         <SegmentedChoice
           label={t("dashboard.dimension_label")}
+          className="max-w-full max-[360px]:[&_[role=radio]]:px-0.5"
           size="compact"
           value={dimension}
           onValueChange={setStoredDimension}

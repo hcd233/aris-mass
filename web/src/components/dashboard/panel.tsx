@@ -43,17 +43,21 @@ export function Panel({
   const t = useT();
   const showSkeleton = loading && empty;
   return (
-    <Card size="sm" className={cn("min-h-0 gap-2", className)}>
-      <div className="flex min-h-7 flex-wrap items-center justify-between gap-2 px-3">
-        <h2 className="text-xs leading-tight font-medium text-muted-foreground">{title}</h2>
+    <Card size="sm" className={cn("min-h-0 min-w-0 data-[size=sm]:gap-2", className)}>
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-3">
+        <h2 className="text-[13px] leading-snug font-semibold text-balance text-foreground">
+          {title}
+        </h2>
         {action}
       </div>
-      <div className={cn("relative min-h-0 flex-1 px-3", bodyClassName)}>
+      <div className={cn("relative min-h-0 flex-1 px-3", bodyClassName)} aria-busy={loading}>
         {showSkeleton ? (
           <Skeleton className="h-full min-h-24 w-full" />
         ) : error && empty ? (
           <div className="flex h-full min-h-24 flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
-            <span>{t("charts.failed_to_load")}</span>
+            <span role="alert" className="text-negative">
+              {t("charts.failed_to_load")}
+            </span>
             {onRetry && (
               <Button variant="outline" size="xs" onClick={onRetry}>
                 <RotateCw />

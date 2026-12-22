@@ -32,7 +32,7 @@ const range: DashboardRange = {
 describe("KpiRow", () => {
   it("缓存成本按钮放在迷你曲线之前，使各卡曲线贴底对齐", () => {
     const html = renderToStaticMarkup(<KpiRow range={range} />);
-    const cards = html.split('data-slot="card"').slice(1);
+    const cards = html.split("<dt").slice(1);
     expect(cards).toHaveLength(6);
     const cacheCard = cards.find((card) => card.includes("dashboard.cache_savings.cta")) as string;
     expect(cacheCard).toBeDefined();
