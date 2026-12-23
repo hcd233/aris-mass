@@ -208,6 +208,41 @@ it("路由导航在 Sweep 可用时在 change 内导航并等待路由提交", a
   await expect(p).resolves.toBeUndefined();
 });
 
+it("滑入控制台从滑块终点展开，松手后不再二次蓄力", async () => {
+  vi.mocked(sweepPage).mockReturnValueOnce(true);
+  const done = navigateWithSweep({
+    control: {} as Element,
+    slide: true,
+    href: "/dashboard/",
+    colors: [],
+    navigate: () => reportRouteCommit("/dashboard/"),
+  });
+  const turn = vi.mocked(sweepPage).mock.calls[0][0];
+  expect(turn.under).toBeNull();
+  expect(turn.tune?.wave?.anticipation).toBe(0);
+  await turn.change();
+  await done;
+});
+
+it("仅缺少 WebGL 时滑块用浏览器原生淡入淡出完成路由交接", async () => {
+  vi.mocked(sweepPage).mockReturnValueOnce(false);
+  const startViewTransition = vi.fn((change: () => Promise<void>) => change());
+  vi.stubGlobal("document", {
+    documentElement: { hasAttribute: () => false },
+    startViewTransition,
+  });
+  const navigate = vi.fn(() => reportRouteCommit("/dashboard/"));
+  await navigateWithSweep({
+    control: {} as Element,
+    slide: true,
+    href: "/dashboard/",
+    colors: [],
+    navigate,
+  });
+  expect(startViewTransition).toHaveBeenCalledOnce();
+  expect(navigate).toHaveBeenCalledOnce();
+});
+
 it("路由提交等待在 change 内才开始计时，不被前置动画耗尽", async () => {
   vi.useFakeTimers();
   vi.mocked(sweepPage).mockReturnValue(true);

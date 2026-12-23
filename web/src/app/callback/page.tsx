@@ -9,9 +9,8 @@ import { useT } from "@/lib/i18n";
 import { resolveCallbackEntry } from "@/lib/motion/login-flow";
 import { useLoginCompletion } from "@/components/auth/use-login-completion";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import { PreferenceControls } from "@/components/preference-controls";
-import { LoginComplete } from "@/components/auth/login-complete";
+import { LoginProgress } from "@/components/auth/login-progress";
 import { LoginHandoffCover } from "@/components/auth/login-handoff";
 import { useArrivalReveal } from "@/components/auth/use-arrival-reveal";
 
@@ -31,15 +30,6 @@ export default function CallbackPage() {
   useEffect(() => {
     if (entry === "redirect") router.replace(DASHBOARD_HOME_PATH);
   }, [entry, router]);
-
-  if (completed) {
-    return (
-      <>
-        <LoginComplete />
-        {coverVisible && <LoginHandoffCover />}
-      </>
-    );
-  }
 
   if (displayError) {
     return (
@@ -71,16 +61,7 @@ export default function CallbackPage() {
 
   return (
     <>
-      <div className="page-surface flex min-h-dvh items-center justify-center bg-background">
-        <PreferenceControls className="fixed top-4 right-4 z-20" />
-        <div className="animate-rise text-center">
-          <Spinner className="mx-auto mb-4 size-6 text-muted-foreground" />
-          <p className="font-display text-xl font-semibold text-foreground">
-            {t("callback.completing")}
-          </p>
-          <p className="mt-2 text-sm text-muted-foreground">{t("callback.please_wait")}</p>
-        </div>
-      </div>
+      <LoginProgress completed={completed} />
       {coverVisible && <LoginHandoffCover />}
     </>
   );

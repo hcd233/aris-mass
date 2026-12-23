@@ -49,7 +49,7 @@ function PlainEnterSlide({ instruction, pendingLabel, errorLabel, onConfirm }: E
   const text = state === "pending" ? pendingLabel : state === "error" ? errorLabel : instruction;
 
   return (
-    <div className="relative w-full">
+    <div data-sweep-keep="" className="relative w-full">
       <input
         type="range"
         role="slider"
@@ -84,20 +84,21 @@ function PlainEnterSlide({ instruction, pendingLabel, errorLabel, onConfirm }: E
       />
       <div
         data-enter-slide=""
-        className="relative flex h-12 w-full items-center overflow-hidden rounded-full bg-black/[0.06] text-sm font-medium text-muted-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 dark:bg-white/[0.1]"
+        className="relative flex h-12 w-full items-center justify-center overflow-hidden rounded-full bg-foreground/[0.07] text-sm font-medium text-foreground/75 peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background"
       >
         <span
           aria-hidden="true"
-          className="absolute inset-y-0 left-0 rounded-full bg-primary text-primary-foreground"
-          style={{ width: `${value * 100}%` }}
-        />
-        <span
-          aria-hidden="true"
           className={cn(
-            "relative z-10 ml-12 pr-10 whitespace-nowrap",
-            value > 0.5 && "text-primary-foreground",
+            "px-12 text-center text-balance leading-tight",
             state === "error" && "text-destructive",
           )}
+        >
+          {text}
+        </span>
+        <span
+          aria-hidden="true"
+          className="absolute inset-0 grid place-items-center bg-primary px-12 text-center text-balance leading-tight text-primary-foreground"
+          style={{ clipPath: `inset(0 ${(1 - value) * 100}% 0 0 round 1.5rem)` }}
         >
           {text}
         </span>
@@ -134,7 +135,7 @@ export function EnterSlide(props: EnterSlideProps) {
     let disposed = false;
     let stop: (() => void) | undefined;
     void loadSweep().then((sweep) => {
-      if (!disposed) stop = sweep?.pullPage(slider);
+      if (!disposed) stop = sweep?.pullPage(slider, "center");
     });
     return () => {
       disposed = true;
@@ -142,13 +143,14 @@ export function EnterSlide(props: EnterSlideProps) {
     };
   }, [glass, allowPull]);
   return (
-    <div ref={root} className="w-full">
+    <div ref={root} className={cn("w-full", glass && "dark")}>
       {glass ? (
         <glass.GlassSlideToConfirm
           threshold={CONFIRM_THRESHOLD}
           size="md"
           className="w-full"
-          fillClassName="bg-foreground text-background"
+          shimmer={false}
+          fillClassName="bg-neutral-100 text-neutral-950"
           pendingLabel={props.pendingLabel}
           errorLabel={props.errorLabel}
           onConfirm={props.onConfirm}

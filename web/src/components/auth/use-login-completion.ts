@@ -5,7 +5,8 @@ import { api } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useT } from "@/lib/i18n";
 import { cleanAuthUrl } from "@/lib/motion/login-flow";
-import { readOAuthCallback } from "@/lib/oauth";
+import { returnToLoginPage } from "@/lib/login-popup";
+import { readOAuthCallback, type OAuthCallback } from "@/lib/oauth";
 
 type Phase = "idle" | "processing" | "completed" | "retry" | "failed";
 type Tokens = { accessToken?: string; refreshToken?: string };
@@ -53,29 +54,37 @@ export function useLoginCompletion() {
     [handleCallback, retryUser],
   );
 
-  useEffect(() => {
-    if (started.current || callback.kind === "none") return;
-    started.current = true;
-    if (callback.kind === "exchange") {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- 挂载后一次性兑换授权码
-      void finish(() => api.oauth2Callback(callback.body));
-    } else {
+  const completeOAuth = useCallback(
+    (result: OAuthCallback) => {
+      if (result.kind === "exchange") {
+        void finish(() => api.oauth2Callback(result.body));
+        return;
+      }
       setErrorKey(
-        callback.kind === "invalid"
+        result.kind === "invalid"
           ? "callback.invalid_state"
-          : callback.kind === "denied"
+          : result.kind === "denied"
             ? "callback.login_failed"
             : "callback.missing_params",
       );
       setPhase("failed");
-    }
-  }, [callback, finish]);
+    },
+    [finish],
+  );
+
+  useEffect(() => {
+    if (started.current || callback.kind === "none") return;
+    started.current = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 挂载后一次性处理回调
+    if (!returnToLoginPage()) completeOAuth(callback);
+  }, [callback, completeOAuth]);
 
   const completed = phase === "completed" && !!(user && accessToken);
   const profileFailed = phase === "retry" || (phase === "completed" && !completed);
   return {
     hasCallback: callback.kind !== "none",
     processing: phase === "processing",
+    completeOAuth,
     completed,
     error: profileFailed
       ? t(accessToken ? "login.profile_failed" : "auth.session_expired")

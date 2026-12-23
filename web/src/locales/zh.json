@@ -649,6 +649,8 @@
   "cron_audit.filter_type": "类型",
   "cron_audit.filter_status": "状态",
   "login.secure_access": "OAuth2 安全认证",
+  "login.popup_wait": "请在新窗口中完成授权",
+  "login.redirecting": "正在前往授权页面…",
   "login.welcome_back": "欢迎回来",
   "login.complete_subtitle": "完成登录，滑动进入控制台",
   "login.slide_enter": "滑动进入控制台",

@@ -209,6 +209,110 @@ html[data-login-seen] .login-stage {
   }
 }
 
+/* 授权面板、登录中与滑入控制台。标记位置不动，进度线与滑轨共用中轴。 */
+.login-stage[data-login-exit] {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  opacity: 0;
+}
+html:not([data-motion-tier="still"]) .login-stage[data-login-exit] {
+  animation: login-depart 190ms ease-out backwards;
+}
+.login-window-preview,
+[data-login-progress] {
+  --login-settle: var(--ease-settle, var(--ease-drift));
+  --login-arrival: 380ms;
+}
+html[data-motion-tier="lite"] :is(.login-window-preview, [data-login-progress]) {
+  --login-arrival: 260ms;
+}
+.login-connection::after,
+[data-login-line]::after {
+  content: "";
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+}
+[data-login-line] {
+  transform: scaleX(0.36);
+}
+[data-login-complete] :is([data-login-wait], [data-login-line]) {
+  opacity: 0;
+}
+html:not([data-motion-tier="still"]) {
+  & .login-window-preview,
+  & [data-login-progress] {
+    animation: login-arrive var(--login-arrival) var(--login-settle) backwards;
+  }
+  & [data-login-progress][data-from-login] {
+    animation-delay: 180ms;
+  }
+  & .login-connection::after,
+  & [data-login-progress]:not([data-login-complete]) [data-login-line]::after {
+    animation: atelier-pending 1.1s ease-in-out infinite;
+  }
+  & [data-login-complete] [data-login-wait] {
+    animation: login-wait-out 160ms ease-in backwards;
+  }
+  & [data-login-mark] > span {
+    animation: login-check 300ms var(--login-settle) backwards;
+  }
+  & [data-login-greeting] {
+    animation: login-arrive 320ms var(--login-settle) 140ms backwards;
+  }
+  & [data-login-complete] [data-login-line] {
+    animation: login-line-out 200ms ease-in-out backwards;
+  }
+  & [data-login-track] {
+    animation: login-unfold 380ms var(--login-settle) 150ms backwards;
+  }
+}
+@keyframes login-depart {
+  from {
+    opacity: 1;
+  }
+}
+@keyframes login-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+@keyframes login-wait-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-8px);
+  }
+}
+@keyframes login-check {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+@keyframes login-line-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes login-unfold {
+  from {
+    clip-path: inset(47% 30% round 1.5rem);
+    opacity: 0;
+  }
+  to {
+    clip-path: inset(0 round 1.5rem);
+    opacity: 1;
+  }
+}
+
 /* ---------------------------------------------------------------------
  * ③ Dashboard metrics & charts
  * ------------------------------------------------------------------- */

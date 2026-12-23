@@ -251,10 +251,13 @@ _Avoid_: animation css, theme animations
 为单个高光场景专门编排的动效序列（主题转场、登录页、Dashboard、侧栏指示器、Playground 流式输出）。
 _Avoid_: hero animation, special effect
 
-**Login Handoff（登录交接封面）**:
-离开本站去第三方 OAuth 前，用短 Sweep 盖住登录页的主题交接封面；从 provider 返回回调页时用同一标记揭幕，形成跨站往返的连续感。`sessionStorage` 一次性标记；Sweep 不可用时不写标记也不播放。
+**OAuth Popup（授权小窗）**
+桌面用户选择 GitHub 或 Google 后，在独立窗口完成第三方授权。原页显示等待面板，收到回调后兑换授权码并加载账号资料。Demo 无需第三方授权，直接进入登录中。
+
+**Login Handoff（登录交接封面）**
+触屏、窄屏、浏览器拦截小窗或不支持跨窗口通信时，用户在当前页完成授权。离站前用短 Sweep 显示交接封面，回调时根据一次性标记揭幕。Sweep 不可用时直接跳转。
 _Avoid_: login cover, redirect screen
 
-**Enter Slide（滑入控制台）**:
-令牌与账号资料都就绪后出现的拖动确认条，确认后由 `sweepPage` 从滑块末端展开进入控制台；Moonshot 用 `GlassSlideToConfirm`，Anthropic 与降级环境用普通 CSS 滑块。不自动跳转，键盘与拖拽均可确认。两种滑块共用 90% 的拖动确认阈值。
+**Enter Slide（滑入控制台）**
+令牌与账号资料都就绪后，登录进度线在原位展开为确认条。键盘或拖拽确认后，控制台从滑块终点展开。Moonshot 用 `GlassSlideToConfirm`，Anthropic 与降级环境用普通 CSS 滑块。两种滑块共用 90% 的拖动确认阈值。
 _Avoid_: login slider, confirm bar

@@ -1,11 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { AlertCircle, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { DASHBOARD_HOME_URL } from "@/lib/nav";
 import { useT } from "@/lib/i18n";
 import { api } from "@/lib/api-client";
+import { openLoginPopup } from "@/lib/login-popup";
+import { toast } from "sonner";
 import { useLoginCompletion } from "@/components/auth/use-login-completion";
 import { consumeLoginHandoff, markLoginHandoff } from "@/lib/motion/login-flow";
 import { loadSweep } from "@/lib/motion/sweep-loader";
@@ -19,8 +28,8 @@ import { useGlassButton } from "@/components/glass/use-glass-button";
 import { PreferenceControls } from "@/components/preference-controls";
 import { ProviderIcon } from "@/components/provider-icon";
 import { SplitText } from "@/components/motion/split-text";
-import { LoginComplete } from "@/components/auth/login-complete";
-import { LoginHandoffCover } from "@/components/auth/login-handoff";
+import { LoginProgress } from "@/components/auth/login-progress";
+import { LoginHandoffCover, LoginWindow } from "@/components/auth/login-handoff";
 import { useArrivalReveal } from "@/components/auth/use-arrival-reveal";
 
 /* Runs during HTML parsing, before the first animated frame: marks repeat
@@ -47,21 +56,35 @@ export default function LoginPage() {
   const { login, accessToken, user } = useAuth();
   const { theme } = useTheme();
   const { coverVisible } = useArrivalReveal();
-  const { hasCallback, completed, processing, error, retry, demoLogin } = useLoginCompletion();
+  const { hasCallback, completed, processing, error, retry, demoLogin, completeOAuth } =
+    useLoginCompletion();
   const [demoAvailable, setDemoAvailable] = useState(false);
-  const [pending, setPending] = useState<OAuth2Provider | null>(null);
+  const [formExited, setFormExited] = useState(false);
+  const [authorization, setAuthorization] = useState<{
+    provider: OAuth2Provider;
+    popup: boolean;
+    popupBody?: HTMLElement;
+    open: boolean;
+  }>();
+  const pending = authorization?.open ? authorization.provider : null;
+  const popup = useRef<ReturnType<typeof openLoginPopup>>(null);
   const [leaving, setLeaving] = useState<OAuth2Provider | null>(null);
   const attempt = useRef(0);
   const t = useT();
+  const showProgress = processing || completed;
+  const exitForm = showProgress && !hasCallback && !formExited;
+
+  const invalidate = useCallback(() => {
+    attempt.current++;
+    popup.current?.close();
+    popup.current = null;
+  }, []);
 
   useEffect(() => {
-    const invalidate = () => {
-      attempt.current++;
-    };
     const reset = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
       invalidate();
-      setPending(null);
+      setAuthorization(undefined);
       setLeaving(null);
       consumeLoginHandoff();
     };
@@ -70,17 +93,46 @@ export default function LoginPage() {
       invalidate();
       window.removeEventListener("pageshow", reset);
     };
-  }, []);
+  }, [invalidate]);
+
+  const closeWindow = (cancel = true) => {
+    if (cancel) invalidate();
+    setAuthorization((current) => current && { ...current, open: false, popupBody: undefined });
+  };
 
   const startOAuth = async (provider: OAuth2Provider, control: HTMLElement) => {
     if (pending || processing) return;
-    const id = ++attempt.current;
-    setPending(provider);
+    invalidate();
+    const id = attempt.current;
+    popup.current = openLoginPopup(
+      t(provider === "github" ? "auth.login_github" : "auth.login_google"),
+      (callback) => {
+        if (id !== attempt.current) return;
+        // 隔离的授权页也会报告 closed。此时只收起面板，直到下一次操作仍接收本次回调。
+        closeWindow(!!callback);
+        if (callback) completeOAuth(callback);
+      },
+    );
+    setAuthorization({
+      provider,
+      popup: !!popup.current,
+      popupBody: popup.current?.body,
+      open: true,
+    });
     void loadSweep();
     const url = await login(provider);
     if (id !== attempt.current) return;
-    if (!url) {
-      setPending(null);
+    let target: URL;
+    try {
+      target = new URL(url || "", location.href);
+      if (!url || !["https:", "http:"].includes(target.protocol)) throw new TypeError();
+    } catch {
+      closeWindow();
+      toast.error(t("login.failed"));
+      return;
+    }
+    if (popup.current) {
+      popup.current.navigate(target);
       return;
     }
     playHandoffSweep({
@@ -89,9 +141,11 @@ export default function LoginPage() {
       onCover: () => {
         if (id === attempt.current) setLeaving(provider);
       },
-      onStarted: markLoginHandoff,
+      onStarted: () => {
+        if (id === attempt.current) markLoginHandoff();
+      },
       navigate: () => {
-        if (id === attempt.current) window.location.href = url;
+        if (id === attempt.current) window.location.href = target.href;
       },
     });
   };
@@ -107,46 +161,17 @@ export default function LoginPage() {
   }, []);
 
   useEffect(() => {
-    if (!hasCallback && !processing && !completed && !pending && accessToken && user) {
+    if (!hasCallback && !processing && !completed && !pending && !error && accessToken && user) {
       window.location.href = DASHBOARD_HOME_URL;
     }
-  }, [accessToken, user, hasCallback, processing, completed, pending]);
+  }, [accessToken, user, hasCallback, processing, completed, pending, error]);
 
-  if (completed) {
-    return (
-      <>
-        <LoginComplete />
-        {(coverVisible || leaving) && <LoginHandoffCover provider={leaving ?? undefined} />}
-      </>
-    );
-  }
-
-  if (processing) {
-    return (
-      <>
-        <div className="page-surface flex min-h-dvh items-center justify-center bg-background px-6">
-          <div className="animate-scale-in flex flex-col items-center gap-7 text-center">
-            <span className="flex size-12 items-center justify-center rounded-[0.7rem] bg-primary font-display text-2xl font-semibold text-primary-foreground">
-              A
-            </span>
-            <div>
-              <p className="font-display text-3xl font-semibold tracking-tight text-foreground">
-                Aris MaaS
-              </p>
-              <p className="mt-2 text-sm text-muted-foreground">{t("common.loading")}</p>
-            </div>
-            <span className="h-0.5 w-28 overflow-hidden rounded-full bg-border">
-              <span className="block h-full w-1/2 animate-shimmer bg-foreground/50" />
-            </span>
-          </div>
-        </div>
-        {(coverVisible || leaving) && <LoginHandoffCover provider={leaving ?? undefined} />}
-      </>
-    );
-  }
-
-  return (
-    <div className="login-stage page-surface relative grid min-h-dvh grid-cols-1 bg-background lg:grid-cols-[1fr_minmax(420px,37%)]">
+  const form = (
+    <div
+      inert={exitForm}
+      data-login-exit={exitForm ? "" : undefined}
+      className="login-stage page-surface relative grid min-h-dvh grid-cols-1 bg-background lg:grid-cols-[1fr_minmax(420px,37%)]"
+    >
       <script dangerouslySetInnerHTML={{ __html: LOGIN_SEEN_SCRIPT }} />
 
       {/* 页头控件：登录页自带主题/语言切换，不再挂左下角悬浮球 */}
@@ -194,7 +219,13 @@ export default function LoginPage() {
               <AlertDescription>
                 {error}
                 {retry && (
-                  <Button disabled={!!pending} onClick={retry}>
+                  <Button
+                    disabled={!!pending}
+                    onClick={() => {
+                      invalidate();
+                      retry();
+                    }}
+                  >
                     {t("common.retry")}
                   </Button>
                 )}
@@ -237,7 +268,10 @@ export default function LoginPage() {
                   variant="ghost"
                   className="h-11 w-full justify-center text-muted-foreground hover:text-foreground"
                   disabled={!!pending}
-                  onClick={demoLogin}
+                  onClick={() => {
+                    invalidate();
+                    demoLogin();
+                  }}
                 >
                   {t("login.demo_continue")}
                 </LoginButton>
@@ -251,7 +285,26 @@ export default function LoginPage() {
           </p>
         </div>
       </div>
-      {(coverVisible || leaving) && <LoginHandoffCover provider={leaving ?? undefined} />}
     </div>
+  );
+
+  return (
+    <>
+      {(!showProgress || exitForm) && form}
+      {showProgress && (
+        <LoginProgress
+          completed={completed}
+          onEnteredChange={hasCallback ? undefined : setFormExited}
+        />
+      )}
+      {authorization && (
+        <LoginWindow
+          {...authorization}
+          open={authorization.open && !leaving}
+          onCancel={closeWindow}
+        />
+      )}
+      {(coverVisible || leaving) && <LoginHandoffCover provider={leaving ?? undefined} />}
+    </>
   );
 }

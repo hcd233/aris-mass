@@ -121,7 +121,7 @@ async function open(
   });
   page.setDefaultTimeout(8500);
   const writes = [];
-  await page.route("**/*", async (route) => {
+  await page.context().route("**/*", async (route) => {
     const req = route.request(),
       url = new URL(req.url());
     if (url.origin !== origin) return route.abort();
@@ -360,8 +360,12 @@ test("登录身份与恢复", async (t) => {
     });
     await p.getByRole("button", { name: /GitHub/ }).click();
     try {
-      assert.ok(await p.getByRole("button", { name: /Demo/ }).isDisabled());
-      assert.ok(await p.getByRole("button", { name: /Google/ }).isDisabled());
+      // 弹窗打开时，背景按钮既从可访问树中移除，也必须保持禁用。
+      await p.getByRole("dialog").waitFor();
+      for (const label of ["Demo", "Google"]) {
+        assert.equal(await p.getByRole("button", { name: new RegExp(label) }).count(), 0);
+        assert.ok(await p.locator("button").filter({ hasText: label }).isDisabled());
+      }
       assert.deepEqual(writes, []);
     } finally {
       delayed.resolve({ json: {} });
@@ -378,6 +382,7 @@ test("登录身份与恢复", async (t) => {
         reducedMotion,
         theme: "anthropic",
         setup: () => {
+          window.open = () => null;
           window.restored = false;
           addEventListener("pageshow", (e) => {
             window.restored = e.persisted;
@@ -416,6 +421,136 @@ test("登录身份与恢复", async (t) => {
     assert.equal(new URL(p.url()).pathname, "/web/login/");
     await p.locator("[data-login-complete]").waitFor();
     assert.equal(new URL(p.url()).search, "");
+  });
+});
+
+test("登录面板与进度交接", async (t) => {
+  const browser = await chromium.launch({
+    channel: process.env.CHROME_CHANNEL || "chrome",
+    args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+  });
+  t.after(() => browser.close());
+
+  async function openAuthorization(t, provider, callback = callbackView, isolated = false) {
+    const state = "provider:" + provider + ":test";
+    const { page, writes } = await open(t, browser, "login/", {
+      theme: provider === "github" ? "anthropic" : "moonshot",
+      respond(key) {
+        if (key === "oauth2/login") {
+          return { json: { redirectURL: "https://provider.test/?state=" + state } };
+        }
+      },
+    });
+    await page.context().route("https://provider.test/**", (route) =>
+      route.fulfill({
+        headers: isolated ? { "Cross-Origin-Opener-Policy": "same-origin" } : {},
+        contentType: "text/html",
+        body: '<a href="' + origin + "/web/" + callback + '">Authorize</a>',
+      }),
+    );
+    const popup = page.context().waitForEvent("page", { timeout: 2500 });
+    await page.getByRole("button", { name: new RegExp(provider, "i") }).click();
+    const child = await popup;
+    await child.waitForURL("https://provider.test/**");
+    assert.ok(await child.evaluate(() => !window.opener));
+    return { page, child, writes };
+  }
+
+  await t.test("小窗仅兑换一次，进度线原地展开滑块", async (t) => {
+    const { page, child, writes } = await openAuthorization(t, "github");
+    await page
+      .getByRole("dialog")
+      .getByText(/GitHub/)
+      .first()
+      .waitFor();
+    await child.getByRole("link").click({ noWaitAfter: true });
+    const mark = await page.locator("[data-login-progress] [data-login-mark]").elementHandle();
+    await page.locator(".login-stage[inert][data-login-exit]").waitFor({ state: "attached" });
+    await page.getByRole("slider").waitFor();
+    assert.equal(await page.locator(".login-stage").count(), 0);
+    assert.ok(child.isClosed());
+    assert.ok(await mark.evaluate((el) => el.isConnected));
+    assert.equal(new URL(page.url()).pathname, "/web/login/");
+    assert.deepEqual(writes, ["oauth2/callback"]);
+    await page.getByRole("slider").press("End");
+    await page.waitForURL("**/web/dashboard/");
+  });
+
+  await t.test("隔离窗口返回后深色滑轨可见", async (t) => {
+    const { page, child, writes } = await openAuthorization(
+      t,
+      "google",
+      "login/?code=test-code&state=provider:google:test",
+      true,
+    );
+    await page.bringToFront();
+    await page.waitForTimeout(750); // 让原页观察到隔离后失效的窗口引用
+    await child.getByRole("link").click({ noWaitAfter: true });
+    await page.getByRole("slider").waitFor({ timeout: 3500 });
+    assert.deepEqual(writes, ["oauth2/callback"]);
+    const bed = page.locator('[data-glass-slide="bed"]');
+    assert.ok(
+      await bed.evaluate((el) => {
+        const ctx = document.createElement("canvas").getContext("2d");
+        ctx.fillStyle = getComputedStyle(el).backgroundColor;
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, , , a] = ctx.getImageData(0, 0, 1, 1).data;
+        return (r * a) / 255 > 15;
+      }),
+    );
+  });
+
+  await t.test("关闭 Google 小窗恢复登录选择", async (t) => {
+    const { page, child, writes } = await openAuthorization(t, "google");
+    await child.close();
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    await page.locator("button:focus").filter({ hasText: "Google" }).waitFor();
+    assert.ok(await page.getByRole("button", { name: /GitHub/ }).isEnabled());
+    assert.deepEqual(writes, []);
+  });
+
+  for (const [query, message] of [
+    ["error=access_denied", "登录失败"],
+    ["code=test&state=provider:github:other", "无效的授权状态参数"],
+  ]) {
+    await t.test("小窗不兑换并提示" + message, async (t) => {
+      const { page, child, writes } = await openAuthorization(t, "github", "callback/?" + query);
+      await child.getByRole("link").click({ noWaitAfter: true });
+      await page.getByRole("alert").filter({ hasText: message }).waitFor();
+      await page.getByRole("dialog").waitFor({ state: "detached" });
+      assert.ok(await page.getByRole("button", { name: /GitHub/ }).isEnabled());
+      assert.deepEqual(writes, []);
+    });
+  }
+
+  await t.test("Demo 快速完成时仍有连续入场和滑轨展开，移动端不溢出", async (t) => {
+    const { page } = await open(t, browser, "login/", {
+      touch: true,
+      respond(key) {
+        if (key === "demo/status") return { json: { loginEnabled: true, demoUserExists: true } };
+        if (key === "demo/login") return { json: mock[key] };
+      },
+    });
+    await page.evaluate(() => {
+      window.stages = [];
+      document.addEventListener("animationstart", ({ target }) => {
+        if (target.matches("[data-login-progress], [data-login-track]"))
+          window.stages.push(target.hasAttribute("data-login-track") ? "track" : "progress");
+      });
+    });
+    await page.getByRole("button", { name: /Demo/ }).click();
+    await page.getByRole("slider").waitFor();
+    await page.waitForFunction(() => window.stages.includes("track"), null, { timeout: 1500 });
+    assert.deepEqual(await page.evaluate(() => window.stages), ["progress", "track"]);
+    await page
+      .locator("[data-login-track]")
+      .evaluate((el) =>
+        Promise.allSettled(el.getAnimations().map((animation) => animation.finished)),
+      );
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      page.viewportSize().width,
+    );
   });
 });
 
@@ -1352,8 +1487,11 @@ test("Moonshot 局部交互", async (t) => {
     assert.equal(await p.locator("html[data-sweep]").count(), 0);
   });
 
-  await t.test("登录点击后用 Sweep 交接离站，回调返回后可滑入控制台", async (t) => {
-    const { page: p } = await open(t, browser, "login/", { theme: "moonshot" });
+  await t.test("小窗被拦截时用 Sweep 交接离站，回调返回后可滑入控制台", async (t) => {
+    const { page: p } = await open(t, browser, "login/", {
+      theme: "moonshot",
+      setup: () => { window.open = () => null; },
+    });
     await p
       .locator("button")
       .filter({ hasText: "GitHub" })
