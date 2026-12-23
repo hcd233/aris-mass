@@ -12,7 +12,7 @@ import (
 
 // Target 单个 agent harness 配置写入器
 type Target interface {
-	// Key 机器标识：opencode|pi|codex|claude-code|dsh|qoder
+	// Key 用于导出选择和 aris status 的机器标识
 	Key() string
 	// Label 展示名
 	Label() string
@@ -31,13 +31,14 @@ func Targets() []Target {
 		ClaudeCodeTarget{},
 		DSHTarget{},
 		QoderTarget{},
+		MiniMaxCodeTarget{},
 	}
 }
 
 // backupAndWrite 备份已有文件为 .bak 后原子写入 data（0600 私有权限）
 func backupAndWrite(path string, data []byte) error {
 	if original, err := os.ReadFile(path); err == nil { //nolint:gosec // path 由调用方传入固定配置路径
-		if bakErr := os.WriteFile(path+".bak", original, 0o600); bakErr != nil { //nolint:gosec // path is a fixed config path from caller
+		if bakErr := atomicfile.Write(path+".bak", original, 0o600); bakErr != nil {
 			return ierr.Wrap(ierr.ErrInternal, bakErr, "backup config file")
 		}
 	}
