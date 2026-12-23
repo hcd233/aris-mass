@@ -81,7 +81,8 @@ func TestMiniMaxCodeTarget_CreatesBYOKModels(t *testing.T) {
 		t.Fatalf("missing multimodal model or capabilities: %v", entries)
 	}
 	want := map[string]any{
-		"limit": map[string]any{"context": 200000, "output": 8192},
+		"configuration_source": "manual",
+		"limit":                map[string]any{"context": 200000, "output": 8192},
 		"modalities": map[string]any{
 			"input":  []any{"text", "image", "pdf", "video", "audio"},
 			"output": []any{"text"},
@@ -196,6 +197,66 @@ custom_provider:
 	}
 }
 
+func TestMiniMaxCodeTarget_RefreshesResponsesCapabilities(t *testing.T) {
+	t.Parallel()
+	const original = `defaultModel: aris-mass/vision
+custom_provider:
+  aris-mass:
+    api: openai-responses
+    options: {baseURL: https://aris.example/api/openai/v1/}
+    models:
+      vision:
+        name: My model
+        configuration_source: auto
+        modalities: {input: [text]}
+        thinking: {effortOptions: [low]}
+      untouched: {configuration_source: auto}
+`
+	path := writeTempFile(
+		t,
+		t.TempDir(),
+		"config.yaml",
+		original,
+	)
+	if err := miniMaxCodeTarget(t).Write(
+		path,
+		"https://aris.example",
+		"test-key",
+		[]api.ClientModel{{
+			Alias:            "vision",
+			Capabilities:     []string{"text", "image", "pdf"},
+			ReasoningEfforts: []string{"low", "high", "xhigh"},
+		}},
+	); err != nil {
+		t.Fatal(err)
+	}
+	var cfg map[string]any
+	if err := yaml.Unmarshal([]byte(readFileString(t, path)), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	providers := cfg["custom_provider"].(map[string]any)
+	gateway := providers["aris-mass"].(map[string]any)
+	if len(providers) != 1 || gateway["api"] != "openai-responses" || cfg["defaultModel"] != "aris-mass/vision" {
+		t.Fatal("changed the provider, protocol or default model")
+	}
+	models := gateway["models"].(map[string]any)
+	if models["untouched"].(map[string]any)["configuration_source"] != "auto" {
+		t.Fatal("changed an unselected model")
+	}
+	vision := models["vision"].(map[string]any)
+	if vision["name"] != "My model" || vision["configuration_source"] != "manual" {
+		t.Fatal("expected explicitly configured capabilities on the existing model")
+	}
+	input := vision["modalities"].(map[string]any)["input"]
+	efforts := vision["thinking"].(map[string]any)["effortOptions"]
+	if vision["attachment"] != true || !reflect.DeepEqual(input, []any{"text", "image", "pdf"}) {
+		t.Errorf("unexpected modalities: %v", input)
+	}
+	if vision["reasoning"] != true || !reflect.DeepEqual(efforts, []any{"low", "high", "xhigh"}) {
+		t.Errorf("unexpected efforts: %v", efforts)
+	}
+}
+
 func TestMiniMaxCodeTarget_RejectsUnsafeProfile(t *testing.T) {
 	t.Parallel()
 	const gateway = "{api: openai-completions, options: {baseURL: https://aris.example/api/openai/v1}}"
@@ -218,6 +279,18 @@ custom_provider:
     api: openai-completions
     options: &shared {baseURL: https://aris.example/api/openai/v1, apiKey: old-key}
   other: {api: openai-responses, options: *shared}`,
+		"alias as provider key": `custom_provider:
+  aris-mass:
+    name: &aris-mass other
+    api: openai-responses
+    options: {baseURL: https://aris.example/api/openai/v1}
+  *aris-mass : {api: openai-responses, options: {baseURL: https://other.example/api/openai/v1}}`,
+		"empty provider id": "custom_provider: {\"\": " + gateway + "}",
+		"responses on another gateway": `custom_provider:
+  aris-mass: {api: openai-responses, options: {baseURL: https://other.example/api/openai/v1}}`,
+		"ambiguous aris protocols": `custom_provider:
+  aris-mass: {api: openai-responses, options: {baseURL: https://aris.example/api/openai/v1}}
+  chat: ` + gateway,
 		"unrelated provider id": "custom_provider: {aris-mass: {api: openai-responses}}",
 		"invalid yaml":          "custom_provider: [",
 		"wrong shape":           "custom_provider: []",

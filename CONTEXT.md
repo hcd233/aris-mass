@@ -191,7 +191,7 @@ _Avoid_: model tester, debug console
 
 **ClientConfigExport（客户端配置导出）**:
 由 `aris` CLI 的 `aris model export` 实现（早期 Web 管理后台的纯前端导出能力已移除）：从服务端启用模型列表选择模型与目标 harness（OpenCode / Claude Code / Codex / Pi / DSH / Qoder / MiniMax Code，细节见 **ArisClient**），幂等 patch 本地配置、备份 `.bak`、`0600` 原子写入。Qoder 写入 `~/.qoder/settings.json`（国际版）与 `~/.qoder-cn/settings.json`（国内版）中已存在者的 `providers` 块，两者都存在时同时写入。OpenCode 模型条目含 `modalities` 字段（且图片输入模型附 `attachment: true`），Pi 模型含 `input` 数组，两者均由 **ModelCapabilities** 生成。
-MiniMax Code 使用数据目录下的 `config.yaml`（按 `MINIMAX_DATA_DIR` → `MAVIS_DATA_DIR` → `~/.minimax` 解析）。在 `custom_provider` 下按 `openai-completions` 和网关地址复用唯一匹配项，未匹配时新建 `aris-mass`；多项匹配或目标 ID 已被其他配置占用则不写入。按别名合并所选模型，更新长度、输入模态和已配置的 `thinking.effortOptions`，保留手写名称、其他模型及 `defaultModel`。
+MiniMax Code 使用数据目录下的 `config.yaml`（按 `MINIMAX_DATA_DIR` → `MAVIS_DATA_DIR` → `~/.minimax` 解析）。在 `custom_provider` 下按网关地址复用唯一的 `openai-completions` 供应商或已切换为 `openai-responses` 的 `aris-mass`，保留原协议；未匹配时新建 `openai-completions` 的 `aris-mass`，多项匹配或目标 ID 已被其他配置占用则不写入。按别名合并所选模型，标记 `configuration_source: manual`，更新长度、输入模态和已配置的 `thinking.effortOptions`，保留未下发的手写档位、手写名称、其他模型及 `defaultModel`。
 _Avoid_: config generator, setup wizard, integration script
 
 **ClaudeCodeModelTier（Claude Code 模型档位）**:

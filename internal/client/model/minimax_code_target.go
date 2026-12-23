@@ -54,7 +54,8 @@ type miniMaxModel struct {
 	Limit      limitSpec
 	Modalities modalitiesSpec
 	Attachment bool
-	Reasoning  bool `yaml:"reasoning,omitempty"`
+	Source     string `yaml:"configuration_source"`
+	Reasoning  bool   `yaml:"reasoning,omitempty"`
 	Thinking   struct {
 		EffortOptions []string `yaml:"effortOptions"`
 	} `yaml:"thinking,omitempty"`
@@ -79,7 +80,7 @@ func (MiniMaxCodeTarget) Write(path, host, apiKey string, models []api.ClientMod
 		Name:    cmp.Or(previous.Name, clientModelLabelArisMass),
 		Kind:    clientModelMiniMaxCustomKind,
 		Enabled: true,
-		API:     clientModelAPIOpenAI,
+		API:     cmp.Or(previous.API, clientModelAPIOpenAI),
 		Models:  make(map[string]miniMaxModel, len(models)),
 	}
 	provider.Options.BaseURL = baseURL
@@ -123,12 +124,19 @@ func readMiniMaxConfig(path string) (*yaml.Node, error) {
 	return doc.Content[0], nil
 }
 
-// 桌面端添加的供应商 ID 不固定；只复用同协议、同网关的唯一匹配，保留已有模型引用。
+// 桌面端可以把 aris-mass 切换为 Responses。只认同一网关，不接管其他 Responses 供应商。
 func miniMaxProviderID(providers map[string]miniMaxProvider, baseURL string) (string, error) {
 	var match string
 	for id, p := range providers {
-		if p.API != clientModelAPIOpenAI || strings.TrimRight(p.Options.BaseURL, "/") != baseURL {
+		isArisResponses := id == clientModelProviderID && p.API == clientModelMiniMaxResponses
+		if p.API != clientModelAPIOpenAI && !isArisResponses {
 			continue
+		}
+		if strings.TrimRight(p.Options.BaseURL, "/") != baseURL {
+			continue
+		}
+		if strings.TrimSpace(id) == "" {
+			return "", ierr.New(ierr.ErrValidation, "empty MiniMax Code provider ID")
 		}
 		if match != "" {
 			return "", ierr.New(ierr.ErrValidation, "multiple MiniMax Code providers match this gateway")
@@ -158,6 +166,7 @@ func newMiniMaxModel(m api.ClientModel, name string) miniMaxModel {
 		},
 		Modalities: modalitiesSpec{Input: caps, Output: defaultCapabilities()},
 		Attachment: slices.ContainsFunc(caps, func(c string) bool { return c != enum.InputModalityText }),
+		Source:     clientModelMiniMaxManual,
 		Reasoning:  len(m.ReasoningEfforts) > 0,
 	}
 	entry.Thinking.EffortOptions = m.ReasoningEfforts
@@ -172,6 +181,10 @@ func mergeMiniMaxFields(dst, patch *yaml.Node) error {
 	fields := make(map[string]*yaml.Node, len(dst.Content)/2)
 	for i := 0; i < len(dst.Content); i += 2 {
 		key := dst.Content[i]
+		// 别名键的 Value 是锚点名，不是解码后的键，可能把补丁写到另一个供应商。
+		if key.Kind != yaml.ScalarNode {
+			return ierr.New(ierr.ErrValidation, "expected scalar keys in MiniMax Code config")
+		}
 		if key.ShortTag() == clientModelYAMLMergeTag {
 			return ierr.New(ierr.ErrValidation, "cannot update inherited YAML fields in MiniMax Code config")
 		}
