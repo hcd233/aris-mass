@@ -116,7 +116,9 @@ export function PaginationBar({
           <PaginationItem>
             <Button
               variant="outline"
-              size="sm"
+              size="icon-sm"
+              className="pointer-coarse:size-10"
+              aria-label={t("pagination.previous")}
               disabled={pageInfo.page <= 1}
               onClick={() => onChange(pageInfo.page - 1, pageInfo.pageSize)}
             >
@@ -125,17 +127,18 @@ export function PaginationBar({
           </PaginationItem>
           <PaginationItem>
             <div className="flex items-center gap-1.5 text-sm">
-              <span className="whitespace-nowrap text-muted-foreground">
+              <span className="whitespace-nowrap text-muted-foreground max-sm:hidden">
                 {t("pagination.page")}
               </span>
               <Input
                 key={`page-${pageInfo.page}`}
                 ref={inputRef}
                 type="number"
+                aria-label={t("pagination.page_number")}
                 min={1}
                 max={totalPages}
                 defaultValue={pageInfo.page}
-                className="h-8 w-14 rounded-md bg-transparent px-2 text-center tabular-nums"
+                className="h-8 w-14 rounded-md bg-transparent px-1 text-center tabular-nums pointer-coarse:h-10"
                 onKeyDown={handlePageInputKeyDown}
                 onBlur={handlePageInputBlur}
               />
@@ -145,7 +148,9 @@ export function PaginationBar({
           <PaginationItem>
             <Button
               variant="outline"
-              size="sm"
+              size="icon-sm"
+              className="pointer-coarse:size-10"
+              aria-label={t("pagination.next")}
               disabled={pageInfo.page >= totalPages}
               onClick={() => onChange(pageInfo.page + 1, pageInfo.pageSize)}
             >

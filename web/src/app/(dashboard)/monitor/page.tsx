@@ -166,7 +166,7 @@ export default function MonitorPage() {
     <PermissionGuard module="monitor">
       <TooltipProvider>
         <div className="flex flex-col gap-3 xl:h-[calc(100dvh-5rem)] xl:min-h-[680px]">
-          <header className="@container flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+          <header className="@container/filters flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
               <h1 className={PAGE_TITLE_CLASS}>{t("monitor.title")}</h1>
               <InstanceStatus pods={pods} loading={loading} failed={failed} />

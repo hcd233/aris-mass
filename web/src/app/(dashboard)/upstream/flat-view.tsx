@@ -16,7 +16,8 @@ import { DeleteButton } from "@/components/delete-button";
 import { Switch } from "@/components/ui/switch";
 import { ProviderIcon } from "@/components/provider-icon";
 import { TableSkeleton } from "@/components/table-skeleton";
-import { Pencil, ArrowUp, ArrowDown, ArrowUpDown, Coins, Lock } from "lucide-react";
+import { Pencil, Coins, Lock } from "lucide-react";
+import { SortableHead } from "@/components/shared/sortable-head";
 import { useT } from "@/lib/i18n";
 import { cn, formatDate } from "@/lib/utils";
 import type { ModelListSortField, ModelListItem, UpstreamUser } from "@/lib/types";
@@ -70,54 +71,6 @@ export interface FlatViewProps {
   onDeleteModel: (m: ModelListItem) => void;
   onCopyAlias: (alias: string) => void;
   deletingModelID?: number;
-}
-
-/** 可排序列头：箭头指示当前排序列与方向 */
-function SortableHead({
-  label,
-  field,
-  sortField,
-  sort,
-  onSort,
-  className,
-}: {
-  label: string;
-  field: ModelListSortField;
-  sortField: ModelListSortField;
-  sort: "asc" | "desc";
-  onSort: (f: ModelListSortField) => void;
-  /** 自适应列宽预算：与普通表头一样用 w-* 声明 */
-  className?: string;
-}) {
-  const t = useT();
-  const active = sortField === field;
-  return (
-    <TableHead className={className}>
-      <Button
-        type="button"
-        variant="ghost"
-        size="xs"
-        className="-ml-2 min-w-0 gap-1 px-1 uppercase tracking-[0.08em] has-data-[icon=inline-end]:pr-1"
-        aria-label={`${label} ${sort === "asc" ? t("upstream.sort_asc") : t("upstream.sort_desc")}`}
-        onClick={() => onSort(field)}
-      >
-        {/* 固定列宽的表格头不做 LocaleStable 预留：Button 会把直接字符串子节点
-            换成「所有共享译文」的最宽值（会把 audit 的日文「ステータス」也算进来），
-            56px 的列因此塞下 115px 的按钮并压到相邻列。列宽已固定，语言切换不会
-            让表格跳动，这里只需要当前语言的文字宽度。 */}
-        <span>{label}</span>
-        {active ? (
-          sort === "asc" ? (
-            <ArrowUp data-icon="inline-end" />
-          ) : (
-            <ArrowDown data-icon="inline-end" />
-          )
-        ) : (
-          <ArrowUpDown data-icon="inline-end" className="opacity-40" />
-        )}
-      </Button>
-    </TableHead>
-  );
 }
 
 /** 平铺视图：模型为行、端点为属性列，支持 SQL 级排序与真分页 */

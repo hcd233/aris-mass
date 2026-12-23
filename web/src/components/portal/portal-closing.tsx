@@ -13,7 +13,7 @@ export function PortalCta({ cta }: { cta: Cta }) {
   const t = useT();
   return (
     <section className="px-5 pt-16 pb-24 sm:px-8">
-      <Reveal className="portal-cta-surface mx-auto flex min-h-[21rem] max-w-6xl flex-col justify-center gap-5 overflow-hidden rounded-[1.75rem] p-8 sm:p-14">
+      <Reveal className="portal-cta-surface mx-auto flex min-h-[21rem] max-w-6xl flex-col justify-center gap-5 overflow-hidden rounded-[1.75rem] px-4 py-8 sm:p-14">
         <h2 className="max-w-[38rem] font-display text-[clamp(1.9rem,4.2vw,3.1rem)] leading-[1.08] font-normal tracking-[-0.035em] text-balance text-foreground">
           {t("portal.closing.title")}
         </h2>

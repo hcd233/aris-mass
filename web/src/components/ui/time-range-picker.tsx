@@ -186,13 +186,13 @@ export function TimeRangePicker({
   return (
     <div
       className={cn(
-        "no-scrollbar flex w-fit max-w-full items-center gap-0.5 overflow-x-auto rounded-lg bg-muted p-0.5",
+        "no-scrollbar flex w-fit max-w-full items-center gap-0.5 overflow-x-auto rounded-lg bg-muted p-0.5 max-sm:w-full",
         className,
       )}
     >
       <SegmentedChoice<PresetKey>
         label={t("time_range.select_date_range")}
-        className="shrink-0 bg-transparent p-0"
+        className="shrink-0 bg-transparent p-0 max-sm:flex-1 max-sm:[&_[role=radio]]:grow max-sm:[&_[role=radio]]:px-1"
         options={PRESET_KEYS.map((key) => ({
           value: key,
           label: timeLabels[key],

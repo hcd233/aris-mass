@@ -198,16 +198,13 @@ export function CacheSavingsDialog({ range }: { range: DashboardRange }) {
           <Button
             variant="outline"
             size="xs"
-            className="w-full justify-between gap-2 border-border bg-secondary/60 px-2 font-medium text-primary-ink hover:border-primary/40 hover:bg-secondary"
+            className="mt-1 w-full justify-between gap-1 border-border bg-secondary/60 px-2 font-medium text-primary-ink hover:border-primary/40 hover:bg-secondary"
           >
             <span className="flex min-w-0 items-center gap-1.5">
               <Wallet aria-hidden="true" className="size-3.5" />
               {t("dashboard.cache_savings.cta")}
             </span>
-            <ArrowRight
-              aria-hidden="true"
-              className="size-3.5 transition-transform duration-150 group-hover/button:translate-x-0.5"
-            />
+            <ArrowRight aria-hidden="true" className="hidden size-3.5 @min-[8.5rem]:block" />
           </Button>
         }
       />

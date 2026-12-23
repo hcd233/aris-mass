@@ -57,7 +57,7 @@ export function EndpointHealthPanel({ range }: { range: DashboardRange }) {
       error={error}
       empty={!data || data.length === 0}
       onRetry={retry}
-      bodyClassName="@container px-1.5"
+      bodyClassName="@container overflow-y-auto px-1.5"
     >
       <Table fit>
         <TableHeader className="bg-transparent">

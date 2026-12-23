@@ -602,6 +602,201 @@ test("登录转场与滑块", async (t) => {
   });
 });
 
+test("窄屏排版和键盘操作", async (t) => {
+  const browser = await chromium.launch({
+    channel: process.env.CHROME_CHANNEL || "chrome",
+  });
+  t.after(() => browser.close());
+  const phone = { touch: true, reducedMotion: "reduce" };
+  const rows = [session, { ...session, id: 45 }].map((row) => ({
+    ...row,
+    summary: "会话摘要".repeat(12),
+    messageCount: 128,
+    agentHarness: "Claude Code",
+    score: 4,
+  }));
+  const respond = (key) => {
+    if (key === "session/list")
+      return { json: { sessions: rows, items: rows, pageInfo } };
+  };
+
+  await t.test("会话操作在卡片内，长标题不会挤走分享或删除", async (t) => {
+    const { page } = await open(t, browser, "sessions/", { ...phone, respond });
+    const row = page
+      .locator('[data-slot="item-group"] [role="listitem"]')
+      .first();
+    await row.waitFor();
+    for (const width of [375, 320]) {
+      await page.setViewportSize({ width, height: 812 });
+      for (const name of ["分享会话", "删除会话"]) {
+        const button = row.getByRole("button", { name });
+        assert.ok(await button.isVisible(), `${width}: ${name}`);
+        const rect = await button.boundingBox();
+        const box = await row.boundingBox();
+        assert.ok(rect.x >= box.x && rect.x + rect.width <= box.x + box.width, name);
+      }
+    }
+  });
+
+  await t.test("平板侧栏展开时模型页操作区不撑出主栏", async (t) => {
+    const { page } = await open(t, browser, "upstream/", {
+      reducedMotion: "reduce",
+    });
+    await page.setViewportSize({ width: 768, height: 1024 });
+    const create = page.getByRole("button", { name: "新建端点" }).first();
+    assert.ok(await create.isVisible());
+    const rect = await create.boundingBox();
+    assert.ok(rect.x + rect.width <= 768);
+  });
+
+  await t.test("平板会话摘要与操作保持可见", async (t) => {
+    const { page } = await open(t, browser, "sessions/", {
+      respond,
+      reducedMotion: "reduce",
+    });
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await page.waitForFunction(() => {
+      const link = document.querySelector('tbody a[href*="/sessions/detail/"]');
+      return link?.clientWidth >= 120;
+    });
+    const table = page.locator('[data-slot="table-container"]').first();
+    assert.ok(
+      await table.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+    );
+  });
+
+  await t.test("窄屏分页有可访问名称，页码和前后翻页不被裁切", async (t) => {
+    const { page } = await open(t, browser, "sessions/", {
+      ...phone,
+      respond,
+      setup: () => localStorage.setItem("locale", "ja"),
+    });
+    await page.setViewportSize({ width: 320, height: 812 });
+    const pager = page.locator('[data-slot="pagination"]');
+    await pager.waitFor();
+    assert.ok(
+      await pager.evaluate(
+        (nav) => nav.scrollWidth <= nav.parentElement.clientWidth + 1,
+      ),
+    );
+    assert.equal(await pager.getByRole("button", { name: /.+/ }).count(), 2);
+    assert.equal(
+      await pager.getByRole("spinbutton", { name: /.+/ }).count(),
+      1,
+    );
+  });
+
+  await t.test("键盘可切换时间排序，部分勾选与全选可区分", async (t) => {
+    const { page } = await open(t, browser, "sessions/", {
+      respond,
+      reducedMotion: "reduce",
+    });
+    const head = page.locator("th[aria-sort]");
+    assert.equal(await head.count(), 1);
+    assert.equal(await head.getAttribute("aria-sort"), "descending");
+    await head.getByRole("button").press("Enter");
+    await page.locator('th[aria-sort="ascending"]').waitFor();
+    const all = page.locator('thead [role="checkbox"]');
+    const first = page.locator('tbody [role="checkbox"]').first();
+    const before = await first.boundingBox();
+    await first.click();
+    assert.equal((await first.boundingBox()).y, before.y, "勾选后列表不应下移");
+    assert.equal(await all.getAttribute("aria-checked"), "mixed");
+    await all.press("Space");
+    assert.equal(await all.getAttribute("aria-checked"), "true");
+  });
+
+  await t.test("日文门户标题不裁词，页尾入口不超出面板", async (t) => {
+    const { page } = await open(t, browser, "", {
+      ...phone,
+      setup: () => localStorage.setItem("locale", "ja"),
+    });
+    await page.setViewportSize({ width: 320, height: 812 });
+    assert.ok(await page.locator("h1 .split-word").first().isVisible());
+    assert.equal(await page.locator(".portal-cta-surface a:visible").count(), 2);
+    const clipped = await page
+      .locator("h1 .split-word, .portal-cta-surface a")
+      .evaluateAll((nodes) =>
+        nodes
+          .filter((node) => {
+            const box = node.getBoundingClientRect();
+            const panel = node
+              .closest("section, .portal-cta-surface")
+              .getBoundingClientRect();
+            return box.left < panel.left || box.right > panel.right;
+          })
+          .map((node) => node.innerText),
+      );
+    assert.deepEqual(clipped, []);
+  });
+
+  await t.test("首次绘制时金额刻度不越过图表左边缘", async (t) => {
+    const series = [3, 7, 11].map((cost, index) => ({
+      ...emptyStats,
+      time: new Date(Date.parse(now) + index * 3600000).toISOString(),
+      requests: 2,
+      success: 2,
+      cost,
+    }));
+    const { page } = await open(t, browser, "dashboard/", {
+      reducedMotion: "reduce",
+      respond(key) {
+        if (key === "audit/stats/dashboard/overview") {
+          const { data } = mock[key];
+          return {
+            json: {
+              data: { ...data, current: { summary: series[0], series } },
+            },
+          };
+        }
+        if (key === "audit/stats/dashboard/model/series") {
+          return {
+            json: {
+              data: series.map((point) => ({ ...point, modelId: "demo" })),
+            },
+          };
+        }
+      },
+    });
+    const ticks = page
+      .locator('.recharts-cartesian-axis-tick-value[text-anchor="end"]')
+      .filter({ hasText: "$" });
+    await ticks.first().waitFor();
+    const clipped = await ticks.evaluateAll((labels) =>
+      labels
+        .filter(
+          (label) =>
+            label.getBoundingClientRect().left <
+            label.closest("svg").getBoundingClientRect().left - 1,
+        )
+        .map((label) => label.textContent),
+    );
+    assert.deepEqual(clipped, []);
+  });
+
+  await t.test("仪表盘时间范围和指标在窄屏可完整阅读", async (t) => {
+    const { page } = await open(t, browser, "dashboard/", {
+      ...phone,
+      setup: () => localStorage.setItem("locale", "ja"),
+    });
+    await page.setViewportSize({ width: 320, height: 812 });
+    const range = page.locator('header [role="radiogroup"]').first();
+    assert.ok(
+      await range.evaluate(
+        (group) =>
+          group.parentElement.scrollWidth <=
+          group.parentElement.clientWidth + 1,
+      ),
+    );
+    const label = page
+      .getByRole("term")
+      .filter({ hasText: "キャッシュヒット率" });
+    assert.ok(
+      await label.evaluate((term) => term.scrollWidth <= term.clientWidth + 1),
+    );
+  });
+});
+
 test("Moonshot 局部交互", async (t) => {
   const browser = await chromium.launch({
     channel: process.env.CHROME_CHANNEL || "chrome",

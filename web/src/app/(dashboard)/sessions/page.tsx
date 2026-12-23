@@ -30,7 +30,8 @@ import {
   ItemGroup,
   ItemMedia,
 } from "@/components/ui/item";
-import { AlertCircle, MessageSquare, ArrowUp, ArrowDown, Trash2, Lock, Share2 } from "lucide-react";
+import { AlertCircle, MessageSquare, Trash2, Lock, Share2 } from "lucide-react";
+import { SortableHead } from "@/components/shared/sortable-head";
 import { ShareDialog } from "@/components/share/share-dialog";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth-context";
@@ -60,12 +61,12 @@ import { TruncatedText } from "@/components/truncated-text";
 type SortDir = "asc" | "desc";
 
 /* Table-Fit 列宽预算（1280 视口容器实测 902px，1512 视口 1134px，1728 视口 1350px）：
- * 声明宽度必须覆盖「最宽语言表头 + 排序箭头 16px + px-3 内边距」。按三语实测：
- * MESSAGES 65.3/46.1/76.8px、TOOLS 40.8/30.7/46.1px（en/zh/ja），3.5rem 会让
- * 表头压到相邻列；TIME 的 `YYYY/MM/DD HH:mm:ss` 实测 175.6px，10.5rem 会裁掉数据。
+ * 窄表先把 ID、模型移到摘要下方；不足 34rem 时日期和时间分两行。
  * 「摘要」是唯一不声明宽度的主列，吃剩余空间；次要列按容器宽度逐级展开：
  * 消息 53rem → 工具 58rem → 评分 66rem → Agent 73rem。Agent 是标签列，
  * 空间不足时最先收起，评分 / 消息数 / 工具数优先。阈值是表格可用宽度，不是视口宽度。 */
+const SHOW_ID_FROM = "hidden @min-[34rem]:table-cell";
+const SHOW_MODELS_FROM = "hidden @min-[44rem]:table-cell";
 const SHOW_MESSAGE_FROM = "hidden @min-[53rem]:table-cell";
 const SHOW_TOOL_FROM = "hidden @min-[58rem]:table-cell";
 const SHOW_SCORE_FROM = "hidden @min-[66rem]:table-cell";
@@ -271,10 +272,7 @@ export default function SessionsPage() {
     startQuery({ page: 1, pageSize: pageInfo.pageSize, ...currentQuery(), sortState: newSort });
   };
 
-  const renderSortIcon = (field: string) => {
-    if (sort.field !== field) return null;
-    return sort.dir === "asc" ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />;
-  };
+  const sortProps = { sortField: sort.field, sort: sort.dir, onSort: handleSort };
 
   const deleteConfirm = useDeleteConfirm<SessionSummary>({
     onConfirm: async (s) => {
@@ -371,12 +369,26 @@ export default function SessionsPage() {
 
   return (
     <PermissionGuard module="sessions">
-      <div className="space-y-8">
+      <div className="flex flex-col gap-5 md:gap-6">
         <PageHeader title={t("sessions.title")} description={t("sessions.subtitle")} />
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="font-display">{t("sessions.all_sessions")}</CardTitle>
+        <Card className="gap-3 pt-4">
+          <CardHeader className="flex min-h-8 flex-row flex-wrap items-center justify-between gap-2">
+            <CardTitle className="font-display max-sm:text-sm">
+              {t("sessions.all_sessions")}
+            </CardTitle>
+            {selected.size > 0 && (
+              <Button
+                variant="destructive"
+                size="sm"
+                className="max-sm:gap-1 max-sm:px-2"
+                disabled={isDemo()}
+                onClick={() => setBatchDeleteConfirmOpen(true)}
+              >
+                {isDemo() ? <Lock data-icon="inline-start" /> : <Trash2 data-icon="inline-start" />}
+                {t("common.delete")} {selected.size}
+              </Button>
+            )}
           </CardHeader>
           <CardContent className="@container">
             {/* Filters — faceted bar */}
@@ -405,18 +417,6 @@ export default function SessionsPage() {
                 facets={facets}
                 placeholder={t("sessions.search_placeholder")}
               />
-              {selected.size > 0 && (
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  disabled={isDemo()}
-                  onClick={() => setBatchDeleteConfirmOpen(true)}
-                  className="gap-1.5 md:ml-auto"
-                >
-                  {isDemo() ? <Lock className="size-3.5" /> : <Trash2 className="size-3.5" />}
-                  {t("common.delete")} {selected.size}
-                </Button>
-              )}
             </div>
             {filterBar.tokens.length > 0 && (
               <p className="-mt-2 mb-3 text-xs text-muted-foreground">
@@ -483,7 +483,8 @@ export default function SessionsPage() {
                           key={s.id}
                           variant="outline"
                           role="listitem"
-                          className="cursor-pointer hover:bg-muted"
+                          data-state={isSelected ? "selected" : undefined}
+                          className="cursor-pointer gap-y-2.5 hover:bg-muted/50 has-[:focus-visible]:border-primary-ink data-[state=selected]:border-primary-ink/60 data-[state=selected]:bg-accent/50"
                           onClick={() => {
                             router.push(`/sessions/detail/?id=${s.id}`);
                           }}
@@ -510,22 +511,52 @@ export default function SessionsPage() {
                                 t("sessions.untitled_session").replace("{id}", String(s.id))}
                             </TruncatedText>
                           </ItemContent>
-                          <ItemActions>
-                            {!isDemo() && (
-                              <ScoreDots
-                                score={s.score}
-                                scoring={scoring === s.id}
-                                onScore={(v) => handleScoreSession(s.id, v)}
-                                onClear={() => handleDeleteScore(s.id)}
-                                size={12}
-                              />
-                            )}
-                            <Badge variant="secondary" className="text-xs">
-                              {t("sessions.msg_count").replace(
-                                "{count}",
-                                String(s.messageCount ?? 0),
+                          <ItemFooter className="min-w-0 flex-wrap justify-start gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
+                            <span>
+                              {t("common.id")}: {s.id}
+                            </span>
+                            <time dateTime={s.createdAt}>{formatDateTime(s.createdAt)}</time>
+                            <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1">
+                              <span>
+                                {t("sessions.msg_count").replace(
+                                  "{count}",
+                                  String(s.messageCount ?? 0),
+                                )}
+                              </span>
+                              <span>
+                                {t("sessions.tool_count").replace(
+                                  "{count}",
+                                  String(s.toolCount ?? 0),
+                                )}
+                              </span>
+                              <Badge variant="secondary" className="max-w-full px-2">
+                                {s.agentHarness ? (
+                                  <TruncatedText>{s.agentHarness}</TruncatedText>
+                                ) : (
+                                  "Other"
+                                )}
+                              </Badge>
+                              {s.modelIds && s.modelIds.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {s.modelIds.map((m) => (
+                                    <ProviderIcon key={m} protocol={m} size={14} />
+                                  ))}
+                                </div>
                               )}
-                            </Badge>
+                            </div>
+                          </ItemFooter>
+                          <ItemActions className="min-w-0 basis-full flex-wrap justify-end gap-1 border-t border-border/70 pt-1.5">
+                            {!isDemo() && (
+                              <div className="mr-auto">
+                                <ScoreDots
+                                  score={s.score}
+                                  scoring={scoring === s.id}
+                                  onScore={(v) => handleScoreSession(s.id, v)}
+                                  onClear={() => handleDeleteScore(s.id)}
+                                  size={12}
+                                />
+                              </div>
+                            )}
                             <DemoAddButton
                               sessionId={s.id}
                               inDemo={isInDemo(s.id)}
@@ -558,28 +589,6 @@ export default function SessionsPage() {
                               aria-label={t("sessions.delete_aria")}
                             />
                           </ItemActions>
-                          <ItemFooter className="flex-wrap justify-start gap-3 text-xs text-muted-foreground">
-                            <span>
-                              {t("common.id")}: {s.id}
-                            </span>
-                            <Badge variant="outline" className="text-xs">
-                              {s.agentHarness || "Other"}
-                            </Badge>
-                            <span>
-                              {t("sessions.tool_count").replace(
-                                "{count}",
-                                String(s.toolCount ?? 0),
-                              )}
-                            </span>
-                            {s.modelIds && s.modelIds.length > 0 && (
-                              <div className="flex items-center gap-1">
-                                {s.modelIds.map((m) => (
-                                  <ProviderIcon key={m} protocol={m} size={12} />
-                                ))}
-                              </div>
-                            )}
-                            <span>{formatDateTime(s.createdAt)}</span>
-                          </ItemFooter>
                         </Item>
                       );
                     })}
@@ -588,53 +597,46 @@ export default function SessionsPage() {
                   <Table fit>
                     <TableHeader>
                       <TableRow>
-                        <TableHead className="w-10">
+                        <TableHead className="w-8 [&_[role=checkbox]]:after:-inset-x-2">
                           <Checkbox
                             checked={sessions.length > 0 && selected.size === sessions.length}
+                            indeterminate={selected.size > 0 && selected.size < sessions.length}
                             onCheckedChange={toggleSelectAll}
                             aria-label={t("sessions.select_all_aria")}
                           />
                         </TableHead>
-                        <TableHead className="w-[4rem]">{t("common.id")}</TableHead>
-                        <TableHead
-                          className="w-[11rem] cursor-pointer select-none whitespace-nowrap"
-                          onClick={() => handleSort(SORTABLE_COLUMNS.createdAt)}
-                        >
-                          <span className="inline-flex items-center gap-1">
-                            {t("sessions.time")} {renderSortIcon(SORTABLE_COLUMNS.createdAt)}
-                          </span>
+                        <TableHead className={cn("w-[4rem]", SHOW_ID_FROM)}>
+                          {t("common.id")}
                         </TableHead>
+                        <SortableHead
+                          {...sortProps}
+                          className="w-[11rem] @max-[34rem]:w-[5.75rem]"
+                          label={t("sessions.time")}
+                          field={SORTABLE_COLUMNS.createdAt}
+                        />
                         {/* 摘要不声明宽度：fixed 布局把剩余空间全给这一列 */}
                         <TableHead>{t("sessions.summary")}</TableHead>
                         <TableHead className={cn("w-[120px] text-center", SHOW_SCORE_FROM)}>
                           {t("sessions.score")}
                         </TableHead>
-                        <TableHead
-                          className={cn(
-                            "w-[7.3rem] cursor-pointer select-none whitespace-nowrap",
-                            SHOW_MESSAGE_FROM,
-                          )}
-                          onClick={() => handleSort(SORTABLE_COLUMNS.messageCount)}
-                        >
-                          <span className="inline-flex items-center gap-1">
-                            {t("sessions.messages")} {renderSortIcon(SORTABLE_COLUMNS.messageCount)}
-                          </span>
-                        </TableHead>
-                        <TableHead
-                          className={cn(
-                            "w-[5.5rem] cursor-pointer select-none whitespace-nowrap",
-                            SHOW_TOOL_FROM,
-                          )}
-                          onClick={() => handleSort(SORTABLE_COLUMNS.toolCount)}
-                        >
-                          <span className="inline-flex items-center gap-1">
-                            {t("sessions.tools")} {renderSortIcon(SORTABLE_COLUMNS.toolCount)}
-                          </span>
-                        </TableHead>
+                        <SortableHead
+                          {...sortProps}
+                          className={cn("w-[7.3rem]", SHOW_MESSAGE_FROM)}
+                          label={t("sessions.messages")}
+                          field={SORTABLE_COLUMNS.messageCount}
+                        />
+                        <SortableHead
+                          {...sortProps}
+                          className={cn("w-[5.5rem]", SHOW_TOOL_FROM)}
+                          label={t("sessions.tools")}
+                          field={SORTABLE_COLUMNS.toolCount}
+                        />
                         <TableHead className={cn("w-[120px]", SHOW_AGENT_FROM)}>
                           {t("sessions.harness")}
                         </TableHead>
-                        <TableHead className="w-[140px]">{t("sessions.models")}</TableHead>
+                        <TableHead className={cn("w-[140px]", SHOW_MODELS_FROM)}>
+                          {t("sessions.models")}
+                        </TableHead>
                         <TableHead className="w-[140px]">
                           {/* sr-only 只能包文字：直接写在 th 上会把它变成绝对定位，
                               该列宽度因此不计入 fixed 布局的声明总和，剩下一截空白既不归
@@ -649,12 +651,13 @@ export default function SessionsPage() {
                         return (
                           <TableRow
                             key={s.id}
+                            data-state={isSelected ? "selected" : undefined}
                             className="cursor-pointer"
                             onClick={() => {
                               router.push(`/sessions/detail/?id=${s.id}`);
                             }}
                           >
-                            <TableCell className="w-10">
+                            <TableCell className="[&_[role=checkbox]]:after:-inset-x-2">
                               <Checkbox
                                 checked={isSelected}
                                 onCheckedChange={() => toggleSelect(s.id)}
@@ -662,8 +665,12 @@ export default function SessionsPage() {
                                 aria-label={t("sessions.select_aria").replace("{id}", String(s.id))}
                               />
                             </TableCell>
-                            <TableCell className="font-mono text-xs">{s.id}</TableCell>
-                            <TableCell className="text-muted-foreground">
+                            <TableCell
+                              className={cn("text-xs text-muted-foreground", SHOW_ID_FROM)}
+                            >
+                              {s.id}
+                            </TableCell>
+                            <TableCell className="text-xs text-muted-foreground tabular-nums @max-[34rem]:whitespace-normal">
                               {formatDateTime(s.createdAt)}
                             </TableCell>
                             <TableCell>
@@ -679,6 +686,14 @@ export default function SessionsPage() {
                                 {s.summary ||
                                   t("sessions.untitled_session").replace("{id}", String(s.id))}
                               </TruncatedText>
+                              <div className="flex items-center gap-1.5 text-xs text-muted-foreground @min-[44rem]:hidden">
+                                <span className="@min-[34rem]:hidden">
+                                  {t("common.id")}: {s.id}
+                                </span>
+                                {s.modelIds?.length ? (
+                                  <TruncatedText>{s.modelIds.join(", ")}</TruncatedText>
+                                ) : null}
+                              </div>
                             </TableCell>
                             <TableCell className={cn("w-[120px]", SHOW_SCORE_FROM)}>
                               <div className="flex justify-center">
@@ -704,12 +719,16 @@ export default function SessionsPage() {
                                     ? "secondary"
                                     : "outline"
                                 }
-                                className="text-xs"
+                                className="max-w-full px-2 text-xs"
                               >
-                                {s.agentHarness || "Other"}
+                                {s.agentHarness ? (
+                                  <TruncatedText>{s.agentHarness}</TruncatedText>
+                                ) : (
+                                  "Other"
+                                )}
                               </Badge>
                             </TableCell>
-                            <TableCell>
+                            <TableCell className={SHOW_MODELS_FROM}>
                               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                                 {s.modelIds && s.modelIds.length > 0 ? (
                                   s.modelIds.map((m) => (

@@ -15,47 +15,10 @@ import {
   type RangeKey,
   type SeriesState,
 } from "@/lib/monitor";
-import { Card } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { MetricNumber } from "@/components/motion/metric-number";
-import { Sparkline } from "@/components/dashboard/sparkline";
+import { MetricCell, MetricStrip, type Metric } from "@/components/dashboard/metric-strip";
 
-interface KpiSpec {
+interface KpiSpec extends Metric {
   id: string;
-  label: string;
-  value: string;
-  unit?: string;
-  sub: string[];
-  series: number[];
-  lineClass: string;
-}
-
-function MonitorKpiCard({ spec, loading }: { spec: KpiSpec; loading: boolean }) {
-  return (
-    <Card size="sm" className="gap-1 px-3 py-2.5" data-interactive>
-      <span className="text-[11px] font-medium tracking-wider whitespace-nowrap text-muted-foreground uppercase">
-        {spec.label}
-      </span>
-      {loading ? (
-        <>
-          <Skeleton className="h-7 w-24" />
-          <Skeleton className="h-3 w-full" />
-          <Skeleton className="h-6 w-full" />
-        </>
-      ) : (
-        <>
-          <div className="font-display text-2xl leading-tight font-normal whitespace-nowrap text-foreground tabular-nums">
-            <MetricNumber value={spec.value} />
-            {spec.unit && <span className="ml-1 text-xs text-muted-foreground">{spec.unit}</span>}
-          </div>
-          <div className="min-h-[2lh] flex-1 text-[11px] leading-snug text-muted-foreground tabular-nums">
-            {spec.sub.join(" · ")}
-          </div>
-          <Sparkline values={spec.series} className={spec.lineClass} />
-        </>
-      )}
-    </Card>
-  );
 }
 
 const values = (points: Pt[]) => points.map((p) => p.value);
@@ -169,10 +132,10 @@ export function MonitorKpiRow({
   }, [state, range, locale]);
 
   return (
-    <div className="stagger-rise grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+    <MetricStrip loading={isLoading}>
       {specs.map((spec) => (
-        <MonitorKpiCard key={spec.id} spec={spec} loading={isLoading} />
+        <MetricCell key={spec.id} spec={spec} loading={isLoading} />
       ))}
-    </div>
+    </MetricStrip>
   );
 }

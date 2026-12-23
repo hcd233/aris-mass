@@ -477,7 +477,7 @@ export default function UpstreamPage() {
             title={t("upstream.title")}
             description={t("upstream.subtitle")}
             actions={
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2 max-sm:[&>button]:w-full">
                 <ArisCliInstall />
                 {/* demo 只读账户写入口统一锁定（DeleteButton 的 locked 模式） */}
                 <Button onClick={openCreateEndpoint} disabled={isDemo()}>

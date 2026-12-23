@@ -172,7 +172,7 @@ export default function LoginPage() {
               <SplitText text="MaaS" />
             </span>
           </h1>
-          <p className="login-at login-at-3 mt-6 max-w-[24rem] text-base leading-[1.8] text-muted-foreground lg:mt-8 lg:text-lg">
+          <p className="login-at login-at-3 mt-6 max-w-[24rem] text-base leading-[1.8] text-balance text-muted-foreground lg:mt-8 lg:text-lg">
             {t("auth.login_subtitle")}
           </p>
         </div>

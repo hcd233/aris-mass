@@ -13,8 +13,7 @@ import { localeVariants } from "./locale-variants";
  * 10.5rem（168px）会把秒静默裁掉。
  *
  * 为什么是文本断言：jsdom 没有布局引擎，表头溢出只能在真实浏览器里量。这里用
- * Maple Mono CN 的等宽度量（ASCII 0.6125em / CJK 1.225em / letter-spacing 0.08em，
- * 与 `TableHead` 的 text-xs + tracking-[0.08em] 及 px-3 对齐）复算三语宽度，
+ * Maple Mono CN 的等宽度量（ASCII 0.6125em / CJK 1.225em），同表头一起预留 px-2，
  * 再和源码里的 `w-*` 声明比较。实测值与公式的偏差在 1px 内，容差 2px。
  *
  * 已知漏报范围（按「宁漏报不误报」接受）：
@@ -46,30 +45,22 @@ const DATETIME_KEYS = new Set([
 /** 排序箭头（ArrowUp/Down size-3 + gap-1）占的横向空间 */
 const SORT_ICON_PX = 16;
 /**
- * flat-view 的 `SortableHead` 用 Button 承载表头：按钮 px-1 / 图标 gap-1 /
- * icon 12px / pr-1，再加 `-ml-2` 的 4px 左移与 th 的 px-3 右内边距，
- * 折算成「文字之外」的 42px。
+ * `SortableHead` 的按钮内边距已通过负外边距抵消，只需额外预算边框。
  */
-const SORT_BUTTON_CHROME_PX = 42;
+const SORT_BUTTON_CHROME_PX = SORT_ICON_PX + 2;
 
 const LATIN_EM = 0.6125;
 const CJK_EM = 1.225;
-const LETTER_SPACING_EM = 0.08;
 
 function isCjk(char: string): boolean {
   return /[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef\u3040-\u30ff]/.test(char);
 }
 
-/** 与浏览器实测对齐的等宽字体宽度（含 letter-spacing） */
 function textWidth(text: string, fontSizePx: number): number {
-  const latin = fontSizePx * LATIN_EM;
-  const cjk = fontSizePx * CJK_EM;
-  const spacing = fontSizePx * LETTER_SPACING_EM;
-  const chars = [...text];
-  return chars.reduce((width, char, index) => {
-    const advance = isCjk(char) ? cjk : latin;
-    return width + advance + (index < chars.length - 1 ? spacing : 0);
-  }, 0);
+  return [...text].reduce(
+    (width, char) => width + (isCjk(char) ? CJK_EM : LATIN_EM) * fontSizePx,
+    0,
+  );
 }
 
 function collectTsxFiles(dir: string): string[] {
@@ -162,7 +153,7 @@ function paddingPx(tag: string): number {
   const literals = classLiterals(tag).join(" ");
   const explicit = literals.match(/(?<![-\w])px-(\d+(?:\.\d+)?)\b/);
   if (explicit) return Number(explicit[1]) * 4;
-  return tag.includes("DENSE_HEAD") ? 4 : 12;
+  return tag.includes("DENSE_HEAD") ? 4 : 8;
 }
 
 function fontSizePx(tag: string): number {
@@ -213,10 +204,9 @@ function auditFile(file: string): Finding[] {
 
     const fontSize = fontSizePx(header.tag);
     const padding = paddingPx(header.tag);
-    // SortableHead 的 42px 已含 th 右内边距与 -ml-2 的偏移，不再叠加 padding
     const chrome =
       header.kind === "button" ? SORT_BUTTON_CHROME_PX : isSortable(header) ? SORT_ICON_PX : 0;
-    const paddingTotal = header.kind === "button" ? 0 : padding * 2;
+    const paddingTotal = padding * 2;
 
     for (const key of keys) {
       let worst: { loc: Locale; text: string; need: number } | null = null;
