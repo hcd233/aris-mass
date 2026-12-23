@@ -19,13 +19,17 @@ import (
 // Run 为每个工具分别串行扫描和发布。鉴权失败时通知调度器停止本批次。
 func (c *Catalog) Run(ctx context.Context) error {
 	group, ctx := errgroup.WithContext(ctx)
-	for name, tool := range c.tools {
+	for _, tool := range c.tools {
 		group.Go(func() error {
 			tick := time.Tick(time.Minute)
 			for {
-				err := c.refresh(ctx, name, tool)
+				err := c.refresh(ctx, tool, tick)
 				if errors.Is(err, ierr.ErrUnauthorized) || errors.Is(err, ierr.ErrNoPermission) {
 					return err
+				}
+				// 重试期间已收到重扫信号，立即开始新代次。
+				if api.IsAgentRetryable(err) {
+					continue
 				}
 				select {
 				case <-ctx.Done():
@@ -39,7 +43,7 @@ func (c *Catalog) Run(ctx context.Context) error {
 	return group.Wait()
 }
 
-func (c *Catalog) refresh(parent context.Context, name string, tool *toolCatalog) error {
+func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan time.Time) error {
 	c.mu.Lock()
 	if parent.Err() != nil || tool.waitPoll != 0 || tool.writes != 0 {
 		c.mu.Unlock()
@@ -49,6 +53,7 @@ func (c *Catalog) refresh(parent context.Context, name string, tool *toolCatalog
 	defer cancel()
 	tool.cancel = cancel
 	tool.generation++
+	name := tool.summary.Harness
 	header := wire.ReportInput{
 		BootID: c.input.BootID, Harness: name, Generation: tool.generation, BaseRevision: tool.revision,
 		Parts: 1, Capabilities: []string{}, Workspaces: []wire.Workspace{}, Sessions: []wire.Session{},
@@ -65,7 +70,12 @@ func (c *Catalog) refresh(parent context.Context, name string, tool *toolCatalog
 		}
 		c.mu.Unlock()
 	}
-	err := c.publish(ctx, pages)
+	err := c.publish(
+		ctx,
+		pages,
+		tick,
+		tool.wake,
+	)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -120,7 +130,12 @@ func (c *Catalog) scan(ctx context.Context, header wire.ReportInput) (*localInde
 	return nil, []wire.ReportInput{header}
 }
 
-func (c *Catalog) publish(ctx context.Context, pages []wire.ReportInput) error {
+func (c *Catalog) publish(
+	ctx context.Context,
+	pages []wire.ReportInput,
+	tick <-chan time.Time,
+	wake <-chan struct{},
+) error {
 	delay := time.Second
 	for i := 0; i < len(pages); {
 		if err := ctx.Err(); err != nil {
@@ -131,6 +146,10 @@ func (c *Catalog) publish(ctx context.Context, pages []wire.ReportInput) error {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
+			case <-tick:
+				return err
+			case <-wake:
+				return err
 			case <-time.After(delay - rand.N(delay/retryJitterFactor)): //nolint:gosec // 仅用于网络退避抖动
 				delay = min(delay*2, retryCeiling)
 				continue

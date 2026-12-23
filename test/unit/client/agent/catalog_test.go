@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -35,6 +36,14 @@ func TestAgentCatalog(t *testing.T) {
 		"瞬态错误重传同页":        catalogRetry,
 		"扫描异常时立即停用旧目标":    catalogDisable,
 		"取消旧扫描仍须处理认证失效":   catalogAuth,
+		"持续断网不阻塞定时重扫": func(t *testing.T) {
+			t.Helper()
+			catalogRetryRescan(t, false)
+		},
+		"持续断网不阻塞历史任务后重扫": func(t *testing.T) {
+			t.Helper()
+			catalogRetryRescan(t, true)
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -508,6 +517,56 @@ func catalogRetry(t *testing.T) {
 	retry, err := sonic.MarshalString(pi.pages[1])
 	if err != nil || first != retry {
 		t.Fatal("重传必须保持原始内容")
+	}
+}
+
+func catalogRetryRescan(t *testing.T, finishHistory bool) {
+	t.Helper()
+	f := newCatalogCase(t)
+	pi := f.tools["pi"]
+	pi.beforeScan = func(context.Context) {
+		if pi.scans >= 3 {
+			pi.snapshot.Status = "missing"
+		}
+	}
+	var restored atomic.Bool
+	accepted := []wire.ReportInput{}
+	pi.beforeReport = func(_ context.Context, in wire.ReportInput) error {
+		if in.Generation == 1 {
+			return nil
+		}
+		if !restored.Load() {
+			return ierr.ErrProxySend
+		}
+		accepted = append(accepted, in)
+		return nil
+	}
+	c := f.run(t)
+	in := f.task("pi", "history")
+	if c.Status("pi").Status != "ready" {
+		t.Fatal("首轮清单未发布")
+	}
+	catalogTick()
+	if finishHistory {
+		if _, err := c.Resolve(in); err != nil {
+			t.Fatal(err)
+		}
+		c.Finish(in)
+		synctest.Wait()
+	} else {
+		catalogTick()
+	}
+	if pi.scans != 3 || c.Status("pi").Status != "missing" {
+		t.Errorf("断网期间仅扫描 %d 次，状态 %q", pi.scans, c.Status("pi").Status)
+	}
+	if _, err := c.Resolve(in); !errors.Is(err, native.ErrUnsupported) {
+		t.Error("工具移除后仍允许旧会话读取")
+	}
+	restored.Store(true)
+	<-time.After(16 * time.Second)
+	synctest.Wait()
+	if len(accepted) != 1 || accepted[0].Generation != 3 || accepted[0].Status != "missing" {
+		t.Fatal("恢复网络后发送了过时清单")
 	}
 }
 
