@@ -1,0 +1,12 @@
+{
+  "model": "gpt-6.3-astra",
+  "stream": true,
+  "reasoning": {"effort": "max", "summary": "auto"},
+  "include": ["reasoning.encrypted_content"],
+  "input": [
+    {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hello"}]},
+    {"type": "reasoning", "id": "rs_1", "summary": [], "content": [], "encrypted_content": "enc"},
+    {"type": "function_call", "call_id": "call_1", "name": "shell", "arguments": "{}"},
+    {"type": "function_call_output", "call_id": "call_1", "output": []}
+  ]
+}
