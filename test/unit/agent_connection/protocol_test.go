@@ -102,3 +102,28 @@ func TestAgentProtocol(t *testing.T) {
 		t.Fatalf("empty history: %s %v", line, err)
 	}
 }
+
+func TestAgentProtocolRequiredZeroValues(t *testing.T) {
+	t.Parallel()
+	var report wire.ReportInput
+	var poll wire.PollInput
+	for _, tc := range []struct {
+		data  string
+		dst   any
+		valid bool
+	}{
+		{`{"baseRevision":0,"part":0,"generation":1,"parts":1}`, &report, true},
+		{`{"part":0,"generation":1,"parts":1}`, &report, false},
+		{`{"baseRevision":null,"part":0,"generation":1,"parts":1}`, &report, false},
+		{`{"baseRevision":0,"generation":1,"parts":1}`, &report, false},
+		{`{"baseRevision":0,"part":null,"generation":1,"parts":1}`, &report, false},
+		{`{"capacity":0,"activeTaskIds":[]}`, &poll, true},
+		{`{"activeTaskIds":[]}`, &poll, false},
+		{`{"capacity":null,"activeTaskIds":[]}`, &poll, false},
+	} {
+		err := sonic.UnmarshalString(tc.data, tc.dst)
+		if tc.valid && err != nil || !tc.valid && ierr.ToBizError(err, ierr.ErrInternal.BizError()).Code != 10006 {
+			t.Errorf("unexpected result for %s: %v", tc.data, err)
+		}
+	}
+}

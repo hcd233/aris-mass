@@ -104,7 +104,7 @@ func (r *RegisterInput) UnmarshalJSON(data []byte) error {
 
 func (r *ReportInput) UnmarshalJSON(data []byte) error {
 	type body ReportInput
-	return decodeStrict(data, (*body)(r))
+	return decodeStrict(data, (*body)(r), fieldBaseRevision, fieldPart)
 }
 
 func (r *OfflineInput) UnmarshalJSON(data []byte) error {

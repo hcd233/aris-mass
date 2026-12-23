@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bytedance/sonic"
+	"github.com/bytedance/sonic/ast"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
 
@@ -61,7 +62,7 @@ type TaskResult struct {
 
 func (r *PollInput) UnmarshalJSON(data []byte) error {
 	type body PollInput
-	return decodeStrict(data, (*body)(r))
+	return decodeStrict(data, (*body)(r), fieldCapacity)
 }
 
 type CatalogQuery struct {
@@ -87,10 +88,17 @@ var strictJSON = sonic.Config{
 	DisallowUnknownFields: true, CaseSensitive: true, UseUnicodeErrors: true, ValidateString: true,
 }.Froze()
 
-func decodeStrict[T any](data []byte, dst *T) error {
+func decodeStrict[T any](data []byte, dst *T, requiredNumbers ...string) error {
 	var value T
 	if !utf8.Valid(data) || strictJSON.Unmarshal(data, &value) != nil {
 		return ierr.ErrBadRequest
+	}
+	// 数值字段解码后无法区分缺省、null 和合法的零值。
+	for _, key := range requiredNumbers {
+		node, err := sonic.Get(data, key)
+		if err != nil || node.TypeSafe() != ast.V_NUMBER {
+			return ierr.ErrBadRequest
+		}
 	}
 	*dst = value
 	return nil
