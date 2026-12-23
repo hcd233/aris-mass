@@ -157,7 +157,7 @@ func TestAgentDispatch(t *testing.T) {
 		}
 		changed := p
 		changed.Capacity = 0
-		if _, err := f.store.Poll(ctx, f.device, changed); !errors.Is(err, ierr.ErrResourceLocked) {
+		if _, err := f.store.Poll(ctx, f.device, changed); !errors.Is(err, ierr.ErrDataExists) {
 			t.Fatal(err)
 		}
 		heartbeat := f.pollInput(0, f.send.TaskID)

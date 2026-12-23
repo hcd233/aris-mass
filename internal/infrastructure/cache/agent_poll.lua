@@ -11,7 +11,7 @@ if get('offline') == '1' then return {'conflict'} end
 local poll,capacity,digest,phase = ARGV[5],tonumber(ARGV[6]),ARGV[7],ARGV[8]
 local receipt = prefix..'poll:'..id..':'..boot..':'..poll
 local saved = redis.call('HMGET',receipt,'digest','result')
-if saved[1] and saved[1] ~= digest then return {'conflict'} end
+if saved[1] and saved[1] ~= digest then return {'duplicate'} end
 local delivered = saved[2]
 local retry = delivered ~= false
 
