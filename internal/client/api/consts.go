@@ -12,6 +12,7 @@ const (
 	agentDeviceHeader            = "X-Aris-Device"
 	agentDeviceBytes             = 32
 	agentURLSuffixes             = "?#"
+	agentIPv4Loopback            = "127.0.0.1"
 
 	// 请求动作名，拼进「create/send <action> request」「<action> rejected」错误文案
 	actionHealthCheck = "health check"

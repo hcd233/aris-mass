@@ -30,7 +30,10 @@ func (c *AgentClient) Report(ctx context.Context, in wire.ReportInput) (wire.Rep
 		constant.ArisClientAgentReportPath,
 		in,
 	)
-	if err == nil && (out.Generation != in.Generation || out.NextPart <= in.Part || out.NextPart > in.Parts) {
+	// 重试已暂存的页时进度可能领先，只有齐页才确认发布。
+	validProgress := out.NextPart > in.Part && out.NextPart <= in.Parts
+	validCommit := out.Committed == (out.NextPart == in.Parts)
+	if err == nil && (out.Generation != in.Generation || !validProgress || !validCommit) {
 		return wire.ReportResult{}, ierr.ErrProxyResponse
 	}
 	return out, err

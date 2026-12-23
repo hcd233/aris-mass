@@ -7,9 +7,11 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -40,6 +42,8 @@ func TestAgentTransport(t *testing.T) {
 	t.Run("五种操作和普通命令隔离", transportRequests)
 	t.Run("轮询缺字段或包含非法任务", transportInvalidPoll)
 	t.Run("限制地址和重定向", transportAddress)
+	t.Run("回环请求绕过代理", transportLoopbackProxy)
+	t.Run("清单页数与提交标记一致", transportReportAck)
 	t.Run("失败分类与响应上限", transportErrors)
 	t.Run("长轮询和普通请求的超时", func(t *testing.T) {
 		synctest.Test(t, transportTimeouts)
@@ -349,6 +353,102 @@ func transportAddress(t *testing.T) {
 	_, err := client.Poll(t.Context(), wire.PollInput{BootID: transportBoot, PollID: transportPoll})
 	if err == nil || api.IsAgentRetryable(err) || received.Load() != 0 {
 		t.Fatal("followed redirect or scheduled retry")
+	}
+}
+
+func transportLoopbackProxy(t *testing.T) {
+	t.Helper()
+	// net/http 缓存首次读取的环境代理。单独进程可在首次请求前设置本地假代理。
+	if os.Getenv("ARIS_TEST_AGENT_PROXY") != "1" {
+		self, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		test := "^" + strings.ReplaceAll(t.Name(), "/", "$/^") + "$"
+		cmd := exec.CommandContext(t.Context(), self, "-test.run="+test) //nolint:gosec // 仅以固定子测试名重启当前测试二进制
+		cmd.Env = append(os.Environ(), "ARIS_TEST_AGENT_PROXY=1")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("proxy child: %v\n%s", err, output)
+		}
+		return
+	}
+	var proxied atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		proxied.Add(1)
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer proxy.Close()
+	t.Setenv("HTTP_PROXY", proxy.URL)
+	t.Setenv("http_proxy", proxy.URL)
+	t.Setenv("NO_PROXY", "")
+	t.Setenv("no_proxy", "")
+	t.Setenv("REQUEST_METHOD", "")
+	for _, address := range []string{"127.0.0.1:0", "[::1]:0"} {
+		transportLoopbackServer(t, address)
+	}
+	if count := proxied.Load(); count != 0 {
+		t.Errorf("proxy received %d loopback requests", count)
+	}
+}
+
+func transportLoopbackServer(t *testing.T, address string) {
+	t.Helper()
+	var lc net.ListenConfig
+	listener, err := lc.Listen(t.Context(), "tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		transportBody(t, req)
+		_ = sonic.ConfigDefault.NewEncoder(w).Encode(wire.OfflineResult{Offline: true})
+	}))
+	_ = server.Listener.Close()
+	server.Listener = listener
+	server.Start()
+	defer server.Close()
+	_, port, err := net.SplitHostPort(listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []string{server.URL, "http://LOCALHOST:" + port, "http://LocalHost:" + port} {
+		client := transportClient(t, host)
+		if _, err := client.Offline(t.Context(), wire.OfflineInput{BootID: transportBoot}); err != nil {
+			t.Errorf("loopback %s: %v", address, err)
+		}
+	}
+}
+
+func transportReportAck(t *testing.T) {
+	t.Helper()
+	for _, tc := range []struct {
+		parts     int
+		next      int
+		committed bool
+		valid     bool
+	}{
+		{parts: 2, next: 1, committed: true},
+		{parts: 1, next: 1, committed: false},
+		{parts: 2, next: 1, committed: false, valid: true},
+		{parts: 3, next: 2, committed: false, valid: true},
+	} {
+		ack := wire.ReportResult{Generation: 1, NextPart: tc.next, Committed: tc.committed}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_ = sonic.ConfigDefault.NewEncoder(w).Encode(ack)
+		}))
+		out, err := transportClient(t, server.URL).Report(t.Context(), wire.ReportInput{
+			BootID: transportBoot, Harness: "codex", Status: "ready", Generation: 1, Parts: tc.parts,
+			Capabilities: []string{}, Workspaces: []wire.Workspace{}, Sessions: []wire.Session{},
+		})
+		server.Close()
+		if tc.valid {
+			if err != nil || out != ack {
+				t.Errorf("valid staged page rejected: %v", err)
+			}
+			continue
+		}
+		if !errors.Is(err, ierr.ErrProxyResponse) || out != (wire.ReportResult{}) {
+			t.Errorf("accepted contradictory ack for %d parts: %+v", tc.parts, ack)
+		}
 	}
 }
 

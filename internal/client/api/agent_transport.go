@@ -36,15 +36,23 @@ type agentEnvelope struct {
 // NewAgentClient 固定本次启动的地址和身份，长轮询与普通请求使用独立的超时。
 func NewAgentClient(host, key string, device [agentDeviceBytes]byte) (*AgentClient, error) {
 	host = strings.TrimSpace(host)
-	if !validAgentHost(host) {
+	u, err := url.Parse(host)
+	if err != nil || strings.ContainsAny(host, agentURLSuffixes) || !validAgentHost(u) {
 		return nil, ierr.New(ierr.ErrValidation, "agent requires https or loopback http")
 	}
 	if strings.TrimSpace(key) == "" || strings.IndexFunc(key, unicode.IsControl) >= 0 {
 		return nil, ierr.New(ierr.ErrValidation, "invalid agent api key")
 	}
-	base := New(host, key, &http.Client{
+	client := &http.Client{
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	})
+	}
+	// 默认代理对 localhost 的豁免区分大小写，回环 HTTP 必须绕过环境代理。
+	if u.Scheme == constant.HTTPSchemeHTTP {
+		client.Transport = &http.Transport{
+			Proxy: nil, DialContext: dialAgentLoopback, IdleConnTimeout: constant.HTTPIdleConnTimeout,
+		}
+	}
+	base := New(host, key, client)
 	poll := *base.http
 	poll.Timeout = agentPollTimeout
 	return &AgentClient{
@@ -52,9 +60,8 @@ func NewAgentClient(host, key string, device [agentDeviceBytes]byte) (*AgentClie
 	}, nil
 }
 
-func validAgentHost(host string) bool {
-	u, err := url.Parse(host)
-	if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(host, agentURLSuffixes) {
+func validAgentHost(u *url.URL) bool {
+	if u.Hostname() == "" || u.User != nil {
 		return false
 	}
 	if u.Scheme == constant.HTTPSchemeHTTPS {
@@ -62,6 +69,26 @@ func validAgentHost(host string) bool {
 	}
 	isLoopback := strings.EqualFold(u.Hostname(), constant.HostnameLocalhost) || net.ParseIP(u.Hostname()).IsLoopback()
 	return u.Scheme == constant.HTTPSchemeHTTP && isLoopback
+}
+
+// 按字面 IP 拨号，localhost 不经 DNS，IPv4 未监听时再试 IPv6。
+func dialAgentLoopback(ctx context.Context, network, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	var dialer net.Dialer
+	if net.ParseIP(host).IsLoopback() {
+		return dialer.DialContext(ctx, network, address)
+	}
+	if !strings.EqualFold(host, constant.HostnameLocalhost) {
+		return nil, ierr.ErrValidation
+	}
+	conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(agentIPv4Loopback, port))
+	if err == nil {
+		return conn, nil
+	}
+	return dialer.DialContext(ctx, network, net.JoinHostPort(net.IPv6loopback.String(), port))
 }
 
 // IsAgentRetryable 只对瞬态传输故障和限流退避，批次或事件冲突交给调用方按操作处理。
