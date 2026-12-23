@@ -139,17 +139,26 @@ func LogMiddleware(cfg LogMiddlewareConfig) fiber.Handler {
 		if bizCode != 0 {
 			fields = append(fields, zap.Int("bizErrorCode", bizCode))
 		}
-		if query := queryLogFields(c); len(query) > 0 {
-			fields = append(fields, zap.Dict("queryParams", query...))
-		}
-		if !c.Request().IsBodyStream() {
-			inspectJSON := len(c.Request().Header.Peek(fiber.HeaderContentEncoding)) == 0 &&
-				logger.IsJSONContentType(c.Get(fiber.HeaderContentType))
-			fields = append(fields, logger.RequestFields(c.BodyRaw(), inspectJSON)...)
-		}
+		fields = appendRequestFields(c, fields)
 		fields = append(fields, logger.ErrorFields(err)...)
 
 		logger.WithFCtx(c).Log(level, "[LogMiddleware] Request finished", fields...)
 		return err
 	}
+}
+
+func appendRequestFields(c fiber.Ctx, fields []zap.Field) []zap.Field {
+	// Agent 请求中即使校验失败也不能采集原始参数（如伪造的 model 字段）。
+	if isAgentPath(c.Route().Path) {
+		return fields
+	}
+	if query := queryLogFields(c); len(query) > 0 {
+		fields = append(fields, zap.Dict("queryParams", query...))
+	}
+	if !c.Request().IsBodyStream() {
+		inspectJSON := len(c.Request().Header.Peek(fiber.HeaderContentEncoding)) == 0 &&
+			logger.IsJSONContentType(c.Get(fiber.HeaderContentType))
+		fields = append(fields, logger.RequestFields(c.BodyRaw(), inspectJSON)...)
+	}
+	return fields
 }

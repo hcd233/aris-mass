@@ -14,7 +14,9 @@ import (
 	wire "github.com/hcd233/aris-mass/internal/common/agentwire"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
+	"github.com/hcd233/aris-mass/internal/logger"
 	"github.com/redis/go-redis/v9"
+	"go.uber.org/zap"
 )
 
 //go:embed agent_expire.lua
@@ -106,7 +108,16 @@ func (s *AgentStore) Poll(ctx context.Context, a port.Actor, in wire.PollInput) 
 			return wire.PollResult{}, err
 		}
 		if out[0] != agentWait {
-			return pollResult(out)
+			result, err := pollResult(out)
+			if err == nil && result.Task != nil && out[5] != "" {
+				delay, delayErr := strconv.ParseInt(out[5], agentDecimal, agentIntBits)
+				depth, depthErr := strconv.Atoi(out[6])
+				if delayErr == nil && depthErr == nil {
+					logger.WithCtx(ctx).Info("[AgentStore] Task dispatched",
+						zap.String("action", result.Task.Action), zap.Int64("dispatchMs", delay), zap.Int("queueDepth", depth))
+				}
+			}
+			return result, err
 		}
 		select {
 		case <-ctx.Done():

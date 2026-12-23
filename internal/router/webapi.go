@@ -20,6 +20,7 @@ import (
 func RegisterWebAPIRoutes(webRoot huma.API, deps APIRouterDependencies) {
 	jwtGroup := huma.NewGroup(webRoot)
 	jwtGroup.UseMiddleware(
+		middleware.AgentResponseHeaders,
 		middleware.JwtMiddleware(deps.DB, deps.Cache, deps.AccessSigner),
 		// 分区级兜底限流：session/audit/dataset/metrics 等重量级只读接口原本无组级限流，
 		// 单用户高频刷新即可打满 DB。各管理 CRUD 组另有更严的模块级限流叠加。
@@ -81,4 +82,6 @@ func RegisterWebAPIRoutes(webRoot huma.API, deps APIRouterDependencies) {
 
 	datasetGroup := huma.NewGroup(jwtGroup, "/dataset")
 	initDatasetRouter(datasetGroup, deps.DatasetHandler)
+
+	initAgentWebRouter(newAgentGroup(jwtGroup), deps.AgentHandler)
 }

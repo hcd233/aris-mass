@@ -43,7 +43,21 @@ func (s *tokenSigner) EncodeToken(userID uint) (token string, err error) {
 }
 
 // DecodeToken 解析JWT token
-func (s *tokenSigner) DecodeToken(tokenString string) (userID uint, err error) {
+func (s *tokenSigner) DecodeToken(tokenString string) (uint, error) {
+	id, _, err := s.decodeToken(tokenString)
+	return id, err
+}
+
+// DecodeAccessToken 从同一次签名校验得到身份和过期时间。仅返回身份的签名器不能开启长连接。
+func DecodeAccessToken(signer TokenSigner, tokenString string) (userID uint, expiresAt time.Time, err error) {
+	if s, ok := signer.(*tokenSigner); ok {
+		return s.decodeToken(tokenString)
+	}
+	userID, err = signer.DecodeToken(tokenString)
+	return
+}
+
+func (s *tokenSigner) decodeToken(tokenString string) (userID uint, expiresAt time.Time, err error) {
 	token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (any, error) {
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, ierr.New(ierr.ErrJWTDecode, "unexpected signing method")
@@ -61,6 +75,9 @@ func (s *tokenSigner) DecodeToken(tokenString string) (userID uint, err error) {
 		return
 	}
 
+	if claims.ExpiresAt != nil {
+		expiresAt = claims.ExpiresAt.Time
+	}
 	userID = claims.UserID
 	return
 }

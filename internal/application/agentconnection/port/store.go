@@ -1,6 +1,7 @@
 package port
 
 import (
+	"bufio"
 	"context"
 	"time"
 
@@ -28,4 +29,16 @@ type Store interface {
 	AcquireReader(context.Context, Actor, wire.StreamQuery, time.Duration) (func(), error)
 	// Read 返回一批连续记录。等待超时返回空切片，已读完终态返回 nil。
 	Read(context.Context, Actor, wire.StreamQuery) ([]wire.StreamEvent, error)
+}
+
+// Subscription 在握手通过后交给流写入器。写入器安装失败时须主动关闭。
+type Subscription interface {
+	Write(context.Context, *bufio.Writer) error
+	// Progress 仅在 Write 返回后读取最后一次完整刷新进度。
+	Progress() (lastSeq int64, reason string)
+	Close()
+}
+
+type Subscriber interface {
+	Subscribe(context.Context, Actor, wire.StreamQuery) (Subscription, error)
 }

@@ -56,7 +56,7 @@ func JwtMiddleware(db *gorm.DB, cache *redis.Client, accessTokenSvc jwt.TokenSig
 			lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrUnauthorized.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
 		}
-		userID, err := accessTokenSvc.DecodeToken(tokenString)
+		userID, expiresAt, err := jwt.DecodeAccessToken(accessTokenSvc, tokenString)
 		if err != nil {
 			lo.Must0(response.WriteErrorResponse(ctx.BodyWriter(), ierr.ErrJWTDecode.BizError().Localize(i18n.FromCtx(ctx.Context()))))
 			return
@@ -73,6 +73,7 @@ func JwtMiddleware(db *gorm.DB, cache *redis.Client, accessTokenSvc jwt.TokenSig
 		ctx = huma.WithValue(ctx, constant.CtxKeyUserID, userID)
 		ctx = huma.WithValue(ctx, constant.CtxKeyUserName, name)
 		ctx = huma.WithValue(ctx, constant.CtxKeyPermission, permission)
+		ctx = huma.WithValue(ctx, constant.CtxKeyJWTExpiresAt, expiresAt)
 		next(ctx)
 	}
 }

@@ -15,10 +15,21 @@ import (
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
 
+type subscriber struct{ store port.Store }
+
+func NewSubscriber(store port.Store) port.Subscriber {
+	return subscriber{store: store}
+}
+
+func (s subscriber) Subscribe(ctx context.Context, actor port.Actor, in wire.StreamQuery) (port.Subscription, error) {
+	return Subscribe(ctx, s.store, actor, in)
+}
+
 type Subscription struct {
 	store    port.Store
 	actor    port.Actor
 	cursor   wire.StreamQuery
+	reason   string
 	deadline time.Time
 	release  func()
 	closed   atomic.Bool
@@ -47,6 +58,8 @@ func Subscribe(ctx context.Context, store port.Store, actor port.Actor, in wire.
 }
 
 func (s *Subscription) Close() { s.release() }
+
+func (s *Subscription) Progress() (lastSeq int64, reason string) { return s.cursor.After, s.reason }
 
 // Write 使用调用方提供的独立上下文。断线、写入失败和轮转只停止当前读者。
 func (s *Subscription) Write(ctx context.Context, w *bufio.Writer) error {
@@ -82,6 +95,7 @@ func (s *Subscription) Write(ctx context.Context, w *bufio.Writer) error {
 			last := events[len(events)-1]
 			s.cursor.After = last.Seq
 			if last.Type == enum.AgentEventDone || last.Type == enum.AgentEventError {
+				s.reason = last.Reason
 				return nil
 			}
 		}

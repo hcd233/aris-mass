@@ -27,7 +27,7 @@ const (
 	agentFinal         = "final"
 	agentPollCheck     = 500 * time.Millisecond
 	agentMachineFields = 8
-	agentPollFields    = 5
+	agentPollFields    = 7
 	agentEvent         = "event"
 	agentPatch         = "patch"
 	agentPrune         = "prune"

@@ -1,6 +1,7 @@
 package modules
 
 import (
+	agentport "github.com/hcd233/aris-mass/internal/application/agentconnection/port"
 	"github.com/hcd233/aris-mass/internal/application/llmproxy/oauthquota"
 	"github.com/hcd233/aris-mass/internal/application/llmproxy/usecase"
 	sessionport "github.com/hcd233/aris-mass/internal/application/session/port"
@@ -41,6 +42,7 @@ var RepositoryModule = fx.Module(constant.DigNameRepositoryModule,
 		repository.NewOAuthEndpointRepository,
 		repository.NewOAuthCredentialRepository,
 		cache.NewOAuthFlowCache,
+		fx.Annotate(cache.NewAgentStore, fx.As(new(agentport.Store))),
 		NewOAuthAccessCache,
 		oauthprovider.NewClients,
 		oauthprovider.NewDefaultTokenProvider,

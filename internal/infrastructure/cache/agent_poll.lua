@@ -21,7 +21,8 @@ if saved[1] and not retry and phase == 'wait' and redis.call('ZCARD',queue) == 0
 end
 settle(false)
 local out = heartbeat()
-out[5] = ''
+-- 领取耗时与队列余量仅用于服务端观测。重试相同回执不重复记账。
+out[5],out[6],out[7] = '','',''
 local confirmed = {}
 local function confirm(r)
     local deadline = tonumber(redis.call('ZSCORE',active,r))
@@ -52,7 +53,7 @@ if not retry then
         end
         for _,r in ipairs(redis.call('ZRANGE',queue,0,maxTasks-1)) do
             local t = taskKey(r)
-            local v = redis.call('HMGET',t,'state','machineId','boot','action','harness','workspaceId','sessionId')
+            local v = redis.call('HMGET',t,'state','machineId','boot','action','harness','workspaceId','sessionId','createdAt')
             if v[1] ~= 'queued' or v[2] ~= id then
                 redis.call('ZREM',queue,r)
             elseif v[3] ~= boot or targetError(v[5],v[6],v[7],v[4])
@@ -62,6 +63,8 @@ if not retry then
                 delivered = r
                 redis.call('ZREM',queue,r)
                 redis.call('HSET',t,'state','running','poll',poll,'updatedAt',now)
+                out[6] = tostring(math.max(0,now-(tonumber(v[8]) or now)))
+                out[7] = tostring(redis.call('ZCARD',queue))
                 break
             end
         end
