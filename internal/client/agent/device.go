@@ -1,0 +1,92 @@
+// Package agent 管理当前用户的本机 Agent。
+package agent
+
+import (
+	"crypto/rand"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"syscall"
+
+	"github.com/hcd233/aris-mass/internal/client/atomicfile"
+	"github.com/hcd233/aris-mass/internal/common/ierr"
+)
+
+// LoadDevice 在配置根目录下读取设备身份。只有首次启动时创建，损坏时保留原件。
+func LoadDevice(root string) ([deviceBytes]byte, error) {
+	var device [deviceBytes]byte
+	dir, err := openAgentDir(root)
+	if err != nil {
+		return device, err
+	}
+	defer func() { _ = dir.Close() }() //nolint:errcheck // 只读目录，关闭时释放短期锁
+	// 只串行化身份初始化，不占用守护进程的 daemon.lock。
+	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil {
+		return device, ierr.Wrap(ierr.ErrInternal, err, "lock device directory")
+	}
+	path := filepath.Join(dir.Name(), deviceFileName)
+	// 禁止跟随链接，若文件被换成 FIFO 也不会在检查类型前阻塞。
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0) //nolint:gosec // 私有目录下的固定文件名
+	if errors.Is(err, os.ErrNotExist) {
+		if _, err := rand.Read(device[:]); err != nil {
+			return device, ierr.Wrap(ierr.ErrInternal, err, "generate device identity")
+		}
+		if err := atomicfile.Write(path, device[:], 0o600); err != nil {
+			return [deviceBytes]byte{}, err
+		}
+		return device, nil
+	}
+	if err != nil {
+		return device, ierr.Wrap(ierr.ErrInternal, err, "open device identity")
+	}
+	defer func() { _ = f.Close() }() //nolint:errcheck // 只读文件
+	info, err := f.Stat()
+	if err != nil {
+		return device, ierr.Wrap(ierr.ErrInternal, err, "inspect device identity")
+	}
+	if !ownerMatches(info) || info.Mode() != 0o600 || info.Size() != deviceBytes {
+		return device, ierr.New(ierr.ErrValidation, "invalid device identity")
+	}
+	if _, err := io.ReadFull(f, device[:]); err != nil {
+		return [deviceBytes]byte{}, ierr.Wrap(ierr.ErrInternal, err, "read device identity")
+	}
+	return device, nil
+}
+
+// openAgentDir 复用现有配置目录，不更改其权限，也不跟随配置根或私有目录的符号链接。
+func openAgentDir(root string) (*os.File, error) {
+	if !filepath.IsAbs(root) {
+		return nil, ierr.New(ierr.ErrValidation, "invalid client directory")
+	}
+	root = filepath.Clean(root)
+	if err := os.Mkdir(root, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return nil, ierr.Wrap(ierr.ErrInternal, err, "create client directory")
+	}
+	info, err := os.Lstat(root)
+	if err != nil || !info.IsDir() || !ownerMatches(info) || info.Mode()&groupOrOtherWrite != 0 {
+		return nil, ierr.New(ierr.ErrValidation, "unsafe client directory")
+	}
+	path := filepath.Join(root, agentDirName)
+	if err := os.Mkdir(path, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return nil, ierr.Wrap(ierr.ErrInternal, err, "create agent directory")
+	}
+	dir, err := os.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, ierr.Wrap(ierr.ErrInternal, err, "open agent directory")
+	}
+	info, err = dir.Stat()
+	if err != nil || !ownerMatches(info) || info.Mode() != os.ModeDir|0o700 {
+		_ = dir.Close() //nolint:errcheck // 校验失败，丢弃只读句柄
+		return nil, ierr.New(ierr.ErrValidation, "unsafe agent directory")
+	}
+	return dir, nil
+}
+
+func ownerMatches(info os.FileInfo) bool {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || int(stat.Uid) != os.Geteuid() {
+		return false
+	}
+	return info.IsDir() || stat.Nlink == 1
+}
