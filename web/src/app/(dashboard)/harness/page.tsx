@@ -149,7 +149,7 @@ function HarnessPageContent() {
               value={previewUA}
               onChange={(e) => setPreviewUA(e.target.value)}
               placeholder={t("harness.preview_placeholder")}
-              className="font-mono text-xs"
+              className="font-mono"
             />
             <Button size="sm" onClick={() => void preview()} disabled={previewing}>
               {t("harness.preview_action")}
@@ -238,7 +238,7 @@ function HarnessPageContent() {
                 value={draft?.pattern ?? ""}
                 onChange={(e) => setDraft((d) => (d ? { ...d, pattern: e.target.value } : d))}
                 placeholder="deepseek-harness/"
-                className="font-mono text-xs"
+                className="font-mono"
               />
             </div>
             <div className="space-y-1.5">
