@@ -6,15 +6,25 @@ settle(false)
 if previous then return {'ok',summary(r)} end
 if boot == '' then return {'missing'} end
 if not online then return {'conflict'} end
+-- create 收到 bound 后已经持有会话锁，完整清单要到 done 才能看到新会话。
+local suffix = target(h,w,s)
+local lock = prefix..'lock:'..suffix
+if s ~= '' and redis.call('EXISTS',lock) == 1 then return {'conflict'} end
 local err = targetError(h,w,s,action)
 if err then return {err} end
 if redis.call('ZCARD',active) >= maxTasks then return {'conflict'} end
 
+-- 只对新任务执行准入。活动任务和已有回执不因其他回放占用预算而失效。
+local expired = redis.call('ZRANGEBYSCORE',expiry,'-inf',now,'LIMIT',0,64)
+for _,old in ipairs(expired) do release(old) end
+if redis.call('HEXISTS',usage,r) == 1 then release(r) end
+if (tonumber(redis.call('HGET',usage,'total')) or 0) >= tonumber(ARGV[10]) then
+    if #expired == 64 then return {'prune'} end
+    return {'limited'}
+end
+
 -- create 先由用户内的 taskId 排他，bound 后再持有原生会话锁。
 if s ~= '' then
-    local suffix = target(h,w,s)
-    local lock = prefix..'lock:'..suffix
-    if redis.call('EXISTS',lock) == 1 then return {'conflict'} end
     redis.call('SET',lock,r,'PX',leaseMs)
     if action == 'send' then redis.call('SET',prefix..'latest:'..suffix,r) end
 end

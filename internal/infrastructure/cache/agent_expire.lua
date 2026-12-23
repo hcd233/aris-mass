@@ -35,6 +35,32 @@ local function target(h,w,s)
     return id..':'..h..':'..w..':'..s
 end
 
+-- 归档时移走整个会话索引。即使旧流尚未清空、同 ID 的原生会话重新出现，也不能再读旧正文。
+local function readable(r)
+    local v = redis.call('HMGET',taskKey(r),'machineId','action','harness','workspaceId','sessionId','state')
+    if v[1] ~= id then return false end
+    if v[5] == '' or (v[2] == 'archive' and v[6] == 'succeeded') then return true end
+    local index = prefix..'sessionTasks:'..target(v[3],v[4],v[5])
+    return (tonumber(redis.call('ZSCORE',index,r)) or 0) > now
+end
+
+-- task 和 stream 到期时已无法从原键读取尺寸，另存各任务占用及到期时间。
+local usage, expiry = prefix..'usage', prefix..'usageExpiry'
+local function charge(r,bytes)
+    if bytes == 0 then return end
+    redis.call('HINCRBY',usage,r,bytes)
+    redis.call('HINCRBY',usage,'total',bytes)
+end
+
+local function release(r)
+    local bytes = redis.call('HGET',usage,r)
+    if bytes then
+        redis.call('HINCRBY',usage,'total',-tonumber(bytes))
+        redis.call('HDEL',usage,r)
+    end
+    redis.call('ZREM',expiry,r)
+end
+
 local function supports(raw,action)
     if type(raw.capabilities) ~= 'table' then return false end
     for _,cap in ipairs(raw.capabilities) do
@@ -75,6 +101,11 @@ local function retain(r,isActive)
     if isActive then seconds = seconds + leaseMs/1000 end
     redis.call('EXPIRE',t,seconds)
     redis.call('EXPIRE',prefix..'events:'..r,seconds)
+    if redis.call('HEXISTS',usage,r) == 1 then
+        redis.call('ZADD',expiry,now+seconds*1000,r)
+        redis.call('EXPIRE',usage,86400+leaseMs/1000)
+        redis.call('EXPIRE',expiry,86400+leaseMs/1000)
+    end
     if v[4] == '' then return end
     local suffix = target(v[2],v[3],v[4])
     local lock = prefix..'lock:'..suffix
@@ -103,7 +134,7 @@ end
 local function finish(r,state,reason)
     local t = taskKey(r)
     redis.call('HSET',t,'state',state,'reason',reason or '','updatedAt',now)
-    redis.call('HDEL',t,'input')
+    redis.call('HDEL',t,'input','boundTitle')
     removeActive(r)
     retain(r,false)
 end
@@ -112,6 +143,7 @@ local function failTask(r,reason)
     local seq = tonumber(redis.call('HGET',taskKey(r),'lastSeq'))+1
     local data = cjson.encode({taskId=r,seq=seq,type='error',reason=reason})
     redis.call('XADD',prefix..'events:'..r,seq..'-0','data',data)
+    charge(r,#data)
     redis.call('HSET',taskKey(r),'lastSeq',seq)
     finish(r,reason == 'interrupted' and 'interrupted' or 'failed',reason)
 end

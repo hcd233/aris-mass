@@ -58,12 +58,16 @@ func (s *AgentStore) Submit(ctx context.Context, a port.Actor, in wire.TaskInput
 	digest := sha256.Sum256(raw)
 	keys := machineKeys(agentPrefix(a.UserID), in.MachineID)
 	args := []string{agentSubmit, in.MachineID, in.TaskID, hex.EncodeToString(digest[:]), string(raw),
-		in.Action, in.Harness, in.WorkspaceID, in.SessionID}
-	out, err := s.agentRun(ctx, submitScript, keys, args)
-	if err != nil {
-		return wire.TaskSummary{}, err
+		in.Action, in.Harness, in.WorkspaceID, in.SessionID, strconv.Itoa(agentBudgetBytes)}
+	for {
+		out, err := s.agentRun(ctx, submitScript, keys, args)
+		if err != nil {
+			return wire.TaskSummary{}, err
+		}
+		if out[0] != agentPrune {
+			return taskSummary(out[1])
+		}
 	}
-	return taskSummary(out[1])
 }
 
 func (s *AgentStore) Offline(ctx context.Context, a port.Actor, in wire.OfflineInput) (wire.OfflineResult, error) {

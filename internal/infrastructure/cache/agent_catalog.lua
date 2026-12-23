@@ -92,7 +92,7 @@ if status == 'ready' then
     if old ~= '' then redis.call('EXPIRE',old,300) end
     redis.call('PEXPIRE',KEYS[4],redis.call('PTTL',m))
     redis.call('HSET',m,h..'catalog',KEYS[4],h..'summary',summary)
-elseif get(h..'summary') == '' then
+elseif get(h..'catalog') == '' then
     redis.call('HSET',m,h..'summary',summary)
 end
 redis.call('HSET',m,h..'status',status,h..'committed',gen,h..'digest',digest)

@@ -49,6 +49,8 @@ func (s *AgentStore) agentRun(ctx context.Context, script *redis.Script, keys, a
 		return nil, ierr.ErrResourceLocked
 	case agentDuplicate:
 		return nil, ierr.ErrDataExists
+	case agentLimited:
+		return nil, ierr.ErrTooManyRequests
 	}
 	return out, nil
 }

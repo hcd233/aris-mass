@@ -20,5 +20,6 @@ type Store interface {
 	Catalog(context.Context, Actor, wire.CatalogQuery) (wire.CatalogPage, error)
 	Submit(context.Context, Actor, wire.TaskInput) (wire.TaskSummary, error)
 	Poll(context.Context, Actor, wire.PollInput) (wire.PollResult, error)
+	Append(context.Context, Actor, wire.EventInput) (wire.EventResult, error)
 	Offline(context.Context, Actor, wire.OfflineInput) (wire.OfflineResult, error)
 }

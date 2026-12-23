@@ -107,6 +107,9 @@ func (s *AgentStore) buildCatalog(ctx context.Context, stage, candidate string, 
 			return 0, ierr.ErrResourceLocked
 		}
 		index[fields[i]] = body
+		for _, session := range pages[i].Sessions {
+			index["part:"+session.SessionID] = strconv.Itoa(i)
+		}
 	}
 	dirs, sessions, err := command.CatalogMembers(pages)
 	if err != nil {

@@ -28,4 +28,15 @@ const (
 	agentPollCheck     = 500 * time.Millisecond
 	agentMachineFields = 8
 	agentPollFields    = 5
+	agentEvent         = "event"
+	agentPatch         = "patch"
+	agentPrune         = "prune"
+	agentLimited       = "limited"
+	agentReplayBytes   = 8 * 1024 * 1024
+	agentReplayCount   = 16384
+	agentBudgetBytes   = 64 * 1024 * 1024
+	agentFallbackTitle = "新会话"
+	agentPatchStart    = 8
+	agentPatchEnd      = 13
+	agentPresent       = "1"
 )
