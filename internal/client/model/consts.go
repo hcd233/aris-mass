@@ -17,7 +17,8 @@ const (
 	// clientModelTargetDSH DSH（DeepSeek Harness）目标标识
 	clientModelTargetDSH = "dsh"
 	// clientModelTargetQoder Qoder 目标标识
-	clientModelTargetQoder = "qoder"
+	clientModelTargetQoder       = "qoder"
+	clientModelTargetMiniMaxCode = "minimax-code"
 	// clientModelDefaultContext context 缺省值
 	clientModelDefaultContext = 128000
 	// clientModelOpenCodeDefaultOutput OpenCode output 缺省值
@@ -72,8 +73,13 @@ const (
 	// clientModelKeyModel Qoder 模型条目的模型名（也是 provider 的默认模型字段）
 	clientModelKeyModel = "model"
 
-	clientModelOpenCodePath = ".config/opencode/opencode.json"
-	clientModelPiPath       = ".pi/agent/models.json"
+	clientModelOpenCodePath      = ".config/opencode/opencode.json"
+	clientModelPiPath            = ".pi/agent/models.json"
+	clientModelMiniMaxDir        = ".minimax"
+	clientModelMiniMaxConfig     = "config.yaml"
+	clientModelMiniMaxDataEnv    = "MINIMAX_DATA_DIR"
+	clientModelMavisDataEnv      = "MAVIS_DATA_DIR"
+	clientModelMiniMaxCustomKind = "custom"
 	// clientModelCodexPath codex config 路径
 	clientModelCodexPath = ".codex/config.toml"
 	// clientModelClaudeCodePath claude code settings 路径
@@ -132,7 +138,8 @@ const (
 	// clientModelLabelDSH DSH 展示名
 	clientModelLabelDSH = "DSH"
 	// clientModelLabelQoder Qoder 展示名
-	clientModelLabelQoder = "Qoder"
+	clientModelLabelQoder       = "Qoder"
+	clientModelLabelMiniMaxCode = "MiniMax Code"
 
 	clientModelAuthBearer   = "Bearer "
 	clientModelParentRel    = ".."
@@ -150,6 +157,8 @@ const (
 	clientModelThinkingLevelOff = "off"
 	// clientModelYAMLNullTag YAML null 标签（DSH reasoningEfforts 的 off: null）
 	clientModelYAMLNullTag = "!!null"
+	// YAML 合并键不是普通字段；直接覆盖继承的映射可能丢失用户配置。
+	clientModelYAMLMergeTag = "!!merge"
 
 	claudeEnvBaseURL   = "ANTHROPIC_BASE_URL"
 	claudeEnvAuthToken = "ANTHROPIC_AUTH_TOKEN"
