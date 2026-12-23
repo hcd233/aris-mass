@@ -1,0 +1,205 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"math/rand/v2"
+	"time"
+
+	"github.com/bytedance/sonic"
+	"github.com/hcd233/aris-mass/internal/client/agent/native"
+	"github.com/hcd233/aris-mass/internal/client/api"
+	wire "github.com/hcd233/aris-mass/internal/common/agentwire"
+	"github.com/hcd233/aris-mass/internal/common/constant"
+	"github.com/hcd233/aris-mass/internal/common/enum"
+	"github.com/hcd233/aris-mass/internal/common/ierr"
+	"golang.org/x/sync/errgroup"
+)
+
+// Run 为每个工具分别串行扫描和发布。鉴权失败时通知调度器停止本批次。
+func (c *Catalog) Run(ctx context.Context) error {
+	group, ctx := errgroup.WithContext(ctx)
+	for name, tool := range c.tools {
+		group.Go(func() error {
+			tick := time.Tick(time.Minute)
+			for {
+				err := c.refresh(ctx, name, tool)
+				if errors.Is(err, ierr.ErrUnauthorized) || errors.Is(err, ierr.ErrNoPermission) {
+					return err
+				}
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-tick:
+				case <-tool.wake:
+				}
+			}
+		})
+	}
+	return group.Wait()
+}
+
+func (c *Catalog) refresh(parent context.Context, name string, tool *toolCatalog) error {
+	c.mu.Lock()
+	if parent.Err() != nil || tool.waitPoll != 0 || tool.writes != 0 {
+		c.mu.Unlock()
+		return parent.Err()
+	}
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	tool.cancel = cancel
+	tool.generation++
+	header := wire.ReportInput{
+		BootID: c.input.BootID, Harness: name, Generation: tool.generation, BaseRevision: tool.revision,
+		Parts: 1, Capabilities: []string{}, Workspaces: []wire.Workspace{}, Sessions: []wire.Session{},
+	}
+	c.mu.Unlock()
+
+	idx, pages := c.scan(ctx, header)
+	if idx == nil {
+		// 工具不可用立即撤销本机执行能力，无需等待网络确认。
+		c.mu.Lock()
+		if ctx.Err() == nil {
+			tool.summary.Status = pages[0].Status
+			tool.summary.Capabilities = []string{}
+		}
+		c.mu.Unlock()
+	}
+	err := c.publish(ctx, pages)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	tool.cancel = nil
+	if ctx.Err() != nil {
+		// 写入取消的是本轮清单，不能吞掉同时返回的认证失败。
+		return err
+	}
+	if errors.Is(err, ierr.ErrResourceLocked) {
+		tool.waitPoll = c.poll + 1
+		return err
+	}
+	if err != nil || idx == nil {
+		return err
+	}
+	tool.published = header.Generation
+	tool.targets = idx.targets
+	tool.summary = wire.Harness{
+		Harness: name, Status: enum.AgentStatusReady, Version: idx.report.Version,
+		Capabilities: idx.report.Capabilities, Parts: len(pages),
+		WorkspaceCount: len(idx.report.Workspaces), SessionCount: len(idx.report.Sessions),
+	}
+	return nil
+}
+
+func (c *Catalog) scan(ctx context.Context, header wire.ReportInput) (*localIndex, []wire.ReportInput) {
+	adapter := c.input.Discover(header.Harness)
+	if adapter == nil {
+		header.Status = enum.AgentStatusMissing
+		return nil, []wire.ReportInput{header}
+	}
+	cwd, start := c.startDir()
+	snapshot, err := adapter.Scan(ctx, cwd)
+	if err == nil && snapshot.Status == enum.AgentStatusMissing {
+		header.Status = enum.AgentStatusMissing
+		return nil, []wire.ReportInput{header}
+	}
+	header.Status = enum.AgentStatusReady
+	idx := &localIndex{
+		report: header,
+		base: native.Target{
+			Harness: header.Harness, MachineID: c.input.Registration.MachineID, Adapter: adapter,
+			CWD: c.input.CWD, DirInfo: start,
+		},
+	}
+	if err == nil && snapshot.Status == enum.AgentStatusReady && idx.build(ctx, snapshot) {
+		if pages := splitCatalog(idx.report); len(pages) > 0 {
+			return idx, pages
+		}
+	}
+	header.Status = enum.AgentStatusDegraded
+	return nil, []wire.ReportInput{header}
+}
+
+func (c *Catalog) publish(ctx context.Context, pages []wire.ReportInput) error {
+	delay := time.Second
+	for i := 0; i < len(pages); {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		result, err := c.input.Report(ctx, pages[i])
+		if api.IsAgentRetryable(err) {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(delay - rand.N(delay/retryJitterFactor)): //nolint:gosec // 仅用于网络退避抖动
+				delay = min(delay*2, retryCeiling)
+				continue
+			}
+		}
+		if err != nil {
+			return err
+		}
+		delay = time.Second
+		if result.Generation != pages[i].Generation || result.NextPart <= i || result.NextPart > len(pages) {
+			return ierr.ErrProxyResponse
+		}
+		if result.Committed != (result.NextPart == len(pages)) {
+			return ierr.ErrProxyResponse
+		}
+		i = result.NextPart
+	}
+	return nil
+}
+
+// 目录在前，会话在后。按单条实际 JSON 长度计数，避免反复编码持续增长的整页。
+func splitCatalog(in wire.ReportInput) []wire.ReportInput {
+	dirs := len(in.Workspaces)
+	count := dirs + len(in.Sessions)
+	page := func(start, end int) wire.ReportInput {
+		p := in
+		p.Workspaces = in.Workspaces[min(start, dirs):min(end, dirs)]
+		p.Sessions = in.Sessions[max(0, start-dirs):max(0, end-dirs)]
+		return p
+	}
+	header := page(0, 0)
+	header.Part, header.Parts = constant.AgentMaxParts-1, constant.AgentMaxParts
+	raw, err := sonic.Marshal(header)
+	if err != nil || len(raw) > constant.AgentMaxPageBytes {
+		return nil
+	}
+	overhead := len(raw)
+	pages := []wire.ReportInput{}
+	start, size := 0, overhead
+	for i := range count {
+		if i < dirs {
+			raw, err = sonic.Marshal(in.Workspaces[i])
+		} else {
+			raw, err = sonic.Marshal(in.Sessions[i-dirs])
+		}
+		if err != nil || overhead+len(raw) > constant.AgentMaxPageBytes {
+			return nil
+		}
+		if i > start && i != dirs {
+			size++
+		}
+		if size+len(raw) > constant.AgentMaxPageBytes {
+			pages = append(pages, page(start, i))
+			if len(pages) == constant.AgentMaxParts {
+				return nil
+			}
+			start, size = i, overhead
+		}
+		size += len(raw)
+	}
+	pages = append(pages, page(start, count))
+	total := 0
+	for i := range pages {
+		pages[i].Part, pages[i].Parts = i, len(pages)
+		encoded, err := sonic.Marshal(pages[i])
+		total += len(encoded)
+		if err != nil || len(encoded) > constant.AgentMaxPageBytes || total > constant.AgentMaxCatalogBytes {
+			return nil
+		}
+	}
+	return pages
+}

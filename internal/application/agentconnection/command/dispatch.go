@@ -27,8 +27,7 @@ func ValidatePoll(actor port.Actor, in wire.PollInput) error {
 	}
 	seen := map[string]bool{}
 	for _, id := range in.ActiveTaskIDs {
-		task, err := uuid.Parse(id)
-		if err != nil || len(id) != uuidLength || task.Version() != randomUUIDVersion || task.Variant() != uuid.RFC4122 || seen[id] {
+		if !wire.ValidTaskID(id) || seen[id] {
 			return ierr.ErrBadRequest
 		}
 		seen[id] = true

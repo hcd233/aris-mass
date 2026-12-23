@@ -6,7 +6,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/bytedance/sonic"
-	"github.com/google/uuid"
 	"github.com/hcd233/aris-mass/internal/application/agentconnection/port"
 	wire "github.com/hcd233/aris-mass/internal/common/agentwire"
 	"github.com/hcd233/aris-mass/internal/common/constant"
@@ -19,8 +18,7 @@ func ValidateEvent(actor port.Actor, in wire.EventInput) error {
 	if err := ValidateDevice(actor, in.BootID); err != nil {
 		return err
 	}
-	id, err := uuid.Parse(in.TaskID)
-	if err != nil || len(in.TaskID) != uuidLength || id.Version() != randomUUIDVersion || id.Variant() != uuid.RFC4122 {
+	if !wire.ValidTaskID(in.TaskID) {
 		return ierr.ErrBadRequest
 	}
 	if len(in.Events) == 0 || len(in.Events) > maxEventCount {
@@ -50,7 +48,7 @@ func validEvent(e wire.Event) bool {
 		e.Messages, e.Before = nil, nil
 	case enum.AgentEventUser, enum.AgentEventDelta:
 		if e.Type == enum.AgentEventUser {
-			if e.CreatedAt == nil || e.CreatedAt.IsZero() || strings.TrimSpace(e.Text) == "" || len(e.Text) > maxTextBytes {
+			if e.CreatedAt == nil || e.CreatedAt.IsZero() || !wire.ValidPrompt(e.Text) {
 				return false
 			}
 			e.CreatedAt = nil
@@ -68,7 +66,7 @@ func validEvent(e wire.Event) bool {
 		}
 		e.ToolID, e.Name, e.Phase = "", "", ""
 	case enum.AgentEventBound, enum.AgentEventDone:
-		if !validID(e.SessionID) || e.Title != "" && !validTitle(e.Title) {
+		if !wire.ValidID(e.SessionID) || e.Title != "" && !wire.ValidTitle(e.Title) {
 			return false
 		}
 		e.SessionID, e.Title = "", ""
@@ -109,7 +107,7 @@ func validHistory(e wire.Event) bool {
 	if e.Messages == nil || len(e.Messages) > maxHistoryCount {
 		return false
 	}
-	if e.Before != nil && (!validEventID(*e.Before) || strings.ContainsAny(*e.Before, pathSeparators)) {
+	if e.Before != nil && !wire.ValidBefore(*e.Before) {
 		return false
 	}
 	seen := map[string]bool{}

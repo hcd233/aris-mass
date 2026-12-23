@@ -12,7 +12,7 @@ import (
 )
 
 func ValidateDevice(actor port.Actor, boot string) error {
-	if actor.UserID == 0 || actor.APIKeyID == 0 || !validID(actor.MachineID) {
+	if actor.UserID == 0 || actor.APIKeyID == 0 || !wire.ValidID(actor.MachineID) {
 		return ierr.ErrUnauthorized
 	}
 	id, err := uuid.Parse(boot)
@@ -78,12 +78,13 @@ func ValidateReport(actor port.Actor, in wire.ReportInput) error {
 		return ierr.ErrBadRequest
 	}
 	for _, w := range in.Workspaces {
-		if !validID(w.WorkspaceID) || strings.TrimSpace(w.Path) == "" {
+		if !wire.ValidID(w.WorkspaceID) || strings.TrimSpace(w.Path) == "" {
 			return ierr.ErrBadRequest
 		}
 	}
 	for _, s := range in.Sessions {
-		if !validID(s.WorkspaceID) || !validID(s.SessionID) || s.UpdatedAt.IsZero() || strings.TrimSpace(s.Title) == "" || !validCapabilities(s.Capabilities, true) {
+		if !wire.ValidID(s.WorkspaceID) || !wire.ValidID(s.SessionID) || s.UpdatedAt.IsZero() ||
+			strings.TrimSpace(s.Title) == "" || !validCapabilities(s.Capabilities, true) {
 			return ierr.ErrBadRequest
 		}
 	}

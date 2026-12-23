@@ -8,6 +8,8 @@ import (
 
 	"github.com/bytedance/sonic"
 	"github.com/bytedance/sonic/ast"
+	"github.com/google/uuid"
+	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
 
@@ -40,6 +42,68 @@ type TaskInput struct {
 	Text        string `json:"text,omitempty"`
 	Title       string `json:"title,omitempty"`
 	Before      string `json:"before,omitempty"`
+}
+
+// Valid 对提交端与本机执行端使用同一动作字段白名单，目标权限和租约另行检查。
+func (in TaskInput) Valid() bool {
+	isKnown := in.Harness == enum.AgentHarnessCodex || in.Harness == enum.AgentHarnessPi
+	if !isKnown || !ValidTaskID(in.TaskID) || !ValidID(in.MachineID) || !ValidID(in.WorkspaceID) {
+		return false
+	}
+	if in.Title != "" && !ValidTitle(in.Title) {
+		return false
+	}
+	if in.Before != "" && (in.Action != enum.AgentActionHistory || !ValidBefore(in.Before)) {
+		return false
+	}
+	if in.Action == enum.AgentActionCreate {
+		return in.SessionID == "" && ValidPrompt(in.Text)
+	}
+	if !ValidID(in.SessionID) {
+		return false
+	}
+	switch in.Action {
+	case enum.AgentActionHistory, enum.AgentActionArchive:
+		return in.Text == "" && in.Title == ""
+	case enum.AgentActionSend:
+		return in.Title == "" && ValidPrompt(in.Text)
+	case enum.AgentActionRename:
+		return in.Text == "" && in.Title != ""
+	default:
+		return false
+	}
+}
+
+func ValidTaskID(s string) bool {
+	id, err := uuid.Parse(s)
+	return err == nil && len(s) == uuidLength && id.Version() == randomUUIDVersion && id.Variant() == uuid.RFC4122
+}
+
+func ValidBefore(s string) bool {
+	return !strings.ContainsAny(s, pathSeparators) && strings.TrimSpace(s) != "" &&
+		utf8.ValidString(s) && strings.IndexFunc(s, unicode.IsControl) < 0
+}
+
+func ValidPrompt(s string) bool {
+	return len(s) <= maxTextBytes && utf8.ValidString(s) && strings.TrimSpace(s) != ""
+}
+
+func ValidTitle(title string) bool {
+	trimmed := strings.TrimSpace(title)
+	return trimmed != "" && utf8.ValidString(title) && utf8.RuneCountInString(trimmed) <= maxTitleRunes &&
+		strings.IndexFunc(title, unicode.IsControl) < 0
+}
+
+func ValidID(id string) bool {
+	if len(id) != digestLength {
+		return false
+	}
+	for _, r := range id {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 type TaskSummary struct {
