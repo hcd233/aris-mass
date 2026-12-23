@@ -1,0 +1,12 @@
+{
+  "models": [
+    {
+      "alias": "demo",
+      "upstreamModel": "demo-upstream",
+      "contextLength": 200000,
+      "maxOutputTokens": 16000,
+      "capabilities": ["text", "image", "video"],
+      "reasoningEfforts": ["low", "high", "max"]
+    }
+  ]
+}

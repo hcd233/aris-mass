@@ -80,6 +80,8 @@ const (
 	clientModelMiniMaxDataEnv    = "MINIMAX_DATA_DIR"
 	clientModelMavisDataEnv      = "MAVIS_DATA_DIR"
 	clientModelMiniMaxCustomKind = "custom"
+	clientModelMiniMaxManual     = "manual"
+	clientModelMiniMaxResponses  = "openai-responses"
 	// clientModelCodexPath codex config 路径
 	clientModelCodexPath = ".codex/config.toml"
 	// clientModelClaudeCodePath claude code settings 路径
