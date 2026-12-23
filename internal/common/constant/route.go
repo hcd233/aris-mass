@@ -12,3 +12,19 @@ const (
 	RoutePathAppleTouchIconPrecomposed = "/apple-touch-icon-precomposed.png"
 	RoutePathWellKnownSecurity         = "/.well-known/security.txt"
 )
+
+const (
+	AgentProtocolVersion      = 1
+	AgentDeviceHeader         = "X-Aris-Device"
+	AgentGroupPath            = "/agent"
+	AgentRegisterRoutePath    = "/register"
+	AgentReportRoutePath      = "/report"
+	AgentPollRoutePath        = "/poll"
+	AgentEventRoutePath       = "/event"
+	AgentOfflineRoutePath     = "/offline"
+	AgentMachineListRoutePath = "/machine/list"
+	AgentCatalogRoutePath     = "/catalog"
+	AgentTaskRoutePath        = "/task"
+	AgentTaskLatestRoutePath  = "/task/latest"
+	AgentTaskStreamRoutePath  = "/task/stream"
+)
