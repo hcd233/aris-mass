@@ -204,6 +204,34 @@ func TestAgentAppend(t *testing.T) {
 			t.Fatal(got)
 		}
 	})
+	t.Run("回复不能复用用户消息的标识", func(t *testing.T) {
+		t.Parallel()
+		f := newDispatch(t)
+		f.deliver(t, f.send)
+		in := eventFixture(t)
+		id, events := in.TaskID, in.Events
+		bad := events[2]
+		bad.MessageID = events[1].MessageID
+		f.reject(t, id, events[0], events[1], bad)
+		if got := f.submit(t, f.send); got.LastSeq != 0 {
+			t.Fatal(got)
+		}
+		f.ack(t, id, events[:2]...)
+		f.reject(t, id, bad)
+		bad.Seq = 4
+		f.reject(t, id, events[1], events[2], bad)
+		if got := f.submit(t, f.send); got.LastSeq != 2 {
+			t.Fatal(got)
+		}
+		f.ack(t, id, events[1], events[2])
+		next, done := events[3], events[4]
+		next.Seq, next.MessageID, done.Seq = 5, "a2", 6
+		for range 2 {
+			if got := f.ack(t, id, events[2], events[3], next, done); got.State != "succeeded" || got.AckSeq != 6 {
+				t.Fatal(got)
+			}
+		}
+	})
 	t.Run("过期与完成竞争只写一个终态", func(t *testing.T) {
 		t.Parallel()
 		f := newDispatch(t)
@@ -287,6 +315,64 @@ func TestAgentAppend(t *testing.T) {
 			t.Fatal(got)
 		}
 	})
+	for _, same := range []bool{true, false} {
+		name := "迟到绑定不能恢复已归档的目标和正文"
+		if !same {
+			name = "归档不阻止另一个新会话绑定"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newDispatch(t)
+			ctx := t.Context()
+			s := f.catalog.Sessions[0]
+			f.catalog.Sessions = []wire.Session{}
+			f.publish(t)
+			create := f.send
+			create.Action, create.SessionID = "create", ""
+			f.deliver(t, create)
+			events := eventFixture(t).Events
+			user, delta := events[1], events[2]
+			user.Seq, delta.Seq = 1, 2
+			f.ack(t, create.TaskID, user, delta)
+			f.catalog.Sessions = []wire.Session{s}
+			f.publish(t)
+			archive := f.send
+			archive.TaskID, archive.Action, archive.Text = uuid.NewString(), "archive", ""
+			f.deliver(t, archive)
+			done := wire.Event{Seq: 1, Type: "done", SessionID: s.SessionID}
+			f.ack(t, archive.TaskID, done)
+			bound := wire.Event{Seq: 3, Type: "bound", SessionID: s.SessionID}
+			done.Seq = 4
+			if !same {
+				bound.SessionID = strings.Repeat("d", 64)
+				done.SessionID = bound.SessionID
+				if got := f.ack(t, create.TaskID, bound, done); got.State != "succeeded" {
+					t.Fatal(got)
+				}
+				return
+			}
+			f.reject(t, create.TaskID, delta, bound, done)
+			if page := f.visible(t); len(page.Sessions) != 0 {
+				t.Fatal(page)
+			}
+			suffix := f.device.MachineID + ":codex:" + s.WorkspaceID + ":" + s.SessionID
+			keys := []string{dispatchPrefix + "lock:" + suffix, dispatchPrefix + "latest:" + suffix,
+				dispatchPrefix + "sessionTasks:" + suffix, dispatchPrefix + "events:" + create.TaskID}
+			if n, err := f.client.Exists(ctx, keys...).Result(); err != nil || n != 0 {
+				t.Fatal(n, err)
+			}
+			if got := f.submit(t, create); got.State != "failed" || got.Reason != "target_changed" || got.SessionID != "" {
+				t.Fatal(got)
+			}
+			old := wire.EventInput{TaskID: create.TaskID, BootID: f.reg.BootID, Events: []wire.Event{user, delta}}
+			if _, err := f.store.Append(ctx, f.device, old); !errors.Is(err, ierr.ErrDataNotExists) {
+				t.Fatal("已撤销的回放仍可访问", err)
+			}
+			if got, err := f.store.Poll(ctx, f.device, f.pollInput(0)); err != nil || got.CatalogRevisions["codex"] != 13 {
+				t.Fatal(got, err)
+			}
+		})
+	}
 	t.Run("改名和归档阻止旧扫描，撤销旧回放", func(t *testing.T) {
 		t.Parallel()
 		f := newDispatch(t)

@@ -6,7 +6,7 @@ if get('key') ~= ARGV[4] then return {'denied'} end
 settle(false)
 if not online then return {'conflict'} end
 
-local v = redis.call('HMGET',t,'action','harness','workspaceId','sessionId','state','lastSeq','boundTitle')
+local v = redis.call('HMGET',t,'action','harness','workspaceId','sessionId','state','lastSeq','boundTitle','userMessageId')
 local action,h,w,s,state,last = v[1],v[2],v[3],v[4],v[5],tonumber(v[6])
 local retired = prefix..'archived:'..r
 
@@ -33,12 +33,13 @@ local maxBytes, maxRecords = tonumber(ARGV[6]), tonumber(ARGV[7])
 local bytes = tonumber(redis.call('HGET',usage,r)) or 0
 local pending, extra, nextSeq = {}, 0, last+1
 local session, title = s, v[7] or ''
-local hasUser = last > 0 and (s == '' or last > 1)
+local userMessage = v[8]
 local terminal, over = nil, false
 
 -- 先模拟整批，重复前缀只比较摘要，不重演状态迁移。任何冲突都不能留下部分写入。
-for i=14,#ARGV,7 do
+for i=14,#ARGV,8 do
     local seq,kind,sid,reason,name,digest,data = tonumber(ARGV[i]),ARGV[i+1],ARGV[i+2],ARGV[i+3],ARGV[i+4],ARGV[i+5],ARGV[i+6]
+    local message = ARGV[i+7]
     if seq <= last then
         if redis.call('HGET',t,'seq:'..seq) ~= digest then return {'conflict'} end
     else
@@ -50,7 +51,7 @@ for i=14,#ARGV,7 do
         elseif done then
             if session == '' or sid ~= session then return {'conflict'} end
             if action == 'history' and seq ~= 2 or action == 'send' and seq < 3
-                or action == 'create' and not hasUser then return {'conflict'} end
+                or action == 'create' and not userMessage then return {'conflict'} end
             if action == 'archive' then
                 data = cjson.encode({taskId=r,seq=seq,type='done',sessionId=sid})
             end
@@ -59,17 +60,14 @@ for i=14,#ARGV,7 do
         elseif kind == 'history' then
             if (action ~= 'history' and action ~= 'send') or seq ~= 1 then return {'conflict'} end
         elseif kind == 'user' then
-            if (action ~= 'create' and action ~= 'send') or hasUser or (action == 'send' and seq ~= 2) then
+            if (action ~= 'create' and action ~= 'send') or userMessage or (action == 'send' and seq ~= 2) then
                 return {'conflict'}
             end
-            hasUser = true
+            userMessage = message
         elseif kind == 'bound' then
             if action ~= 'create' or session ~= '' then return {'conflict'} end
-            if redis.call('EXISTS',prefix..'lock:'..target(h,w,sid)) == 1 then return {'conflict'} end
-            local existing = redis.call('HGET',get(h..':catalog'),'session:'..sid)
-            if existing and cjson.decode(existing).workspaceId ~= w then return {'conflict'} end
             session, title = sid, name
-        elseif (action ~= 'send' and action ~= 'create') or not hasUser then
+        elseif not userMessage or (kind == 'delta' and userMessage == message) then
             return {'conflict'}
         end
         if not terminal and (seq > maxRecords or bytes+extra+#data > maxBytes) then over = true end
@@ -84,6 +82,19 @@ if #pending == 0 and not over then return reply() end
 if (tonumber(redis.call('ZSCORE',active,r)) or 0) <= now then return {'conflict'} end
 if s ~= '' and redis.call('GET',prefix..'lock:'..target(h,w,s)) ~= r then return {'conflict'} end
 if redis.call('XLEN',stream) ~= last then return {'conflict'} end
+if s == '' and session ~= '' then
+    if redis.call('HEXISTS',t,'archived:'..session) == 1 then
+        -- 迟到的绑定才暴露出归档前的正文属于哪个会话。只保留无正文的失败回执。
+        redis.call('HSET',t,'revoked',1)
+        redis.call('UNLINK',stream)
+        release(r)
+        finish(r,'failed','target_changed')
+        return {'conflict'}
+    end
+    if redis.call('EXISTS',prefix..'lock:'..target(h,w,session)) == 1 then return {'conflict'} end
+    local existing = redis.call('HGET',get(h..':catalog'),'session:'..session)
+    if existing and cjson.decode(existing).workspaceId ~= w then return {'conflict'} end
+end
 
 -- 只把目标页交给 Go 生成覆盖项。重入时重查整批和版本，避免并发上报或另一会话更新丢失。
 local change = terminal == 'done' and action ~= 'history' and not over
@@ -109,6 +120,8 @@ for _,e in ipairs(pending) do
         redis.call('SET',prefix..'lock:'..suffix,r,'PX',leaseMs)
         redis.call('SET',prefix..'latest:'..suffix,r)
         redis.call('HSET',t,'sessionId',e.sid,'boundTitle',e.title)
+    elseif e.kind == 'user' then
+        redis.call('HSET',t,'userMessageId',userMessage)
     end
     redis.call('XADD',stream,e.seq..'-0','data',e.data)
     redis.call('HSET',t,'seq:'..e.seq,e.digest)
@@ -139,6 +152,14 @@ elseif terminal == 'done' then
     state = 'succeeded'
     finish(r,state)
     if action == 'archive' then
+        -- 扫描可能先于 bound 发现会话。只标记此刻同目标范围内尚未绑定的 create，随任务到期。
+        for _,other in ipairs(redis.call('ZRANGE',active,0,maxTasks-1)) do
+            local k = taskKey(other)
+            local c = redis.call('HMGET',k,'action','harness','workspaceId','sessionId')
+            if c[1] == 'create' and c[2] == h and c[3] == w and c[4] == '' then
+                redis.call('HSET',k,'archived:'..s,1)
+            end
+        end
         local suffix = target(h,w,s)
         local index = prefix..'sessionTasks:'..suffix
         redis.call('DEL',prefix..'latest:'..suffix)

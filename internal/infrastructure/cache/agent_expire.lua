@@ -37,8 +37,8 @@ end
 
 -- 归档时移走整个会话索引。即使旧流尚未清空、同 ID 的原生会话重新出现，也不能再读旧正文。
 local function readable(r)
-    local v = redis.call('HMGET',taskKey(r),'machineId','action','harness','workspaceId','sessionId','state')
-    if v[1] ~= id then return false end
+    local v = redis.call('HMGET',taskKey(r),'machineId','action','harness','workspaceId','sessionId','state','revoked')
+    if v[1] ~= id or v[7] then return false end
     if v[5] == '' or (v[2] == 'archive' and v[6] == 'succeeded') then return true end
     local index = prefix..'sessionTasks:'..target(v[3],v[4],v[5])
     return (tonumber(redis.call('ZSCORE',index,r)) or 0) > now
@@ -134,7 +134,7 @@ end
 local function finish(r,state,reason)
     local t = taskKey(r)
     redis.call('HSET',t,'state',state,'reason',reason or '','updatedAt',now)
-    redis.call('HDEL',t,'input','boundTitle')
+    redis.call('HDEL',t,'input','boundTitle','userMessageId')
     removeActive(r)
     retain(r,false)
 end

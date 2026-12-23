@@ -89,7 +89,7 @@ func eventArgs(a port.Actor, in wire.EventInput) ([]string, error) {
 		digest := sha256.Sum256([]byte(data))
 		batch.Write(digest[:])
 		args = append(args, strconv.FormatInt(event.Seq, agentDecimal), event.Type, event.SessionID, event.Reason,
-			strings.TrimSpace(event.Title), string(digest[:]), data)
+			strings.TrimSpace(event.Title), string(digest[:]), data, event.MessageID)
 	}
 	args[agentPatchStart-1] = string(batch.Sum(nil))
 	return args, nil
