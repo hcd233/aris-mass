@@ -394,6 +394,7 @@ func TestAgentHTTP(t *testing.T) {
 	events := eventFixture(t)
 	events.Events[1].Text = "private-agent-question"
 	events.Events[2].Text = "private-agent-answer"
+	invalid := agentJSON(t, map[string]string{"model": "secret-model", "text": "secret-message", "userId": "1"})
 	t.Run("拒绝超限原始正文、缺失字段、错误密钥及敏感字段", func(t *testing.T) {
 		for path, input := range map[string][]byte{"/report": agentJSON(t, page), "/event": agentJSON(t, events)} {
 			input = append(input, bytes.Repeat([]byte{' '}, (256<<10)+1-len(input))...)
@@ -415,7 +416,6 @@ func TestAgentHTTP(t *testing.T) {
 		}
 		wrongKey := a.request(t, cliAgentPath+"/poll", agentOtherKey, a.device, agentJSON(t, poll))
 		agentRejected(t, wrongKey, 200, 10002)
-		invalid := agentJSON(t, map[string]string{"model": "secret-model", "text": "secret-message", "userId": "1"})
 		rejected := agentRejected(t, a.web(t, "/task", invalid), 200, 10006)
 		if bytes.Contains(rejected, []byte("secret-")) {
 			t.Fatal("validation leaked body")
@@ -488,6 +488,26 @@ func TestAgentHTTP(t *testing.T) {
 		}
 		resp.Body = body
 		reader.tracker.BeginDrain()
+		for _, path := range []string{
+			webAgentPath + "/task", cliAgentPath + "/event", "/API/WEB/V1/AGENT/TASK/",
+			"/api//cli/v1/./%61gent/event", "/api/web/v1/other/../agent/task",
+		} {
+			rejected := reader.request(t, path+"?model=secret-query", reader.jwt, "", invalid)
+			agentRejected(t, rejected, http.StatusServiceUnavailable, 10000)
+		}
+		// 同前缀的其他资源仍保留原有参数采集策略。
+		for _, path := range []string{"/api/web/v1/agentx/task", "/api/cli/v1/model/list"} {
+			other := reader.request(t, path+"?model=ordinary-query", reader.jwt, "", nil)
+			if other.StatusCode != http.StatusServiceUnavailable || other.Header.Get("Cache-Control") == "no-store" {
+				t.Fatalf("unrelated request changed: %s", path)
+			}
+		}
+		ordinary := logs.Filter(func(entry observer.LoggedEntry) bool {
+			return bytes.Contains(agentJSON(t, entry.ContextMap()), []byte("ordinary-query"))
+		})
+		if ordinary.Len() != 2 {
+			t.Fatal("missing ordinary query in access logs")
+		}
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
 		if !reader.tracker.Drain(ctx, time.Minute, time.Second) {

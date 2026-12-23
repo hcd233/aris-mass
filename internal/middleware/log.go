@@ -97,6 +97,7 @@ func LogMiddleware(cfg LogMiddlewareConfig) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		start := time.Now()
 		path := strings.Clone(c.Path())
+		agent := protectAgentRequest(c)
 		err := c.Next()
 		status := c.Response().StatusCode()
 		if err != nil {
@@ -139,7 +140,9 @@ func LogMiddleware(cfg LogMiddlewareConfig) fiber.Handler {
 		if bizCode != 0 {
 			fields = append(fields, zap.Int("bizErrorCode", bizCode))
 		}
-		fields = appendRequestFields(c, fields)
+		if !agent {
+			fields = appendRequestFields(c, fields)
+		}
 		fields = append(fields, logger.ErrorFields(err)...)
 
 		logger.WithFCtx(c).Log(level, "[LogMiddleware] Request finished", fields...)
