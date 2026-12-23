@@ -67,3 +67,13 @@ const (
 )
 
 const RedisZRangePositiveInfinity = "+inf"
+
+const (
+	AgentUserKeyTemplate  = "aris:agent:{u:%d}:"
+	AgentMaxParts         = 128
+	AgentMaxPageBytes     = 256 * 1024
+	AgentMaxCatalogBytes  = 16 * 1024 * 1024
+	AgentStageTTL         = 5 * time.Minute
+	AgentOfflineSeconds   = 60
+	AgentHeartbeatSeconds = 15
+)

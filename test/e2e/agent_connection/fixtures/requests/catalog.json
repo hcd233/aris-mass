@@ -1,0 +1,39 @@
+{
+  "bootId": "d46eb722-6feb-4ec8-b87b-387bfa2dd254",
+  "harness": "codex",
+  "version": "1",
+  "status": "ready",
+  "capabilities": [
+    "history",
+    "create",
+    "send",
+    "rename",
+    "archive"
+  ],
+  "baseRevision": 12,
+  "generation": 6,
+  "part": 0,
+  "parts": 1,
+  "workspaces": [
+    {
+      "workspaceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "path": "/demo",
+      "available": true
+    }
+  ],
+  "sessions": [
+    {
+      "workspaceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sessionId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "title": "测试",
+      "updatedAt": "2026-12-24T00:00:00Z",
+      "busy": false,
+      "capabilities": [
+        "history",
+        "send",
+        "rename",
+        "archive"
+      ]
+    }
+  ]
+}

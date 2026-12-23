@@ -325,3 +325,9 @@ const (
 	// ── Dataset export errors ──
 	DatasetExportNoMatchError = "no sessions match the filter"
 )
+
+const (
+	AgentMachineKeyTemplate = "%smachine:%s"
+	AgentStageKeyTemplate   = "%sstage:%s:%s"
+	AgentCatalogKeyTemplate = "%scatalog:%s:%s:%s"
+)
