@@ -301,9 +301,9 @@ function UserBar({ collapsed = false }: { collapsed?: boolean }) {
         positionMethod="fixed"
         side={collapsed ? "right" : "top"}
         align={collapsed ? "end" : "start"}
-        sideOffset={collapsed ? 10 : 6}
+        sideOffset={12}
         className={cn(
-          "gap-0 rounded-lg bg-sidebar p-1 text-sidebar-foreground shadow-lg ring-sidebar-border backdrop-blur-xl",
+          "gap-0 rounded-[1rem] bg-sidebar p-1 text-sidebar-foreground shadow-lg ring-sidebar-border backdrop-blur-xl",
           collapsed ? "w-60" : "w-(--anchor-width)",
         )}
       >

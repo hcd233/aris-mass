@@ -1342,6 +1342,55 @@ test("Moonshot 局部交互", async (t) => {
       assert.ok(await account.evaluate((el) => document.activeElement === el));
     });
   }
+  for (const collapsed of [false, true]) {
+    const state = collapsed ? "折叠" : "展开";
+    await t.test(`侧栏${state}时账户弹层两套主题尺寸与间距一致`, async (t) => {
+      const measure = async (theme) => {
+        const { page: p } = await open(t, browser, "users/", {
+          theme,
+          setup: collapsed
+            ? () => localStorage.setItem("sidebar-collapsed", "true")
+            : undefined,
+        });
+        const account = p.locator(
+          "[data-slot=sidebar-footer] [data-slot=popover-trigger]",
+        );
+        await account.click();
+        const panel = p.locator("[data-slot=popover-content]");
+        await panel.waitFor();
+        await p.waitForFunction(() => {
+          const panel = document.querySelector("[data-slot=popover-content]");
+          if (!panel) return false;
+          const list = panel.querySelector("[data-glass-list]");
+          return (
+            !list ||
+            (getComputedStyle(list).opacity === "1" &&
+              panel.querySelector("canvas")?.width > 0)
+          );
+        });
+        const geometry = await account.evaluate((trigger, collapsed) => {
+          const panel = document.querySelector("[data-slot=popover-content]");
+          const t = trigger.getBoundingClientRect();
+          const b = panel.getBoundingClientRect();
+          return {
+            width: +b.width.toFixed(2),
+            height: +b.height.toFixed(2),
+            gap: +(collapsed ? b.left - t.right : t.top - b.bottom).toFixed(2),
+            radius: getComputedStyle(panel).borderRadius,
+          };
+        }, collapsed);
+        await p.keyboard.press("Escape");
+        await panel.waitFor({ state: "detached" });
+        await p.close();
+        return geometry;
+      };
+      const anthropic = await measure("anthropic");
+      const moonshot = await measure("moonshot");
+      assert.deepEqual(anthropic, moonshot);
+      assert.equal(anthropic.gap, 12);
+      assert.equal(anthropic.radius, "16px");
+    });
+  }
   await t.test("计划任务拖动、锁定和失败回滚", async (t) => {
     const { page: p, writes } = await open(t, browser, "cron/");
     const controls = p.locator("main [role=switch]");
