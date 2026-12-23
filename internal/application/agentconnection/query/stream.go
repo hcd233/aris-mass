@@ -74,7 +74,7 @@ func (s *Subscription) Write(ctx context.Context, w *bufio.Writer) error {
 		if len(events) == 0 && time.Since(lastWrite) < streamHeartbeat {
 			continue
 		}
-		if err := flushBatch(stream, w, events); err != nil {
+		if err := s.flushBatch(stream, w, events); err != nil {
 			return err
 		}
 		lastWrite = time.Now()
@@ -88,23 +88,39 @@ func (s *Subscription) Write(ctx context.Context, w *bufio.Writer) error {
 	}
 }
 
-func flushBatch(ctx context.Context, w *bufio.Writer, events []wire.StreamEvent) error {
+func (s *Subscription) flushBatch(ctx context.Context, w *bufio.Writer, events []wire.StreamEvent) error {
 	if len(events) == 0 {
 		if err := w.WriteByte('\n'); err != nil {
 			return err
 		}
 	}
+	var wroteDownstream bool
 	for _, event := range events {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		data, err := sonic.Marshal(event)
+		line, err := sonic.Marshal(event)
 		if err != nil {
 			return ierr.ErrInternal
 		}
-		if _, err = w.Write(append(data, '\n')); err != nil {
+		line = append(line, '\n')
+		// 先按整行边界刷出，避免 bufio 自动用下一条正文的前缀填满缓冲区。
+		if w.Buffered() > 0 && len(line) > w.Available() {
+			if err := w.Flush(); err != nil {
+				return err
+			}
+			wroteDownstream = true
+		}
+		// 下游写入可能阻塞到归档之后。只在实际写过下游时复核下一条的访问权。
+		if wroteDownstream {
+			if _, err := s.store.Task(ctx, s.actor, s.cursor.ID); err != nil {
+				return err
+			}
+		}
+		if _, err = w.Write(line); err != nil {
 			return err
 		}
+		wroteDownstream = w.Buffered() == 0
 	}
 	return w.Flush()
 }

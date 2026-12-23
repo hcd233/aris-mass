@@ -89,18 +89,20 @@ func (s *AgentStore) AcquireReader(ctx context.Context, a port.Actor, in wire.St
 	token := uuid.NewString()
 	args[0] = agentSubscribe
 	args = append(args, token, strconv.FormatInt(ttl.Milliseconds(), agentDecimal), strconv.Itoa(agentReaderLimit))
-	if _, err := s.agentRun(ctx, replayScript, keys, args); err != nil {
-		<-s.readers
-		return nil, err
-	}
 	cleanup := util.CopyContextValues(ctx)
-	return func() {
+	releaseReader := func() {
 		<-s.readers
 		release, cancel := context.WithTimeout(cleanup, agentReaderCleanup)
 		defer cancel()
 		// 连接断开时仍尝试立即回收，Redis 不可用时由订阅 TTL 兜底。
 		s.client.ZRem(release, agentPrefix(a.UserID)+"readers", token)
-	}, nil
+	}
+	if _, err := s.agentRun(ctx, replayScript, keys, args); err != nil {
+		// 回执丢失时 Redis 可能已登记本次订阅，仅回收自己的令牌。
+		releaseReader()
+		return nil, err
+	}
+	return releaseReader, nil
 }
 
 // Read 首次回放及追尾共用 Redis Stream ID，单次等待有界，避免断线后长期占用连接。

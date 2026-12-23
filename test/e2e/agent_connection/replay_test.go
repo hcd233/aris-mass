@@ -50,20 +50,19 @@ func (f *dispatchFixture) waitBlocked(ctx context.Context) error {
 	}
 }
 
-// 在真实 XREAD 取得正文后、调用方拿到结果前完成归档，固定撤权与唤醒的顺序。
-type archiveOnRead struct{ archive func() }
+// 在真实 Redis 命令执行成功后、调用方收到结果前，固定归档或丢失响应的时序。
+type afterRedisCommand func(context.Context, redis.Cmder, redis.ProcessHook) error
 
-func (h archiveOnRead) DialHook(next redis.DialHook) redis.DialHook { return next }
-func (h archiveOnRead) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+func (h afterRedisCommand) DialHook(next redis.DialHook) redis.DialHook { return next }
+func (h afterRedisCommand) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
 	return next
 }
-func (h archiveOnRead) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+func (h afterRedisCommand) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
 	return func(ctx context.Context, cmd redis.Cmder) error {
-		err := next(ctx, cmd)
-		if err == nil && cmd.Name() == "xread" {
-			h.archive()
+		if err := next(ctx, cmd); err != nil {
+			return err
 		}
-		return err
+		return h(ctx, cmd, next)
 	}
 }
 
@@ -250,7 +249,10 @@ func TestAgentReplay(t *testing.T) {
 		archive.TaskID, archive.Action, archive.Text = uuid.NewString(), "archive", ""
 		client := redis.NewClient(&redis.Options{Addr: f.client.Options().Addr, MaxRetries: -1})
 		defer client.Close()
-		client.AddHook(archiveOnRead{archive: func() {
+		client.AddHook(afterRedisCommand(func(_ context.Context, cmd redis.Cmder, _ redis.ProcessHook) error {
+			if cmd.Name() != "xread" {
+				return nil
+			}
 			// 恢复归档前的事件流，模拟撤销索引后尚未来得及清理正文。
 			key := dispatchPrefix + "events:" + f.send.TaskID
 			data, err := f.client.Dump(ctx, key).Result()
@@ -262,7 +264,8 @@ func TestAgentReplay(t *testing.T) {
 			if err := f.client.Restore(ctx, key, time.Minute, data).Err(); err != nil {
 				t.Fatal(err)
 			}
-		}})
+			return nil
+		}))
 		sub := f.subscribe(t, cache.NewAgentStore(client), 0)
 		in := eventFixture(t)
 		var wg sync.WaitGroup
@@ -295,6 +298,41 @@ func TestAgentReplay(t *testing.T) {
 			t.Fatal(rows, err)
 		}
 	})
+
+	for name, size := range map[string]int{"批内直写时归档": 1, "批内缓冲区写满时归档": 256} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newDispatch(t)
+			f.deliver(t, f.send)
+			f.ack(t, f.send.TaskID, eventFixture(t).Events...)
+			archive := f.send
+			archive.TaskID, archive.Action, archive.Text = uuid.NewString(), "archive", ""
+			var body bytes.Buffer
+			w := replayWriter(func(b []byte) (int, error) {
+				first := body.Len() == 0
+				n, err := body.Write(b)
+				if first {
+					f.deliver(t, archive)
+					f.ack(t, archive.TaskID, wire.Event{Seq: 1, Type: "done", SessionID: archive.SessionID})
+				}
+				return n, err
+			})
+			sub := f.subscribe(t, f.store, 0)
+			out := bufio.NewWriterSize(w, size)
+			err := sub.Write(t.Context(), out)
+			if flushErr := out.Flush(); flushErr != nil {
+				t.Fatal(flushErr)
+			}
+			line, readErr := body.ReadBytes('\n')
+			var first wire.StreamEvent
+			if readErr != nil || sonic.Unmarshal(line, &first) != nil || first.Seq != 1 || first.Type != "history" {
+				t.Fatal("未发出首条记录", readErr)
+			}
+			if !errors.Is(err, ierr.ErrDataNotExists) || body.Len() != 0 {
+				t.Fatalf("归档后又发送 %d 字节，订阅返回 %v", body.Len(), err)
+			}
+		})
+	}
 
 	t.Run("等待期间租约到期，同次读取拿到中断终态", func(t *testing.T) {
 		t.Parallel()
@@ -390,6 +428,60 @@ func TestAgentReplay(t *testing.T) {
 		if err := closed.Write(ctx, bufio.NewWriter(&body)); !errors.Is(err, context.Canceled) || body.Len() > 0 {
 			t.Fatal("释放后仍读取正文", err, body.Len())
 		}
+	})
+
+	t.Run("握手回执丢失后立即回收名额", func(t *testing.T) {
+		t.Parallel()
+		f := newDispatch(t)
+		f.deliver(t, f.send)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		client := redis.NewClient(&redis.Options{Addr: f.client.Options().Addr, PoolSize: 2, MaxRetries: -1})
+		defer client.Close()
+		var attempts int
+		client.AddHook(afterRedisCommand(func(_ context.Context, cmd redis.Cmder, _ redis.ProcessHook) error {
+			if cmd.Name() != "evalsha" && cmd.Name() != "eval" {
+				return nil
+			}
+			attempts++
+			if attempts == 4 {
+				cancel()
+			}
+			return io.ErrUnexpectedEOF
+		}))
+		failing := cache.NewAgentStore(client)
+		in := wire.StreamQuery{ID: f.send.TaskID}
+		for range 4 {
+			if _, err := query.Subscribe(ctx, failing, f.owner, in); !errors.Is(err, ierr.ErrInternal) {
+				t.Fatal(err)
+			}
+		}
+		for range 4 {
+			f.subscribe(t, f.store, 0)
+		}
+	})
+
+	t.Run("握手占用最后名额后重试同一令牌", func(t *testing.T) {
+		t.Parallel()
+		f := newDispatch(t)
+		f.deliver(t, f.send)
+		for range 3 {
+			f.subscribe(t, f.store, 0)
+		}
+		client := redis.NewClient(&redis.Options{Addr: f.client.Options().Addr, MaxRetries: -1})
+		defer client.Close()
+		client.AddHook(afterRedisCommand(func(ctx context.Context, cmd redis.Cmder, next redis.ProcessHook) error {
+			if cmd.Name() == "evalsha" || cmd.Name() == "eval" {
+				return next(ctx, cmd)
+			}
+			return nil
+		}))
+		fourth := f.subscribe(t, cache.NewAgentStore(client), 0)
+		if _, err := query.Subscribe(t.Context(), f.store, f.owner, wire.StreamQuery{ID: f.send.TaskID}); !errors.Is(err, ierr.ErrTooManyRequests) {
+			t.Fatal(err)
+		}
+		fourth.Close()
+		f.subscribe(t, f.store, 0)
 	})
 
 	t.Run("空闲十秒逐行保活，六十秒轮转", func(t *testing.T) {

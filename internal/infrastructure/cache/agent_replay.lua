@@ -23,8 +23,11 @@ if op == 'subscribe' then
     local readers = prefix..'readers'
     local ttl = tonumber(ARGV[6])
     redis.call('ZREMRANGEBYSCORE',readers,'-inf',now)
+    -- 同一请求的网络重试不再占位，也不延长原截止时间。
+    if redis.call('ZSCORE',readers,ARGV[5]) then return {'ok'} end
     if redis.call('ZCARD',readers) >= tonumber(ARGV[7]) then return {'limited'} end
     redis.call('ZADD',readers,now+ttl,ARGV[5])
     redis.call('PEXPIRE',readers,ttl)
+    return {'ok'}
 end
 return {'ok',summary(r)}
