@@ -94,19 +94,25 @@ type ResponseInputMessageContent struct {
 	Parts []*ResponseInputContent `json:"-"`
 }
 
-// UnmarshalJSON 区分字符串与数组
+// UnmarshalJSON 区分字符串与数组；空数组保留数组形态（Parts 非 nil）
 func (c *ResponseInputMessageContent) UnmarshalJSON(data []byte) error {
 	var s string
 	if err := sonic.Unmarshal(data, &s); err == nil {
 		c.Text = s
 		return nil
 	}
-	return sonic.Unmarshal(data, &c.Parts)
+	if err := sonic.Unmarshal(data, &c.Parts); err != nil {
+		return err
+	}
+	if c.Parts == nil {
+		c.Parts = []*ResponseInputContent{}
+	}
+	return nil
 }
 
-// MarshalJSON Parts 优先，否则字符串
+// MarshalJSON Parts 非 nil 时按数组输出（空数组输出 []），否则输出字符串
 func (c ResponseInputMessageContent) MarshalJSON() ([]byte, error) {
-	if len(c.Parts) > 0 {
+	if c.Parts != nil {
 		return commonutil.MarshalSortedJSON(c.Parts)
 	}
 	return commonutil.MarshalSortedJSON(c.Text)
@@ -363,19 +369,25 @@ type ResponseFunctionCallOutputContent struct {
 	Parts []*ResponseInputContent `json:"-"`
 }
 
-// UnmarshalJSON 区分字符串和数组
+// UnmarshalJSON 区分字符串和数组；空数组保留数组形态（Parts 非 nil）
 func (c *ResponseFunctionCallOutputContent) UnmarshalJSON(data []byte) error {
 	var s string
 	if err := sonic.Unmarshal(data, &s); err == nil {
 		c.Text = s
 		return nil
 	}
-	return sonic.Unmarshal(data, &c.Parts)
+	if err := sonic.Unmarshal(data, &c.Parts); err != nil {
+		return err
+	}
+	if c.Parts == nil {
+		c.Parts = []*ResponseInputContent{}
+	}
+	return nil
 }
 
-// MarshalJSON Parts 优先
+// MarshalJSON Parts 非 nil 时按数组输出（空数组输出 []），否则输出字符串
 func (c ResponseFunctionCallOutputContent) MarshalJSON() ([]byte, error) {
-	if len(c.Parts) > 0 {
+	if c.Parts != nil {
 		return commonutil.MarshalSortedJSON(c.Parts)
 	}
 	return commonutil.MarshalSortedJSON(c.Text)
@@ -587,7 +599,13 @@ func (o *ResponseInputItemOutput) UnmarshalJSON(data []byte) error {
 		}
 		// 回退为 function call output 的内容数组
 		o.FunctionOutput = &ResponseFunctionCallOutputContent{}
-		return sonic.Unmarshal(data, &o.FunctionOutput.Parts)
+		if err := sonic.Unmarshal(data, &o.FunctionOutput.Parts); err != nil {
+			return err
+		}
+		if o.FunctionOutput.Parts == nil {
+			o.FunctionOutput.Parts = []*ResponseInputContent{}
+		}
+		return nil
 	}
 	// 尝试 computer screenshot 对象
 	o.Screenshot = &ResponseComputerCallOutputScreenshot{}
