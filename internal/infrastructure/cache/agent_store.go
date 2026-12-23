@@ -23,9 +23,20 @@ var catalogLua string
 
 var catalogScript = redis.NewScript(expireLua + catalogLua)
 
-type AgentStore struct{ client *redis.Client }
+type AgentStore struct {
+	client  *redis.Client
+	readers chan struct{}
+}
 
-func NewAgentStore(client *redis.Client) *AgentStore { return &AgentStore{client: client} }
+func NewAgentStore(client *redis.Client) *AgentStore {
+	options := client.Options()
+	size := options.PoolSize
+	if options.MaxActiveConns > 0 {
+		size = min(size, options.MaxActiveConns)
+	}
+	// 等待事件的长连接最多占一半，给普通请求和上行事件留出余量。
+	return &AgentStore{client: client, readers: make(chan struct{}, size/2)}
+}
 
 func agentPrefix(user uint) string { return fmt.Sprintf(constant.AgentUserKeyTemplate, user) }
 

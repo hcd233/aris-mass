@@ -328,6 +328,8 @@ const (
 
 const (
 	AgentMachineKeyTemplate = "%smachine:%s"
+	AgentTaskKeyTemplate    = "%stask:%s"
+	AgentEventsKeyTemplate  = "%sevents:%s"
 	AgentStageKeyTemplate   = "%sstage:%s:%s"
 	AgentCatalogKeyTemplate = "%scatalog:%s:%s:%s"
 )

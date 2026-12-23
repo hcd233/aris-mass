@@ -40,3 +40,14 @@ const (
 	agentPatchEnd      = 13
 	agentPresent       = "1"
 )
+
+const (
+	agentTask          = "task"
+	agentMachineID     = "machineId"
+	agentLatest        = "latest"
+	agentSubscribe     = "subscribe"
+	agentReadBlock     = 250 * time.Millisecond
+	agentReadBatch     = 16
+	agentReaderLimit   = 4
+	agentReaderCleanup = time.Second
+)
