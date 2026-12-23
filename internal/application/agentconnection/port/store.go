@@ -18,4 +18,7 @@ type Store interface {
 	Report(context.Context, Actor, wire.ReportInput) (wire.ReportResult, error)
 	Machines(context.Context, Actor) (wire.MachineList, error)
 	Catalog(context.Context, Actor, wire.CatalogQuery) (wire.CatalogPage, error)
+	Submit(context.Context, Actor, wire.TaskInput) (wire.TaskSummary, error)
+	Poll(context.Context, Actor, wire.PollInput) (wire.PollResult, error)
+	Offline(context.Context, Actor, wire.OfflineInput) (wire.OfflineResult, error)
 }

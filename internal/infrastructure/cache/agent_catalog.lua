@@ -1,23 +1,12 @@
--- KEYS[1..2] 用户的机器索引、设备哈希。时间与版本判断和写入在同一次执行中完成。
-local machines, m = KEYS[1], KEYS[2]
-local op, id = ARGV[1], ARGV[2]
-local clock = redis.call('TIME')
-local now = clock[1]*1000 + math.floor(clock[2]/1000)
-local function get(field)
-    return redis.call('HGET',m,field) or ''
-end
-local boot = get('boot')
-local seen = tonumber(get('seen')) or 0
-local online = get('offline') ~= '1' and now-seen < 60000
-local ttl = 7*86400
-
 if op == 'register' then
     local b, key = ARGV[3], ARGV[4]
     if boot == b then
         if get('key') ~= key then return {'denied'} end
         if get('offline') == '1' then return {'conflict'} end
+        settle(false)
     else
         if online or get('retired:'..b) ~= '' then return {'conflict'} end
+        settle(true)
         if boot ~= '' then redis.call('HSET',m,'retired:'..boot,1) end
         redis.call('HSET',m,'boot',b,'key',key,'info',ARGV[5],'offline',0)
         for _,h in ipairs({'codex:', 'pi:'}) do
@@ -25,15 +14,7 @@ if op == 'register' then
             if get(h..'status') ~= '' then redis.call('HSET',m,h..'status','degraded') end
         end
     end
-    redis.call('HSET',m,'seen',now)
-    redis.call('EXPIRE',m,ttl)
-    redis.call('ZADD',machines,now,id)
-    redis.call('EXPIRE',machines,ttl)
-    for _,h in ipairs({'codex:', 'pi:'}) do
-        local catalog = get(h..'catalog')
-        if catalog ~= '' then redis.call('EXPIRE',catalog,ttl) end
-    end
-    return {'ok',tostring(now),get('codex:revision'),get('pi:revision')}
+    return heartbeat()
 end
 
 if boot == '' then
@@ -42,11 +23,17 @@ if boot == '' then
 end
 
 if op == 'machine' then
-    return {'ok',get('info'),get('seen'),tostring(online),
+    settle(false)
+    local out = {'ok',get('info'),get('seen'),tostring(online),
         get('codex:summary'),get('codex:status'),get('pi:summary'),get('pi:status')}
+    for _,r in ipairs(redis.call('ZRANGE',active,0,-1)) do
+        table.insert(out,summary(r))
+    end
+    return out
 end
 
 if op == 'page' then
+    settle(false)
     local h = ARGV[3]..':'
     if get(h..'catalog') == '' then return {'missing'} end
     if get(h..'catalog') ~= KEYS[3] then return {'conflict'} end

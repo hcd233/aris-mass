@@ -21,7 +21,7 @@ import (
 //go:embed agent_catalog.lua
 var catalogLua string
 
-var catalogScript = redis.NewScript(catalogLua)
+var catalogScript = redis.NewScript(expireLua + catalogLua)
 
 type AgentStore struct{ client *redis.Client }
 
@@ -33,10 +33,10 @@ func machineKeys(prefix, id string) []string {
 	return []string{prefix + "machines", fmt.Sprintf(constant.AgentMachineKeyTemplate, prefix, id)}
 }
 
-func (s *AgentStore) catalogRun(ctx context.Context, keys, args []string) ([]string, error) {
-	out, err := catalogScript.Run(ctx, s.client, keys, args).StringSlice()
+func (s *AgentStore) agentRun(ctx context.Context, script *redis.Script, keys, args []string) ([]string, error) {
+	out, err := script.Run(ctx, s.client, keys, args).StringSlice()
 	if err != nil {
-		return nil, ierr.Wrap(ierr.ErrInternal, err, "agent catalog")
+		return nil, ierr.Wrap(ierr.ErrInternal, err, "agent store")
 	}
 	switch out[0] {
 	case agentMissing:
@@ -47,6 +47,8 @@ func (s *AgentStore) catalogRun(ctx context.Context, keys, args []string) ([]str
 		return nil, ierr.ErrNoPermission
 	case agentConflict:
 		return nil, ierr.ErrResourceLocked
+	case agentDuplicate:
+		return nil, ierr.ErrDataExists
 	}
 	return out, nil
 }
@@ -62,27 +64,37 @@ func (s *AgentStore) Register(ctx context.Context, a port.Actor, in wire.Registe
 		return result, ierr.ErrBadRequest
 	}
 	keys := machineKeys(agentPrefix(a.UserID), a.MachineID)
-	out, err := s.catalogRun(ctx, keys, []string{agentRegister, a.MachineID, in.BootID, strconv.FormatUint(uint64(a.APIKeyID), agentDecimal), info})
+	args := []string{agentRegister, a.MachineID, in.BootID, strconv.FormatUint(uint64(a.APIKeyID), agentDecimal), info}
+	out, err := s.agentRun(ctx, catalogScript, keys, args)
 	if err != nil {
 		return result, err
 	}
+	result = wire.RegisterResult{
+		MachineID:        a.MachineID,
+		HeartbeatSeconds: constant.AgentHeartbeatSeconds,
+		OfflineSeconds:   constant.AgentOfflineSeconds,
+	}
+	result.ServerTime, result.CatalogRevisions, err = agentClock(out)
+	return result, err
+}
+
+func agentClock(out []string) (time.Time, map[string]int64, error) {
 	now, err := strconv.ParseInt(out[1], agentDecimal, agentIntBits)
 	if err != nil {
-		return result, ierr.ErrInternal
+		return time.Time{}, nil, ierr.ErrInternal
 	}
-	result = wire.RegisterResult{MachineID: a.MachineID, ServerTime: time.UnixMilli(now).UTC(),
-		HeartbeatSeconds: constant.AgentHeartbeatSeconds, OfflineSeconds: constant.AgentOfflineSeconds, CatalogRevisions: map[string]int64{}}
+	revisions := map[string]int64{}
 	for i, h := range []string{enum.AgentHarnessCodex, enum.AgentHarnessPi} {
 		var rev int64
 		if out[i+2] != "" {
 			rev, err = strconv.ParseInt(out[i+2], agentDecimal, agentIntBits)
 			if err != nil {
-				return wire.RegisterResult{}, ierr.ErrInternal
+				return time.Time{}, nil, ierr.ErrInternal
 			}
 		}
-		result.CatalogRevisions[h] = rev
+		revisions[h] = rev
 	}
-	return result, nil
+	return time.UnixMilli(now).UTC(), revisions, nil
 }
 
 func (s *AgentStore) Machines(ctx context.Context, a port.Actor) (wire.MachineList, error) {
@@ -96,7 +108,7 @@ func (s *AgentStore) Machines(ctx context.Context, a port.Actor) (wire.MachineLi
 		return list, ierr.Wrap(ierr.ErrInternal, err, "agent machines")
 	}
 	for _, id := range ids {
-		out, err := s.catalogRun(ctx, machineKeys(prefix, id), []string{agentMachine, id})
+		out, err := s.agentRun(ctx, catalogScript, machineKeys(prefix, id), []string{agentMachine, id})
 		if err == ierr.ErrDataNotExists {
 			continue
 		}
@@ -110,7 +122,7 @@ func (s *AgentStore) Machines(ctx context.Context, a port.Actor) (wire.MachineLi
 		}
 		m.LastSeenAt = time.UnixMilli(seen).UTC()
 		m.Online = out[3] == agentTrue
-		for i := 4; i < len(out); i += 2 {
+		for i := 4; i < agentMachineFields; i += 2 {
 			if out[i] == "" {
 				continue
 			}
@@ -120,6 +132,13 @@ func (s *AgentStore) Machines(ctx context.Context, a port.Actor) (wire.MachineLi
 			}
 			h.Status = out[i+1]
 			m.Harnesses = append(m.Harnesses, h)
+		}
+		for _, data := range out[agentMachineFields:] {
+			task, err := taskSummary(data)
+			if err != nil {
+				return list, err
+			}
+			m.ActiveTasks = append(m.ActiveTasks, task)
 		}
 		list.Machines = append(list.Machines, m)
 	}
@@ -133,7 +152,7 @@ func (s *AgentStore) Catalog(ctx context.Context, a port.Actor, in wire.CatalogQ
 	}
 	prefix := agentPrefix(a.UserID)
 	keys := append(machineKeys(prefix, in.MachineID), fmt.Sprintf(constant.AgentCatalogKeyTemplate, prefix, in.MachineID, in.Harness, in.CatalogID))
-	out, err := s.catalogRun(ctx, keys, []string{agentPage, in.MachineID, in.Harness, strconv.Itoa(in.Part)})
+	out, err := s.agentRun(ctx, catalogScript, keys, []string{agentPage, in.MachineID, in.Harness, strconv.Itoa(in.Part)})
 	if err != nil {
 		return page, err
 	}

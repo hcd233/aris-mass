@@ -44,7 +44,12 @@ func (s *AgentStore) Report(ctx context.Context, a port.Actor, in wire.ReportInp
 	if err != nil {
 		return result, ierr.ErrBadRequest
 	}
-	out, err := s.catalogRun(ctx, keys, append(args, header, body, strconv.Itoa(len(raw)), strconv.Itoa(constant.AgentMaxCatalogBytes)))
+	out, err := s.agentRun(
+		ctx,
+		catalogScript,
+		keys,
+		append(args, header, body, strconv.Itoa(len(raw)), strconv.Itoa(constant.AgentMaxCatalogBytes)),
+	)
 	if err != nil {
 		return result, err
 	}
@@ -77,7 +82,7 @@ func (s *AgentStore) Report(ctx context.Context, a port.Actor, in wire.ReportInp
 		return wire.ReportResult{}, ierr.ErrInternal
 	}
 	args[0] = agentPublish
-	if _, err = s.catalogRun(ctx, keys, append(args, in.Status, summary, strconv.Itoa(size))); err != nil {
+	if _, err = s.agentRun(ctx, catalogScript, keys, append(args, in.Status, summary, strconv.Itoa(size))); err != nil {
 		return wire.ReportResult{}, err
 	}
 	result.Committed = true
