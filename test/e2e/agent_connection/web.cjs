@@ -193,7 +193,7 @@ async function open(
     await context.close();
     assert.deepEqual(errors, []);
   });
-  await page.route("**/*", async (route) => {
+  await context.route("**/*", async (route) => {
     const req = route.request();
     const url = new URL(req.url());
     if (url.origin !== origin) return route.abort();
@@ -326,6 +326,38 @@ test("跨标签换账号不依赖已有选择，同账号续期保留草稿", as
   await other.evaluate(() => localStorage.clear());
   await page.waitForURL("**/login/");
   assert.equal(await page.locator("[data-level]").count(), 0);
+});
+
+test("同账号续期保留两个连接页各自的会话和草稿", async (t) => {
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await open(t, browser, fixture(), {
+    selection: { ...target, taskId: null },
+  });
+  await page.locator(transcript).nth(3).waitFor();
+  await page.locator("textarea").fill("第一份草稿");
+  const other = await page.context().newPage();
+  other.setDefaultTimeout(5000);
+  await other.goto(page.url());
+  await other.locator(transcript).nth(3).waitFor();
+  await choose(other, "session", longTitle);
+  await other.locator("textarea").fill("第二份草稿");
+  assert.equal((await current(page)).sessionId, second);
+
+  const reloaded = page.waitForResponse(
+    (r) =>
+      r.url().includes("/agent/task/latest?") &&
+      r.request().headers().authorization === "Bearer renewed",
+  );
+  await other.evaluate(() => {
+    localStorage.setItem("access_token", "renewed");
+    localStorage.setItem("refresh_token", "renewed-refresh");
+  });
+  assert.equal(new URL((await reloaded).url()).searchParams.get("sessionId"), target.sessionId);
+  await page.locator(transcript).nth(3).waitFor();
+  assert.equal(await page.locator("textarea").inputValue(), "第一份草稿");
+  assert.equal(await other.locator("textarea").inputValue(), "第二份草稿");
+  assert.ok((await trigger(other, "session").textContent()).includes(longTitle));
 });
 
 test("agent connections layout", async (t) => {

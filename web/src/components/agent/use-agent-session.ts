@@ -116,6 +116,7 @@ export function createAgentSession(userId: number) {
   let metadata: AbortController | undefined;
   let notify: (() => void) | undefined;
   let version: number | null = null;
+  let restored = false;
   let resume: (() => void) | undefined;
   let following = false;
   let reader: ActiveReader | undefined;
@@ -851,12 +852,19 @@ export function createAgentSession(userId: number) {
     if (version !== stored) return () => {};
     notify = listener;
     current = new AbortController();
-    const { selection, pendingTaskIds } = readSelection(userId);
-    for (const taskId of pendingTaskIds) if (!pending.has(taskId)) pending.set(taskId, undefined);
+    // 共享定位只用于首次打开。同账号续期时，其他标签页可能已选了不同会话。
+    let selection = view.selection;
+    if (!restored) {
+      const saved = readSelection(userId);
+      selection = saved.selection;
+      for (const taskId of saved.pendingTaskIds) pending.set(taskId, undefined);
+      restored = true;
+    }
     update({ ...initial, selection, machines: [], draft: drafts.get(targetKey(selection)) ?? "" });
     const key = agentSelectionKey(userId);
     const logout = () => {
       resetReader();
+      restored = false;
       drafts.clear();
       pending.clear();
       update({ ...initial, machines: [] });
@@ -867,7 +875,7 @@ export function createAgentSession(userId: number) {
       else if (isTokenChange(event) && version !== getSessionVersion()) {
         // 先中止旧读写。身份复核后同一账号重订阅可继续使用内存草稿。
         resetReader();
-        update({ ...initial, machines: [] });
+        update({ ...initial, machines: [], selection: view.selection });
         notify = undefined;
       }
     };
