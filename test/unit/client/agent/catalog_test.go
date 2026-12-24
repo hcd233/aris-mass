@@ -29,6 +29,7 @@ func TestAgentCatalog(t *testing.T) {
 		"安全能力与本地占用":       catalogCapabilities,
 		"按实际字节分页且不泄露原生数据": catalogPages,
 		"超限与部分扫描失败保留上版":   catalogDegraded,
+		"坏记录计数留在本机":       catalogSkipped,
 		"写入取消旧扫描且等待全新轮询":  catalogWrite,
 		"分页冲突从头扫描":        catalogConflict,
 		"启动目录重扫不能跟随替换":    catalogStartChanged,
@@ -391,6 +392,34 @@ func catalogDegraded(t *testing.T) {
 	}
 	if codex.pages[3].Status != "missing" || c.Status("codex").SessionCount != 1 {
 		t.Fatal("工具移除不会清空上次快照")
+	}
+}
+
+func catalogSkipped(t *testing.T) {
+	t.Helper()
+	f := newCatalogCase(t)
+	pi := f.tools["pi"]
+	pi.snapshot.Skipped = 1
+	pi.beforeScan = func(context.Context) {
+		switch pi.scans {
+		case 2:
+			pi.snapshot = native.Snapshot{Status: "degraded", Skipped: 2}
+		case 3:
+			pi.snapshot = native.Snapshot{Status: "missing"}
+		}
+	}
+	c := f.run(t)
+	if c.Skipped("pi") != 1 || c.Skipped("codex") != 0 {
+		t.Fatal("各工具的跳过计数应独立")
+	}
+	catalogTick()
+	summary := c.Status("pi")
+	if c.Skipped("pi") != 2 || summary.SessionCount != 1 || summary.Status != "degraded" {
+		t.Fatal("降级时应保留已发布清单并刷新本机计数")
+	}
+	catalogTick()
+	if c.Skipped("pi") != 0 {
+		t.Fatal("工具消失后仍保留旧计数")
 	}
 }
 

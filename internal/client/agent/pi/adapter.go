@@ -80,8 +80,8 @@ func (a *adapter) Scan(ctx context.Context, cwd string) (native.Snapshot, error)
 			return native.Snapshot{}, err
 		}
 	}
-	if err := a.scan(ctx, &out); err != nil {
-		return native.Snapshot{}, err
+	if err := a.scan(ctx, &out); err != nil || out.Skipped > 0 && len(out.Sessions) == 0 {
+		return native.Snapshot{Status: enum.AgentStatusDegraded, Skipped: out.Skipped}, err
 	}
 	return out, nil
 }
@@ -175,8 +175,8 @@ func (op *operation) load(ctx context.Context, file *os.File) error {
 	if !s.matches(op.target) || !op.target.CheckFile() {
 		return native.ErrTargetChanged
 	}
-	if s.Busy && op.input.Action != enum.AgentActionHistory {
-		return native.ErrBusy
+	if err := s.checkWritable(); err != nil && op.input.Action != enum.AgentActionHistory {
+		return err
 	}
 	op.before = s
 	return nil
@@ -309,8 +309,8 @@ func (op *operation) persisted(ctx context.Context) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	if saved.Busy {
-		return nil, native.ErrBusy
+	if err := saved.checkWritable(); err != nil {
+		return nil, err
 	}
 	if saved.ID != op.state.ID || saved.CWD != cmp.Or(op.target.RecordedCWD, op.target.CWD) {
 		return nil, native.ErrTargetChanged

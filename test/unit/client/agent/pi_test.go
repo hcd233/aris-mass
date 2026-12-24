@@ -31,6 +31,9 @@ func TestPiNativeSession(t *testing.T) { //nolint:paralleltest // 根目录优�
 		"历史游标换支":     piCursor,
 		"损坏和重复标识":    piInvalid,
 		"发送和自动重试":    piSend,
+		"已有输出后自动重试":  piPartialRetry,
+		"不明确的消息只读":   piReadOnly,
+		"损坏记录计数与降级":  piDamaged,
 		"创建绑定与落盘":    piCreate,
 		"标题双重核实":     piRename,
 		"中断只发送一次":    piAbort,
@@ -333,6 +336,8 @@ func (s *piStub) response(t *testing.T, req map[string]string) []string {
 			return lines[:6]
 		case "missing":
 			return lines
+		case "partial", "empty":
+			lines = slices.Replace(lines, 4, 5, s.frames["partial"]...)
 		}
 		s.save(t, req["message"])
 		return lines
@@ -362,6 +367,10 @@ func (s *piStub) save(t *testing.T, prompt string) {
 		body += "\n" + strings.NewReplacer(`"parentId":"h"`, `"parentId":"i"`, `"id":"i"`, `"id":"z"`, `"stop"`, `"error"`).Replace(s.frames["saved"][1])
 	case "empty":
 		body = s.change(body)
+	case "partial":
+		reply := s.frames["saved"][1]
+		next := strings.ReplaceAll(reply, `"parentId":"h"`, `"parentId":"failed"`)
+		body = strings.ReplaceAll(body, reply, s.frames["partialSaved"][0]+"\n"+next)
 	}
 	piAppend(t, s.path, body)
 	s.parent = "i"
@@ -556,6 +565,25 @@ func piSend(t *testing.T) {
 	}
 }
 
+func piPartialRetry(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "send", "partial")
+	if err := f.run(t, false); err != nil || f.calls(t) != "get_state prompt" {
+		t.Fatal("应等到重试完成", err, f.calls(t))
+	}
+	f.check(t, "history,user,delta,delta,delta,done")
+	first, next, last := f.events[2], f.events[3], f.events[4]
+	if first.Text != "未完成" || first.MessageID == "" || first.MessageID == next.MessageID {
+		t.Fatal("重试复用了失败消息标识")
+	}
+	if next.Text+last.Text != "增量" || next.MessageID == "" || next.MessageID != last.MessageID {
+		t.Fatal("重试回复未独立聚合")
+	}
+	if s := f.scan(t); len(s.Sessions) != 1 || !slices.Contains(s.Sessions[0].Capabilities, "send") {
+		t.Fatal("重试成功后不可继续")
+	}
+}
+
 func piCreate(t *testing.T) {
 	t.Helper()
 	f := newPiCase(t, "create", "")
@@ -623,6 +651,9 @@ func piRejected(t *testing.T) {
 		if (mode == "other" || mode == "other_path" || mode == "busy") && strings.Contains(f.calls(t), "prompt") {
 			t.Fatal(mode)
 		}
+		if mode == "err" && f.calls(t) != "get_state prompt" {
+			t.Fatal("失败结论应等待 agent_settled", f.calls(t))
+		}
 	}
 }
 
@@ -662,6 +693,23 @@ func piArchive(t *testing.T) {
 	}
 	if err := os.Rename(to, f.path); err != nil || !f.target.CheckFile() || len(f.scan(t).Sessions) != 1 {
 		t.Fatal(err)
+	}
+}
+
+// 通过测试覆盖文件模拟跨设备移动，无需挂载磁盘或在生产代码中注入系统调用。
+func TestPiCrossDevice(t *testing.T) {
+	t.Parallel()
+	if os.Getenv("ARIS_TEST_PI_EXDEV") != "1" {
+		t.Skip("ARIS_TEST_PI_EXDEV=1 go test -overlay test/unit/client/agent/fixtures/pi_exdev.json " +
+			"-run '^TestPiCrossDevice$' ./test/unit/client/agent/")
+	}
+	f := newPiCase(t, "archive", "")
+	if err := f.run(t, false); !errors.Is(err, native.ErrUnsupported) || len(f.events) != 0 {
+		t.Fatal("跨设备移动应报告不支持", err)
+	}
+	raw, err := os.ReadFile(f.path)
+	if err != nil || string(raw) != strings.Join(f.lines["session"], "\n")+"\n" || !f.target.CheckFile() {
+		t.Fatal("原件被移动或改写", err)
 	}
 }
 
@@ -741,6 +789,53 @@ func piUnknown(t *testing.T) {
 	f.replace(t, strings.Replace(body, "compaction", "new_unsupported_workflow", 1))
 	if err := f.run(t, false); err == nil || !f.target.CheckFile() {
 		t.Fatal("不能移动未知格式的会话")
+	}
+}
+
+func piReadOnly(t *testing.T) {
+	t.Helper()
+	for _, change := range []struct{ from, to string }{
+		{from: `"stopReason":"stop",`, to: ""},
+		{from: `"stopReason":"stop"`, to: `"stopReason":"new"`},
+		{from: `"stopReason":"stop"`, to: `"stopReason":"deferred"`},
+		{from: `"role":"toolResult"`, to: `"role":"unrecognized"`},
+	} {
+		f := newPiCase(t, "archive", "")
+		lines := f.lines["session"]
+		tail := strings.ReplaceAll(strings.Join(lines[3:], "\n"), change.from, change.to)
+		f.replace(t, strings.Join(lines[:3], "\n")+"\n"+tail+"\n")
+		if err := f.run(t, false); err == nil || !f.target.CheckFile() || len(f.events) != 0 {
+			t.Errorf("归档了不明消息 %q", change.to)
+			continue
+		}
+		s := f.scan(t)
+		if len(s.Sessions) != 1 || !slices.Equal(s.Sessions[0].Capabilities, []string{"history"}) {
+			t.Fatal("应仅保留安全历史", change.to)
+		}
+		f.task.Action, f.target.Capabilities = "history", []string{"history"}
+		if err := f.run(t, false); err != nil {
+			t.Fatal(err)
+		}
+		f.check(t, "history,done")
+		if messages := f.events[0].Messages; len(messages) != 2 || messages[1].Text != "当前回复" {
+			t.Fatal("已知文本丢失或泄露未知角色内容", messages)
+		}
+	}
+}
+
+func piDamaged(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "history", "")
+	bad := filepath.Join(f.root, "sensitive.jsonl")
+	piAppend(t, bad, "{")
+	s := f.scan(t)
+	if s.Status != "ready" || len(s.Sessions) != 1 || s.Skipped != 1 {
+		t.Fatal("跳过单个损坏文件并计数", s.Status, s.Skipped)
+	}
+	f.replace(t, "{\n")
+	s = f.scan(t)
+	if s.Status != "degraded" || len(s.Sessions) != 0 || len(s.Capabilities) != 0 || s.Skipped != 2 {
+		t.Fatal("只有损坏文件时不能清空清单", s.Status, s.Skipped)
 	}
 }
 

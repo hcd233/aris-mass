@@ -60,16 +60,17 @@ func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan
 	}
 	c.mu.Unlock()
 
-	idx, pages := c.scan(ctx, header)
-	if idx == nil {
-		// 工具不可用立即撤销本机执行能力，无需等待网络确认。
-		c.mu.Lock()
-		if ctx.Err() == nil {
+	idx, pages, skipped := c.scan(ctx, header)
+	c.mu.Lock()
+	if ctx.Err() == nil {
+		tool.skipped = skipped
+		if idx == nil {
+			// 工具不可用立即撤销本机执行能力，无需等待网络确认。
 			tool.summary.Status = pages[0].Status
 			tool.summary.Capabilities = []string{}
 		}
-		c.mu.Unlock()
 	}
+	c.mu.Unlock()
 	err := c.publish(
 		ctx,
 		pages,
@@ -101,17 +102,17 @@ func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan
 	return nil
 }
 
-func (c *Catalog) scan(ctx context.Context, header wire.ReportInput) (*localIndex, []wire.ReportInput) {
+func (c *Catalog) scan(ctx context.Context, header wire.ReportInput) (*localIndex, []wire.ReportInput, int) {
 	adapter := c.input.Discover(header.Harness)
 	if adapter == nil {
 		header.Status = enum.AgentStatusMissing
-		return nil, []wire.ReportInput{header}
+		return nil, []wire.ReportInput{header}, 0
 	}
 	cwd, start := c.startDir()
 	snapshot, err := adapter.Scan(ctx, cwd)
 	if err == nil && snapshot.Status == enum.AgentStatusMissing {
 		header.Status = enum.AgentStatusMissing
-		return nil, []wire.ReportInput{header}
+		return nil, []wire.ReportInput{header}, 0
 	}
 	header.Status = enum.AgentStatusReady
 	idx := &localIndex{
@@ -123,11 +124,11 @@ func (c *Catalog) scan(ctx context.Context, header wire.ReportInput) (*localInde
 	}
 	if err == nil && snapshot.Status == enum.AgentStatusReady && idx.build(ctx, snapshot) {
 		if pages := splitCatalog(idx.report); len(pages) > 0 {
-			return idx, pages
+			return idx, pages, snapshot.Skipped
 		}
 	}
 	header.Status = enum.AgentStatusDegraded
-	return nil, []wire.ReportInput{header}
+	return nil, []wire.ReportInput{header}, snapshot.Skipped
 }
 
 func (c *Catalog) publish(

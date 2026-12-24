@@ -92,7 +92,11 @@ func (a *adapter) Scan(ctx context.Context, cwd string) (native.Snapshot, error)
 			enum.AgentActionCreate, enum.AgentActionSend, enum.AgentActionRename, enum.AgentActionArchive)
 	}
 	err = r.list(ctx, "", func(t thread) {
-		if !t.visible() || strings.TrimSpace(t.ID) == "" || !filepath.IsAbs(t.CWD) || t.UpdatedAt <= 0 {
+		if !t.visible() {
+			return
+		}
+		if strings.TrimSpace(t.ID) == "" || !filepath.IsAbs(t.CWD) || t.UpdatedAt <= 0 {
+			snapshot.Skipped++
 			return
 		}
 		capabilities := []string{enum.AgentActionHistory}
@@ -107,12 +111,12 @@ func (a *adapter) Scan(ctx context.Context, cwd string) (native.Snapshot, error)
 			Busy: t.Status.Type == threadActive, Capabilities: capabilities,
 		})
 	})
-	if err != nil {
-		return native.Snapshot{}, err
+	if err != nil || snapshot.Skipped > 0 && len(snapshot.Sessions) == 0 {
+		return native.Snapshot{Status: enum.AgentStatusDegraded, Skipped: snapshot.Skipped}, err
 	}
 	supported, err := r.probeTurns(ctx, snapshot.Sessions)
 	if err != nil {
-		return native.Snapshot{}, err
+		return native.Snapshot{Status: enum.AgentStatusDegraded, Skipped: snapshot.Skipped}, err
 	}
 	if !supported {
 		snapshot.Capabilities = slices.DeleteFunc(snapshot.Capabilities, requiresTurns)

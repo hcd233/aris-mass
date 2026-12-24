@@ -22,7 +22,12 @@ const (
 	abortTimeout    = 500 * time.Millisecond
 	sessionVersion  = 3
 	roleUser        = "user"
+	roleSystem      = "system"
 	roleAssistant   = "assistant"
+	roleToolResult  = "toolResult"
+	roleBash        = "bashExecution"
+	roleBranch      = "branchSummary"
+	roleCompaction  = "compactionSummary"
 	textKind        = "text"
 	sessionHeader   = "session"
 	sessionInfo     = "session_info"
@@ -52,6 +57,9 @@ const (
 	length          = "length"
 	toolUse         = "toolUse"
 	pending         = "pending"
+	deferred        = "deferred"
+	stopError       = "error"
+	stopAborted     = "aborted"
 	nullParent      = "null"
 	modelChange     = "model_change"
 	thinkingChange  = "thinking_level_change"

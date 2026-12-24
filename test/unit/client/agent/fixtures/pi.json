@@ -5,7 +5,8 @@
     {"type":"message","id":"b","parentId":"a","timestamp":"2026-12-23T00:00:02Z","message":{"role":"assistant","content":[{"type":"text","text":"放弃的分支"}],"stopReason":"stop","timestamp":2}},
     {"type":"message","id":"c","parentId":"a","timestamp":"2026-12-23T00:00:03Z","message":{"role":"assistant","content":[{"type":"text","text":"当前"},{"type":"thinking","text":"私有推理"},{"type":"toolCall","arguments":{"input":"私有参数"}},{"type":"text","text":"回复"}],"stopReason":"stop","timestamp":3}},
     {"type":"message","id":"d","parentId":"c","timestamp":"2026-12-23T00:00:04Z","message":{"role":"toolResult","content":"工具结果"}},
-    {"type":"compaction","id":"e","parentId":"d","timestamp":"2026-12-23T00:00:05Z","summary":"不可见摘要"},
+    {"type":"message","id":"sys","parentId":"d","timestamp":"2026-12-23T00:00:04.5Z","message":{"role":"system","content":"私有指令"}},
+    {"type":"compaction","id":"e","parentId":"sys","timestamp":"2026-12-23T00:00:05Z","summary":"不可见摘要"},
     {"type":"session_info","id":"f","parentId":"e","name":"旧名","timestamp":"2026-12-23T00:00:06Z"},
     {"type":"session_info","id":"g","parentId":"f","name":"原名","timestamp":"2026-12-23T00:00:07Z"}
   ],
@@ -19,6 +20,13 @@
   "state": [
     {"type":"response","command":"get_state","success":false,"id":"other"},
     {"type":"response","command":"get_state","success":true,"id":"@id","data":{"sessionFile":"@file","sessionId":"local","sessionName":"@name","isStreaming":false,"isCompacting":false,"messageCount":0,"pendingMessageCount":0,"model":{"id":"local","provider":"stub"}}}
+  ],
+  "partial": [
+    {"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"未完成","contentIndex":0}},
+    {"type":"message_end","message":{"role":"assistant","timestamp":7,"content":[{"type":"text","text":"未完成"}],"stopReason":"error"}}
+  ],
+  "partialSaved": [
+    {"type":"message","id":"failed","parentId":"h","timestamp":"2026-12-23T00:00:08Z","message":{"role":"assistant","timestamp":7,"content":[{"type":"text","text":"未完成"}],"stopReason":"error"}}
   ],
   "generate": [
     {"type":"extension_ui_request","id":"notice","method":"notify","message":"私有通知"},

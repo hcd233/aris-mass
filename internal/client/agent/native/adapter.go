@@ -16,13 +16,14 @@ type Adapter interface {
 	Run(ctx context.Context, target Target, in wire.TaskInput, emit func(wire.Event) error) error
 }
 
-// Snapshot 只在本机使用。扫描不完整应返回错误，缺少工具用 missing。
+// Snapshot 只在本机使用。扫描中断返回错误，候选记录全部损坏用 degraded，缺少工具用 missing。
 type Snapshot struct {
 	Status       string
 	Version      string
 	Binary       string `json:"-"`
 	Capabilities []string
 	Sessions     []Session `json:"-"`
+	Skipped      int       `json:"-"` // 本轮跳过的损坏记录数，不包含正常筛除的条目。
 }
 
 // Session 只接收显式标题与已探测的能力。Pi 需附读取头部的同一文件身份。

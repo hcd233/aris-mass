@@ -25,6 +25,7 @@ type turn struct {
 	userTime int64
 	emit     func(wire.Event) error
 	current  *reply
+	nextID   int
 	replies  []*reply
 	bytes    int
 	settled  bool
@@ -42,7 +43,9 @@ func (t *turn) receive(f frame) error {
 			if t.current != nil || t.userTime == 0 {
 				return native.ErrNative
 			}
-			t.current = &reply{id: t.id + "-" + strconv.Itoa(len(t.replies)), at: f.Message.Timestamp}
+			// 已发出的增量不能撤回。失败的消息也要占用独立标识。
+			t.current = &reply{id: t.id + "-" + strconv.Itoa(t.nextID), at: f.Message.Timestamp}
+			t.nextID++
 		}
 	case messageUpdate:
 		if f.Update.Type == textDelta {
@@ -69,7 +72,9 @@ func (t *turn) receive(f frame) error {
 		if f.Aborted == nil || !t.ended || t.current != nil || t.failed || len(t.replies) == 0 {
 			return native.ErrNative
 		}
-		if t.bytes == 0 || t.replies[len(t.replies)-1].reason == toolUse {
+		// 总字节预算含失败尝试，只有成功消息的文本能作为完成依据。
+		hasText := slices.ContainsFunc(t.replies, func(out *reply) bool { return out.text != "" })
+		if !hasText || t.replies[len(t.replies)-1].reason == toolUse {
 			return native.ErrNative
 		}
 	}
@@ -110,9 +115,6 @@ func (t *turn) finish(m message) error {
 		}
 		if !successful(m.Stop) {
 			t.failed = true
-			if out.body.Len() != 0 {
-				return native.ErrNative
-			}
 			return nil
 		}
 		text, err := m.text()

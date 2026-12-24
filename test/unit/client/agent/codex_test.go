@@ -252,6 +252,9 @@ func codexScan(t *testing.T) {
 	if snapshot.Status != "ready" || snapshot.Version != "0.180.0-alpha.5" || snapshot.Binary != f.target.Binary || len(snapshot.Sessions) != 3 {
 		t.Fatalf("清单错误 %+v", snapshot)
 	}
+	if snapshot.Skipped != 1 {
+		t.Fatal("只统计元数据损坏的可见线程", snapshot.Skipped)
+	}
 	a, b, c := snapshot.Sessions[0], snapshot.Sessions[1], snapshot.Sessions[2]
 	if a.ID != "thread" || a.Title != "" || !slices.Contains(a.Capabilities, "send") || a.UpdatedAt.Unix() != 1700000000 {
 		t.Fatal("缺少当前提供方能力或泄露预览")
@@ -593,6 +596,11 @@ func codexProbe(t *testing.T) {
 		t.Fatal("空清单经无效线程探测后仍可新建", err)
 	}
 	empty.calls(t)
+	broken := newCodexCase(t, "", "thread/list#broken")
+	snap, err = broken.target.Adapter.Scan(t.Context(), broken.target.CWD)
+	if err != nil || snap.Status != "degraded" || snap.Skipped != 1 || len(snap.Capabilities) != 0 {
+		t.Fatal("全部线程损坏时不能发布空清单", err, snap.Status, snap.Skipped)
+	}
 }
 
 func codexPersisted(t *testing.T) {

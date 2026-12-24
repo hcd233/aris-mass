@@ -35,6 +35,7 @@ type Catalog struct {
 
 type toolCatalog struct {
 	summary    wire.Harness
+	skipped    int
 	targets    map[string]native.Target
 	active     map[string]string
 	writes     int
@@ -91,6 +92,16 @@ func (c *Catalog) Status(name string) wire.Harness {
 	summary := tool.summary
 	summary.Capabilities = slices.Clone(summary.Capabilities)
 	return summary
+}
+
+// Skipped 返回本轮扫描跳过的损坏记录数，仅供本机状态查看。
+func (c *Catalog) Skipped(name string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if tool := c.tools[name]; tool != nil {
+		return tool.skipped
+	}
+	return 0
 }
 
 // Resolve 只在目标仍可执行时占用它。成功后调用方须在终态确认或失去租约时调用 Finish。

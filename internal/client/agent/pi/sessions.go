@@ -75,9 +75,10 @@ type node struct {
 
 type session struct {
 	native.Session
-	leaf  string
-	nodes map[string]node
-	bytes int
+	leaf     string
+	nodes    map[string]node
+	bytes    int
+	readOnly bool
 }
 
 func (s *session) add(e entry, readText bool) error {
@@ -123,8 +124,17 @@ func (s *session) add(e entry, readText bool) error {
 
 func (s *session) addMessage(n *node, e entry, readText bool) error {
 	m := e.Message
-	if m.Role == "" {
-		return native.ErrTargetChanged
+	// 新格式仍可提取已知角色的历史，但无法确认整份文件可安全改写。
+	switch m.Role {
+	case roleUser, roleSystem, roleToolResult, roleBash, roleBranch, roleCompaction, custom:
+	case roleAssistant:
+		switch m.Stop {
+		case stop, length, toolUse, pending, deferred, stopError, stopAborted:
+		default:
+			s.readOnly = true
+		}
+	default:
+		s.readOnly = true
 	}
 	n.stop, n.at = m.Stop, m.Timestamp
 	n.visible = wire.Message{MessageID: e.ID, Role: m.Role, CreatedAt: e.Time}
@@ -199,11 +209,21 @@ func (s *session) waiting() bool {
 		case roleUser:
 			return true
 		case roleAssistant:
-			return n.stop == pending || n.stop == toolUse
+			return n.stop == pending || n.stop == deferred || n.stop == toolUse
 		}
 		id = n.parent
 	}
 	return false
+}
+
+func (s *session) checkWritable() error {
+	if s.readOnly {
+		return native.ErrUnsupported
+	}
+	if s.Busy {
+		return native.ErrBusy
+	}
+	return nil
 }
 
 func (s *session) history(in wire.TaskInput) (wire.Event, error) {
@@ -241,6 +261,7 @@ func (a *adapter) scan(ctx context.Context, out *native.Snapshot) error {
 		}
 		s, err := a.metadata(ctx, path, out.Capabilities)
 		if errors.Is(err, native.ErrTargetChanged) {
+			out.Skipped++
 			return nil
 		}
 		if err != nil {
@@ -267,7 +288,7 @@ func (a *adapter) metadata(ctx context.Context, path string, actions []string) (
 		return native.Session{}, err
 	}
 	s.Capabilities = []string{enum.AgentActionHistory}
-	if !s.Busy && slices.Contains(actions, enum.AgentActionArchive) {
+	if s.checkWritable() == nil && slices.Contains(actions, enum.AgentActionArchive) {
 		if err := lock(file); err == nil {
 			unlock(file)
 			s.Capabilities = slices.DeleteFunc(slices.Clone(actions), func(action string) bool { return action == enum.AgentActionCreate })

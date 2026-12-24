@@ -26,6 +26,7 @@
     {"id":"thread","cwd":"@cwd","historyMode":"paginated","name":null,"preview":"绝不使用正文","updatedAt":1700000000,"source":"vscode","modelProvider":"local","status":{"type":"notLoaded"}},
     {"id":"child","cwd":"@cwd","source":{"subAgent":"review"},"updatedAt":1700000001},
     {"id":"archive","cwd":"@cwd","source":"cli","archived":true,"updatedAt":1700000001},
+    {"id":"broken","cwd":"relative","source":"cli","updatedAt":1700000001},
     {"id":"linked","cwd":"@cwd","source":"cli","parentThreadId":"thread","updatedAt":1700000001}
   ],"nextCursor":"next"}}],
   "thread/list#next": [{"id":"@id","result":{"data":[
@@ -36,6 +37,7 @@
     {"id":"thread","cwd":"@cwd","name":"旧名","updatedAt":1700000000,"source":"vscode","modelProvider":"local","status":{"type":"notLoaded"}}
   ],"nextCursor":null}}],
   "thread/list#empty": [{"id":"@id","result":{"data":[],"nextCursor":null}}],
+  "thread/list#broken": [{"id":"@id","result":{"data":[{"id":"","cwd":"@cwd","source":"cli","updatedAt":1700000001}],"nextCursor":null}}],
   "thread/list#busy": [{"id":"@id","result":{"data":[{"id":"thread","cwd":"@cwd","source":"vscode","modelProvider":"local","status":{"type":"active"}}]}}],
   "thread/read": [{"id":"@id","result":{"thread":{"id":"thread","cwd":"@cwd","updatedAt":1700000000,"name":"旧名","source":"vscode","modelProvider":"local","status":{"type":"notLoaded"}}}}],
   "thread/resume": [{"id":"@id","result":{"thread":{"id":"thread","cwd":"@cwd","name":"旧名","source":"vscode","modelProvider":"local","status":{"type":"idle"}},"modelProvider":"local"}}],
