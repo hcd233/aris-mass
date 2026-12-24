@@ -137,6 +137,21 @@ func (c *Catalog) Resolve(in wire.TaskInput) (native.Target, error) {
 		tool.writes++
 		tool.invalidate()
 	}
+	if target.FileInfo != nil && (in.Action == enum.AgentActionSend || in.Action == enum.AgentActionRename) {
+		// 下一任务可能随触发重扫的同一轮 poll 到达。只接纳当前任务确认的同一文件。
+		target.RecordWrite = func(saved os.FileInfo) {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if tool.active[lock] != in.TaskID || tool.published != published {
+				return
+			}
+			current := tool.targets[lock]
+			if saved != nil && os.SameFile(current.FileInfo, saved) {
+				current.FileInfo = saved
+				tool.targets[lock] = current
+			}
+		}
+	}
 	target.Capabilities = slices.Clone(target.Capabilities)
 	return target, nil
 }

@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/bytedance/sonic"
+	"github.com/google/uuid"
+	"github.com/hcd233/aris-mass/internal/client/agent"
 	"github.com/hcd233/aris-mass/internal/client/agent/native"
 	"github.com/hcd233/aris-mass/internal/client/agent/pi"
 	wire "github.com/hcd233/aris-mass/internal/common/agentwire"
@@ -31,6 +33,7 @@ func TestPiNativeSession(t *testing.T) { //nolint:paralleltest // 根目录优�
 		"历史游标换支":     piCursor,
 		"损坏和重复标识":    piInvalid,
 		"发送和自动重试":    piSend,
+		"自身写入与外部修改":  piContinueAfterWrite,
 		"已有输出后自动重试":  piPartialRetry,
 		"不明确的消息只读":   piReadOnly,
 		"损坏记录计数与降级":  piDamaged,
@@ -51,6 +54,69 @@ func TestPiNativeSession(t *testing.T) { //nolint:paralleltest // 根目录优�
 	} {
 		t.Run(name, func(t *testing.T) { t.Parallel(); test(t) })
 	}
+}
+
+func piContinueAfterWrite(t *testing.T) {
+	t.Helper()
+	for _, action := range []string{"send", "rename"} {
+		f := newPiCase(t, action, "")
+		c := piReadyCatalog(t, f)
+		target, err := c.Resolve(f.task)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.target = target
+		if err := f.run(t, false); err != nil {
+			t.Fatal(err)
+		}
+		c.Finish(f.task)
+		// 尚未收到新一轮 poll，不能依赖重扫。
+		next := f.task
+		next.TaskID, next.Action, next.Text, next.Title = uuid.NewString(), "archive", "", ""
+		if _, err := c.Resolve(next); err != nil {
+			t.Errorf("%s 后未能立即归档 %v", action, err)
+			continue
+		}
+		c.Finish(next)
+		other := strings.NewReplacer("@parent", "g", `"j"`, `"external"`).Replace(f.lines["title"][0])
+		piAppend(t, f.path, other)
+		next.TaskID = uuid.NewString()
+		if _, err := c.Resolve(next); !errors.Is(err, native.ErrTargetChanged) {
+			t.Fatal("外部追加后仍允许归档", action, err)
+		}
+	}
+}
+
+func piReadyCatalog(t *testing.T, f *piCase) *agent.Catalog {
+	t.Helper()
+	adapter := f.target.Adapter
+	c := agent.NewCatalog(agent.CatalogInput{
+		CWD: f.target.CWD, BootID: uuid.NewString(),
+		Registration: wire.RegisterResult{MachineID: f.task.MachineID, CatalogRevisions: map[string]int64{"pi": 0}},
+		Discover:     func(string) native.Adapter { return adapter },
+		Report: func(_ context.Context, in wire.ReportInput) (wire.ReportResult, error) {
+			return wire.ReportResult{Generation: in.Generation, NextPart: in.Parts, Committed: true}, nil
+		},
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- c.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+			t.Error(err)
+		}
+	})
+	deadline := time.After(30 * time.Second)
+	tick := time.Tick(10 * time.Millisecond)
+	for c.Status("pi").Status != "ready" {
+		select {
+		case <-deadline:
+			t.Fatal("Pi 扫描未完成", c.Status("pi"))
+		case <-tick:
+		}
+	}
+	return c
 }
 
 type piCase struct {

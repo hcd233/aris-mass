@@ -34,6 +34,8 @@ type Target struct {
 	FileInfo     os.FileInfo `json:"-"`
 	Busy         bool
 	Capabilities []string
+	// RecordWrite 只接收适配器已回读验证的原会话文件快照。
+	RecordWrite func(os.FileInfo) `json:"-"`
 }
 
 func WorkspaceID(harness, canonicalCWD string) string {

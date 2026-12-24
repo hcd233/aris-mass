@@ -146,6 +146,9 @@ func (a *adapter) Run(ctx context.Context, target native.Target, in wire.TaskInp
 	if err != nil || ctx.Err() != nil {
 		return cmp.Or(ctx.Err(), err)
 	}
+	if target.RecordWrite != nil {
+		target.RecordWrite(op.before.FileInfo)
+	}
 	return emit(done)
 }
 
@@ -339,5 +342,6 @@ func (op *operation) rename(ctx context.Context, r *rpc) error {
 	if state.Name != op.input.Title || saved.Title != op.input.Title {
 		return native.ErrNative
 	}
+	op.before = saved
 	return nil
 }
