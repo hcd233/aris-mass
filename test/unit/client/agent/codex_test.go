@@ -656,9 +656,20 @@ func codexBlocked(t *testing.T) {
 	t.Helper()
 	f := newCodexCase(t, "send", "thread/list#active thread/resume thread/turns/list#stall")
 	f.task.Text = "x" + strings.Repeat("\x01", 64*1024-1)
-	ctx, cancel := context.WithTimeout(t.Context(), 9*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
-	err := f.target.Adapter.Run(ctx, f.target, f.task, func(e wire.Event) error { f.events = append(f.events, e); return nil })
+	// user 紧挨 turn/start，写管道的计时不应包含子进程冷启动和历史读取。
+	var timer *time.Timer
+	err := f.target.Adapter.Run(ctx, f.target, f.task, func(e wire.Event) error {
+		f.events = append(f.events, e)
+		if e.Type == "user" && timer == nil {
+			timer = time.AfterFunc(9*time.Second, cancel)
+		}
+		return nil
+	})
+	if timer == nil || !timer.Stop() {
+		t.Fatalf("未进入写入阶段或写入保护未及时生效 %v", err)
+	}
 	if ctx.Err() != nil || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("写入未在父任务超时前返回 %v", err)
 	}

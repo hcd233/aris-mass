@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -384,7 +385,7 @@ func transportLoopbackProxy(t *testing.T) {
 	t.Setenv("no_proxy", "")
 	t.Setenv("REQUEST_METHOD", "")
 	for _, address := range []string{"127.0.0.1:0", "[::1]:0"} {
-		transportLoopbackServer(t, address)
+		t.Run(address, func(t *testing.T) { transportLoopbackServer(t, address) })
 	}
 	if count := proxied.Load(); count != 0 {
 		t.Errorf("proxy received %d loopback requests", count)
@@ -396,6 +397,10 @@ func transportLoopbackServer(t *testing.T, address string) {
 	var lc net.ListenConfig
 	listener, err := lc.Listen(t.Context(), "tcp", address)
 	if err != nil {
+		unsupported := errors.Is(err, syscall.EAFNOSUPPORT) || errors.Is(err, syscall.EPROTONOSUPPORT)
+		if address == "[::1]:0" && (unsupported || errors.Is(err, syscall.EADDRNOTAVAIL)) {
+			t.Skipf("系统不支持 IPv6 回环 %v", err)
+		}
 		t.Fatal(err)
 	}
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
