@@ -25,6 +25,15 @@ import (
 func TestAgentRunner(t *testing.T) {
 	t.Parallel()
 	for name, test := range map[string]func(*testing.T){
+		"认证失效打断其他任务的收尾退避": func(t *testing.T) {
+			t.Helper()
+			runnerRevoke(t, false)
+		},
+		"批次失效打断其他任务的收尾请求": func(t *testing.T) {
+			t.Helper()
+			runnerRevoke(t, true)
+		},
+		"空载限速和任务释放唤醒":   runnerThrottle,
 		"上报期间服务端中断":     runnerServerInterrupted,
 		"同会话接续等待旧终态核实":  runnerHandoff,
 		"错误确认不能释放后续队列":  runnerAckBounds,
@@ -86,6 +95,7 @@ type runnerCase struct {
 	stopped chan string
 	batches chan wire.EventInput
 	acks    chan eventReply
+	send    func(context.Context, wire.EventInput) (wire.EventResult, error)
 	run     func(context.Context, wire.TaskInput, func(wire.Event) error) error
 }
 
@@ -154,6 +164,9 @@ func (f *runnerCase) poll(ctx context.Context, in wire.PollInput) (wire.PollResu
 func (f *runnerCase) event(ctx context.Context, in wire.EventInput) (wire.EventResult, error) {
 	in.Events = slices.Clone(in.Events)
 	f.batches <- in
+	if f.send != nil {
+		return f.send(ctx, in)
+	}
 	select {
 	case reply := <-f.acks:
 		return reply.out, reply.err
@@ -790,5 +803,133 @@ func runnerFailure(t *testing.T) {
 	synctest.Wait()
 	if len(f.done) != 0 || len(f.batches) != 0 || f.runner.Active() != 0 {
 		t.Fatal("原生失败只需一次终态")
+	}
+}
+
+// 双任务中先让 A 的租约失效。旧身份仍可用时 A 进入限时收尾，随后由 B 或 poll 撤销整个批次。
+func runnerRevoke(t *testing.T, pollFails bool) {
+	t.Helper()
+	f := newRunnerCase(t)
+	events := replayEvents(t)
+	first, second := f.task("codex"), f.task("pi")
+	second.Action, second.Title, second.Text = "rename", "renamed", ""
+	release := make(chan struct{})
+	f.run = func(ctx context.Context, in wire.TaskInput, emit func(wire.Event) error) error {
+		if in.TaskID == second.TaskID {
+			return emit(wire.Event{Type: "done", SessionID: in.SessionID, Title: in.Title})
+		}
+		for _, event := range events {
+			if err := emit(event); err != nil {
+				return err
+			}
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	var sends int
+	f.send = func(ctx context.Context, in wire.EventInput) (wire.EventResult, error) {
+		if in.TaskID == first.TaskID {
+			sends++
+			if sends > 1 && !pollFails {
+				return wire.EventResult{}, ierr.ErrProxySend
+			}
+			<-ctx.Done()
+			return wire.EventResult{}, ctx.Err()
+		}
+		select {
+		case <-ctx.Done():
+			return wire.EventResult{}, ctx.Err()
+		case <-release:
+		}
+		if pollFails {
+			return wire.EventResult{AckSeq: 1, State: "succeeded"}, nil
+		}
+		return wire.EventResult{}, ierr.ErrUnauthorized
+	}
+	f.start(t)
+	<-f.polls
+	f.respond(&first, first.TaskID)
+	<-f.polls
+	f.respond(&second, first.TaskID, second.TaskID)
+	<-f.polls
+	f.respond(nil, second.TaskID)
+	if sends != 2 {
+		t.Fatalf("预期首项已进入第二次发送，实际 %d", sends)
+	}
+	at := time.Now()
+	close(release)
+	want := ierr.ErrUnauthorized
+	if pollFails {
+		want = ierr.ErrResourceLocked
+		<-f.polls
+		f.replies <- pollReply{err: want}
+	}
+	if err := <-f.done; !errors.Is(err, want) {
+		t.Fatalf("退出原因错误 %v", err)
+	}
+	if sends != 2 || time.Since(at) != 0 {
+		t.Fatalf("身份撤销后首项仍在收尾，发送 %d 次，延迟 %v", sends, time.Since(at))
+	}
+}
+
+func runnerThrottle(t *testing.T) {
+	t.Helper()
+	f := newRunnerCase(t)
+	first, second := f.task("codex"), f.task("pi")
+	second.Action, second.Title, second.Text = "rename", "renamed", ""
+	release := make(chan struct{})
+	f.run = func(ctx context.Context, in wire.TaskInput, emit func(wire.Event) error) error {
+		if in.TaskID == first.TaskID {
+			if err := emit(wire.Event{Type: "history", Messages: []wire.Message{}}); err != nil {
+				return err
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-release:
+			return emit(wire.Event{Type: "done", SessionID: in.SessionID, Title: in.Title})
+		}
+	}
+	f.start(t)
+	<-f.polls
+	f.respond(&first, first.TaskID)
+	<-f.polls
+	f.respond(&second, first.TaskID, second.TaskID)
+	for range 2 {
+		<-f.batches
+		f.acks <- eventReply{err: ierr.ErrResourceLocked}
+	}
+	// 服务端仍将 A 计入运行数，可能连续立即空返回，直至其服务端租约失效。
+	p := <-f.polls
+	if p.Capacity != 1 || !slices.Equal(p.ActiveTaskIDs, []string{second.TaskID}) {
+		t.Fatal("持续冲突后未释放本机容量")
+	}
+	for range 2 {
+		at := time.Now()
+		f.respond(nil, second.TaskID)
+		if len(f.polls) != 0 {
+			t.Fatal("提前空返回后立即重复轮询")
+		}
+		<-f.polls
+		if time.Since(at) != 15*time.Second {
+			t.Fatalf("提前空返回的心跳间隔 %v", time.Since(at))
+		}
+	}
+	<-time.After(15 * time.Second)
+	f.respond(nil, second.TaskID)
+	if len(f.polls) != 1 {
+		t.Fatal("正常长轮询结束后不应再等待一个周期")
+	}
+	<-f.polls
+	f.respond(nil, second.TaskID)
+	close(release)
+	<-f.batches
+	f.acks <- eventReply{out: wire.EventResult{AckSeq: 1, State: "succeeded"}}
+	synctest.Wait()
+	if len(f.polls) != 1 || (<-f.polls).Capacity != 2 {
+		t.Fatal("第二项结束未立即唤醒轮询")
 	}
 }

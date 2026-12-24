@@ -33,14 +33,15 @@ type RunnerInput struct {
 }
 
 type Runner struct {
-	input   RunnerInput
-	cancel  context.CancelCauseFunc
-	workers sync.WaitGroup
-	mu      sync.Mutex
-	active  map[string]*lease
-	recent  map[string]time.Time
-	wake    chan struct{}
-	issue   string
+	input    RunnerInput
+	identity context.Context
+	cancel   context.CancelCauseFunc
+	workers  sync.WaitGroup
+	mu       sync.Mutex
+	active   map[string]*lease
+	recent   map[string]time.Time
+	wake     chan struct{}
+	issue    string
 }
 
 func NewRunner(in RunnerInput) *Runner {
@@ -63,14 +64,22 @@ func (r *Runner) LastIssue() string {
 // Run 每个注册批次调用一次。停止领取后等待扫描、事件收尾及所有自有进程退出。
 func (r *Runner) Run(parent context.Context) error {
 	ctx, cancel := context.WithCancelCause(parent)
-	r.cancel = cancel
 	if err := r.checkConfig(ctx); err != nil {
 		cancel(err)
 		return err
 	}
-	r.workers.Go(func() { cancel(r.input.Catalog.Run(ctx)) })
-	err := r.poll(ctx)
-	cancel(err)
+	// 普通停止和配置变化允许原身份短暂收尾。认证或批次撤销必须打断所有在途收尾。
+	identity, revoke := context.WithCancel(context.WithoutCancel(parent))
+	defer revoke()
+	r.identity = identity
+	r.cancel = func(err error) {
+		if !canDrain(err) {
+			revoke()
+		}
+		cancel(err)
+	}
+	r.workers.Go(func() { r.cancel(r.input.Catalog.Run(ctx)) })
+	r.cancel(r.poll(ctx))
 	r.workers.Wait()
 	return context.Cause(ctx)
 }
@@ -87,19 +96,8 @@ func (r *Runner) checkConfig(ctx context.Context) error {
 }
 
 func (r *Runner) poll(ctx context.Context) error {
-	var next time.Time
 	for {
 		in := r.request()
-		if in.Capacity == 0 && time.Until(next) > 0 {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-r.wake:
-				continue
-			case <-time.After(time.Until(next)):
-				continue
-			}
-		}
 		token := r.input.Catalog.BeginPoll()
 		sent, out, err := r.retryPoll(ctx, in)
 		if err != nil {
@@ -108,18 +106,33 @@ func (r *Runner) poll(ctx context.Context) error {
 		if err := r.checkConfig(ctx); err != nil {
 			return err
 		}
-		next = sent.Add(constant.AgentHeartbeatSeconds * time.Second)
 		r.input.Catalog.ApplyPoll(token, out.CatalogRevisions)
 		if in.Capacity == 0 {
 			out.Task = nil
 		}
 		r.applyLeases(ctx, sent, out)
+		if out.Task != nil && r.Active() < maxRunning {
+			continue
+		}
+		// 服务端满载时即使本机有空位也会立即空返回。只补足本轮剩余的心跳间隔。
+		next := sent.Add(constant.AgentHeartbeatSeconds * time.Second)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-r.wake:
+		case <-time.After(time.Until(next)):
+		}
 	}
 }
 
 func (r *Runner) request() wire.PollInput {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// 本次容量快照已计入先前的释放，只有之后的释放才能提前结束等待。
+	select {
+	case <-r.wake:
+	default:
+	}
 	active := make([]string, 0, maxRunning)
 	for id, l := range r.active {
 		if !l.deadline.IsZero() {
@@ -233,7 +246,7 @@ func (r *Runner) execute(ctx context.Context, in wire.TaskInput, l *lease, busy 
 	}
 	done := make(chan error, 1)
 	go func() {
-		err := out.send(ctx)
+		err := out.send(r.identity)
 		if errors.Is(err, ierr.ErrUnauthorized) || errors.Is(err, ierr.ErrNoPermission) {
 			r.cancel(err)
 		}

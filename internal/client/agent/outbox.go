@@ -146,7 +146,8 @@ func (o *Outbox) batch(first queuedEvent) (eventBatch, queuedEvent) {
 	}
 }
 
-func (o *Outbox) send(ctx context.Context) error {
+func (o *Outbox) send(identity context.Context) error {
+	ctx := o.ctx
 	var carry queuedEvent
 	var drain context.CancelFunc
 	for {
@@ -155,7 +156,7 @@ func (o *Outbox) send(ctx context.Context) error {
 		err := o.transmit(ctx, &b)
 		// 取消先打断阻塞请求或退避。只有原身份仍有效时才用同一未确认前缀限时收尾。
 		if err != nil && drain == nil && ctx.Err() != nil && errors.Is(err, ctx.Err()) && canDrain(context.Cause(ctx)) {
-			ctx, drain = context.WithTimeout(context.WithoutCancel(ctx), drainTimeout)
+			ctx, drain = context.WithTimeout(identity, drainTimeout)
 			err = o.transmit(ctx, &b)
 		}
 		if err != nil || b.terminal {
