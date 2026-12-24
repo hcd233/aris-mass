@@ -1,0 +1,178 @@
+package codex
+
+import (
+	"context"
+	"strconv"
+	"strings"
+
+	"github.com/bytedance/sonic"
+	"github.com/hcd233/aris-mass/internal/client/agent/native"
+	wire "github.com/hcd233/aris-mass/internal/common/agentwire"
+)
+
+type progress struct {
+	ThreadID string `json:"threadId"`
+	TurnID   string `json:"turnId"`
+	ItemID   string `json:"itemId"`
+	Delta    string `json:"delta"`
+	Turn     turn   `json:"turn"`
+	Item     item   `json:"item"`
+}
+
+type output struct {
+	id     string
+	text   strings.Builder
+	closed bool
+}
+
+type stream struct {
+	threadID string
+	turnID   string
+	messages map[string]*output
+	bytes    int
+	emit     func(wire.Event) error
+}
+
+func (r *rpc) startTurn(ctx context.Context, id, text string, emit func(wire.Event) error) error {
+	result, err := r.call(ctx, turnStart, parameters{
+		ThreadID: id,
+		Input:    []textInput{{Type: textType, Text: text, TextElements: []string{}}},
+	})
+	if err != nil {
+		return err
+	}
+	if result.Turn.ID == "" || result.Turn.Status != inProgress {
+		return native.ErrNative
+	}
+	s := stream{threadID: id, turnID: result.Turn.ID, messages: map[string]*output{}, emit: emit}
+	if err := s.follow(ctx, r); err != nil {
+		return err
+	}
+	// 完成通知可能只有摘要，必须再从原生持久历史读到同一轮。
+	turns, _, err := r.turns(ctx, parameters{ThreadID: id, Limit: 1})
+	if err != nil {
+		return err
+	}
+	if len(turns) == 0 || turns[0].ID != s.turnID || turns[0].Status != completed {
+		return native.ErrNative
+	}
+	for _, saved := range turns[0].Items {
+		if role, body := saved.visible(); role == roleUser && body == text {
+			return s.finish(turns[0])
+		}
+	}
+	return native.ErrNative
+}
+
+func (s *stream) follow(ctx context.Context, r *rpc) error {
+	for {
+		var f frame
+		var err error
+		if len(r.early) > 0 {
+			f, r.early = r.early[0], r.early[1:]
+		} else {
+			f, err = r.next(ctx)
+		}
+		if err == nil {
+			var finished bool
+			finished, err = s.receive(f)
+			if finished {
+				return err
+			}
+		}
+		if err != nil || ctx.Err() != nil {
+			stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), interruptTimeout)
+			_, _ = r.call(stop, turnInterrupt, parameters{ThreadID: s.threadID, TurnID: s.turnID}) //nolint:errcheck // 保留原始失败原因，中断超时由自有进程回收兜底。
+			cancel()
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return err
+		}
+	}
+}
+
+func (s *stream) receive(f frame) (bool, error) {
+	if !isTurnEvent(f.Method) {
+		return false, nil
+	}
+	var p progress
+	if sonic.Unmarshal(f.Params, &p) != nil {
+		return false, native.ErrNative
+	}
+	if p.ThreadID != s.threadID {
+		return false, nil
+	}
+	if f.Method == turnCompleted {
+		if p.Turn.ID != s.turnID {
+			return false, nil
+		}
+		switch p.Turn.Status {
+		case completed:
+			return true, nil
+		case interrupted:
+			return true, context.Canceled
+		default:
+			return true, native.ErrNative
+		}
+	}
+	if p.TurnID != s.turnID {
+		return false, nil
+	}
+	switch f.Method {
+	case itemStarted:
+		if p.Item.Type == agentMessage && p.Item.ID != "" {
+			s.track(p.Item.ID)
+		}
+	case agentDelta:
+		if out := s.messages[p.ItemID]; out != nil && !out.closed {
+			return false, s.append(out, p.Delta)
+		}
+	case itemCompleted:
+		// 只接收本轮已声明的助手条目。缺少 started 的旧记录由完整持久历史补齐。
+		if s.messages[p.Item.ID] != nil {
+			return false, s.complete(p.Item)
+		}
+	}
+	return false, nil
+}
+
+func (s *stream) finish(t turn) error {
+	for _, i := range t.Items {
+		if err := s.complete(i); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *stream) track(id string) *output {
+	out := s.messages[id]
+	if out == nil {
+		out = &output{id: "a" + strconv.Itoa(len(s.messages)+1)}
+		s.messages[id] = out
+	}
+	return out
+}
+
+func (s *stream) complete(i item) error {
+	if i.Type != agentMessage || i.ID == "" {
+		return nil
+	}
+	out := s.track(i.ID)
+	extra, ok := strings.CutPrefix(i.Text, out.text.String())
+	if !ok {
+		return native.ErrNative
+	}
+	out.closed = true
+	return s.append(out, extra)
+}
+
+func (s *stream) append(out *output, text string) error {
+	s.bytes += len(text)
+	if s.bytes > maxOutputBytes {
+		return native.ErrOutputLimit
+	}
+	out.text.WriteString(text)
+	return native.EmitDelta(out.id, text, s.emit)
+}
