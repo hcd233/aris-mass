@@ -182,6 +182,7 @@ type agentHTTPResult struct {
 
 type agentHTTP struct {
 	url         string
+	db          *gorm.DB
 	tracker     *inflight.Tracker
 	http        *http.Client
 	jwt, device string
@@ -193,7 +194,8 @@ func newAgentHTTP(t *testing.T, client *redis.Client) *agentHTTP {
 	tracker := inflight.NewTracker()
 	app.Use(middleware.TraceMiddleware(), middleware.CompressMiddleware(),
 		middleware.LogMiddleware(middleware.LogMiddlewareConfig{}), middleware.InflightMiddleware(tracker))
-	h := agentRoutes(app, agentDB(t), client)
+	db := agentDB(t)
+	h := agentRoutes(app, db, client)
 	checkAgentRoutes(t, app, h)
 
 	var lc net.ListenConfig
@@ -205,6 +207,7 @@ func newAgentHTTP(t *testing.T, client *redis.Client) *agentHTTP {
 	go func() { done <- app.Listener(listener, fiber.ListenConfig{DisableStartupMessage: true}) }()
 	server := &agentHTTP{
 		url:     "http://" + listener.Addr().String(),
+		db:      db,
 		tracker: tracker,
 		http:    &http.Client{Timeout: 8 * time.Second},
 		jwt:     agentJWT(t, 1, time.Hour),
