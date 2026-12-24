@@ -76,6 +76,28 @@ jobs:
           ./test/e2e/goroutine_leak/... ./test/e2e/model_id/...
           ./test/e2e/chat_to_response/... ./test/e2e/subscription_scheduling/...
 
+      # Agent 子用例在本机缺 Redis 时允许跳过，PR 门禁必须全部实跑。
+      - name: Test Agent recovery across replicas
+        shell: bash
+        run: |
+          if ! command -v redis-server >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y redis-server
+          fi
+          redis-server --version
+          go test -v -count=1 -timeout=240s -run '^TestAgentResumeAcrossReplicas$' ./test/e2e/agent_connection/ |
+            awk '
+              { print }
+              /--- SKIP:/ { skipped = 1 }
+              /^--- PASS: TestAgentResumeAcrossReplicas / { passed = 1 }
+              END {
+                if (!passed || skipped) {
+                  print "::error::Agent 跨实例测试未完整执行"
+                  exit 1
+                }
+              }
+            '
+
   web-lint:
     runs-on: ubuntu-latest
     steps:

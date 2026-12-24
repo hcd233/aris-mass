@@ -30,12 +30,14 @@ rtk proxy go test -v -count=1 -timeout=240s -run '^TestAgentBrowserResume$' ./te
 
 检查各目标用例的 `PASS` 和实际执行日志。缺少 Redis 时相关 Go 测试会跳过。缺少连接页导出、Node、Playwright 或浏览器时，`TestAgentBrowserResume` 会打印原因并跳过。缺少 Python 3、浏览器启动异常或页面断言失败都会报错。独立的 `web.cjs` 直接依赖 Playwright。专项验收必须实跑，包级 `ok` 可能包含跳过的用例。
 
+PR 的 `go-lint` 会检查 Redis 是否可执行，缺少时从 Ubuntu 系统源安装。它单独运行 `TestAgentResumeAcrossReplicas`，未命中目标测试或跳过任一子用例都会使检查失败。浏览器用例保留为本地专项。
+
 ## 测试覆盖
 
 | 入口 | 验证方式 |
 | --- | --- |
 | [协议样例](fixtures/requests/resume.json) 与 `TestAgentHTTP` | 合成请求配合真实 Fiber 路由、鉴权和隔离 Redis，核对账号、设备、输入约束、流式响应与 JWT 到期。 |
-| [web.cjs](web.cjs) | Playwright 操作导出页面，本机提供受控 API 响应。覆盖六种宽度、三种语言、两套主题、菜单、滚动和跨断点阅读。 |
+| [web.cjs](web.cjs) | Playwright 操作导出页面，本机提供受控 API 响应。覆盖六种宽度、三种语言、两套主题、菜单、滚动、跨断点阅读和双标签页下的账号切换及同账号凭据更新。 |
 | [TestAgentResumeAcrossReplicas](resume_test.go) | 两个独立 Fiber 实例各用独立的测试 SQLite，共享一个仅监听回环的 Redis。实际构建并运行 `aris`，由 [native.py](fixtures/native.py) 在隔离 HOME 内模拟 Codex app-server 与 Pi RPC。故意丢弃提交、领取及第 4 条事件的成功回执，分别及组合验证跨实例续读和原生调用次数。另测归档时仍有读者、同名目标、换批次、撤销密钥、下线和存储故障。 |
 | [TestAgentBrowserResume](browser_test.go) 与 [browser.cjs](browser.cjs) | 在上面的双实例环境中提供同源 `/web/agent/connections/`。浏览器向 A 提交，向 B 查询和读流。用管道控制 CLI 和受控工具，逐项比对请求、页面、守护进程状态、两种工具的调用记录和文件。 |
 
@@ -45,6 +47,12 @@ rtk proxy go test -v -count=1 -timeout=240s -run '^TestAgentBrowserResume$' ./te
 2. 另一浏览器完成新的生成任务后，先前浏览器在设备离线时重开，按完整目标的最新任务回放。生成任务终态保留 24 小时，历史任务保留 10 分钟。测试删除隔离 Redis 中相应的任务和事件来模拟过期。过期且离线时提示重新连接，设备上线后按权限重读原生历史，不回退到更旧的生成任务。
 3. 新建成功后，若已绑定的同一会话仍显示空操作权限，页面等待 1 秒再核对一次在线清单，之后由常规 15 秒刷新接管。扫描失败时保留上次清单并限制写入，其他工具仍可用。浏览器只保存当前账号的定位字段，切换账号后忽略旧请求迟到的结果。
 4. 手动停止正在生成的设备，页面显示中断和核对本机结果的提示。停机重载、重启重载均不重发。测试也核对离线后旧批次轮询收到业务码 `10009`，实际 Redis 故障仍返回 `10000`。
+
+### 并行会话与账号切换
+
+- Codex 和 Pi 各暂停会话 A 的首段回复，在同一工具中新建 B，等清单复核后给 B 改名，再恢复 A 并从另一实例续读。写入中的会话在重扫期间不获得新权限，Pi 的后续操作只接受原文件经回读验证的更新。
+- 另一标签切换账号时，即使本页尚未选设备，也先暂停读写并复核身份。同账号更新凭据时保留草稿。发送后切换会话会独立核实原任务，只清除原会话中尚未改动的已受理文本。首次读取历史若明确被限流，手动刷新可重试。受理结果未知时继续按原任务 ID 核实。
+- Codex 成功终态要求本轮有已落盘、可显示、带消息 ID 的非空回复。只有提问、工具输出或隐藏内容时会报告失败。
 
 ## 本机操作与恢复
 
