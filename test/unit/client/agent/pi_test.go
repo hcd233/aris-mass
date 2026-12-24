@@ -34,6 +34,7 @@ func TestPiNativeSession(t *testing.T) { //nolint:paralleltest // 根目录优�
 		"损坏和重复标识":    piInvalid,
 		"发送和自动重试":    piSend,
 		"自身写入与外部修改":  piContinueAfterWrite,
+		"写入期间外部追加":   piConcurrentWrite,
 		"已有输出后自动重试":  piPartialRetry,
 		"不明确的消息只读":   piReadOnly,
 		"损坏记录计数与降级":  piDamaged,
@@ -60,19 +61,7 @@ func piContinueAfterWrite(t *testing.T) {
 	t.Helper()
 	for _, action := range []string{"send", "rename"} {
 		f := newPiCase(t, action, "")
-		c := piReadyCatalog(t, f)
-		target, err := c.Resolve(f.task)
-		if err != nil {
-			t.Fatal(err)
-		}
-		f.target = target
-		if err := f.run(t, false); err != nil {
-			t.Fatal(err)
-		}
-		c.Finish(f.task)
-		// 尚未收到新一轮 poll，不能依赖重扫。
-		next := f.task
-		next.TaskID, next.Action, next.Text, next.Title = uuid.NewString(), "archive", "", ""
+		c, next := f.writeBeforeArchive(t)
 		if _, err := c.Resolve(next); err != nil {
 			t.Errorf("%s 后未能立即归档 %v", action, err)
 			continue
@@ -85,6 +74,41 @@ func piContinueAfterWrite(t *testing.T) {
 			t.Fatal("外部追加后仍允许归档", action, err)
 		}
 	}
+}
+
+func piConcurrentWrite(t *testing.T) {
+	t.Helper()
+	for _, tc := range []struct{ action, mode string }{
+		{"rename", "concurrent"}, {"send", "concurrent"},
+		{"rename", "wrong_parent"}, {"send", "rewrite"},
+	} {
+		f := newPiCase(t, tc.action, tc.mode)
+		c, next := f.writeBeforeArchive(t)
+		if _, err := c.Resolve(next); !errors.Is(err, native.ErrTargetChanged) {
+			t.Errorf("%v 期间的外部变动未经重扫便允许归档 %v", tc, err)
+		}
+	}
+}
+
+// 完成一次已确认的操作，下一轮 poll 之前立即尝试归档，排除定时重扫的影响。
+func (f *piCase) writeBeforeArchive(t *testing.T) (*agent.Catalog, wire.TaskInput) {
+	t.Helper()
+	c := piReadyCatalog(t, f)
+	target, err := c.Resolve(f.task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.target = target
+	if err := f.run(t, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.events) == 0 || f.events[len(f.events)-1].Type != "done" {
+		t.Fatal("已核实的本次动作应保留成功回执", f.task.Action)
+	}
+	c.Finish(f.task)
+	next := f.task
+	next.TaskID, next.Action, next.Text, next.Title = uuid.NewString(), "archive", "", ""
+	return c, next
 }
 
 func piReadyCatalog(t *testing.T, f *piCase) *agent.Catalog {
@@ -377,11 +401,18 @@ func (s *piStub) response(t *testing.T, req map[string]string) []string {
 	t.Helper()
 	switch req["type"] {
 	case "get_state":
+		if s.mode == "concurrent" && s.name == "新名" {
+			// 改名已经写入，另一个终端在 get_state 返回前追加一轮完整问答。
+			s.external(t, "j")
+		}
 		return s.frames["state"]
 	case "get_commands":
 		return s.frames["commands"]
 	case "set_session_name":
 		s.name = req["name"]
+		if s.mode == "wrong_parent" {
+			s.parent = "f"
+		}
 		if s.mode != "no_title" {
 			piAppend(t, s.path, strings.ReplaceAll(s.frames["title"][0], "@parent", s.parent))
 		}
@@ -413,6 +444,13 @@ func (s *piStub) response(t *testing.T, req map[string]string) []string {
 	return nil
 }
 
+func (s *piStub) external(t *testing.T, parent string) {
+	t.Helper()
+	body := strings.NewReplacer("@prompt", "另一终端", `"g"`, strconv.Quote(parent),
+		`"h"`, `"external-user"`, `"i"`, `"external-assistant"`).Replace(strings.Join(s.frames["saved"], "\n"))
+	piAppend(t, s.path, body)
+}
+
 func (s *piStub) save(t *testing.T, prompt string) {
 	t.Helper()
 	body := strings.ReplaceAll(strings.Join(s.frames["saved"], "\n"), "@prompt", prompt)
@@ -421,6 +459,15 @@ func (s *piStub) save(t *testing.T, prompt string) {
 		body = strings.ReplaceAll(body, `"parentId":"g"`, `"parentId":null`)
 	}
 	switch s.mode {
+	case "concurrent":
+		// 另一轮也从旧叶分叉，当前分支的可见内容仍与 RPC 完全一致。
+		s.external(t, s.parent)
+	case "rewrite":
+		// 旧标题被等长替换，追加的行数和本轮消息都正常。
+		prior := strings.Replace(strings.Join(s.frames["session"], "\n"), "原名", "改名", 1)
+		if err := os.WriteFile(s.path, []byte(prior+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	case "wrong_user":
 		body = strings.ReplaceAll(body, prompt, "错轮")
 	case "wrong_reply":

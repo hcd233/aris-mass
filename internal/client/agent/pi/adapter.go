@@ -146,7 +146,7 @@ func (a *adapter) Run(ctx context.Context, target native.Target, in wire.TaskInp
 	if err != nil || ctx.Err() != nil {
 		return cmp.Or(ctx.Err(), err)
 	}
-	if target.RecordWrite != nil {
+	if target.RecordWrite != nil && op.confirmed {
 		target.RecordWrite(op.before.FileInfo)
 	}
 	return emit(done)
@@ -158,11 +158,20 @@ func (s *session) matches(target native.Target) bool {
 
 type operation struct {
 	*adapter
-	target native.Target
-	input  wire.TaskInput
-	emit   func(wire.Event) error
-	before *session
-	state  result
+	target    native.Target
+	input     wire.TaskInput
+	emit      func(wire.Event) error
+	before    *session
+	state     result
+	confirmed bool
+}
+
+func (op *operation) read(ctx context.Context, file *os.File) (*session, error) {
+	var prefix int64
+	if op.target.RecordWrite != nil && op.target.FileInfo != nil {
+		prefix = op.target.FileInfo.Size()
+	}
+	return readSession(ctx, file, true, prefix)
 }
 
 func (op *operation) load(ctx context.Context, file *os.File) error {
@@ -171,7 +180,7 @@ func (op *operation) load(ctx context.Context, file *os.File) error {
 			return err
 		}
 	}
-	s, err := readSession(ctx, file, true)
+	s, err := op.read(ctx, file)
 	if err != nil {
 		return err
 	}
@@ -298,6 +307,8 @@ func (op *operation) generate(ctx context.Context, r *rpc, done *wire.Event) err
 	if err := t.verify(op.before, saved); err != nil {
 		return err
 	}
+	// verify 只核对当前分支的提问与成功回复。旁支或其他未核实的记录必须等重扫。
+	op.confirmed = saved.appended(op.before, 1+len(t.replies))
 	op.before = saved
 	return nil
 }
@@ -308,7 +319,7 @@ func (op *operation) persisted(ctx context.Context) (*session, error) {
 		return nil, err
 	}
 	defer closeRead(file)
-	saved, err := readSession(ctx, file, true)
+	saved, err := op.read(ctx, file)
 	if err != nil {
 		return nil, err
 	}
@@ -342,6 +353,7 @@ func (op *operation) rename(ctx context.Context, r *rpc) error {
 	if state.Name != op.input.Title || saved.Title != op.input.Title {
 		return native.ErrNative
 	}
+	op.confirmed = saved.appended(op.before, 1) && saved.titleID == saved.leaf && saved.nodes[saved.leaf].parent == op.before.leaf
 	op.before = saved
 	return nil
 }

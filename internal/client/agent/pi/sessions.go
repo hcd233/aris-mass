@@ -4,7 +4,10 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"hash"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -76,6 +79,8 @@ type node struct {
 type session struct {
 	native.Session
 	leaf     string
+	titleID  string
+	prefix   []byte
 	nodes    map[string]node
 	bytes    int
 	readOnly bool
@@ -108,6 +113,7 @@ func (s *session) add(e entry, readText bool) error {
 	case sessionInfo:
 		if wire.ValidTitle(e.Name) {
 			s.Title = e.Name
+			s.titleID = e.ID
 		}
 	case sessionMessage:
 		if err := s.addMessage(&n, e, readText); err != nil {
@@ -162,13 +168,25 @@ func (s *session) split(data []byte, atEOF bool) (advance int, token []byte, err
 	return bufio.ScanLines(data, atEOF)
 }
 
-func readSession(ctx context.Context, file *os.File, readText bool) (*session, error) {
+// 只有本轮所有新增条目都已核实且原有字节不变，才可在重扫前更新文件快照。
+func (s *session) appended(before *session, count int) bool {
+	return len(s.prefix) > 0 && bytes.Equal(s.prefix, before.prefix) && len(s.nodes) == len(before.nodes)+count
+}
+
+func readSession(ctx context.Context, file *os.File, readText bool, prefix int64) (*session, error) {
 	before, err := file.Stat()
 	if err != nil {
 		return nil, native.ErrNative
 	}
 	s := &session{nodes: map[string]node{}}
-	sc := bufio.NewScanner(file)
+	var source io.Reader = file
+	var digest hash.Hash
+	if prefix > 0 {
+		// 两次读取只对同样长度的原文件计算摘要，避免另开文件或缓存正文。
+		digest = sha256.New()
+		source = io.MultiReader(io.TeeReader(io.LimitReader(file, prefix), digest), file)
+	}
+	sc := bufio.NewScanner(source)
 	sc.Buffer(nil, maxLine)
 	sc.Split(s.split)
 	for sc.Scan() {
@@ -197,6 +215,9 @@ func readSession(ctx context.Context, file *os.File, readText bool) (*session, e
 		return nil, native.ErrBusy
 	}
 	s.File, s.FileInfo, s.UpdatedAt = file.Name(), info, info.ModTime().UTC()
+	if digest != nil {
+		s.prefix = digest.Sum(nil)
+	}
 	s.Busy = s.Busy || s.waiting()
 	return s, nil
 }
@@ -283,7 +304,7 @@ func (a *adapter) metadata(ctx context.Context, path string, actions []string) (
 		return native.Session{}, err
 	}
 	defer closeRead(file)
-	s, err := readSession(ctx, file, false)
+	s, err := readSession(ctx, file, false, 0)
 	if err != nil {
 		return native.Session{}, err
 	}
