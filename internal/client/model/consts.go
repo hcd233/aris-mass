@@ -1,6 +1,96 @@
 package model
 
 const (
+	writeProbePattern = ".aris-write-*"
+	tokenThousands    = 1000
+	fullHelpWidth     = 58
+	privateDirMode    = 0o700
+	privateFileMode   = 0o600
+	openCodeSettings  = "settings"
+	headerAPIKey      = "x-api-key"
+	keyTools          = "tools"
+	keyTemperature    = "temperature"
+	keyOutput         = "output"
+	keyReasoning      = "reasoning"
+	keySupported      = "supported"
+	keyEffort         = "effort"
+	keyLimit          = "limit"
+	keyCapabilities   = "capabilities"
+	keyCost           = "cost"
+	keyCache          = "cache"
+	keyRead           = "read"
+	keyWrite          = "write"
+	labelChat         = "OpenAI Chat Completions"
+	labelResponses    = "OpenAI Responses"
+	labelMessages     = "Anthropic Messages"
+	labelKeepEach     = "Keep each connection"
+	unknownSize       = "—"
+	stepModels        = "01 Models"
+	stepHarness       = "02 Harness"
+	stepProtocol      = "03 Protocol"
+	modelsDoneFormat  = "✓ %d models"
+	stepProvider      = "Provider"
+	stepReview        = "! Review"
+	stepSeparator     = "  ──  "
+	brandTitle        = "◆ aris"
+	exportTitle       = "  model export"
+	reviewPrompt      = "Apply changes? [y/N]"
+	reviewKeys        = "y apply · enter/esc back"
+	scrollFormat      = " · ↑↓ %d/%d"
+	ruleGlyph         = "─"
+	ellipsis          = "…"
+	caret             = "▏"
+	filterPlaceholder = "Filter models"
+	selectedFormat    = "%d selected"
+	filterPrefix      = "/ "
+	modelsHelp        = "↑↓ move · space toggle · / filter · enter next · esc back"
+	compactHelp       = "↑↓  space  /  enter  esc"
+	filterHelp        = "enter finish · esc stop filter"
+	emptyMatches      = "No matching models"
+	emptyHelp         = "Esc to clear filter"
+	columnFormat      = "%10s"
+	columnModel       = "MODEL"
+	columnContext     = "CONTEXT"
+	columnOutput      = "OUTPUT"
+	listSeparator     = ", "
+	actionNext        = "next"
+	actionExport      = "export"
+	harnessPrompt     = "Choose a harness"
+	selectKeys        = "↑↓ move · esc back · enter "
+	providerPrompt    = "Select provider · "
+	choiceHint        = "Only the selected connection will be updated"
+	providerKeys      = "↑↓ move · esc back · enter select"
+	currentMark       = "  [Current]"
+	defaultMark       = "  [Default]"
+	protocolPrompt    = "Choose an API protocol"
+	newProviderLabel  = "new provider"
+	actionReview      = "review"
+	affectedFormat    = "Also affected: %d"
+	removedFormat     = "Remove %d unselected:"
+	modelsRequired    = "Select at least one model"
+	missingConnection = "No writable connection"
+)
+
+const (
+	modelsStage = iota + 1
+	harnessStage
+	connectionStage
+	protocolStage
+	reviewStage
+	finishedStage
+)
+
+const (
+	defaultWidth    = 80
+	defaultHeight   = 24
+	apiResponses    = "openai-responses"
+	apiMessages     = "anthropic-messages"
+	openCodePackage = "package"
+	sdkMessages     = "@ai-sdk/anthropic"
+	sdkResponses    = "@ai-sdk/openai"
+	modernChat      = "@opencode/ai/providers/openai-compatible"
+	modernResponses = "@opencode/ai/providers/openai-compatible/responses"
+	modernMessages  = "@opencode/ai/providers/anthropic-compatible"
 	// clientModelProviderID 本工具写入各 harness 的 provider 标识
 	clientModelProviderID = "aris-mass"
 	// clientModelLegacyProviderID 品牌升级前的 provider 标识。
@@ -81,7 +171,8 @@ const (
 	clientModelMavisDataEnv      = "MAVIS_DATA_DIR"
 	clientModelMiniMaxCustomKind = "custom"
 	clientModelMiniMaxManual     = "manual"
-	clientModelMiniMaxResponses  = "openai-responses"
+	qoderAnthropic               = "anthropic"
+	qoderAPIKey                  = "api-key"
 	// clientModelCodexPath codex config 路径
 	clientModelCodexPath = ".codex/config.toml"
 	// clientModelClaudeCodePath claude code settings 路径
@@ -171,18 +262,9 @@ const (
 	clientModelExportNeedInitMessage       = "Not initialized. Run `aris init` first."
 	clientModelExportFetchingMessage       = "Fetching models from server..."
 	clientModelExportEmptyModelsMessage    = "No enabled models found on the server."
-	clientModelExportSelectModelsTitle     = "Select models to export"
-	clientModelExportModelsRequiredMessage = "At least one model must be selected"
-	clientModelExportSelectTargetTitle     = "Select target agent"
-	clientModelExportOptionFormat          = "%s · %s · ctx %d / out %d"
 	clientModelExportWritingFormat         = "Writing %s configuration (cannot be canceled)..."
 	clientModelExportDoneFormat            = "✓ %s configured with %d model(s)"
 	clientModelExportConfigPathPrefix      = "Config: "
-	clientModelExportBackupHint            = "Previous config backed up as *.bak"
-	clientModelExportFetchDoneFormat       = "✓ %d model(s) available"
-	clientModelExportSelectedTitle         = "Selected models"
-	clientModelExportSelectedFormat        = "  • %s"
-	clientModelExportTargetResultFormat    = "✓ Target: %s"
 	clientModelExportDSHProfileMissing     = "DSH profile not found under ~/.dsh/profiles; run DSH once, then retry"
 	clientModelQoderSettingsMissingMessage = "Qoder settings not found under ~/.qoder or ~/.qoder-cn; launch Qoder once, then retry"
 )

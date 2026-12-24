@@ -55,12 +55,13 @@ func (DSHTarget) ConfigPaths(home string) []string {
 
 // Write 把模型写进 llm-pi-ai 条目，并把 API Key 写进凭证文件的 refs 引用
 func (DSHTarget) Write(path, host, apiKey string, models []api.ClientModel) error {
+	return writeDefault(DSHTarget{}, path, host, apiKey, models)
+}
+
+func (b *batch) prepareDSH() error {
+	path, apiKey := b.conn.Path, b.apiKey
 	if _, statErr := os.Stat(filepath.Dir(path)); statErr != nil {
 		return ierr.New(ierr.ErrValidation, clientModelExportDSHProfileMissing)
-	}
-	// 先写凭证：patch 里的 apiKeyEnv 只是引用，key 本身由 DSH 从凭证文件解析。
-	if err := patchDSHCredentials(dshCredentialsPath(path), apiKey); err != nil {
-		return err
 	}
 	content, readErr := os.ReadFile(path)
 	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
@@ -76,13 +77,16 @@ func (DSHTarget) Write(path, host, apiKey string, models []api.ClientModel) erro
 	if entry.Name == "" {
 		entry.Name = clientModelDSHEntryName
 	}
-	mergeDSHProvider(&entry, host, models)
+	b.mergeDSHProvider(&entry)
 
 	block, marshalErr := marshalDSHEntry(entry)
 	if marshalErr != nil {
 		return marshalErr
 	}
-	return backupAndWrite(path, []byte(spliceDSHEntry(string(content), block)))
+	if err := b.prepareCredentials(dshCredentialsPath(path), apiKey); err != nil {
+		return err
+	}
+	return b.add([]byte(spliceDSHEntry(string(content), block)))
 }
 
 // dshProfileName 选择 profile：优先 desktop，其次唯一的 profile，否则字典序第一个
@@ -222,7 +226,8 @@ func spliceDSHEntry(content, block string) string {
 }
 
 // mergeDSHProvider 只覆盖本工具管理的字段，provider 上其余手改字段原样保留
-func mergeDSHProvider(entry *dshEntry, host string, models []api.ClientModel) {
+func (b *batch) mergeDSHProvider(entry *dshEntry) {
+	models := b.models
 	if entry.Config == nil {
 		entry.Config = map[string]any{}
 	}
@@ -230,9 +235,9 @@ func mergeDSHProvider(entry *dshEntry, host string, models []api.ClientModel) {
 	if _, ok := provider[clientModelKeyDisplayName].(string); !ok {
 		provider[clientModelKeyDisplayName] = clientModelDSHProviderDisplayName
 	}
-	provider[clientModelKeyAPI] = clientModelAPIOpenAI
+	provider[clientModelKeyAPI] = b.protocol
 	provider[clientModelKeyAPIKeyEnv] = clientModelDSHCredentialRef
-	provider[clientModelKeyBaseURL] = host + constant.OpenAIProxyPrefix
+	provider[clientModelKeyBaseURL] = b.conn.baseURL(b.protocol)
 	provider[clientModelKeyModels] = mergeDSHModels(provider[clientModelKeyModels], models)
 }
 
@@ -320,8 +325,8 @@ func marshalDSHEntry(entry dshEntry) (string, error) {
 	return strings.TrimRight(buf.String(), "\n"), nil
 }
 
-// patchDSHCredentials 把 API Key 写进凭证文件的 refs.<ref>，其余内容逐行保留
-func patchDSHCredentials(path, secret string) error {
+// 先生成凭据补丁，所有配置校验完成后才提交。
+func (b *batch) prepareCredentials(path, secret string) error {
 	content, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return ierr.Wrap(ierr.ErrInternal, err, "read dsh credentials")
@@ -330,7 +335,8 @@ func patchDSHCredentials(path, secret string) error {
 		content = []byte(clientModelDSHCredentialsHeader)
 	}
 	updated := upsertYAMLRef(string(content), clientModelDSHCredentialRef, secret)
-	return backupAndWrite(path, []byte(updated))
+	b.files = append(b.files, pendingFile{path: path, data: []byte(updated), before: b.conn.credentials})
+	return nil
 }
 
 // upsertYAMLRef 在顶层 refs 块内更新或追加一个引用，块外内容不动

@@ -27,6 +27,11 @@ func (ClaudeCodeTarget) ConfigPaths(home string) []string {
 
 // Write merge ANTHROPIC_* env 到 settings.json；context ≥ 1M 的模型 alias 加 [1m] 后缀
 func (ClaudeCodeTarget) Write(path, host, apiKey string, models []api.ClientModel) error {
+	return writeDefault(ClaudeCodeTarget{}, path, host, apiKey, models)
+}
+
+func (b *batch) prepareClaudeCode() error {
+	path, host, apiKey, models := b.conn.Path, b.conn.host, b.apiKey, b.models
 	cfg, err := readJSONObject(path)
 	if err != nil {
 		return err
@@ -55,7 +60,7 @@ func (ClaudeCodeTarget) Write(path, host, apiKey string, models []api.ClientMode
 	if err != nil {
 		return err
 	}
-	return backupAndWrite(path, data)
+	return b.add(data)
 }
 
 // ─── Codex ───
@@ -128,6 +133,11 @@ func tomlQuote(s string) string {
 
 // Write 清理旧 provider/root 配置后写入新的 root 与 provider TOML 块
 func (CodexTarget) Write(path, host, apiKey string, models []api.ClientModel) error {
+	return writeDefault(CodexTarget{}, path, host, apiKey, models)
+}
+
+func (b *batch) prepareCodex() error {
+	path, host, apiKey, models := b.conn.Path, b.conn.host, b.apiKey, b.models
 	original, err := os.ReadFile(path) //nolint:gosec // path is a fixed config path from caller
 	if err != nil && !os.IsNotExist(err) {
 		return ierr.Wrap(ierr.ErrInternal, err, "read config file")
@@ -184,7 +194,7 @@ func (CodexTarget) Write(path, host, apiKey string, models []api.ClientModel) er
 	out = append(out, "")
 	out = append(out, providerBlock...)
 
-	return backupAndWrite(path, []byte(strings.Join(out, "\n")))
+	return b.add([]byte(strings.Join(out, "\n")))
 }
 
 // codexCleanResult 清理后的分区内容

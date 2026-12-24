@@ -1,5 +1,7 @@
 package ui
 
+const noColorEnv = "NO_COLOR"
+
 const (
 	clientUIColorPrimaryLight = "#C15F3C"
 	clientUIColorPrimaryDark  = "#D97757"
