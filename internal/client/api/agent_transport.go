@@ -35,13 +35,9 @@ type agentEnvelope struct {
 
 // NewAgentClient 固定本次启动的地址和身份，长轮询与普通请求使用独立的超时。
 func NewAgentClient(host, key string, device [agentDeviceBytes]byte) (*AgentClient, error) {
-	host = strings.TrimSpace(host)
-	u, err := url.Parse(host)
-	if err != nil || strings.ContainsAny(host, agentURLSuffixes) || !validAgentHost(u) {
-		return nil, ierr.New(ierr.ErrValidation, "agent requires https or loopback http")
-	}
-	if strings.TrimSpace(key) == "" || strings.IndexFunc(key, unicode.IsControl) >= 0 {
-		return nil, ierr.New(ierr.ErrValidation, "invalid agent api key")
+	u, err := AgentOrigin(host, key)
+	if err != nil {
+		return nil, err
 	}
 	client := &http.Client{
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -52,12 +48,26 @@ func NewAgentClient(host, key string, device [agentDeviceBytes]byte) (*AgentClie
 			Proxy: nil, DialContext: dialAgentLoopback, IdleConnTimeout: constant.HTTPIdleConnTimeout,
 		}
 	}
-	base := New(host, key, client)
+	base := New(strings.TrimSpace(host), key, client)
 	poll := *base.http
 	poll.Timeout = agentPollTimeout
 	return &AgentClient{
 		base: base, poll: &poll, device: base64.RawURLEncoding.EncodeToString(device[:]),
 	}, nil
+}
+
+// AgentOrigin 与出站请求共用配置校验，供启动提示显示，不返回路径或凭据。
+func AgentOrigin(host, key string) (*url.URL, error) {
+	host = strings.TrimSpace(host)
+	u, err := url.Parse(host)
+	if err != nil || strings.ContainsAny(host, agentURLSuffixes) || !validAgentHost(u) {
+		return nil, ierr.New(ierr.ErrValidation, "agent requires https or loopback http")
+	}
+	if strings.TrimSpace(key) == "" || strings.IndexFunc(key, unicode.IsControl) >= 0 {
+		return nil, ierr.New(ierr.ErrValidation, "invalid agent api key")
+	}
+
+	return &url.URL{Scheme: u.Scheme, Host: u.Host}, nil
 }
 
 func validAgentHost(u *url.URL) bool {

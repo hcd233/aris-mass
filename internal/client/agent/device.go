@@ -2,12 +2,14 @@
 package agent
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/hcd233/aris-mass/internal/client/atomicfile"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
@@ -15,6 +17,11 @@ import (
 
 // LoadDevice 在配置根目录下读取设备身份。只有首次启动时创建，损坏时保留原件。
 func LoadDevice(root string) ([deviceBytes]byte, error) {
+	return loadDevice(context.Background(), root)
+}
+
+// loadDevice 让后台启动在等待其他进程初始化设备时也能响应父进程退出。
+func loadDevice(ctx context.Context, root string) ([deviceBytes]byte, error) {
 	var device [deviceBytes]byte
 	dir, err := openAgentDir(root)
 	if err != nil {
@@ -22,8 +29,23 @@ func LoadDevice(root string) ([deviceBytes]byte, error) {
 	}
 	defer func() { _ = dir.Close() }() //nolint:errcheck // 只读目录，关闭时释放短期锁
 	// 只串行化身份初始化，不占用守护进程的 daemon.lock。
-	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil {
-		return device, ierr.Wrap(ierr.ErrInternal, err, "lock device directory")
+	flags := syscall.LOCK_EX
+	if ctx.Done() != nil {
+		flags |= syscall.LOCK_NB
+	}
+	for {
+		err := syscall.Flock(int(dir.Fd()), flags)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			return device, ierr.Wrap(ierr.ErrInternal, err, "lock device directory")
+		}
+		select {
+		case <-ctx.Done():
+			return device, ctx.Err()
+		case <-time.After(statusInterval):
+		}
 	}
 	path := filepath.Join(dir.Name(), deviceFileName)
 	// 禁止跟随链接，若文件被换成 FIFO 也不会在检查类型前阻塞。

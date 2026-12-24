@@ -10,6 +10,28 @@ const (
 )
 
 const (
+	daemonLockName = "daemon.lock"
+	statusFileName = "status.json"
+	stopPrefix     = "stop-"
+	startTimeout   = 10 * time.Second
+	statusInterval = 250 * time.Millisecond
+	maxStatusBytes = 64 << 10
+	daemonEnv      = "ARIS_AGENT_CHILD"
+	pathEnv        = "PATH"
+	startCommand   = "start"
+	readyFD        = 3
+	controlFD      = 4
+)
+
+const (
+	started byte = iota + 1
+	alreadyRunning
+	authFailed
+	registerFailed
+	configChanged
+)
+
+const (
 	titleIDLength        = 8
 	unnamedSessionPrefix = "未命名会话 "
 	retryCeiling         = 15 * time.Second

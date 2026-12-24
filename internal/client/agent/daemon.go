@@ -1,0 +1,394 @@
+package agent
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/hcd233/aris-mass/internal/client/agent/codex"
+	"github.com/hcd233/aris-mass/internal/client/agent/native"
+	"github.com/hcd233/aris-mass/internal/client/agent/pi"
+	"github.com/hcd233/aris-mass/internal/client/api"
+	"github.com/hcd233/aris-mass/internal/client/config"
+	"github.com/hcd233/aris-mass/internal/client/executable"
+	wire "github.com/hcd233/aris-mass/internal/common/agentwire"
+	"github.com/hcd233/aris-mass/internal/common/constant"
+	"github.com/hcd233/aris-mass/internal/common/enum"
+	"github.com/hcd233/aris-mass/internal/common/ierr"
+	"github.com/samber/lo"
+)
+
+type startup struct {
+	paths   config.Paths
+	cfg     config.Config
+	source  string
+	cwd     string
+	version string
+	name    string
+	origin  string
+}
+
+var errStart = ierr.New(ierr.ErrInternal, "无法启动 Agent，请检查本机配置和文件权限")
+
+// Start 重新执行当前二进制。只有子进程持锁、注册并保存首份状态后才确认接单。
+func Start(ctx context.Context, cwd, version string) (Status, error) {
+	paths, err := config.DefaultPaths()
+	if err != nil {
+		return Status{}, errStart
+	}
+	cfg, source, err := config.LoadWithSource(ctx, paths)
+	if err != nil || source == "" || cfg.Host == "" || cfg.APIKey == "" {
+		return Status{}, ierr.New(ierr.ErrValidation, "请先运行 aris init 完成配置")
+	}
+	origin, err := api.AgentOrigin(cfg.Host, cfg.APIKey)
+	if err != nil {
+		return Status{}, ierr.New(ierr.ErrValidation, "Agent 服务地址须使用 HTTPS 或本机回环 HTTP，请运行 aris init 检查地址和密钥")
+	}
+	cwd, err = filepath.EvalSymlinks(cwd)
+	if err != nil || !filepath.IsAbs(cwd) {
+		return Status{}, errStart
+	}
+	name, err := os.Hostname()
+	if err != nil {
+		return Status{}, errStart
+	}
+	in := startup{
+		paths: paths, cfg: cfg, source: source, cwd: cwd, version: version, name: name, origin: origin.String(),
+	}
+	if os.Getenv(daemonEnv) == "1" {
+		return Status{}, in.child(ctx)
+	}
+	ctx, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
+	return in.launch(ctx)
+}
+
+// 控制管道只传配置与启动目录的摘要，以及父进程确认。密钥不经过参数或环境变量。
+func (s startup) fingerprint() [sha256.Size]byte {
+	return sha256.Sum256([]byte(strings.Join([]string{s.source, s.cfg.Host, s.cfg.APIKey, s.cwd, s.version, s.name}, "\x00")))
+}
+
+func (s startup) launch(ctx context.Context) (Status, error) {
+	exe, err := executable.Path()
+	if err != nil {
+		return Status{}, errStart
+	}
+	ready, notify, err := os.Pipe()
+	if err != nil {
+		return Status{}, errStart
+	}
+	defer closeFile(ready)
+	control, confirm, err := os.Pipe()
+	if err != nil {
+		closeFile(notify)
+		return Status{}, errStart
+	}
+	// 保留启动时的绝对 PATH 项，原生脚本的解释器也不能从工作目录解析。
+	dirs := lo.Filter(filepath.SplitList(os.Getenv(pathEnv)), func(dir string, _ int) bool { return filepath.IsAbs(dir) })
+	// 当前二进制和固定参数，后台进程独立于启动命令的上下文。
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), exe, agentDirName, startCommand) //nolint:gosec // 无外部参数。
+	cmd.Env = append(os.Environ(), daemonEnv+"=1", pathEnv+"="+strings.Join(dirs, string(os.PathListSeparator)))
+	cmd.Dir = s.cwd
+	cmd.ExtraFiles = []*os.File{notify, control}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	err = cmd.Start()
+	closeFile(notify)
+	closeFile(control)
+	if err != nil {
+		closeFile(confirm)
+		return Status{}, errStart
+	}
+	status, err := s.await(ctx, ready, confirm, cmd.Process.Pid)
+	closeFile(confirm)
+	if err != nil || status.PID != cmd.Process.Pid {
+		// 配置在注册期间改变时，让子进程按原身份下线；超过启动期限只终止本次子进程。
+		stop := context.AfterFunc(ctx, func() {
+			_ = cmd.Process.Kill() //nolint:errcheck // 子进程可能已退出。
+		})
+		_ = cmd.Wait() //nolint:errcheck // 保留握手结果。
+		stop()
+	} else {
+		go func() { _ = cmd.Wait() }() //nolint:errcheck // 后台进程的退出状态不再影响本次启动。
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) && err != nil {
+		return Status{}, ierr.New(ierr.ErrInternal, "Agent 启动超时")
+	}
+	return status, err
+}
+
+func (s startup) await(ctx context.Context, ready, confirm *os.File, pid int) (Status, error) {
+	stop := context.AfterFunc(ctx, func() { closeFile(ready) })
+	defer stop()
+	digest := s.fingerprint()
+	if _, err := confirm.Write(digest[:]); err != nil {
+		return Status{}, errStart
+	}
+	var code [1]byte
+	if _, err := io.ReadFull(ready, code[:]); err != nil {
+		return Status{}, errStart
+	}
+	switch code[0] {
+	case alreadyRunning:
+		return waitRegistered(ctx)
+	case authFailed:
+		return Status{}, ierr.New(ierr.ErrUnauthorized, "Agent 认证失败，请检查账号权限或重新运行 aris init")
+	case registerFailed:
+		return Status{}, ierr.New(ierr.ErrProxySend, "Agent 注册失败，请检查服务地址和网络")
+	case configChanged:
+		return Status{}, ierr.New(ierr.ErrValidation, "启动配置已改变，请检查 aris init 配置后重试")
+	case started:
+		status, err := ReadStatus(ctx)
+		if err != nil || status.PID != pid {
+			return Status{}, errStart
+		}
+		if _, err := confirm.Write(code[:]); err != nil {
+			return Status{}, errStart
+		}
+		status.Name, status.Host = s.name, s.origin
+		return status, nil
+	default:
+		return Status{}, errStart
+	}
+}
+
+func waitRegistered(ctx context.Context) (Status, error) {
+	tick := time.Tick(statusInterval)
+	for {
+		status, err := ReadStatus(ctx)
+		if err != nil || status.BootID == "" {
+			return Status{}, errStart
+		}
+		if status.PID != 0 {
+			return status, nil
+		}
+		select {
+		case <-ctx.Done():
+			return Status{}, ctx.Err()
+		case <-tick:
+		}
+	}
+}
+
+func childPipe(fd uintptr) *os.File {
+	var stat syscall.Stat_t
+	if syscall.Fstat(int(fd), &stat) != nil || stat.Mode&syscall.S_IFMT != syscall.S_IFIFO {
+		return nil
+	}
+	syscall.CloseOnExec(int(fd))
+	return os.NewFile(fd, agentDirName)
+}
+
+func (s startup) child(parent context.Context) error {
+	ready, control := childPipe(readyFD), childPipe(controlFD)
+	if ready == nil || control == nil || os.Unsetenv(daemonEnv) != nil {
+		return errStart
+	}
+	defer closeFile(control)
+	defer closeFile(ready)
+	var expected [sha256.Size]byte
+	if _, err := io.ReadFull(control, expected[:]); err != nil || expected != s.fingerprint() {
+		return notifyFailure(ready, configChanged)
+	}
+	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	dir, err := openAgentDir(s.paths.Root)
+	if err != nil {
+		return err
+	}
+	defer closeFile(dir)
+	boot := uuid.NewString()
+	lock, err := lockDaemon(dir.Name(), boot)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return notifyFailure(ready, alreadyRunning)
+	}
+	if err != nil {
+		return err
+	}
+	defer closeFile(lock)
+	marker := filepath.Join(dir.Name(), stopPrefix+boot)
+	defer func() { _ = os.Remove(marker) }() //nolint:errcheck // 信号或鉴权失败退出时没有停止标志。
+	// 父进程提前退出会关闭控制管道，即使此时正在等设备锁，也要退出本批次。
+	accepted := make(chan struct{})
+	go func() {
+		var ack [1]byte
+		if _, err := io.ReadFull(control, ack[:]); err != nil || ack[0] != started {
+			stop()
+			return
+		}
+		close(accepted)
+	}()
+	return s.serve(ctx, boot, ready, accepted)
+}
+
+func notifyFailure(ready *os.File, code byte) error {
+	_, err := ready.Write([]byte{code})
+	return err
+}
+
+func (s startup) serve(ctx context.Context, boot string, ready *os.File, accepted <-chan struct{}) error {
+	device, err := loadDevice(ctx, s.paths.Root)
+	if err != nil {
+		return err
+	}
+	client, err := api.NewAgentClient(s.cfg.Host, s.cfg.APIKey, device)
+	if err != nil {
+		return notifyFailure(ready, configChanged)
+	}
+	d := &daemon{client: client}
+	runner := NewRunner(RunnerInput{Paths: s.paths, Config: s.cfg, Source: s.source, Poll: d.poll, Event: client.Event})
+	if err := runner.checkConfig(ctx); err != nil {
+		return notifyFailure(ready, configChanged)
+	}
+	registration, err := client.Register(ctx, wire.RegisterInput{
+		BootID: boot, Name: s.name, OS: runtime.GOOS, Arch: runtime.GOARCH,
+		Version: s.version, ProtocolVersion: constant.AgentProtocolVersion,
+	})
+	if errors.Is(err, ierr.ErrUnauthorized) || errors.Is(err, ierr.ErrNoPermission) {
+		return notifyFailure(ready, authFailed)
+	}
+	if err != nil {
+		return notifyFailure(ready, registerFailed)
+	}
+	defer func() {
+		offline, cancel := context.WithTimeout(context.WithoutCancel(ctx), drainTimeout)
+		defer cancel()
+		_, _ = client.Offline(offline, wire.OfflineInput{BootID: boot}) //nolint:errcheck // 无法送达时由服务端心跳期限兜底。
+	}()
+	dir := filepath.Join(s.paths.Root, agentDirName)
+	if err := runner.checkConfig(ctx); err != nil || stopRequested(filepath.Join(dir, stopPrefix+boot)) {
+		return notifyFailure(ready, configChanged)
+	}
+	runner.input.Catalog = NewCatalog(CatalogInput{
+		BootID: boot, CWD: s.cwd, Registration: registration, Discover: discover, Report: d.report,
+	})
+	d.status = Status{
+		BootID: boot, PID: os.Getpid(), Version: s.version, CWD: s.cwd, Connected: true, LastHeartbeat: time.Now(),
+		Codex: initialTool(enum.AgentHarnessCodex), Pi: initialTool(enum.AgentHarnessPi),
+	}
+	if err := d.status.save(dir); err != nil {
+		return err
+	}
+	// 启动命令提前退出时管道断开，绝不在没有父进程确认的情况下开始轮询。
+	if _, err := ready.Write([]byte{started}); err != nil {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-accepted:
+		return d.run(ctx, runner, dir)
+	}
+}
+
+func discover(name string) native.Adapter {
+	path, err := exec.LookPath(name)
+	if err != nil || !filepath.IsAbs(path) {
+		return nil
+	}
+	path, err = filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil
+	}
+	switch name {
+	case enum.AgentHarnessCodex:
+		return codex.New(path)
+	case enum.AgentHarnessPi:
+		return pi.New(path, "")
+	default:
+		return nil
+	}
+}
+
+func initialTool(name string) ToolStatus {
+	if discover(name) == nil {
+		return ToolStatus{Status: enum.AgentStatusMissing}
+	}
+	return ToolStatus{}
+}
+
+type daemon struct {
+	client *api.AgentClient
+	mu     sync.Mutex
+	status Status
+}
+
+func (d *daemon) poll(ctx context.Context, in wire.PollInput) (wire.PollResult, error) {
+	out, err := d.client.Poll(ctx, in)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.status.Connected = err == nil
+	if err == nil {
+		d.status.LastHeartbeat = time.Now()
+	}
+	return out, err
+}
+
+func (d *daemon) report(ctx context.Context, in wire.ReportInput) (wire.ReportResult, error) {
+	out, err := d.client.Report(ctx, in)
+	if err == nil && out.Committed {
+		d.mu.Lock()
+		d.status.LastSync = time.Now()
+		d.mu.Unlock()
+	}
+	return out, err
+}
+
+func toolStatus(c *Catalog, name string) ToolStatus {
+	summary := c.Status(name)
+	return ToolStatus{
+		Status: summary.Status, Workspaces: summary.WorkspaceCount,
+		Sessions: summary.SessionCount, Skipped: c.Skipped(name),
+	}
+}
+
+func (d *daemon) snapshot(runner *Runner) Status {
+	d.mu.Lock()
+	status := d.status
+	d.mu.Unlock()
+	status.Codex = toolStatus(runner.input.Catalog, enum.AgentHarnessCodex)
+	status.Pi = toolStatus(runner.input.Catalog, enum.AgentHarnessPi)
+	status.Active = runner.Active()
+	status.LastIssue = runner.LastIssue()
+	return status
+}
+
+func (d *daemon) run(ctx context.Context, runner *Runner, dir string) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	last := d.status
+	marker := filepath.Join(dir, stopPrefix+last.BootID)
+	done := make(chan error, 1)
+	go func() { done <- runner.Run(ctx) }()
+	tick := time.Tick(statusInterval)
+	for {
+		select {
+		case err := <-done:
+			return err
+		case <-tick:
+			if stopRequested(marker) || runner.checkConfig(ctx) != nil {
+				cancel()
+				return <-done
+			}
+			current := d.snapshot(runner)
+			if current != last {
+				if err := current.save(dir); err != nil {
+					cancel()
+					<-done
+					return err
+				}
+				last = current
+			}
+		}
+	}
+}
