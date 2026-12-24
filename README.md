@@ -249,6 +249,8 @@ cd web && npm ci && npm run dev   # http://localhost:3000
 
 Server CLI: `server start`, `database migrate`, `object migrate` (`cmd/server`); convention/static analysis: `lint conv/static` (`cmd/lint`); `aris` client CLI: `aris init`, `aris model export`, `aris status`, `aris update` (`cmd/client`).
 
+[Connect Codex or Pi to the dashboard](README.zh-CN.md#从网页连接本机-codex-和-pi) with `aris agent start`. Run `aris agent status` to check the connection and `aris agent stop` to interrupt active tasks and disconnect. This grants your account access to the local tools and their permissions.
+
 ## API Overview
 
 All APIs are registered with Huma and generate OpenAPI; in development they can be explored interactively at `/docs`.
@@ -257,6 +259,8 @@ All APIs are registered with Huma and generate OpenAPI; in development they can 
 | --- | --- | --- |
 | `/api/openai/v1` · `/api/anthropic/v1` | `X-API-Key` | LLM-compatible entry points: chat/completions, responses, messages, count_tokens, models |
 | `/api/cli/v1/model/list` · `/aris/client/check` | `X-API-Key` | `aris` client model distribution and client key check |
+| `/api/cli/v1/agent` | Bearer API Key + `X-Aris-Device` | [Agent daemon](docs/superpowers/specs/2026-12-24-agent-connections-flows.md#1-接口总表) |
+| `/api/web/v1/agent` | JWT | [Agent connections](docs/superpowers/specs/2026-12-24-agent-connections-flows.md#1-接口总表) |
 | `/api/web/v1/oauth2` · `/token` | Public (rate-limited) | OAuth2 login/callback, token refresh |
 | `/api/web/v1/user` | JWT | Profile; admins can list, approve/demote, and delete users |
 | `/api/web/v1/apikey` · `/session` · `/dataset` | JWT + owner isolation | API keys, sessions/sharing, dataset export |

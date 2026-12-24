@@ -1,10 +1,11 @@
 #!/bin/sh
 # 在隔离的 Git 索引中运行真实 hook，个人目录里的内容不得被修改或暂存。
 set -eu
+repo=$PWD
 root=$(mktemp -d)
-trap 'rm -rf "$root"' EXIT
+trap 'cd "$repo" && rm -rf "$root"' EXIT
 mkdir -p "$root/script" "$root/.githooks"
-cp script/sync-skills-symlinks.sh "$root/script/"
+cp script/sync-skills-symlinks.sh script/check-images.py "$root/script/"
 cp .githooks/pre-commit "$root/.githooks/"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 cd "$root"

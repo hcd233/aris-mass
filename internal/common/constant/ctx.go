@@ -8,6 +8,9 @@ const (
 	// CtxKeyInflightTracker 标记已由 HTTP 中间件准入的请求。
 	CtxKeyInflightTracker enum.CtxKey = "inflightTracker"
 
+	// CtxKeyJWTExpiresAt 是已验签的访问令牌截止时间。
+	CtxKeyJWTExpiresAt enum.CtxKey = "jwtExpiresAt"
+
 	// CtxKeyUserID undefined
 	CtxKeyUserID enum.CtxKey = "userID"
 

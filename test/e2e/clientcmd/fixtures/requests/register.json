@@ -1,0 +1,8 @@
+{
+  "bootId": "562cd773-d8b7-4a41-ae2f-c06c75ed54b4",
+  "name": "test-machine",
+  "os": "darwin",
+  "arch": "arm64",
+  "version": "v1.2.3",
+  "protocolVersion": 1
+}

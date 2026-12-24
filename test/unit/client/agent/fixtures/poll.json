@@ -1,0 +1,19 @@
+{
+  "task": {
+    "taskId": "ed2341cf-1f19-457c-a8e9-e53e6eaf3376",
+    "action": "send",
+    "machineId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "harness": "codex",
+    "workspaceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "sessionId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "text": "继续测试"
+  },
+  "serverTime": "2026-12-23T15:00:00Z",
+  "leases": [
+    {
+      "taskId": "ed2341cf-1f19-457c-a8e9-e53e6eaf3376",
+      "remainingMs": 60000
+    }
+  ],
+  "catalogRevisions": { "codex": 12, "pi": 4 }
+}

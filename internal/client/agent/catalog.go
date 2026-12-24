@@ -1,0 +1,368 @@
+package agent
+
+import (
+	"cmp"
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"unicode/utf8"
+
+	"github.com/hcd233/aris-mass/internal/client/agent/native"
+	wire "github.com/hcd233/aris-mass/internal/common/agentwire"
+	"github.com/hcd233/aris-mass/internal/common/enum"
+	"github.com/samber/lo"
+)
+
+// CatalogInput 固定本批次身份。Discover 每次从启动时捕获的可信 PATH 探测，未安装时返回 nil。
+type CatalogInput struct {
+	BootID       string
+	CWD          string
+	Registration wire.RegisterResult
+	Discover     func(harness string) native.Adapter
+	Report       func(context.Context, wire.ReportInput) (wire.ReportResult, error)
+}
+
+type Catalog struct {
+	input CatalogInput
+	start os.FileInfo
+	mu    sync.Mutex
+	tools map[string]*toolCatalog
+	poll  uint64
+}
+
+type catalogTask struct {
+	id     string
+	action string
+}
+
+type toolCatalog struct {
+	summary    wire.Harness
+	skipped    int
+	targets    map[string]native.Target
+	active     map[string]catalogTask
+	pending    bool
+	revision   int64
+	generation int64
+	published  int64
+	waitPoll   uint64
+	cancel     context.CancelFunc
+	wake       chan struct{}
+}
+
+func NewCatalog(in CatalogInput) *Catalog {
+	c := &Catalog{input: in, tools: map[string]*toolCatalog{}}
+	if path, err := filepath.EvalSymlinks(in.CWD); err == nil && filepath.IsAbs(path) {
+		c.input.CWD = path
+		if info, err := os.Lstat(path); err == nil && info.IsDir() {
+			c.start = info
+		}
+	}
+	for _, name := range []string{enum.AgentHarnessCodex, enum.AgentHarnessPi} {
+		revision, ok := in.Registration.CatalogRevisions[name]
+		tool := &toolCatalog{
+			summary:  wire.Harness{Harness: name},
+			revision: revision,
+			active:   map[string]catalogTask{},
+			wake:     make(chan struct{}, 1),
+		}
+		if !ok || revision < 0 {
+			tool.waitPoll = 1
+		}
+		c.tools[name] = tool
+	}
+	return c
+}
+
+// 启动目录只在启动时授权一次。原路径被替换后，重扫也不能授权新的目录。
+func (c *Catalog) startDir() (cwd string, identity os.FileInfo) {
+	path := c.input.CWD
+	info, err := os.Lstat(path)
+	if err != nil || c.start == nil || !info.IsDir() || !os.SameFile(info, c.start) {
+		return "", nil
+	}
+	return path, info
+}
+
+// Status 返回本地摘要，不含会话标题、原生 ID 或程序路径。
+func (c *Catalog) Status(name string) wire.Harness {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	tool := c.tools[name]
+	if tool == nil {
+		return wire.Harness{}
+	}
+	summary := tool.summary
+	summary.Capabilities = slices.Clone(summary.Capabilities)
+	return summary
+}
+
+// Skipped 返回本轮扫描跳过的损坏记录数，仅供本机状态查看。
+func (c *Catalog) Skipped(name string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if tool := c.tools[name]; tool != nil {
+		return tool.skipped
+	}
+	return 0
+}
+
+// Resolve 只在目标仍可执行时占用它。成功后调用方须在终态确认或失去租约时调用 Finish。
+func (c *Catalog) Resolve(in wire.TaskInput) (native.Target, error) {
+	c.mu.Lock()
+	tool := c.tools[in.Harness]
+	if tool == nil || tool.summary.Status != enum.AgentStatusReady {
+		c.mu.Unlock()
+		return native.Target{}, native.ErrUnsupported
+	}
+	lock := cmp.Or(in.SessionID, in.TaskID)
+	if tool.active[lock].id != "" {
+		c.mu.Unlock()
+		return native.Target{}, native.ErrBusy
+	}
+	published := tool.published
+	target, ok := tool.targets[cmp.Or(in.SessionID, in.WorkspaceID)]
+	c.mu.Unlock()
+	if !ok {
+		return native.Target{}, native.ErrTargetChanged
+	}
+	if err := target.Check(in); err != nil {
+		return native.Target{}, err
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// 文件系统检查不持锁，期间若有发布，旧句柄已不再可信。
+	if tool.summary.Status != enum.AgentStatusReady || tool.published != published {
+		return native.Target{}, native.ErrTargetChanged
+	}
+	if tool.active[lock].id != "" {
+		return native.Target{}, native.ErrBusy
+	}
+	tool.active[lock] = catalogTask{id: in.TaskID, action: in.Action}
+	if in.Action != enum.AgentActionHistory {
+		tool.invalidate()
+	}
+	if target.FileInfo != nil && (in.Action == enum.AgentActionSend || in.Action == enum.AgentActionRename) {
+		// 下一任务可能随触发重扫的同一轮 poll 到达。只接纳当前任务确认的同一文件。
+		target.RecordWrite = func(saved os.FileInfo) {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if tool.active[lock].id != in.TaskID {
+				return
+			}
+			current := tool.targets[lock]
+			if saved != nil && os.SameFile(current.FileInfo, saved) {
+				current.FileInfo = saved
+				tool.targets[lock] = current
+			}
+		}
+	}
+	target.Capabilities = slices.Clone(target.Capabilities)
+	return target, nil
+}
+
+// 新建获得会话 ID 前不能判断哪些目标正在写入。绑定后只保护对应会话。
+func (c *Catalog) bind(in wire.TaskInput, id string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	tool := c.tools[in.Harness]
+	task := tool.active[in.TaskID]
+	if task.id != in.TaskID || task.action != enum.AgentActionCreate || tool.active[id].id != "" {
+		return native.ErrBusy
+	}
+	delete(tool.active, in.TaskID)
+	tool.active[id] = task
+	if tool.pending {
+		tool.requestScan()
+	}
+	return nil
+}
+
+func (c *Catalog) Finish(in wire.TaskInput) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	tool := c.tools[in.Harness]
+	if tool == nil || in.TaskID == "" {
+		return
+	}
+	task := catalogTask{id: in.TaskID, action: in.Action}
+	key := in.SessionID
+	if in.Action == enum.AgentActionCreate {
+		key, _ = lo.FindKey(tool.active, task)
+	}
+	if tool.active[key] != task {
+		return
+	}
+	delete(tool.active, key)
+	if in.Action != enum.AgentActionHistory {
+		tool.invalidate()
+		tool.waitPoll = c.poll + 1
+		return
+	}
+	tool.requestScan()
+}
+
+func (t *toolCatalog) invalidate() {
+	if t.cancel != nil {
+		t.cancel()
+	}
+}
+
+func (t *toolCatalog) requestScan() {
+	select {
+	case t.wake <- struct{}{}:
+	default:
+	}
+}
+
+// BeginPoll 只在首发新 pollId 前调用。同一 pollId 的重试必须复用返回值。
+func (c *Catalog) BeginPoll() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.poll++
+	return c.poll
+}
+
+// ApplyPoll 只接受最近一次完整轮询，阻止冲突或写入前发出的迟到回执触发重扫。
+func (c *Catalog) ApplyPoll(token uint64, revisions map[string]int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if token == 0 || token != c.poll {
+		return
+	}
+	for name, tool := range c.tools {
+		if rev, ok := revisions[name]; !ok || rev < 0 || rev < tool.revision {
+			return
+		}
+	}
+	for name, tool := range c.tools {
+		rev := revisions[name]
+		if token < tool.waitPoll || tool.waitPoll == 0 && tool.revision == rev {
+			continue
+		}
+		tool.revision = rev
+		tool.waitPoll = 0
+		tool.invalidate()
+		tool.requestScan()
+	}
+}
+
+type localIndex struct {
+	report  wire.ReportInput
+	targets map[string]native.Target
+	writing map[string]bool
+	dirs    map[string]string
+	base    native.Target
+}
+
+func (idx *localIndex) workspace(path string) string {
+	if id, ok := idx.dirs[path]; ok {
+		return id
+	}
+	if !filepath.IsAbs(path) || !utf8.ValidString(path) || strings.IndexByte(path, 0) >= 0 {
+		return ""
+	}
+	target := idx.base
+	if path != target.CWD {
+		canonical, err := filepath.EvalSymlinks(path)
+		target.CWD, target.DirInfo = filepath.Clean(path), nil
+		if err == nil {
+			target.CWD = canonical
+			if info, err := os.Lstat(canonical); err == nil && info.IsDir() {
+				target.DirInfo = info
+			}
+		}
+	}
+	id := native.WorkspaceID(target.Harness, target.CWD)
+	idx.dirs[path] = id
+	if _, ok := idx.targets[id]; ok {
+		return id
+	}
+	idx.targets[id] = target
+	idx.report.Workspaces = append(idx.report.Workspaces, wire.Workspace{
+		WorkspaceID: id, Path: target.CWD, Available: target.DirInfo != nil,
+	})
+	return id
+}
+
+func (idx *localIndex) session(s native.Session) bool {
+	if strings.TrimSpace(s.ID) == "" || s.UpdatedAt.IsZero() {
+		return false
+	}
+	workspace := idx.workspace(s.CWD)
+	if workspace == "" {
+		return false
+	}
+	target := idx.targets[workspace]
+	id := native.SessionID(target.Harness, workspace, s.ID)
+	if _, dup := idx.targets[id]; dup {
+		return false
+	}
+	target.NativeID = s.ID
+	target.RecordedCWD = s.CWD
+	if idx.writing[id] {
+		// 写入中的元数据可能只更新了一半，不能据此授予任何能力。
+		s.Busy, s.Capabilities = true, nil
+	}
+	target.Busy = s.Busy
+	if target.Harness == enum.AgentHarnessPi {
+		target.File, target.FileInfo = s.File, s.FileInfo
+		if !idx.writing[id] && !target.CheckFile() {
+			return false
+		}
+	}
+	target.Capabilities = lo.Filter(idx.report.Capabilities, func(action string, _ int) bool {
+		if action == enum.AgentActionCreate || !slices.Contains(s.Capabilities, action) {
+			return false
+		}
+		return action == enum.AgentActionHistory || !target.Busy && target.DirInfo != nil
+	})
+	idx.targets[id] = target
+	title := strings.TrimSpace(s.Title)
+	if !wire.ValidTitle(title) {
+		title = unnamedSessionPrefix + id[:titleIDLength]
+	}
+	idx.report.Sessions = append(idx.report.Sessions, wire.Session{
+		WorkspaceID: workspace, SessionID: id, Title: title, UpdatedAt: s.UpdatedAt.UTC(),
+		Busy: s.Busy, Capabilities: target.Capabilities,
+	})
+	return true
+}
+
+func (idx *localIndex) build(ctx context.Context, snapshot native.Snapshot) bool {
+	if !filepath.IsAbs(snapshot.Binary) {
+		return false
+	}
+	binary, err := filepath.EvalSymlinks(snapshot.Binary)
+	if err != nil {
+		return false
+	}
+	info, err := os.Lstat(binary)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+		return false
+	}
+	actions := []string{
+		enum.AgentActionCreate, enum.AgentActionHistory, enum.AgentActionSend, enum.AgentActionRename, enum.AgentActionArchive,
+	}
+	idx.report.Capabilities = lo.Filter(actions, func(action string, _ int) bool {
+		return slices.Contains(snapshot.Capabilities, action)
+	})
+	idx.base.Binary = binary
+	idx.base.BinaryInfo = info
+	idx.base.Capabilities = idx.report.Capabilities
+	idx.report.Version = snapshot.Version
+	idx.targets = map[string]native.Target{}
+	idx.dirs = map[string]string{}
+	if idx.workspace(idx.base.CWD) == "" {
+		return false
+	}
+	for _, s := range snapshot.Sessions {
+		if ctx.Err() != nil || !idx.session(s) {
+			return false
+		}
+	}
+	return true
+}

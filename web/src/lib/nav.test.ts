@@ -69,6 +69,19 @@ describe("findActiveGroupKey", () => {
 });
 
 describe("resolveNavGroups", () => {
+  it("agent connections layout shares an unlocked destination with the command palette only for members", () => {
+    const href = "/agent/connections/";
+    expect(findActiveGroupKey(href)).toBe("agent");
+    for (const role of [
+      access(),
+      access({ isAdmin: true }),
+      access({ isDemo: true, isModuleOpen: () => true }),
+    ]) {
+      const items = resolveNavGroups(NAV_GROUPS, role).flatMap((group) => group.items);
+      expect(items.find((item) => item.href === href)?.locked).toBe(role.isDemo);
+    }
+  });
+
   it("shows everything to admins, none locked", () => {
     const groups = resolveNavGroups(NAV_GROUPS, access({ isAdmin: true }));
     expect(groups.flatMap((g) => g.items).some((i) => i.locked)).toBe(false);
@@ -127,10 +140,18 @@ describe("resolveNavGroups", () => {
   it("places locked demo items last within each group without mutating the shared configuration", () => {
     const original = NAV_GROUPS.map((g) => g.items.map((i) => i.href));
     const groups = resolveNavGroups(NAV_GROUPS, access({ isDemo: true, isModuleOpen: () => true }));
-    expect(groups.map((g) => g.key)).toEqual(["overview", "data", "gateway", "ops", "system"]);
+    expect(groups.map((g) => g.key)).toEqual([
+      "overview",
+      "data",
+      "agent",
+      "gateway",
+      "ops",
+      "system",
+    ]);
     expect(groups.map((g) => g.items.map((i) => i.href))).toEqual([
       ["/dashboard/"],
       ["/sessions/", "/audit/model/", "/shares/", "/dataset/"],
+      ["/agent/connections/"],
       ["/upstream/", "/trigger/", "/apikeys/", "/harness/", "/playground/"],
       ["/cron/", "/audit/cron/", "/monitor/", "/audit/demo/"],
       ["/users/", "/demo/", "/profile/"],

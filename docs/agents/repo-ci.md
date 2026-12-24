@@ -13,6 +13,12 @@
 - `AGENTS.md`、`CLAUDE.md`、`CODEBUDDY.md` 是项目级持久规范，修改其中一个时保持同步。
 - 编写文档必须使用中文
 
+## 图片规则
+
+- 仅 README（如 `README.md`、`README.zh-CN.md`）可引用已有图片或外部图片。其他文档不得嵌入或链接图片，包括截图、动图、远程图片、内联 SVG 和 Base64 图片。请用文字、表格或指向说明章节的链接代替。
+- 禁止向 Git 新增、修改或重命名图片文件，包括 README 使用的图片和 Git LFS 管理的图片。可以删除已有图片，删除时同步清理引用。验证截图只保留在本地，不要强制添加到暂存区。
+- 本地 pre-commit 用 `python3 script/check-images.py` 检查暂存内容；PR 的 `go-lint` 按目标分支检查整个合并差异。回归用例：`sh script/test-image-policy.sh`。
+
 ## K8s 部署
 
 - Deployment：`k8s/deployment.yaml`，副本数 2，`maxUnavailable: 0` 蓝绿更新。

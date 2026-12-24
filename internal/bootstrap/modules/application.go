@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 
+	agentquery "github.com/hcd233/aris-mass/internal/application/agentconnection/query"
 	harnesscommand "github.com/hcd233/aris-mass/internal/application/agentharness/command"
 	harnessquery "github.com/hcd233/aris-mass/internal/application/agentharness/query"
 	apikeycommand "github.com/hcd233/aris-mass/internal/application/apikey/command"
@@ -67,6 +68,7 @@ import (
 
 var ApplicationModule = fx.Module(constant.DigNameApplicationModule,
 	fx.Provide(
+		agentquery.NewSubscriber,
 		apikeycommand.NewUserExistenceChecker,
 		NewIssueAPIKeyHandler,
 		NewRevokeAPIKeyHandler,

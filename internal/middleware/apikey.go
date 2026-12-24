@@ -228,6 +228,7 @@ func apiKeyAuthMiddleware(db *gorm.DB, cache *redis.Client, token func(huma.Cont
 		fiberCtx.Locals(constant.CtxKeyAPIKeyID, auth.APIKeyID)
 		ctx = huma.WithValue(ctx, constant.CtxKeyUserID, auth.UserID)
 		ctx = huma.WithValue(ctx, constant.CtxKeyUserName, userName)
+		ctx = huma.WithValue(ctx, constant.CtxKeyPermission, permission)
 		ctx = huma.WithValue(ctx, constant.CtxKeyAPIKeyID, auth.APIKeyID)
 		ctx = huma.WithValue(ctx, constant.CtxKeyAPIKeyName, auth.APIKeyName)
 		ctx = huma.WithValue(ctx, constant.CtxKeyClient, ctx.Header(constant.HTTPHeaderUserAgent))

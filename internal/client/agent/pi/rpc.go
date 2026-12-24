@@ -1,0 +1,223 @@
+package pi
+
+import (
+	"cmp"
+	"context"
+	"io"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/bytedance/sonic"
+	"github.com/hcd233/aris-mass/internal/client/agent/native"
+)
+
+type rpc struct {
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	stdout io.ReadCloser
+	frames chan []byte
+	stop   func()
+	seq    int
+}
+
+type command struct {
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Message  string `json:"message,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Canceled bool   `json:"cancelled,omitzero"` //nolint:misspell // Pi RPC 的取消字段沿用协议拼写。
+}
+
+type registered struct {
+	Name string `json:"name"`
+}
+
+type result struct {
+	File        string       `json:"sessionFile"`
+	ID          string       `json:"sessionId"`
+	Name        string       `json:"sessionName"`
+	Streaming   *bool        `json:"isStreaming"`
+	Compacting  *bool        `json:"isCompacting"`
+	Pending     *int         `json:"pendingMessageCount"`
+	Count       *int         `json:"messageCount"`
+	Model       *model       `json:"model"`
+	Commands    []registered `json:"commands"`
+	Disposition string       `json:"disposition"`
+}
+
+type model struct {
+	ID       string `json:"id"`
+	Provider string `json:"provider"`
+}
+
+type update struct {
+	Type  string `json:"type"`
+	Index int    `json:"contentIndex"`
+	Delta string `json:"delta"`
+}
+
+type frame struct {
+	ID         string                 `json:"id"`
+	Type       string                 `json:"type"`
+	Command    string                 `json:"command"`
+	Success    bool                   `json:"success"`
+	Data       result                 `json:"data"`
+	Message    message                `json:"-"`
+	RawMessage sonic.NoCopyRawMessage `json:"message"`
+	Method     string                 `json:"method"`
+	Update     update                 `json:"assistantMessageEvent"`
+	Messages   []message              `json:"messages"`
+	Retry      bool                   `json:"willRetry"`
+	Aborted    *bool                  `json:"aborted"`
+}
+
+func connect(ctx context.Context, binary, cwd, path string) (*rpc, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	args := []string{modeArg, rpcMode}
+	if path != "" {
+		args = append(args, sessionArg, path)
+	}
+	child, kill := context.WithCancel(context.WithoutCancel(ctx))
+	detach := context.AfterFunc(ctx, func() { time.AfterFunc(2*abortTimeout, kill) })
+	cmd, stdin, stdout, err := native.Start(child, binary, cwd, args)
+	if err != nil {
+		detach()
+		kill()
+		return nil, err
+	}
+	r := &rpc{cmd: cmd, stdin: stdin, stdout: stdout, frames: make(chan []byte), stop: func() { detach(); kill() }}
+	go native.ReadLines(child, stdout, r.frames)
+	return r, nil
+}
+
+func (r *rpc) close() {
+	r.stop()
+	native.Close(r.cmd, r.stdin, r.stdout)
+}
+
+func (r *rpc) next(ctx context.Context) (frame, error) {
+	var f frame
+	select {
+	case <-ctx.Done():
+		return f, ctx.Err()
+	case raw, ok := <-r.frames:
+		if !ok || sonic.Unmarshal(raw, &f) != nil {
+			return f, cmp.Or(ctx.Err(), native.ErrNative)
+		}
+	}
+	switch f.Type {
+	case interaction:
+		return frame{}, r.dismiss(ctx, f)
+	case messageStart, messageEnd:
+		if sonic.Unmarshal(f.RawMessage, &f.Message) != nil {
+			return frame{}, native.ErrNative
+		}
+	}
+	return f, nil
+}
+
+// 非阻塞 UI 通知不含对话输出。对话框只回传原始请求标识和取消标志。
+func (r *rpc) dismiss(ctx context.Context, f frame) error {
+	switch f.Method {
+	case notify, setStatus, setWidget, setTitle, setEditor:
+		return nil
+	}
+	if f.ID != "" {
+		raw, err := sonic.Marshal(command{ID: f.ID, Type: dismissUI, Canceled: true})
+		if err == nil {
+			_ = native.WriteLine(ctx, r.stdin, raw, r.stop) //nolint:errcheck // 原生写入失败时立即收回自有进程，仍报告未授权。
+		}
+	}
+	return native.ErrApprovalRequired
+}
+
+// 命令串行发出，命令响应前也可能已有本轮事件。
+func (r *rpc) call(ctx context.Context, cmd command, t *turn) (result, error) {
+	ctx, cancel := context.WithTimeout(ctx, responseTimeout)
+	defer cancel()
+	r.seq++
+	cmd.ID = strconv.Itoa(r.seq)
+	raw, err := sonic.Marshal(cmd)
+	if err != nil {
+		return result{}, native.ErrNative
+	}
+	if err := native.WriteLine(ctx, r.stdin, raw, r.stop); err != nil {
+		return result{}, err
+	}
+	for {
+		f, err := r.next(ctx)
+		if err != nil {
+			return result{}, err
+		}
+		if f.Type == response && f.ID == cmd.ID {
+			if f.Command != cmd.Type || !f.Success {
+				return result{}, native.ErrNative
+			}
+			return f.Data, nil
+		}
+		if t != nil {
+			if err := t.receive(f); err != nil {
+				return result{}, err
+			}
+		}
+	}
+}
+
+func (r *rpc) state(ctx context.Context) (result, error) {
+	s, err := r.call(ctx, command{Type: getState}, nil)
+	if err != nil {
+		return result{}, err
+	}
+	if s.ID == "" || s.File == "" || s.Streaming == nil || s.Compacting == nil || s.Pending == nil || s.Count == nil {
+		return result{}, native.ErrUnsupported
+	}
+	if *s.Streaming || *s.Compacting || *s.Pending != 0 {
+		return result{}, native.ErrBusy
+	}
+	return s, nil
+}
+
+// Pi 会把斜杠后的名称当成扩展命令、模板或技能。保留普通绝对路径输入。
+func (r *rpc) checkPrompt(ctx context.Context, text string) error {
+	name, ok := strings.CutPrefix(strings.Fields(text)[0], "/")
+	if !ok {
+		return nil
+	}
+	data, err := r.call(ctx, command{Type: getCommands}, nil)
+	if err != nil {
+		return err
+	}
+	if data.Commands == nil {
+		return native.ErrUnsupported
+	}
+	for _, c := range data.Commands {
+		if c.Name == "" || c.Name == name {
+			return native.ErrUnsupported
+		}
+	}
+	return nil
+}
+
+func (r *rpc) generate(ctx context.Context, t *turn) error {
+	data, err := r.call(ctx, command{Type: prompt, Message: t.text}, t)
+	if err == nil && data.Disposition != started {
+		err = native.ErrUnsupported
+	}
+	for err == nil && !t.settled {
+		var f frame
+		f, err = r.next(ctx)
+		if err == nil {
+			err = t.receive(f)
+		}
+	}
+	if err != nil && !t.settled {
+		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), abortTimeout)
+		_, _ = r.call(shutdown, command{Type: abort}, nil) //nolint:errcheck // 保留原始错误，超时后由进程组回收兜底。
+		cancel()
+	}
+	return cmp.Or(ctx.Err(), err)
+}

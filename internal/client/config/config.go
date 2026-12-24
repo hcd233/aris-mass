@@ -62,41 +62,47 @@ func NewStore(paths Paths) Store {
 
 // Load 读取配置；新路径不存在、为空或损坏时回退读取旧版 trace 目录，避免升级后要求重新 init。
 func (s *store) Load(ctx context.Context) (Config, error) {
+	cfg, _, err := LoadWithSource(ctx, s.paths)
+	return cfg, err
+}
+
+// LoadWithSource 同时返回实际读取的文件名，供驻留进程识别配置回退和切换。
+func LoadWithSource(ctx context.Context, paths Paths) (Config, string, error) {
 	if err := ctx.Err(); err != nil {
-		return Config{}, err
+		return Config{}, "", err
 	}
 
-	primary, primaryErr := os.ReadFile(s.paths.ConfigFile())
+	primary, primaryErr := os.ReadFile(paths.ConfigFile())
 	if primaryErr == nil && len(bytes.TrimSpace(primary)) > 0 {
 		config, err := decodeConfig(primary)
 		if err == nil {
-			return config, nil
+			return config, paths.ConfigFile(), nil
 		}
 		// 新文件损坏（例如写到一半）：优先用 legacy 恢复；legacy 不可用时保留原始解码错误
-		legacy, legacyErr := s.loadLegacy()
+		legacy, legacyErr := paths.loadLegacy()
 		if legacyErr == nil && legacy != nil {
-			return *legacy, nil
+			return *legacy, paths.legacyConfigFile(), nil
 		}
-		return Config{}, err
+		return Config{}, "", err
 	}
 	if primaryErr != nil && !errors.Is(primaryErr, os.ErrNotExist) {
-		return Config{}, ierr.Wrap(ierr.ErrInternal, primaryErr, "read aris client config")
+		return Config{}, "", ierr.Wrap(ierr.ErrInternal, primaryErr, "read aris client config")
 	}
 
 	// 新文件缺失或为空：回退 legacy
-	legacy, err := s.loadLegacy()
+	legacy, err := paths.loadLegacy()
 	if err != nil {
-		return Config{}, err
+		return Config{}, "", err
 	}
 	if legacy != nil {
-		return *legacy, nil
+		return *legacy, paths.legacyConfigFile(), nil
 	}
-	return Config{}, nil
+	return Config{}, "", nil
 }
 
 // loadLegacy 读取旧版 ~/.aris/trace/config.json；不存在返回 (nil, nil)。
-func (s *store) loadLegacy() (*Config, error) {
-	data, err := os.ReadFile(s.paths.legacyConfigFile())
+func (p Paths) loadLegacy() (*Config, error) {
+	data, err := os.ReadFile(p.legacyConfigFile())
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

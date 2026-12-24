@@ -21,3 +21,11 @@ const (
 
 	ArisClientReachableFormat = "reachable (%s)"
 )
+
+const (
+	ArisClientAgentRegisterPath = CLIAPIPrefix + AgentGroupPath + AgentRegisterRoutePath
+	ArisClientAgentReportPath   = CLIAPIPrefix + AgentGroupPath + AgentReportRoutePath
+	ArisClientAgentPollPath     = CLIAPIPrefix + AgentGroupPath + AgentPollRoutePath
+	ArisClientAgentEventPath    = CLIAPIPrefix + AgentGroupPath + AgentEventRoutePath
+	ArisClientAgentOfflinePath  = CLIAPIPrefix + AgentGroupPath + AgentOfflineRoutePath
+)

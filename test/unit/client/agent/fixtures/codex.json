@@ -1,0 +1,105 @@
+{
+  "initialize": [
+    {"method":"remoteControl/status/changed","params":{}},
+    {"id":999,"result":{"userAgent":"错的响应"}},
+    {"id":"@id","result":{"userAgent":"aris/0.180.0-alpha.5 (test)"}}
+  ],
+  "initialized": [],
+  "turn/start#direct": [{"id":"@id","result":{"turn":{"id":"current","status":"inProgress"}}},{"method":"item/started","params":{"threadId":"thread","turnId":"current","item":{"id":"msg","type":"agentMessage"}}},{"method":"item/agentMessage/delta","params":{"threadId":"thread","turnId":"current","itemId":"msg","delta":"屏蔽内容","moderation":{"moderated":true,"display":{"mode":"hide","version":1}}}},{"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"current","status":"completed","items":[]}}}],
+  "thread/turns/list#probe": [{"id":"@id","result":{"data":[{"id":"current","status":"completed","startedAt":1700000002,"itemsView":"notLoaded","items":[]}],"nextCursor":null}}],
+  "thread/turns/list#invalid": [{"id":"@id","error":{"code":-32600,"message":"invalid thread id: invalid character"}}],
+  "thread/turns/list#moderation": [{"id":"@id","result":{"data":[{"id":"current","status":"completed","startedAt":1700000002,"itemsView":"full","items":[{"id":"prompt","type":"userMessage","content":[{"type":"text","text":"提交原文"}]},{"type":"agentMessage","id":"msg","text":"屏蔽内容","moderation":{"moderated":true,"display":{"mode":"hide","version":1}}},{"type":"agentMessage","id":"other","text":"屏蔽内容","moderation":{"moderated":true,"display":{"mode":"block","version":1}}},{"type":"agentMessage","id":"third","text":"屏蔽内容","moderation":{"moderated":true,"display":{"mode":"unknown","version":1}}},{"type":"agentMessage","id":"four","text":"保留","moderation":{"moderated":true,"display":{"mode":"show","version":1}}}]}],"nextCursor":null}}],
+  "thread/turns/list#blocked": [{"id":"@id","result":{"data":[{"id":"current","status":"completed","startedAt":1700000002,"itemsView":"full","items":[{"id":"prompt","type":"userMessage","content":[{"type":"text","text":"提交原文"}]},{"type":"agentMessage","id":"msg","text":"重连完成；屏蔽内容","moderation":{"moderated":true,"display":{"mode":"block","version":1}}}]}],"nextCursor":null}}],
+  "thread/turns/list#withoutAssistant": [{"id":"@id","result":{"data":[{"id":"current","status":"completed","startedAt":1700000002,"itemsView":"full","items":[{"id":"prompt","type":"userMessage","content":[{"type":"text","text":"提交原文"}]}]}],"nextCursor":null}}],
+  "thread/turns/list#noVisibleReply": [{"id":"@id","result":{"data":[{"id":"current","status":"completed","startedAt":1700000002,"itemsView":"full","items":[
+    {"id":"prompt","type":"userMessage","content":[{"type":"text","text":"提交原文"}]},
+    {"id":"tool","type":"commandExecution","text":"工具输出"},
+    {"id":"blank","type":"agentMessage","text":"  "},
+    {"type":"agentMessage","text":"没有标识"}
+  ]}],"nextCursor":null}}],
+  "thread/turns/list#wrongAssistant": [{"id":"@id","result":{"data":[{"id":"current","status":"completed","startedAt":1700000002,"itemsView":"full","items":[{"id":"prompt","type":"userMessage","content":[{"type":"text","text":"提交原文"}]},{"type":"agentMessage","id":"unrelated","text":"重连完成"}]}],"nextCursor":null}}],
+  "thread/turns/list#stall": [{"id":"@id","result":{"data":[{"id":"current","status":"completed","startedAt":1700000002,"itemsView":"full","items":[]}],"nextCursor":null}},"stopReading"],
+  "turn/start#hidden": [{"id":"@id","result":{"turn":{"id":"current","status":"inProgress"}}},{"method":"item/started","params":{"threadId":"thread","turnId":"current","item":{"type":"agentMessage","id":"msg","text":"","moderation":{"moderated":true,"display":{"mode":"hide","version":1}}}}},{"method":"item/agentMessage/delta","params":{"threadId":"thread","turnId":"current","itemId":"msg","delta":"屏蔽内容"}},{"method":"item/completed","params":{"threadId":"thread","turnId":"current","item":{"type":"agentMessage","id":"msg","text":"屏蔽内容","moderation":{"moderated":true,"display":{"mode":"hide","version":1}}}}},{"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"current","status":"completed","items":[]}}}],
+  "turn/start#late": [{"id":"@id","result":{"turn":{"id":"current","status":"inProgress"}}},{"method":"item/started","params":{"threadId":"thread","turnId":"current","item":{"type":"agentMessage","id":"msg","text":""}}},{"method":"item/agentMessage/delta","params":{"threadId":"thread","turnId":"current","itemId":"msg","delta":"部分"}},{"method":"item/completed","params":{"threadId":"thread","turnId":"current","item":{"type":"agentMessage","id":"msg","text":"屏蔽内容","moderation":{"moderated":true,"display":{"mode":"block","version":1}}}}}],
+  "turn/start#summary": [{"id":"@id","result":{"turn":{"id":"current","status":"inProgress"}}},{"method":"item/started","params":{"threadId":"thread","turnId":"current","item":{"type":"agentMessage","id":"msg","text":""}}},{"method":"item/agentMessage/delta","params":{"threadId":"thread","turnId":"current","itemId":"msg","delta":"部分"}},{"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"current","status":"completed","items":[{"type":"agentMessage","id":"msg","text":"屏蔽内容","moderation":{"moderated":true,"display":{"mode":"hide","version":1}}}]}}}],
+  "turn/start#unknown": [{"id":"@id","result":{"turn":{"id":"current","status":"inProgress"}}},{"method":"item/started","params":{"threadId":"thread","turnId":"current","item":{"type":"agentMessage","id":"msg","text":""}}},{"method":"item/completed","params":{"threadId":"thread","turnId":"current","item":{"type":"agentMessage","id":"msg","text":"屏蔽内容","moderation":{"moderated":true,"display":{"mode":"unsupported","version":1}}}}},{"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"current","status":"completed","items":[]}}}],
+  "turn/start#persist": [{"id":"@id","result":{"turn":{"id":"current","status":"inProgress"}}},{"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"current","status":"completed","items":[]}}}],
+  "initialize#0.179.0": [{"id":"@id","result":{"userAgent":"aris/0.179.0 (test)"}}],
+  "initialize#0.181.0": [{"id":"@id","result":{"userAgent":"aris/0.181.0 (test)"}}],
+  "config/read": [{"id":"@id","result":{"config":{"model_provider":"local"}}}],
+  "config/read#unknown": [{"id":"@id","error":{"code":-32601,"message":"not supported"}}],
+  "thread/list": [{"id":"@id","result":{"data":[
+    {"id":"thread","cwd":"@cwd","historyMode":"paginated","name":null,"preview":"绝不使用正文","updatedAt":1700000000,"source":"vscode","modelProvider":"local","status":{"type":"notLoaded"}},
+    {"id":"child","cwd":"@cwd","source":{"subAgent":"review"},"updatedAt":1700000001},
+    {"id":"archive","cwd":"@cwd","source":"cli","archived":true,"updatedAt":1700000001},
+    {"id":"broken","cwd":"relative","source":"cli","updatedAt":1700000001},
+    {"id":"linked","cwd":"@cwd","source":"cli","parentThreadId":"thread","updatedAt":1700000001}
+  ],"nextCursor":"next"}}],
+  "thread/list#next": [{"id":"@id","result":{"data":[
+    {"id":"foreign","cwd":"@cwd","name":"其他提供方","updatedAt":1700000002,"source":"cli","modelProvider":"other","status":{"type":"notLoaded"}},
+    {"id":"busy","cwd":"@cwd","name":"使用中","updatedAt":1700000003,"source":"appServer","modelProvider":"local","status":{"type":"active","activeFlags":[]}}
+  ],"nextCursor":null}}],
+  "thread/list#active": [{"id":"@id","result":{"data":[
+    {"id":"thread","cwd":"@cwd","name":"旧名","updatedAt":1700000000,"source":"vscode","modelProvider":"local","status":{"type":"notLoaded"}}
+  ],"nextCursor":null}}],
+  "thread/list#empty": [{"id":"@id","result":{"data":[],"nextCursor":null}}],
+  "thread/list#broken": [{"id":"@id","result":{"data":[{"id":"","cwd":"@cwd","source":"cli","updatedAt":1700000001}],"nextCursor":null}}],
+  "thread/list#busy": [{"id":"@id","result":{"data":[{"id":"thread","cwd":"@cwd","source":"vscode","modelProvider":"local","status":{"type":"active"}}]}}],
+  "thread/read": [{"id":"@id","result":{"thread":{"id":"thread","cwd":"@cwd","updatedAt":1700000000,"name":"旧名","source":"vscode","modelProvider":"local","status":{"type":"notLoaded"}}}}],
+  "thread/resume": [{"id":"@id","result":{"thread":{"id":"thread","cwd":"@cwd","name":"旧名","source":"vscode","modelProvider":"local","status":{"type":"idle"}},"modelProvider":"local"}}],
+  "thread/resume#moved": [{"id":"@id","result":{"thread":{"id":"thread","cwd":"/","source":"vscode","modelProvider":"local","status":{"type":"idle"}},"modelProvider":"local"}}],
+  "thread/resume#other": [{"id":"@id","result":{"thread":{"id":"thread","cwd":"@cwd","source":"vscode","modelProvider":"other","status":{"type":"idle"}},"modelProvider":"local"}}],
+  "thread/turns/list": [{"id":"@id","result":{"data":[{"id":"recent","status":"completed","itemsView":"full","startedAt":1700000002,"items":[
+    {"id":"answer","type":"agentMessage","text":"较新"},
+    {"id":"reason","type":"reasoning","text":"不应出现"},
+    {"id":"call","type":"commandExecution","text":"不应出现"}
+  ]}],"nextCursor":"older"}}],
+  "thread/turns/list#older": [{"id":"@id","result":{"data":[{"id":"old","status":"completed","itemsView":"full","startedAt":1700000001,"items":[
+    {"id":"answer","type":"userMessage","content":[{"type":"text","text":"较"},{"type":"image","text":"不应出现"},{"type":"text","text":"早"}]}
+  ]}],"nextCursor":null}}],
+  "thread/turns/list#unsaved": [{"id":"@id","result":{"data":[{"id":"current","status":"completed","itemsView":"full","items":[]}],"nextCursor":null}}],
+  "thread/turns/list#empty": [{"id":"@id","result":{"data":[],"nextCursor":null}}],
+  "thread/turns/list#unknown": [{"id":"@id","error":{"code":-32601,"message":"failure contains secrets"}}],
+  "thread/turns/list#saved": [{"id":"@id","result":{"data":[{"id":"current","status":"completed","itemsView":"full","startedAt":1700000003,"items":[
+    {"id":"prompt","type":"userMessage","content":[{"type":"text","text":"提交原文"}]},
+    {"id":"msg","type":"agentMessage","text":"重连完成"}
+  ]}],"nextCursor":null}}],
+  "turn/start": [
+    {"method":"item/started","params":{"threadId":"thread","turnId":"current","item":{"id":"msg","type":"agentMessage","text":""}}},
+    {"method":"item/agentMessage/delta","params":{"threadId":"thread","turnId":"current","itemId":"msg","delta":"重"}},
+    {"id":"@id","result":{"turn":{"id":"current","status":"inProgress"}}},
+    {"method":"item/agentMessage/delta","params":{"threadId":"other","turnId":"current","itemId":"msg","delta":"x"}},
+    {"method":"item/agentMessage/delta","params":{"threadId":"thread","turnId":"other","itemId":"msg","delta":"x"}},
+    {"method":"item/agentMessage/delta","params":{"threadId":"thread","turnId":"current","itemId":"other","delta":"x"}},
+    {"method":"item/completed","params":{"threadId":"thread","turnId":"current","item":{"type":"agentMessage","id":"other","text":"不属于本轮的内容"}}},
+    {"method":"item/agentMessage/delta","params":{"threadId":"thread","turnId":"current","itemId":"msg","delta":"连"}},
+    {"method":"item/completed","params":{"threadId":"thread","turnId":"current","item":{"id":"tool","type":"commandExecution","text":"不应出现"}}},
+    {"method":"item/completed","params":{"threadId":"thread","turnId":"current","item":{"id":"msg","type":"agentMessage","text":"重连完成"}}},
+    {"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"other","status":"failed"}}},
+    {"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"current","status":"completed","items":[{"id":"msg","type":"agentMessage","text":"重连完成"}]}}}
+  ],
+  "turn/start#fail": [
+    {"id":"@id","result":{"turn":{"id":"current","status":"inProgress"}}},
+    {"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"current","status":"failed","error":{"message":"failure contains secrets"}}}}
+  ],
+  "turn/start#approval": [
+    {"id":"@id","result":{"turn":{"id":"current","status":"inProgress"}}},
+    {"id":"server","method":"item/commandExecution/requestApproval","params":{"threadId":"thread","turnId":"current","command":"不应出现"}}
+  ],
+  "turn/start#permissions": [
+    {"id":"@id","result":{"turn":{"id":"current","status":"inProgress"}}},
+    {"id":18,"method":"item/permissions/requestApproval","params":{"threadId":"thread","turnId":"current","permissions":{"network":true}}}
+  ],
+  "turn/start#cancel": [
+    {"id":"@id","result":{"turn":{"id":"current","status":"inProgress"}}},
+    {"method":"item/started","params":{"threadId":"thread","turnId":"current","item":{"id":"msg","type":"agentMessage"}}},
+    {"method":"item/agentMessage/delta","params":{"threadId":"thread","turnId":"current","itemId":"msg","delta":"重"}}
+  ],
+  "reply": [],
+  "turn/interrupt": [{"id":"@id","result":{}}],
+  "thread/start": [{"id":"@id","result":{"thread":{"id":"thread","cwd":"@cwd","source":"vscode","modelProvider":"local","status":{"type":"idle"}},"modelProvider":"local"}}],
+  "thread/start#noCWD": [{"id":"@id","result":{"thread":{"id":"thread","source":"vscode","modelProvider":"local","status":{"type":"idle"}},"modelProvider":"local"}}],
+  "thread/name/set": [{"id":"@id","result":{}}],
+  "thread/read#renamed": [{"id":"@id","result":{"thread":{"id":"thread","cwd":"@cwd","name":"新名","source":"vscode","modelProvider":"local","status":{"type":"notLoaded"}}}}],
+  "thread/archive": [{"id":"@id","result":{}}]
+}

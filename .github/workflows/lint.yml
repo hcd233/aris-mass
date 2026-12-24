@@ -26,6 +26,12 @@ jobs:
         with:
           # docs/diagrams 下的架构图走 Git LFS：关掉 smudge 会拿到指针文件
           lfs: true
+          # PR 的合并提交与第一父提交（目标分支）比较，覆盖整个 PR。
+          fetch-depth: 2
+
+      - name: Check image policy
+        if: github.event_name == 'pull_request'
+        run: python3 script/check-images.py HEAD^1
 
       # workflow 语法/表达式静态校验（2026-08-22 CI 拆分曾因 IMAGE_TAG 残留、
       # COPY --from 变量展开等问题连环修复 8 次——CI 变更本身没有 CI 验证）。
@@ -75,6 +81,28 @@ jobs:
           go test -count=1 ./cmd/... ./internal/... ./test/unit/...
           ./test/e2e/goroutine_leak/... ./test/e2e/model_id/...
           ./test/e2e/chat_to_response/... ./test/e2e/subscription_scheduling/...
+
+      # Agent 子用例在本机缺 Redis 时允许跳过，PR 门禁必须全部实跑。
+      - name: Test Agent recovery across replicas
+        shell: bash
+        run: |
+          if ! command -v redis-server >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y redis-server
+          fi
+          redis-server --version
+          go test -v -count=1 -timeout=240s -run '^TestAgentResumeAcrossReplicas$' ./test/e2e/agent_connection/ |
+            awk '
+              { print }
+              /--- SKIP:/ { skipped = 1 }
+              /^--- PASS: TestAgentResumeAcrossReplicas / { passed = 1 }
+              END {
+                if (!passed || skipped) {
+                  print "::error::Agent 跨实例测试未完整执行"
+                  exit 1
+                }
+              }
+            '
 
   web-lint:
     runs-on: ubuntu-latest

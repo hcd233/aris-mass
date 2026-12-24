@@ -2,6 +2,7 @@ import {
   Activity,
   Ban,
   Bot,
+  Cable,
   Database,
   Footprints,
   Key,
@@ -77,6 +78,11 @@ export const NAV_GROUPS: NavGroup[] = [
       { labelKey: "nav.audit", href: "/audit/model/", icon: ScrollText, demoModule: "audit" },
       { labelKey: "nav.dataset", href: "/dataset/", icon: Database },
     ],
+  },
+  {
+    key: "agent",
+    labelKey: "nav.group.agent",
+    items: [{ labelKey: "nav.agent_connections", href: "/agent/connections/", icon: Cable }],
   },
   {
     key: "gateway",

@@ -1,0 +1,9 @@
+{
+  "taskId": "eb798ed8-1697-4e2a-a055-c71031c34992",
+  "action": "send",
+  "machineId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "harness": "codex",
+  "workspaceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "sessionId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "text": "  x\n"
+}

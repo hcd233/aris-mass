@@ -14,13 +14,16 @@ type Tracker struct {
 	mu         sync.Mutex
 	active     int
 	draining   bool
+	drainCtx   context.Context
+	beginDrain context.CancelFunc
 	done       chan struct{}
 	cancelCh   chan struct{}
 	cancelOnce sync.Once
 }
 
 func NewTracker() *Tracker {
-	return &Tracker{done: make(chan struct{}), cancelCh: make(chan struct{})}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Tracker{done: make(chan struct{}), cancelCh: make(chan struct{}), drainCtx: ctx, beginDrain: cancel}
 }
 
 func (t *Tracker) Track() bool {
@@ -64,9 +67,15 @@ func (t *Tracker) BeginDrain() {
 		return
 	}
 	t.draining = true
+	t.beginDrain()
 	if t.active == 0 {
 		close(t.done)
 	}
+}
+
+// OnBeginDrain 在停止准入时结束可重连的读者，不影响仍有自然收尾时间的上游请求。
+func (t *Tracker) OnBeginDrain(cancel context.CancelFunc) func() bool {
+	return context.AfterFunc(t.drainCtx, cancel)
 }
 
 // Drain 先等请求自然结束，soft 到点取消上游，再等 hard 让在途请求收尾。

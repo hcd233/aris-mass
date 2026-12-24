@@ -2,6 +2,7 @@ package util
 
 import (
 	"context"
+	"time"
 
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
@@ -50,6 +51,12 @@ func CtxValueUint(ctx context.Context, key enum.CtxKey) uint {
 		return uint(n)
 	}
 	return 0
+}
+
+// CtxValueTime 对缺失或错误类型返回零时间，过期校验可直接拒绝。
+func CtxValueTime(ctx context.Context, key enum.CtxKey) time.Time {
+	v, _ := ctx.Value(key).(time.Time)
+	return v
 }
 
 // CtxValueBool 安全获取上下文中的 bool 值

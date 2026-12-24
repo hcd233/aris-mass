@@ -1,0 +1,12 @@
+{
+  "bootId": "20d450ee-6e85-4b1a-b40c-4538b2ad2bf3",
+  "registration": {
+    "machineId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "catalogRevisions": { "codex": 0, "pi": 4 }
+  },
+  "id": "thread-機密",
+  "file": "private-session.jsonl",
+  "prompt": "private-prompt",
+  "workspaceId": "a5f5874e312c80bad040a7455904168d7638cb202508c6ad272d7678eded31fe",
+  "sessionId": "015bf00184c273d82bed66f579e6c9a0d877b0731af798f459728e974f933b6c"
+}

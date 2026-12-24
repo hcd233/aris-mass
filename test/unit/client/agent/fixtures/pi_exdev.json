@@ -1,0 +1,6 @@
+{
+  "Replace": {
+    "internal/client/agent/pi/archive_darwin.go": "test/unit/client/agent/fixtures/pi_exdev.go.txt",
+    "internal/client/agent/pi/archive_linux.go": "test/unit/client/agent/fixtures/pi_exdev.go.txt"
+  }
+}

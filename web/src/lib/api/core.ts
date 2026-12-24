@@ -1,7 +1,13 @@
 import { toast } from "sonner";
 import { detectBrowserLocale, translate } from "@/lib/i18n";
 import { LOGIN_PATH, withBasePath } from "@/lib/routes";
-import { clearTokens, getAccessToken, getRefreshToken, saveTokens } from "@/lib/token-store";
+import {
+  clearTokens,
+  getAccessToken,
+  getRefreshToken,
+  getSessionVersion,
+  saveTokens,
+} from "@/lib/token-store";
 import { BusinessErrorCode, type StructuredError, parseError } from "../api-error-handler";
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "";
@@ -41,8 +47,10 @@ export class ApiError extends Error {
           parsed.code !== undefined
             ? (parsed as { code: number; message: string })
             : (parsed as { error?: { code?: number; message?: string } }).error;
-        if (biz && biz.code !== undefined && biz.message !== undefined) {
-          this.structured = parseError({ code: biz.code, message: biz.message });
+        const message =
+          biz?.message ?? (typeof biz?.code === "number" ? translate("error.unknown") : undefined);
+        if (biz?.code !== undefined && message !== undefined) {
+          this.structured = parseError({ code: biz.code, message });
           this.structured.httpStatus = status;
           this.structured.rawBody = body;
         }
@@ -83,8 +91,7 @@ class SessionUnauthorized extends ApiError {
   }
 }
 
-let refreshing: Promise<void> | null = null;
-let lastRefresh: { from: string | null; to: string } | null = null;
+let refreshing: { version: number; promise: Promise<void> } | null = null;
 
 function getHeaders(): HeadersInit {
   const headers: HeadersInit = {
@@ -100,10 +107,10 @@ function getHeaders(): HeadersInit {
 
 /** 冷启和请求续期共用同一个刷新。只有明确未授权才清凭据；临时故障原样上抛。 */
 export function refreshSession(): Promise<void> {
-  if (refreshing) return refreshing;
+  const version = getSessionVersion();
+  if (refreshing?.version === version) return refreshing.promise;
   const refreshToken = getRefreshToken();
-  const from = getAccessToken();
-  refreshing = (async () => {
+  const promise = (async () => {
     if (!refreshToken) throw new SessionUnauthorized();
     const res = await fetch(`${API_BASE}${API_PREFIX}/token/refresh`, {
       method: "POST",
@@ -125,44 +132,31 @@ export function refreshSession(): Promise<void> {
       throw new ApiError(res.status, translate("error.unknown"));
     }
     // 续期期间若用户已退出或重新登录，不用旧请求覆盖新会话。
-    if (getRefreshToken() !== refreshToken || getAccessToken() !== from) {
-      throw new SessionUnauthorized();
-    }
-    saveTokens({ accessToken: body.accessToken, refreshToken: body.refreshToken });
-    lastRefresh = { from, to: body.accessToken };
+    if (version !== getSessionVersion()) throw new SessionUnauthorized();
+    saveTokens({ accessToken: body.accessToken, refreshToken: body.refreshToken }, true);
   })()
     .catch((err: unknown) => {
-      if (
-        err instanceof SessionUnauthorized &&
-        getRefreshToken() === refreshToken &&
-        getAccessToken() === from
-      ) {
+      if (err instanceof SessionUnauthorized && version === getSessionVersion()) {
         clearAuthAndPromptLogin(err);
       }
       throw err;
     })
     .finally(() => {
-      refreshing = null;
+      if (refreshing?.version === version) refreshing = null;
     });
-  return refreshing;
+  refreshing = { version, promise };
+  return promise;
 }
 
 async function withSessionRetry<T>(send: () => Promise<T>, replay = true): Promise<T> {
+  const version = getSessionVersion();
   const sentToken = getAccessToken();
   try {
     return await send();
   } catch (err) {
-    if (!(err instanceof SessionUnauthorized)) throw err;
-    if (sentToken === getAccessToken()) {
-      await refreshSession();
-    } else if (
-      !lastRefresh ||
-      lastRefresh.from !== sentToken ||
-      lastRefresh.to !== getAccessToken()
-    ) {
-      // 只允许在本次续期后的同一会话重发，不能拿新登录用户的凭据重放旧 POST。
-      throw err;
-    }
+    if (!(err instanceof SessionUnauthorized) || version !== getSessionVersion()) throw err;
+    if (sentToken === getAccessToken()) await refreshSession();
+    if (version !== getSessionVersion()) throw err;
   }
   if (!replay)
     throw localizedError(401, BusinessErrorCode.Unauthorized, "error.retry_after_refresh");
@@ -170,7 +164,11 @@ async function withSessionRetry<T>(send: () => Promise<T>, replay = true): Promi
   try {
     return await send();
   } catch (err) {
-    if (err instanceof SessionUnauthorized && getAccessToken() === retryToken) {
+    if (
+      err instanceof SessionUnauthorized &&
+      version === getSessionVersion() &&
+      getAccessToken() === retryToken
+    ) {
       clearAuthAndPromptLogin(err);
     }
     throw err;
@@ -239,7 +237,9 @@ export function fetchWithAuth(
     const biz = extractBizError(parseBody(text));
     if (
       (res.status === 401 && streamType === "application/x-ndjson") ||
-      ((res.status === 200 || res.status === 401) && biz?.code === BusinessErrorCode.Unauthorized)
+      ((res.status === 200 || res.status === 401) &&
+        biz?.code === BusinessErrorCode.Unauthorized &&
+        (streamType === "application/x-ndjson" || biz.message !== undefined))
     ) {
       throw new SessionUnauthorized();
     }
@@ -251,12 +251,15 @@ export function fetchWithAuth(
  * 从响应体中提取统一业务错误结构；body 无 error 或 error 为 null（成功）时返回 null。
  * 管理 API 统一错误契约：HTTP 200 + {error:{code,message}}，成功时 error 为 null 或缺失。
  */
-function extractBizError(body: unknown): { code: number; message: string } | null {
+function extractBizError(body: unknown): { code: number; message?: string } | null {
   if (!body || typeof body !== "object") return null;
   const err = (body as { error?: unknown }).error;
   if (!err || typeof err !== "object") return null;
   const biz = err as { code?: unknown; message?: unknown };
-  if (typeof biz.code === "number" && typeof biz.message === "string") {
+  if (
+    typeof biz.code === "number" &&
+    (typeof biz.message === "string" || biz.message === undefined)
+  ) {
     return { code: biz.code, message: biz.message };
   }
   return null;
