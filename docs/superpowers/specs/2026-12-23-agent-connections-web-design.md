@@ -14,17 +14,7 @@
 - 输入框上沿从左到右显示**设备 → Harness → 会话**。三个入口各自打开向上的可搜索菜单，同一时刻只显示一个。选中后只收起当前菜单，下一层由用户手动打开。工作目录作为会话菜单内的分组标题。选中后，输入框左下角显示目标路径，供发送前核对。
 - 消息区单独滚动，页头、选择入口和输入框保持可见。窄屏沿用控制台移动顶栏，缩短过长的入口名称。弹层限制在可视区域内，列表单独滚动，触屏切换菜单不自动唤起键盘。
 
-### 第七版交互草图
-
-![左侧控制台导航，右侧会话详情，输入框上方显示设备、Harness 和会话](2026-12-23-agent-connections-desktop.png)
-
-桌面菜单　[设备](2026-12-23-agent-connections-device.png) · [Harness](2026-12-23-agent-connections-harness.png) · [按目录选择会话](2026-12-23-agent-connections-session.png) · [会话行操作（深色主题）](2026-12-23-agent-connections-night.png)
-
-会话管理　[原地重命名](2026-12-23-agent-connections-rename.png) · [删除二次确认](2026-12-23-agent-connections-delete.png)
-
-手机预览　[按目录选择会话](2026-12-23-agent-connections-mobile-picker.png) · [打开 Pi 会话](2026-12-23-agent-connections-mobile.png) · [三列超长名称测试](2026-12-23-agent-connections-mobile-long.png)
-
-以上草图使用项目组件和示例会话。正式页由[连接页入口](../../../web/src/app/(dashboard)/agent/connections/page.tsx)挂载，详见[导出页面布局测试](../../../test/e2e/agent_connection/web.cjs)与[浏览器联调结果](../../../test/e2e/agent_connection/README.md)。
+桌面和移动端共用[连接页入口](../../../web/src/app/(dashboard)/agent/connections/page.tsx)。[布局回归测试](../../../test/e2e/agent_connection/web.cjs)覆盖六种视口宽度、三种语言和两套主题，实测范围见[浏览器联调结果](../../../test/e2e/agent_connection/README.md)。
 
 ### 选择栏与对话框宽度
 

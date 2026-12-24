@@ -50,7 +50,7 @@ A1 完成后，两端可先分别用假 API 和受控流验证。切换到联合
 - 确保测试可启动临时 Redis，浏览器依赖按 [现有说明](../../../test/e2e/web_glass/README.md) 放到独立临时目录。记录缺失的实机环境。禁用测试工具向公网发送对话，不能借用本机个人配置补足覆盖。
 - 执行 A1–A6，核对 `TaskInput`、`TaskSummary`、`Event`、`StreamEvent` 和表中路由。短 ID 只作样例别名。
 - 执行 C1–C6，核对同会话锁、原生绑定和权限降级。
-- 执行 W1–W6，使用三列超长名称做尺寸回归。对照 [连接页](../specs/2026-12-23-agent-connections-desktop.png) 和 [手机版](../specs/2026-12-23-agent-connections-mobile-long.png)。
+- 执行 W1–W6，按[布局回归标准](../specs/2026-12-23-agent-connections-web-design.md#选择栏与对话框宽度)在六种视口宽度下，将设备、Harness 和会话名称从短名同时换成超长名称。确认输入框的位置和宽度变化均不超过 1 px，页面无横向溢出。
 
 ## 文件与职责
 

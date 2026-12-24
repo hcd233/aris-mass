@@ -16,7 +16,7 @@ Web 使用 6 个端点。按[打开会话](../specs/2026-12-24-agent-connections
 
 ## 全局约束
 
-- 采用 [第七版草图](../specs/2026-12-23-agent-connections-desktop.png) 与 [手机长名样例](../specs/2026-12-23-agent-connections-mobile-long.png)。沿用 DashboardLayout、PAGE_TITLE_CLASS 和会话详情阅读列。生产页面不得出现预览样本、强制身份、计时模拟回复或伪造计费信息。
+- 沿用 DashboardLayout、PAGE_TITLE_CLASS 和会话详情阅读列。桌面和移动端均按[选择栏宽度限制](../specs/2026-12-23-agent-connections-web-design.md#选择栏与对话框宽度)单行省略过长的名称，不改变输入框宽度。生产页面不得出现预览样本、强制身份、计时模拟回复或伪造计费信息。
 - `/agent/connections/` 位于 dashboard 路由组。Next 自动处理 `/web`。侧栏与命令面板同源，user 和 admin 只能看本人，demo、pending 不发 Agent 请求。
 - 三个菜单分别手动打开，无常驻第二侧栏。离线置灰，菜单行尾无展开箭头和勾选列。只有会话行提供常显「…」。页头不放重复新建、工具徽标、改名或删除。
 - 中、英、日三语，明暗主题，包含 reduced motion、键盘、触屏和中文输入法。沿用现有设计令牌、图标和组件，无新产品依赖。
