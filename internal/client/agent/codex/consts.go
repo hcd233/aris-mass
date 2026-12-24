@@ -3,11 +3,9 @@ package codex
 import "time"
 
 const (
-	maxLine            = 16 << 20
 	maxEarlyBytes      = 1 << 20
 	maxOutputBytes     = 8 << 20
 	metadataTimeout    = 20 * time.Second
-	writeTimeout       = 2 * time.Second
 	interruptTimeout   = 500 * time.Millisecond
 	maxCursorPages     = 4096
 	turnPageSize       = 16

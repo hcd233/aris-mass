@@ -1,8 +1,6 @@
 package codex
 
 import (
-	"bufio"
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -11,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/bytedance/sonic"
 	"github.com/hcd233/aris-mass/internal/client/agent/native"
@@ -103,7 +100,7 @@ func open(ctx context.Context, binary, cwd string) (*rpc, error) {
 		return nil, err
 	}
 	r := &rpc{cmd: cmd, stdin: stdin, stdout: stdout, frames: make(chan []byte), stop: func() { stop(); kill() }}
-	go r.scan(child)
+	go native.ReadLines(child, stdout, r.frames)
 	if err := r.initialize(ctx); err != nil {
 		r.close()
 		return nil, err
@@ -114,22 +111,6 @@ func open(ctx context.Context, binary, cwd string) (*rpc, error) {
 func (r *rpc) close() {
 	r.stop()
 	native.Close(r.cmd, r.stdin, r.stdout)
-}
-
-func (r *rpc) scan(ctx context.Context) {
-	defer close(r.frames)
-	scanner := bufio.NewScanner(r.stdout)
-	scanner.Buffer(nil, maxLine)
-	for scanner.Scan() {
-		if !utf8.Valid(scanner.Bytes()) {
-			return
-		}
-		select {
-		case r.frames <- bytes.Clone(scanner.Bytes()):
-		case <-ctx.Done():
-			return
-		}
-	}
 }
 
 func (r *rpc) initialize(ctx context.Context) error {
@@ -167,21 +148,7 @@ func (r *rpc) request(ctx context.Context, input rpcInput) error {
 
 // 管道写入可能在子进程停止读取后阻塞。到期终止自有进程组，释放所有读端。
 func (r *rpc) write(ctx context.Context, raw []byte) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	writer, cancel := context.WithTimeout(ctx, writeTimeout)
-	defer cancel()
-	stop := context.AfterFunc(writer, r.stop)
-	defer stop()
-	_, err := r.stdin.Write(append(raw, '\n'))
-	if writer.Err() != nil {
-		return writer.Err()
-	}
-	if err != nil {
-		return native.ErrNative
-	}
-	return nil
+	return native.WriteLine(ctx, r.stdin, raw, r.stop)
 }
 
 func (r *rpc) next(ctx context.Context) (frame, error) {

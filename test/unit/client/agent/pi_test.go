@@ -1,0 +1,785 @@
+package agent_test
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/bytedance/sonic"
+	"github.com/hcd233/aris-mass/internal/client/agent/native"
+	"github.com/hcd233/aris-mass/internal/client/agent/pi"
+	wire "github.com/hcd233/aris-mass/internal/common/agentwire"
+)
+
+func TestPiNativeSession(t *testing.T) { //nolint:paralleltest // 根目录优先级测试通过 t.Setenv 固定隔离 HOME。
+	if len(os.Args) >= 4 && os.Args[2] == "--" {
+		piServer(t, os.Args[3:])
+		return
+	}
+	t.Run("根目录", piRoots)
+	for name, test := range map[string]func(*testing.T){
+		"扫描和当前分支":    piBranch,
+		"半行和链接":      piPartial,
+		"历史游标换支":     piCursor,
+		"损坏和重复标识":    piInvalid,
+		"发送和自动重试":    piSend,
+		"创建绑定与落盘":    piCreate,
+		"标题双重核实":     piRename,
+		"中断只发送一次":    piAbort,
+		"失败不报完成":     piRejected,
+		"命令和绝对路径":    piCommands,
+		"归档并恢复":      piArchive,
+		"归档失败保留原件":   piArchiveFail,
+		"阻塞写入":       piBlocked,
+		"回调期间出现硬链接":  piMutated,
+		"拒绝不明确结构":    piUnknown,
+		"空回复无法完成":    piEmpty,
+		"出现同名会话":     piDuplicate,
+		"最后一条仍在等待回复": piBusyTail,
+		"回复后追加失败":    piLateFailure,
+	} {
+		t.Run(name, func(t *testing.T) { t.Parallel(); test(t) })
+	}
+}
+
+type piCase struct {
+	dir, root, path string
+	lines           map[string][]string
+	target          native.Target
+	task            wire.TaskInput
+	events          []wire.Event
+}
+
+func newPiCase(t *testing.T, action, mode string) *piCase {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(dir, "sessions")
+	path := filepath.Join(root, "encoded", "s.jsonl")
+	cwd := filepath.Join(dir, "project")
+	for _, d := range []string{cwd, filepath.Dir(path)} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(dir, "pi")
+	script := `#!/bin/sh
+export HOME="${0%/*}"
+export PI_CODING_AGENT_DIR="$HOME/.pi/agent"
+export PI_CODING_AGENT_SESSION_DIR="$HOME/sessions"
+exec '` + strings.ReplaceAll(exe, "'", `'\''`) + `' -test.run='^TestPiNativeSession$' -- "$@"
+`
+	if err := os.WriteFile(binary, []byte(script), 0o700); err != nil { //nolint:gosec // 仅临时测试可执行文件。
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile("fixtures/pi.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := map[string][]sonic.NoCopyRawMessage{}
+	if err := sonic.Unmarshal(raw, &data); err != nil {
+		t.Fatal(err)
+	}
+	lines := map[string][]string{}
+	for key, group := range data {
+		for _, v := range group {
+			line := strings.NewReplacer("@cwd", cwd, "@file", path, "\n", "").Replace(string(v))
+			lines[key] = append(lines[key], line)
+		}
+	}
+	encoded, err := sonic.Marshal(lines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "frames"), encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "mode"), []byte(mode), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target := native.Target{
+		Adapter: pi.New(binary, root), Binary: binary, CWD: cwd, RecordedCWD: cwd, File: path, NativeID: "local",
+		MachineID: strings.Repeat("a", 64), Harness: "pi", Capabilities: []string{action},
+	}
+	target.DirInfo, err = os.Stat(cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.BinaryInfo, err = os.Stat(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := wire.TaskInput{
+		TaskID: "a0c36e4b-ec0a-4a2e-8bbb-2db7a5be0123", Action: action, Harness: "pi",
+		MachineID: target.MachineID, WorkspaceID: native.WorkspaceID("pi", cwd),
+	}
+	f := &piCase{dir: dir, root: root, path: path, target: target, lines: lines, task: in}
+	if action == "create" {
+		f.target.File, f.target.NativeID, f.target.RecordedCWD = "", "", ""
+	} else {
+		f.replace(t, strings.Join(lines["session"], "\n")+"\n")
+		f.task.SessionID = native.SessionID("pi", in.WorkspaceID, target.NativeID)
+	}
+	if action == "create" || action == "send" {
+		f.task.Text = "继续"
+	}
+	if action == "create" || action == "rename" {
+		f.task.Title = "新名"
+	}
+	return f
+}
+
+func (f *piCase) replace(t *testing.T, body string) {
+	t.Helper()
+	if err := os.WriteFile(f.path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.target.FileInfo = info
+}
+
+func (f *piCase) scan(t *testing.T) native.Snapshot {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	s, err := f.target.Adapter.Scan(ctx, f.target.CWD)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func (f *piCase) run(t *testing.T, stop bool) error {
+	t.Helper()
+	f.events = nil
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	return f.target.Adapter.Run(ctx, f.target, f.task, func(e wire.Event) error {
+		if e.Seq != 0 {
+			t.Fatal("不应分配序号")
+		}
+		f.events = append(f.events, e)
+		if stop && e.Type == "delta" {
+			cancel()
+		}
+		return nil
+	})
+}
+
+func (f *piCase) check(t *testing.T, want string) {
+	t.Helper()
+	kinds := []string{}
+	for _, e := range f.events {
+		kinds = append(kinds, e.Type)
+	}
+	if strings.Join(kinds, ",") != want {
+		t.Fatalf("事件 %v，预期 %s", kinds, want)
+	}
+}
+
+func (f *piCase) calls(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(f.dir, "calls"))
+	if errors.Is(err, os.ErrNotExist) {
+		return ""
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(data))
+}
+
+func piServer(t *testing.T, args []string) {
+	t.Helper()
+	dir, err := filepath.Abs("..")
+	if err != nil || dir != os.Getenv("HOME") {
+		t.Fatal("非隔离 HOME")
+	}
+	raw, err := os.ReadFile("../frames")
+	if err != nil {
+		t.Fatal(err)
+	}
+	frames := map[string][]string{}
+	if err := sonic.Unmarshal(raw, &frames); err != nil {
+		t.Fatal(err)
+	}
+	flag, err := os.ReadFile("../mode")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mode := string(flag)
+	if slices.Equal(args, []string{"--version"}) {
+		ver := "1.6.1"
+		if mode == "old" {
+			ver = "1.4.0"
+		}
+		_, _ = os.Stdout.WriteString(ver + "\n")
+		if err := os.Stdout.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	path := filepath.Join(dir, "sessions", "encoded", "s.jsonl")
+	created := len(args) == 2
+	if !slices.Equal(args, []string{"--mode", "rpc"}) && !slices.Equal(args, []string{"--mode", "rpc", "--session", path}) {
+		t.Fatal("参数错误")
+	}
+	if cwd, _ := os.Getwd(); cwd != filepath.Join(dir, "project") {
+		t.Fatal("工作目录错误")
+	}
+	calls, err := os.OpenFile("../calls", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer calls.Close()
+	stub := piStub{frames: frames, mode: mode, path: path, created: created, name: "原名", parent: "g"}
+	if created {
+		stub.name = ""
+	}
+	stub.serve(t, calls)
+}
+
+type piStub struct {
+	frames                   map[string][]string
+	path, mode, name, parent string
+	created                  bool
+}
+
+func (s *piStub) serve(t *testing.T, calls *os.File) {
+	t.Helper()
+	sc := bufio.NewScanner(os.Stdin)
+	sc.Buffer(nil, 1<<20)
+	for sc.Scan() {
+		var cmd struct {
+			Type     string `json:"type"`
+			ID       string `json:"id"`
+			Name     string `json:"name"`
+			Message  string `json:"message"`
+			Canceled bool   `json:"cancelled"` //nolint:misspell // 核对 Pi 实际接受的字段名。
+		}
+		if sonic.Unmarshal(sc.Bytes(), &cmd) != nil || cmd.ID == "" {
+			t.Fatal("缺少命令标识")
+		}
+		req := map[string]string{"type": cmd.Type, "id": cmd.ID, "name": cmd.Name, "message": cmd.Message}
+		if _, err := calls.WriteString(req["type"] + " "); err != nil {
+			t.Fatal(err)
+		}
+		if cmd.Type == "extension_ui_response" {
+			if cmd.ID != "req" || !cmd.Canceled {
+				t.Fatal("未取消权限请求")
+			}
+			continue
+		}
+		for _, line := range s.response(t, req) {
+			frame := strings.NewReplacer("@id", req["id"], "@prompt", req["message"], "@name", s.name).Replace(line)
+			if _, err := os.Stdout.WriteString(s.change(frame) + "\n"); err != nil {
+				return
+			}
+		}
+		switch s.mode {
+		case "blocked":
+			<-time.After(30 * time.Second)
+		case "accepted", "retry":
+			if req["type"] == "prompt" {
+				return
+			}
+		}
+	}
+}
+
+func (s *piStub) response(t *testing.T, req map[string]string) []string {
+	t.Helper()
+	switch req["type"] {
+	case "get_state":
+		return s.frames["state"]
+	case "get_commands":
+		return s.frames["commands"]
+	case "set_session_name":
+		s.name = req["name"]
+		if s.mode != "no_title" {
+			piAppend(t, s.path, strings.ReplaceAll(s.frames["title"][0], "@parent", s.parent))
+		}
+		if s.mode == "stale_title" {
+			s.name = "原名"
+		}
+		return s.frames["rename"]
+	case "abort":
+		return s.frames["abort"]
+	case "prompt":
+		lines := s.frames["generate"]
+		switch s.mode {
+		case "approval":
+			return s.frames["approval"]
+		case "accepted":
+			return lines[:3]
+		case "retry":
+			return lines[:6]
+		case "missing":
+			return lines
+		}
+		s.save(t, req["message"])
+		return lines
+	default:
+		t.Fatal("意外命令")
+	}
+	return nil
+}
+
+func (s *piStub) save(t *testing.T, prompt string) {
+	t.Helper()
+	body := strings.ReplaceAll(strings.Join(s.frames["saved"], "\n"), "@prompt", prompt)
+	if s.created {
+		piAppend(t, s.path, s.frames["session"][0])
+		body = strings.ReplaceAll(body, `"parentId":"g"`, `"parentId":null`)
+	}
+	switch s.mode {
+	case "wrong_user":
+		body = strings.ReplaceAll(body, prompt, "错轮")
+	case "wrong_reply":
+		body = strings.ReplaceAll(body, "量", "错")
+	case "wrong_time":
+		body = strings.ReplaceAll(body, `"timestamp":9`, `"timestamp":10`)
+	case "failed":
+		body = strings.ReplaceAll(body, `"stop"`, `"error"`)
+	case "tail_failure":
+		body += "\n" + strings.NewReplacer(`"parentId":"h"`, `"parentId":"i"`, `"id":"i"`, `"id":"z"`, `"stop"`, `"error"`).Replace(s.frames["saved"][1])
+	case "empty":
+		body = s.change(body)
+	}
+	piAppend(t, s.path, body)
+	s.parent = "i"
+}
+
+func (s *piStub) change(frame string) string {
+	switch s.mode {
+	case "empty":
+		return strings.NewReplacer("增", "", "量", "").Replace(frame)
+	case "handled", "queued":
+		return strings.ReplaceAll(frame, "started", s.mode)
+	case "busy":
+		return strings.ReplaceAll(frame, `"isStreaming":false`, `"isStreaming":true`)
+	case "aborted":
+		return strings.ReplaceAll(frame, `"aborted":false`, `"aborted":true`)
+	case "other":
+		return strings.ReplaceAll(frame, `"sessionId":"local"`, `"sessionId":"other"`)
+	case "other_path":
+		return strings.ReplaceAll(frame, "s.jsonl", "different.jsonl")
+	case "err":
+		return strings.ReplaceAll(frame, `"stopReason":"stop"`, `"stopReason":"error"`)
+	}
+	return frame
+}
+
+func piAppend(t *testing.T, path, line string) {
+	t.Helper()
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600) //nolint:gosec // 临时目录中由测试创建的合成会话。
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if _, err := file.WriteString(line + "\n"); err != nil {
+		t.Fatal(err)
+	}
+}
+func piRoots(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "history", "")
+	home := filepath.Join(f.dir, "home")
+	agent := filepath.Join(home, ".pi", "agent")
+	t.Setenv("HOME", home)
+	t.Setenv("PI_CODING_AGENT_SESSION_DIR", f.root)
+	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(f.dir, "alt"))
+	for i, path := range []string{f.root, filepath.Join(f.dir, "alt", "sessions"), filepath.Join(agent, "sessions")} {
+		if i == 1 {
+			t.Setenv("PI_CODING_AGENT_SESSION_DIR", "")
+		}
+		if i == 2 {
+			t.Setenv("PI_CODING_AGENT_DIR", "")
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if i > 0 {
+			if err := os.Rename(f.root, path); err != nil {
+				t.Fatal(err)
+			}
+			f.root = path
+		}
+		f.target.Adapter = pi.New(f.target.Binary, "")
+		s := f.scan(t)
+		if len(s.Sessions) != 1 || s.Sessions[0].File != filepath.Join(path, "encoded", "s.jsonl") {
+			t.Fatal(i)
+		}
+	}
+}
+
+func piBranch(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "history", "")
+	s := f.scan(t)
+	if s.Status != "ready" || s.Version != "1.6.1" || len(s.Sessions) != 1 || !slices.Contains(s.Capabilities, "create") {
+		t.Fatal(s)
+	}
+	one := s.Sessions[0]
+	if one.ID != "local" || one.CWD != f.target.CWD || one.Title != "原名" || !os.SameFile(one.FileInfo, f.target.FileInfo) || !slices.Contains(one.Capabilities, "send") {
+		t.Fatal(one)
+	}
+	before := f.calls(t)
+	if err := f.run(t, false); err != nil {
+		t.Fatal(err)
+	}
+	f.check(t, "history,done")
+	msg := f.events[0].Messages
+	if len(msg) != 2 || msg[0].Text != "问题" || msg[1].Text != "当前回复" || msg[0].MessageID == msg[1].MessageID || f.calls(t) != before {
+		t.Fatal(msg)
+	}
+	if err := os.Remove(f.target.CWD); err != nil {
+		t.Fatal(err)
+	}
+	f.target.DirInfo = nil
+	if err := f.run(t, false); err != nil || !slices.Equal(f.events[0].Messages, msg) {
+		t.Fatal(err)
+	}
+}
+
+func piPartial(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "history", "")
+	f.replace(t, strings.Join(f.lines["session"], "\n")+"\n"+f.lines["saved"][0][:15])
+	if err := os.Symlink(f.path, filepath.Join(f.root, "link.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Dir(f.path), filepath.Join(f.root, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(f.root, "pipe.jsonl"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := f.scan(t)
+	if len(s.Sessions) != 1 || !slices.Equal(s.Sessions[0].Capabilities, []string{"history"}) {
+		t.Fatal(s.Sessions)
+	}
+	if err := f.run(t, false); err != nil || len(f.events[0].Messages) != 2 {
+		t.Fatal(err)
+	}
+	f.task.Action = "archive"
+	f.target.Capabilities = []string{"archive"}
+	if err := f.run(t, false); err == nil || !f.target.CheckFile() {
+		t.Fatal("半行归档")
+	}
+}
+
+func piCursor(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "history", "")
+	lines := slices.Clone(f.lines["session"][:3])
+	parent := "b"
+	for i := range 49 {
+		id := "p" + strconv.Itoa(i)
+		line := strings.NewReplacer(`"id":"c"`, `"id":"`+id+`"`, `"parentId":"a"`, `"parentId":"`+parent+`"`).Replace(f.lines["session"][3])
+		lines = append(lines, line)
+		parent = id
+	}
+	f.replace(t, strings.Join(lines, "\n")+"\n")
+	if err := f.run(t, false); err != nil || f.events[0].Before == nil || len(f.events[0].Messages) != 50 {
+		t.Fatal(err)
+	}
+	f.task.Before = *f.events[0].Before
+	if err := f.run(t, false); err != nil || len(f.events[0].Messages) != 1 {
+		t.Fatal(err)
+	}
+	id := f.events[0].Messages[0].MessageID
+	f.replace(t, strings.Join(append(lines, f.lines["session"][3]), "\n")+"\n")
+	if err := f.run(t, false); !errors.Is(err, native.ErrHistoryChanged) || len(f.events) != 0 {
+		t.Fatal(err)
+	}
+	f.task.Before = ""
+	if err := f.run(t, false); err != nil || f.events[0].Messages[0].MessageID != id {
+		t.Fatal(err)
+	}
+}
+
+func piInvalid(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "archive", "")
+	saved := strings.Join(f.lines["session"], "\n") + "\n"
+	for _, body := range []string{
+		saved + f.lines["session"][1] + "\n",
+		saved + f.lines["session"][0] + "\n",
+		saved + "{\n",
+		strings.Replace(saved, `"parentId":"d"`, `"parentId":"z"`, 1),
+		strings.Replace(saved, `"version":3`, `"version":99`, 1),
+		strings.Replace(saved, `"id":"local"`, `"id":"x"`, 1),
+		strings.Replace(saved, f.target.CWD, "/other", 1),
+	} {
+		f.replace(t, body)
+		if err := f.run(t, false); err == nil || !f.target.CheckFile() {
+			t.Fatal("意外归档")
+		}
+	}
+	f = newPiCase(t, "history", "old")
+	if s := f.scan(t); !slices.Equal(s.Capabilities, []string{"history"}) {
+		t.Fatal(s.Capabilities)
+	}
+}
+
+func piSend(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "send", "")
+	if err := f.run(t, false); err != nil {
+		t.Fatal(err)
+	}
+	f.check(t, "history,user,delta,delta,done")
+	e := f.events
+	if len(e[0].Messages) != 2 || e[1].Text != "继续" || e[2].Text+e[3].Text != "增量" || e[2].MessageID == "" || e[2].MessageID != e[3].MessageID || e[4].SessionID != f.task.SessionID {
+		t.Fatal(e)
+	}
+	if strings.Count(f.calls(t), "prompt") != 1 {
+		t.Fatal(f.calls(t))
+	}
+}
+
+func piCreate(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "create", "")
+	if err := f.run(t, false); err != nil {
+		t.Fatal(err)
+	}
+	f.check(t, "bound,user,delta,delta,done")
+	done := f.events[4]
+	if f.events[0].SessionID != native.SessionID("pi", f.task.WorkspaceID, "local") || done.SessionID != f.events[0].SessionID || done.Title != "新名" {
+		t.Fatal(done)
+	}
+	if s := f.scan(t); len(s.Sessions) != 1 || s.Sessions[0].Title != "新名" {
+		t.Fatal(s)
+	}
+	f = newPiCase(t, "create", "missing")
+	if err := f.run(t, false); err == nil {
+		t.Fatal("无文件仍成功")
+	}
+}
+
+func piRename(t *testing.T) {
+	t.Helper()
+	for _, mode := range []string{"", "no_title", "stale_title"} {
+		f := newPiCase(t, "rename", mode)
+		err := f.run(t, false)
+		if mode == "" {
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.check(t, "done")
+			if f.events[0].Title != "新名" || f.calls(t) != "get_state set_session_name get_state" {
+				t.Fatal(f.calls(t))
+			}
+		} else if err == nil || len(f.events) != 0 {
+			t.Fatal(mode, err)
+		}
+	}
+}
+
+func piAbort(t *testing.T) {
+	t.Helper()
+	for _, mode := range []string{"", "approval"} {
+		f := newPiCase(t, "send", mode)
+		want := context.Canceled
+		if mode != "" {
+			want = native.ErrApprovalRequired
+		}
+		calls := "get_state prompt abort"
+		if mode == "approval" {
+			calls = "get_state prompt extension_ui_response abort"
+		}
+		if err := f.run(t, true); !errors.Is(err, want) || f.calls(t) != calls {
+			t.Fatal(err, f.calls(t))
+		}
+	}
+}
+
+func piRejected(t *testing.T) {
+	t.Helper()
+	for _, mode := range []string{"other", "other_path", "busy", "handled", "queued", "missing", "wrong_user", "wrong_reply", "wrong_time", "failed", "err", "aborted", "retry", "accepted"} {
+		f := newPiCase(t, "send", mode)
+		if err := f.run(t, false); err == nil || slices.ContainsFunc(f.events, func(e wire.Event) bool { return e.Type == "done" }) {
+			t.Fatal(mode, err)
+		}
+		if (mode == "other" || mode == "other_path" || mode == "busy") && strings.Contains(f.calls(t), "prompt") {
+			t.Fatal(mode)
+		}
+	}
+}
+
+func piCommands(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "send", "")
+	f.task.Text = "  /build task"
+	if err := f.run(t, false); !errors.Is(err, native.ErrUnsupported) || strings.Contains(f.calls(t), "prompt") {
+		t.Fatal(err, f.calls(t))
+	}
+	f.task.Text = "/tmp/repo/test.go 怎么改"
+	if err := f.run(t, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func piArchive(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "archive", "")
+	if err := f.run(t, false); err != nil {
+		t.Fatal(err)
+	}
+	f.check(t, "done")
+	to := filepath.Join(f.root+".aris-archive", "encoded", "s.jsonl")
+	info, err := os.Lstat(to)
+	if err != nil || !os.SameFile(info, f.target.FileInfo) {
+		t.Fatal(err)
+	}
+	for _, d := range []string{filepath.Dir(to), f.root + ".aris-archive"} {
+		info, err := os.Lstat(d)
+		if err != nil || info.Mode().Perm() != 0o700 {
+			t.Fatal(err)
+		}
+	}
+	if f.target.CheckFile() || len(f.scan(t).Sessions) != 0 {
+		t.Fatal("归档还在活动目录")
+	}
+	if err := os.Rename(to, f.path); err != nil || !f.target.CheckFile() || len(f.scan(t).Sessions) != 1 {
+		t.Fatal(err)
+	}
+}
+
+func piArchiveFail(t *testing.T) {
+	t.Helper()
+	for _, mode := range []string{"collision", "busy", "changed", "link", "hardlink", "root"} {
+		f := newPiCase(t, "archive", "")
+		archive := f.root + ".aris-archive"
+		to := filepath.Join(archive, "encoded", "s.jsonl")
+		var err error
+		switch mode {
+		case "collision":
+			if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			err = os.WriteFile(to, []byte("原有归档"), 0o600)
+		case "busy":
+			file, openErr := os.Open(f.path)
+			if openErr != nil {
+				t.Fatal(openErr)
+			}
+			t.Cleanup(func() { file.Close() })
+			err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		case "changed":
+			piAppend(t, f.path, f.lines["title"][0])
+		case "link":
+			err = os.Symlink(f.dir, archive)
+		case "hardlink":
+			err = os.Link(f.path, filepath.Join(f.dir, "alias"))
+		case "root":
+			f.target.Adapter = pi.New(f.target.Binary, filepath.Join(f.dir, "another"))
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.run(t, false); err == nil || len(f.events) != 0 {
+			t.Fatal(mode)
+		}
+		if info, err := os.Stat(f.path); err != nil || !os.SameFile(info, f.target.FileInfo) {
+			t.Fatal(mode, err)
+		}
+		if mode == "collision" {
+			if b, err := os.ReadFile(to); err != nil || string(b) != "原有归档" {
+				t.Fatal("覆盖归档")
+			}
+		}
+	}
+}
+
+func piBlocked(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "send", "blocked")
+	f.task.Text = strings.Repeat("\x01", 65536)
+	start := time.Now()
+	if err := f.run(t, false); err == nil || time.Since(start) >= 7*time.Second {
+		t.Fatal("阻塞写入未被终止", err)
+	}
+}
+func piMutated(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "send", "")
+	err := f.target.Adapter.Run(t.Context(), f.target, f.task, func(e wire.Event) error {
+		if e.Type == "user" {
+			return os.Link(f.path, filepath.Join(f.dir, "linked"))
+		}
+		return nil
+	})
+	if !errors.Is(err, native.ErrTargetChanged) || strings.Contains(f.calls(t), "prompt") {
+		t.Fatal(err, f.calls(t))
+	}
+}
+
+func piUnknown(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "archive", "")
+	body := strings.Join(f.lines["session"], "\n") + "\n"
+	f.replace(t, strings.Replace(body, "compaction", "new_unsupported_workflow", 1))
+	if err := f.run(t, false); err == nil || !f.target.CheckFile() {
+		t.Fatal("不能移动未知格式的会话")
+	}
+}
+
+func piEmpty(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "send", "empty")
+	if err := f.run(t, false); err == nil {
+		t.Fatal("空输出却报告成功")
+	}
+}
+
+func piDuplicate(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "history", "")
+	body := strings.Join(f.lines["session"], "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(f.root, "copy.jsonl"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.target.Adapter.Scan(t.Context(), f.target.CWD); err == nil {
+		t.Fatal("重复标识不应发布")
+	}
+}
+func piBusyTail(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "archive", "")
+	f.replace(t, strings.Join(f.lines["session"][:2], "\n")+"\n")
+	if err := f.run(t, false); !errors.Is(err, native.ErrBusy) || !f.target.CheckFile() {
+		t.Fatal("不能归档正在等回复的会话", err)
+	}
+	s := f.scan(t)
+	if len(s.Sessions) != 1 || !s.Sessions[0].Busy || !slices.Equal(s.Sessions[0].Capabilities, []string{"history"}) {
+		t.Fatal("未标记忙碌")
+	}
+}
+
+func piLateFailure(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "send", "tail_failure")
+	if err := f.run(t, false); err == nil {
+		t.Fatal("最终落盘失败仍成功")
+	}
+}

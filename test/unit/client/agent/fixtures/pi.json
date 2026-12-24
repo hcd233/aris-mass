@@ -1,0 +1,48 @@
+{
+  "session": [
+    {"type":"session","version":3,"id":"local","cwd":"@cwd","timestamp":"2026-12-23T00:00:00Z"},
+    {"type":"message","id":"a","parentId":null,"timestamp":"2026-12-23T00:00:01Z","message":{"role":"user","content":"问题","timestamp":1}},
+    {"type":"message","id":"b","parentId":"a","timestamp":"2026-12-23T00:00:02Z","message":{"role":"assistant","content":[{"type":"text","text":"放弃的分支"}],"stopReason":"stop","timestamp":2}},
+    {"type":"message","id":"c","parentId":"a","timestamp":"2026-12-23T00:00:03Z","message":{"role":"assistant","content":[{"type":"text","text":"当前"},{"type":"thinking","text":"私有推理"},{"type":"toolCall","arguments":{"input":"私有参数"}},{"type":"text","text":"回复"}],"stopReason":"stop","timestamp":3}},
+    {"type":"message","id":"d","parentId":"c","timestamp":"2026-12-23T00:00:04Z","message":{"role":"toolResult","content":"工具结果"}},
+    {"type":"compaction","id":"e","parentId":"d","timestamp":"2026-12-23T00:00:05Z","summary":"不可见摘要"},
+    {"type":"session_info","id":"f","parentId":"e","name":"旧名","timestamp":"2026-12-23T00:00:06Z"},
+    {"type":"session_info","id":"g","parentId":"f","name":"原名","timestamp":"2026-12-23T00:00:07Z"}
+  ],
+  "saved": [
+    {"type":"message","id":"h","parentId":"g","timestamp":"2026-12-23T00:00:08Z","message":{"role":"user","content":[{"type":"text","text":"@prompt"}],"timestamp":8}},
+    {"type":"message","id":"i","parentId":"h","timestamp":"2026-12-23T00:00:09Z","message":{"role":"assistant","content":[{"type":"text","text":"增"},{"type":"thinking","text":"私密"},{"type":"text","text":"量"}],"stopReason":"stop","timestamp":9}}
+  ],
+  "title": [
+    {"type":"session_info","id":"j","parentId":"@parent","name":"新名","timestamp":"2026-12-23T00:00:10Z"}
+  ],
+  "state": [
+    {"type":"response","command":"get_state","success":false,"id":"other"},
+    {"type":"response","command":"get_state","success":true,"id":"@id","data":{"sessionFile":"@file","sessionId":"local","sessionName":"@name","isStreaming":false,"isCompacting":false,"messageCount":0,"pendingMessageCount":0,"model":{"id":"local","provider":"stub"}}}
+  ],
+  "generate": [
+    {"type":"extension_ui_request","id":"notice","method":"notify","message":"私有通知"},
+    {"type":"message_end","message":{"role":"user","content":[{"type":"text","text":"@prompt"}],"timestamp":8}},
+    {"type":"response","id":"@id","command":"prompt","success":true,"data":{"disposition":"started"}},
+    {"type":"message_start","message":{"role":"assistant","timestamp":7,"content":[],"stopReason":"pending"}},
+    {"type":"message_end","message":{"role":"assistant","timestamp":7,"content":[],"stopReason":"error"}},
+    {"type":"agent_end","willRetry":true,"messages":[{"role":"assistant","stopReason":"error"}]},
+    {"type":"auto_retry_start","attempt":1},
+    {"type":"auto_retry_end","success":true},
+    {"type":"message_start","message":{"role":"assistant","timestamp":9,"content":[],"stopReason":"pending"}},
+    {"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","delta":"私有推理","contentIndex":0}},
+    {"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"增","contentIndex":0}},
+    {"type":"message_update","assistantMessageEvent":{"type":"toolcall_delta","delta":"私有参数","contentIndex":1}},
+    {"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"量","contentIndex":2}},
+    {"type":"message_end","message":{"role":"assistant","timestamp":9,"content":[{"type":"text","text":"增"},{"type":"thinking","text":"私密"},{"type":"text","text":"量"}],"stopReason":"stop"}},
+    {"type":"agent_end","willRetry":false,"messages":[{"role":"assistant","stopReason":"stop","timestamp":9}]},
+    {"type":"agent_settled","aborted":false}
+  ],
+  "rename": [
+    {"type":"session_info_changed","name":"新名"},
+    {"type":"response","command":"set_session_name","success":true,"id":"@id"}
+  ],
+  "commands": [{"type":"response","id":"@id","command":"get_commands","success":true,"data":{"commands":[{"name":"build","source":"extension"}]}}],
+  "approval": [{"type":"extension_ui_request","id":"req","method":"confirm","title":"需要授权","message":"私有描述"}],
+  "abort": [{"type":"response","command":"abort","success":true,"id":"@id"}]
+}
