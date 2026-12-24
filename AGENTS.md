@@ -4,6 +4,7 @@
 
 ## 核心规则
 - 永远使用中文回复 ALWAYS USING CHINESE
+- **图片规则**：仅 README（含多语言版本）可以引用图片。其他文档禁止嵌入或链接任何图片。禁止向 Git 提交图片文件，README 也不例外。详见 [仓库与 CI](docs/agents/repo-ci.md#图片规则)。
 - 编写或修改 Go 代码前，必须按 [docs/agents/workflow.md](docs/agents/workflow.md) 的「Go 后端 Skill 加载清单」加载对应 skill，并先跑 `use-modern-go` 的 `list`；项目硬约束（[docs/agents/go-backend.md](docs/agents/go-backend.md)）优先级高于任何 skill 的通用建议。
 
 ## 文件索引

@@ -20,6 +20,27 @@ test_embed
 *.o
 *.ko
 
+# 图片只在本地使用；README 也不例外。已跟踪的文件仍由提交检查保护。
+*.png
+*.apng
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.avif
+*.bmp
+*.svg
+*.svgz
+*.ico
+*.icns
+*.heic
+*.heif
+*.tif
+*.tiff
+*.jfif
+*.jxl
+*.psd
+
 # Python cache / compiled
 __pycache__/
 *.pyc

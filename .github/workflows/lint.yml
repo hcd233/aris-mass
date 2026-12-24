@@ -26,6 +26,12 @@ jobs:
         with:
           # docs/diagrams 下的架构图走 Git LFS：关掉 smudge 会拿到指针文件
           lfs: true
+          # PR 的合并提交与第一父提交（目标分支）比较，覆盖整个 PR。
+          fetch-depth: 2
+
+      - name: Check image policy
+        if: github.event_name == 'pull_request'
+        run: python3 script/check-images.py HEAD^1
 
       # workflow 语法/表达式静态校验（2026-08-22 CI 拆分曾因 IMAGE_TAG 残留、
       # COPY --from 变量展开等问题连环修复 8 次——CI 变更本身没有 CI 验证）。

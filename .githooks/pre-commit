@@ -37,6 +37,8 @@ if [ -z "$STAGED" ]; then
     exit 0
 fi
 
+python3 script/check-images.py || fail "图片提交检查失败，规则见 docs/agents/repo-ci.md。"
+
 # contains_line <list> <path>：<path> 是否在换行分隔的 <list> 中（零 fork，含空格安全）。
 contains_line() {
     case "

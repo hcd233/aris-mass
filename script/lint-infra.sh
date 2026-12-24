@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 # Git 忽略本地生成的 hook；使用 NUL 分隔以支持带空格的路径。
 git ls-files -co --exclude-standard -z -- 'script/*.sh' '.githooks/*' | xargs -0 shellcheck
 sh script/test-sync-skills-symlinks.sh
+sh script/test-image-policy.sh
 ruff check --no-cache script/
 hadolint docker/dockerfile
 
