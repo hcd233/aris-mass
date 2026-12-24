@@ -9,6 +9,7 @@ import type {
   AgentTaskInput,
   AgentTaskSummary,
 } from "@/lib/types";
+import { canSubmit } from "./catalog";
 import { resolveReplay } from "./recovery";
 import { createTranscript, applyEvent } from "./transcript";
 import { createAgentSession } from "./use-agent-session";
@@ -454,6 +455,52 @@ describe("agent recovery", () => {
     await tick();
     expect(net.post).not.toHaveBeenCalled();
     expect(view().selection.taskId).toBeNull();
+  });
+
+  it.each([
+    ["同一工具", target],
+    ["另一台机器", { ...target, machineId: "m2" }],
+    ["另一种工具", { ...target, harness: "pi" }],
+    ["原操作行", other],
+  ] as const)("重开时选中%s，改名失效后只按原机器和工具的完整清单恢复", async (_, start) => {
+    const harness = machine.harnesses[0];
+    net.list.mockResolvedValue([
+      { ...machine, harnesses: [harness, { ...harness, harness: "pi", catalogId: "p1" }] },
+      { ...machine, machineId: "m2", harnesses: [{ ...harness, catalogId: "m2-c1" }] },
+    ]);
+    net.page.mockImplementation(async ({ catalogId }) => ({ ...catalog, catalogId }));
+    net.get.mockResolvedValueOnce({
+      ...task,
+      ...other,
+      action: "rename",
+      taskId: "op",
+      state: "failed",
+      reason: "target_changed",
+    });
+    const saved = { ...start, taskId: null, pendingTaskIds: ["op"] };
+    const { view, refresh } = open(saved);
+    const rename = { ...other, action: "rename" } as const;
+    await tick();
+    if (start.machineId !== other.machineId || start.harness !== other.harness) {
+      expect(
+        canSubmit(view(), { ...rename, machineId: start.machineId, harness: start.harness }),
+      ).toBe(true);
+      view().select({ ...target, taskId: null });
+      await tick();
+    }
+    expect(view().catalog?.catalogId).toBe("c1");
+    expect(canSubmit(view(), rename)).toBe(false);
+    await refresh();
+    expect(canSubmit(view(), rename)).toBe(false);
+    net.list.mockResolvedValue([{ ...machine, harnesses: [{ ...harness, catalogId: "c2" }] }]);
+    net.page.mockRejectedValueOnce(Error("offline"));
+    await refresh();
+    expect(view().catalogStatus).toBe("error");
+    expect(canSubmit(view(), rename)).toBe(false);
+    await refresh();
+    expect(view().catalog?.catalogId).toBe("c2");
+    expect(canSubmit(view(), rename)).toBe(true);
+    expect(net.post).not.toHaveBeenCalled();
   });
 
   it.each(["rename", "archive"] as const)(

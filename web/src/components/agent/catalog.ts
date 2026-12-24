@@ -63,10 +63,7 @@ export function targetChanged({ reason }: AgentSessionView) {
 }
 
 export function rowIssue(view: AgentSessionView, target: AgentSelection) {
-  const issue = view.rowIssues?.get(targetKey(target));
-  // 只有同一目标取得新版本的完整清单后，才能重新按能力判断是否可写。
-  if (issue?.catalogId && issue.catalogId !== view.catalog?.catalogId) return undefined;
-  return issue?.reason;
+  return view.rowIssues?.get(targetKey(target))?.reason;
 }
 
 // 渲染时只需目标和动作。用户确认后再创建 taskId 和请求正文。

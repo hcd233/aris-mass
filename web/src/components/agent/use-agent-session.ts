@@ -44,7 +44,7 @@ import { createTranscript, type TranscriptState } from "./transcript";
 // 重开后只能从摘要恢复操作及目标，没有重命名时输入的标题。
 type Management = AgentTarget & { action: "rename" | "archive"; taskId: string; title?: string };
 type PendingInput = AgentTaskInput | Management;
-interface RowIssue {
+interface RowIssue extends Pick<AgentTarget, "machineId" | "harness"> {
   reason: "target_changed" | "history_changed" | "verifying" | "inspect";
   catalogId?: string;
 }
@@ -143,6 +143,10 @@ export function createAgentSession(userId: number) {
     saveSelection(userId, view.selection, [...pending.keys()]);
   }
 
+  function matchesCatalog({ machineId, harness }: Pick<AgentSelection, "machineId" | "harness">) {
+    return machineId === view.selection.machineId && harness === view.selection.harness;
+  }
+
   function setRowIssue(target: AgentTarget, cause?: AgentTaskReason | "inspect" | "verifying") {
     const selection = { ...target, taskId: null };
     const key = targetKey(selection);
@@ -154,13 +158,14 @@ export function createAgentSession(userId: number) {
         ? cause
         : undefined;
     const catalogId =
-      reason === "target_changed" || reason === "history_changed"
-        ? selectedMachine(view.machines, selection).harness?.catalogId
+      (reason === "target_changed" || reason === "history_changed") && matchesCatalog(target)
+        ? view.catalog?.catalogId
         : undefined;
     const old = view.rowIssues?.get(key);
     if (old?.reason === reason && old?.catalogId === catalogId) return;
     const rowIssues = new Map(view.rowIssues);
-    if (reason) rowIssues.set(key, { reason, catalogId });
+    const { machineId, harness } = target;
+    if (reason) rowIssues.set(key, { machineId, harness, reason, catalogId });
     else rowIssues.delete(key);
     update({ rowIssues });
   }
@@ -202,9 +207,7 @@ export function createAgentSession(userId: number) {
   }
 
   function changeSelection(selection: AgentSelection) {
-    const sameCatalog =
-      selection.machineId === view.selection.machineId &&
-      selection.harness === view.selection.harness;
+    const sameCatalog = matchesCatalog(selection);
     resetReader();
     current = new AbortController();
     update({
@@ -236,6 +239,22 @@ export function createAgentSession(userId: number) {
     return metadata.signal;
   }
 
+  function publishCatalog(catalog: AgentCatalog) {
+    const rowIssues = new Map(view.rowIssues);
+    let { reason } = view;
+    for (const [key, issue] of rowIssues) {
+      if (!matchesCatalog(issue) || issue.reason === "verifying" || issue.reason === "inspect")
+        continue;
+      // 重开时可能先拿到失败摘要。首次完整清单仅记录版本，下一版才能解除禁写。
+      if (!issue.catalogId) rowIssues.set(key, { ...issue, catalogId: catalog.catalogId });
+      else if (issue.catalogId !== catalog.catalogId) {
+        rowIssues.delete(key);
+        if (key === targetKey(view.selection) && reason === issue.reason) reason = null;
+      }
+    }
+    update({ catalog, catalogStatus: "ready", rowIssues, reason });
+  }
+
   async function refreshMachines(signal: AbortSignal) {
     for (let attempt = 0; ; attempt++) {
       const machines = await api.listAgentMachines(signal);
@@ -253,7 +272,7 @@ export function createAgentSession(userId: number) {
       try {
         const catalog = await loadCatalog(machine.machineId, harness, signal);
         signal.throwIfAborted();
-        update({ catalog, catalogStatus: "ready" });
+        publishCatalog(catalog);
         return;
       } catch (error) {
         signal.throwIfAborted();
@@ -685,11 +704,7 @@ export function createAgentSession(userId: number) {
   function finishManagement(target: AgentTarget, action: "rename" | "archive", title?: string) {
     setRowIssue(target);
     const { catalog } = view;
-    if (
-      catalog &&
-      target.machineId === view.selection.machineId &&
-      target.harness === view.selection.harness
-    ) {
+    if (catalog && matchesCatalog(target)) {
       const sessions = catalog.sessions.flatMap((s) => {
         if (s.sessionId !== target.sessionId || s.workspaceId !== target.workspaceId) return [s];
         return action === "archive" ? [] : [{ ...s, title: title ?? s.title }];
