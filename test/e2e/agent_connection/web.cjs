@@ -166,7 +166,7 @@ async function open(
   const touch = width < 768;
   const stored = { locale, theme, access_token: "mock-local" };
   if (selection) stored[storageKey] = JSON.stringify(selection);
-  const page = await browser.newPage({
+  const context = await browser.newContext({
     locale,
     viewport: { width, height: touch ? 844 : 900 },
     hasTouch: touch,
@@ -185,11 +185,12 @@ async function open(
       ],
     },
   });
+  const page = await context.newPage();
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   t.after(async () => {
-    await page.close();
+    await context.close();
     assert.deepEqual(errors, []);
   });
   await page.route("**/*", async (route) => {
@@ -201,6 +202,7 @@ async function open(
       return route.fulfill({ path: path.join(root, file) });
     }
     const key = url.pathname.split("/v1/").pop();
+    if (key === "user/current" && data.user) return route.fulfill(await data.user(req));
     if (key === "user/current")
       return route.fulfill({
         json: {
@@ -256,6 +258,75 @@ async function background(page, hidden) {
     document.dispatchEvent(new Event("visibilitychange"));
   }, hidden);
 }
+
+test("跨标签换账号不依赖已有选择，同账号续期保留草稿", async (t) => {
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const data = fixture();
+  const checked = [];
+  const calls = [];
+  const gate = Promise.withResolvers();
+  const respond = data.respond;
+  data.respond = (key, req, url) => {
+    if (key.startsWith("agent/")) calls.push(req.headers().authorization);
+    return respond(key, req, url);
+  };
+  data.user = async (req) => {
+    const auth = req.headers().authorization;
+    checked.push(auth);
+    if (auth === "Bearer next") await gate.promise;
+    const id = auth === "Bearer mock-local" ? 8 : 9;
+    return { json: { user: { id, name: "user-" + id, permission: "user" } } };
+  };
+  const page = await open(t, browser, data);
+  const other = await page.context().newPage();
+  await other.route("**/*", (route) => route.fulfill({ body: "<html></html>" }));
+  await other.goto(new URL("/other", page.url()).href);
+  const switchToken = (token) =>
+    other.evaluate((token) => {
+      localStorage.setItem("access_token", token);
+      localStorage.setItem("refresh_token", token + "-refresh");
+    }, token);
+  await page.getByText("user-8", { exact: true }).waitFor();
+  await trigger(page, "device").waitFor();
+  assert.equal(await current(page), null);
+  await background(page, true);
+  const verifying = page.waitForRequest("**/user/current");
+  await switchToken("next");
+  await verifying;
+  await background(page, false);
+  await trigger(page, "device").waitFor({ state: "hidden" });
+  assert.ok(!calls.includes("Bearer next"));
+  gate.resolve();
+  await page.getByText("user-9", { exact: true }).waitFor();
+  await choose(page, "device", "MacBook Pro");
+  await choose(page, "harness", "Codex");
+  await choose(page, "session", title);
+  await page.locator(transcript).nth(3).waitFor();
+  await page.locator("textarea").fill("下一条草稿");
+  const ready = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/agent/machine/list") &&
+      response.request().headers().authorization === "Bearer rotated",
+  );
+  await switchToken("rotated");
+  await ready;
+  await page.waitForFunction(() => document.querySelector("textarea")?.value === "下一条草稿");
+  assert.equal(await current(page), null);
+  const nextKey = "aris.agent.selection.v1.9";
+  assert.equal(
+    await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).sessionId, nextKey),
+    target.sessionId,
+  );
+  assert.deepEqual(checked, ["Bearer mock-local", "Bearer next", "Bearer rotated"]);
+  await page.reload();
+  await page.locator(transcript).nth(3).waitFor();
+  assert.equal(await current(page), null);
+  assert.equal(calls.at(-1), "Bearer rotated");
+  await other.evaluate(() => localStorage.clear());
+  await page.waitForURL("**/login/");
+  assert.equal(await page.locator("[data-level]").count(), 0);
+});
 
 test("agent connections layout", async (t) => {
   assert.ok(

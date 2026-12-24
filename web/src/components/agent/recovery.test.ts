@@ -604,6 +604,86 @@ describe("agent recovery", () => {
     expect(view().draft).toBe("");
   });
 
+  it.each(["问题", "下一条"])(
+    "等发送回执时切换会话，查证受理后只清原目标原稿 %s",
+    async (draft) => {
+      const late = Promise.withResolvers<AgentTaskSummary>();
+      net.post.mockReturnValueOnce(late.promise);
+      const { view } = open({ ...target, taskId: null });
+      await tick();
+      view().setDraft("问题");
+      const sent = expect(view().submit(send)).rejects.toMatchObject({ name: "AbortError" });
+      view().setDraft(draft);
+      view().select(other);
+      view().setDraft("问题");
+      await tick();
+      expect(net.get.mock.calls.map(([id]) => id)).toEqual(["r1"]);
+      expect(snapshot()).toEqual(other);
+      expect(view().draft).toBe("问题");
+      late.resolve(task);
+      await sent;
+      view().select({ ...target, taskId: null });
+      await tick();
+      expect(view().draft).toBe(draft === "问题" ? "" : draft);
+      expect(net.post).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(["send", "create"] as const)("另一行未决 %s 只在原目标要求人工核实", async (action) => {
+    const late = Promise.withResolvers<AgentTaskSummary>();
+    const original = { ...target, sessionId: action === "send" ? "s1" : null, taskId: null };
+    const { view } = open(original);
+    await tick();
+    net.post.mockReturnValueOnce(late.promise);
+    net.get.mockRejectedValue(rejected(10003));
+    view().setDraft("问题");
+    const input = action === "send" ? send : { ...directory, action, taskId: "r1", text: "问题" };
+    const sent = expect(view().submit(input)).rejects.toMatchObject({ name: "AbortError" });
+    view().select(other);
+    late.resolve(task);
+    await sent;
+    await tick();
+    expect(view().busy).toBe(false);
+    expect(canSubmit(view(), { ...send, sessionId: "s2" })).toBe(true);
+    view().acknowledge();
+    expect(snapshot().pendingTaskIds).toEqual(["r1"]);
+    view().select(original);
+    await tick();
+    expect(view().status).toBe("inspect");
+    expect(view().draft).toBe("问题");
+    await expect(view().submit(input)).rejects.toThrow();
+    view().acknowledge();
+    await tick();
+    expect(snapshot().pendingTaskIds).toBeUndefined();
+    expect(net.post).toHaveBeenCalledTimes(1);
+  });
+
+  it("首次无游标历史限流后只允许手动重读，自动刷新保留错误", async () => {
+    net.page.mockResolvedValue(native);
+    net.post.mockRejectedValueOnce(rejected(10005));
+    net.stream.mockImplementation(async function* (taskId) {
+      yield {
+        taskId,
+        type: "history",
+        seq: 1,
+        before: null,
+        messages: [{ messageId: "h1", role: "user", text: "已保存", createdAt: time }],
+      };
+      yield { taskId, type: "done", seq: 2, sessionId: "s1" };
+    });
+    const { view, refresh } = open({ ...target, taskId: null });
+    await tick();
+    expect(view().status).toBe("error");
+    await refresh();
+    expect(net.post).toHaveBeenCalledTimes(1);
+    expect(view().status).toBe("error");
+    await view().refresh();
+    await tick();
+    expect(view().transcript?.history[0].text).toBe("已保存");
+    await refresh();
+    expect(net.post.mock.calls.map(([input]) => input.action)).toEqual(["history", "history"]);
+  });
+
   it("首次 history 的回执及查证都丢失，重连用原任务恢复，无需重新下发", async () => {
     net.page.mockResolvedValue(native);
     net.post.mockRejectedValueOnce(Error("timeout"));

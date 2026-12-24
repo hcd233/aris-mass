@@ -13,6 +13,7 @@ it("offers Aris CLI installation on the upstream page", () => {
   const auth: ContextType<typeof AuthContext> = {
     user: { id: 1, permission: "user" },
     accessToken: "test-access-token",
+    sessionVersion: 1,
     isLoading: false,
     async login() {
       return null;

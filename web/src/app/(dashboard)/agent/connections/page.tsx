@@ -6,8 +6,9 @@ import { PermissionGuard } from "@/components/permission-guard";
 import { useAuth } from "@/lib/auth-context";
 
 function Connections({ userId }: { userId: number }) {
-  const view = useAgentSession(userId);
-  return <AgentReader view={view} />;
+  const { sessionVersion } = useAuth();
+  const view = useAgentSession(userId, sessionVersion);
+  return sessionVersion === null ? null : <AgentReader view={view} />;
 }
 
 export default function AgentConnectionsPage() {

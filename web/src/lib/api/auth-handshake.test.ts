@@ -161,6 +161,22 @@ describe("stream handshake", () => {
 });
 
 describe("session refresh", () => {
+  it.each([rotated, rejected])("新账号独立续期，旧回执不能覆盖或清空新凭据 %#", async (reply) => {
+    const pending = Promise.withResolvers<Response>();
+    fetchMock
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(Response.json({ accessToken: "second-rotated" }));
+    const old = refreshSession();
+    saveTokens({ accessToken: "second", refreshToken: "next-refresh" });
+    const next = refreshSession();
+    pending.resolve(reply());
+    await expect(old).rejects.toThrow();
+    await expect(next).resolves.toBeUndefined();
+    expect(getAccessToken()).toBe("second-rotated");
+    expect(getRefreshToken()).toBe("next-refresh");
+    expect(expired).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["503", () => Promise.resolve(rejected(503))],
     ["network error", () => Promise.reject(new TypeError("Failed to fetch"))],
