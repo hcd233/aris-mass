@@ -57,7 +57,7 @@ export function DeleteConfirmDialog({
             <AlertTriangle className="size-5 text-destructive" />
             {title}
           </AlertDialogTitle>
-          <AlertDialogDescription className="break-words">{description}</AlertDialogDescription>
+          <AlertDialogDescription className="wrap-anywhere">{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={loading}>{t("common.cancel")}</AlertDialogCancel>

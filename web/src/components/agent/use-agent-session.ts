@@ -13,7 +13,13 @@ import type {
   AgentTaskReason,
   AgentTaskSummary,
 } from "@/lib/types";
-import { canSubmit, loadCatalog, selectedMachine, type AgentCatalog } from "./catalog";
+import {
+  canSubmit,
+  loadCatalog,
+  selectedMachine,
+  targetChanged,
+  type AgentCatalog,
+} from "./catalog";
 import {
   errorCode,
   isGeneration,
@@ -106,7 +112,10 @@ export function createAgentSession(userId: number) {
     setDraft,
     select,
     submit,
-    refresh,
+    refresh() {
+      if (!following && targetChanged(view)) historyRequested = false;
+      return refresh();
+    },
     reconnect,
     acknowledge,
   };
@@ -393,10 +402,10 @@ export function createAgentSession(userId: number) {
     }
   }
 
-  function failed(signal: AbortSignal, error: unknown) {
+  function failed(signal: AbortSignal, error: unknown, submittedId?: string) {
     if (signal.aborted) return;
     following = false;
-    if (pending.size) {
+    if (submittedId ? pending.has(submittedId) : pending.size) {
       const id = inspectId;
       update({
         status: id && pending.has(id) ? "inspect" : "verifying",
@@ -487,7 +496,9 @@ export function createAgentSession(userId: number) {
     });
     signal.throwIfAborted();
     if (generation) publish(result, task);
-    if (history && !result.reason) update({ transcript: result });
+    if (history && !result.reason) {
+      update({ transcript: result, reason: targetChanged(view) ? null : view.reason });
+    }
     if (generation || (result.reason && !view.reason)) update({ reason: result.reason });
     if (!generation && !history) return result;
     const synced = await afterAction();
@@ -528,7 +539,8 @@ export function createAgentSession(userId: number) {
     }
     signal.throwIfAborted();
     checkReceipt(input, task);
-    pending.delete(input.taskId);
+    // 行操作收到受理回执后还需确认终态，摘要断开时仍须用原 ID 核实。
+    if (input.action !== "rename" && input.action !== "archive") pending.delete(input.taskId);
     if (generation && view.draft === input.text) setDraft("");
     remember();
     return task;
@@ -555,20 +567,25 @@ export function createAgentSession(userId: number) {
     signal: AbortSignal,
   ) {
     const selected = sameTarget(view.selection, input);
+    let title = input.action === "rename" ? input.title : undefined;
+    let reason: AgentTaskReason | null = null;
     if (selected) {
       const result = await follow(task, createTranscript(task), signal);
-      signal.throwIfAborted();
-      if (result.reason) {
-        update({ reason: result.reason });
-        throw new Error(result.reason);
-      }
-      following = false;
+      title = result.title ?? title;
+      reason = result.reason;
     } else {
       task = await waitForShortTask(task, signal);
-      signal.throwIfAborted();
-      if (task.state !== "succeeded") throw new Error(task.reason ?? task.state);
+      if (task.state !== "succeeded") reason = task.reason ?? "interrupted";
     }
-    finishManagement(input, input.action, input.action === "rename" ? input.title : undefined);
+    signal.throwIfAborted();
+    pending.delete(input.taskId);
+    remember();
+    if (selected) following = false;
+    if (reason) {
+      if (selected) update({ reason });
+      throw new Error(reason);
+    }
+    finishManagement(input, input.action, title);
     if (signal.aborted) return;
     await afterAction();
     if (selected && !signal.aborted) ready();
@@ -619,7 +636,7 @@ export function createAgentSession(userId: number) {
       }
     } catch (error) {
       if (!signal.aborted) {
-        if (selected) failed(signal, error);
+        if (selected) failed(signal, error, input.taskId);
         if (errorCode(error) === BusinessErrorCode.ResourceLocked) void refresh();
       }
       throw error;
@@ -634,6 +651,14 @@ export function createAgentSession(userId: number) {
       return existing.action === input.action
         ? existing.request
         : Promise.reject(new Error("Agent target busy"));
+    }
+    for (const operation of pending.values()) {
+      if (
+        operation &&
+        (operation.action === "rename" || operation.action === "archive") &&
+        sameTarget(operation, selected)
+      )
+        return Promise.reject(new Error("busy"));
     }
     if (!notify || !canSubmit(view, input))
       return Promise.reject(new Error("Agent target unavailable"));

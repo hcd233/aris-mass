@@ -58,7 +58,15 @@ function readyMachine(view: AgentSessionView, action: AgentAction) {
     : undefined;
 }
 
-export function canSubmit(view: AgentSessionView, input: AgentTaskInput): boolean {
+export function targetChanged({ reason }: AgentSessionView) {
+  return reason === "target_changed" || reason === "history_changed";
+}
+
+// 渲染时只需目标和动作。用户确认后再创建 taskId 和请求正文。
+export function canSubmit(
+  view: AgentSessionView,
+  input: AgentTaskInput | (AgentSelection & { action: Exclude<AgentAction, "history"> }),
+): boolean {
   const machine = readyMachine(view, input.action);
   const { catalog, selection } = view;
   if (
@@ -88,7 +96,12 @@ export function canSubmit(view: AgentSessionView, input: AgentTaskInput): boolea
     (input.before !== view.transcript?.before || view.transcript.taskId === selection.taskId)
   )
     return false;
-  if (current && view.busy) return false;
+  if (
+    current &&
+    (view.busy ||
+      (targetChanged(view) && (input.action !== "history" || input.before !== undefined)))
+  )
+    return false;
   if (
     machine.activeTasks.some(
       (t) =>

@@ -17,23 +17,17 @@ import { TruncatedText } from "@/components/truncated-text";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
-import { useI18n, useT } from "@/lib/i18n";
+import { useT } from "@/lib/i18n";
 import type { AgentMachine, AgentSelection } from "@/lib/types";
-import { cn, formatInteger, formatRelativeTime } from "@/lib/utils";
-import {
-  groupSessions,
-  machineChoices,
-  scopeSelection,
-  selectedMachine,
-  type CatalogRow,
-} from "./catalog";
+import { cn, formatInteger } from "@/lib/utils";
+import { groupSessions, machineChoices, scopeSelection, selectedMachine } from "./catalog";
+import { harnessNames } from "./actions";
 import { ConnectHelp } from "./connect-help";
-import { isGeneration } from "./recovery";
+import { SessionRow } from "./session-row";
 import { targetKey } from "./selection";
 import type { AgentSessionView } from "./use-agent-session";
 
 type Level = "device" | "harness" | "session";
-const harnessNames = { codex: "Codex", pi: "Pi" };
 const widths = {
   device: "max-w-[min(13rem,34%)]",
   harness: "max-w-[min(9rem,24%)]",
@@ -198,7 +192,6 @@ function Choice({
       className={cn(
         "h-9 w-full min-w-0 justify-start gap-2.5 rounded-xl px-2.5 text-left text-[13px] font-normal disabled:text-muted-foreground disabled:opacity-45 disabled:grayscale pointer-coarse:h-auto pointer-coarse:min-h-11",
         active && "bg-muted text-foreground hover:bg-muted moonshot:bg-foreground/10",
-        !icon && "pl-8",
       )}
     >
       {icon}
@@ -225,38 +218,6 @@ function Notice({ children, retry }: { children: ReactNode; retry?: () => void }
       )}
     </div>
   );
-}
-
-function SessionRow({
-  row,
-  active,
-  onPick,
-}: {
-  row: CatalogRow;
-  active: boolean;
-  onPick: () => void;
-}) {
-  const { t, locale } = useI18n();
-  const { selection, session, task, title } = row;
-  const label =
-    title ||
-    (selection.sessionId
-      ? t("agent.untitled")
-      : t("agent.creating") + " · " + selection.taskId?.slice(0, 8));
-  const suffix = task
-    ? t(
-        task.state === "queued"
-          ? "agent.queued_row"
-          : isGeneration(task)
-            ? "agent.running"
-            : "agent.busy",
-      )
-    : session?.busy
-      ? t("agent.busy")
-      : session
-        ? formatRelativeTime(session.updatedAt, locale)
-        : "";
-  return <Choice label={label} active={active} suffix={suffix} onPick={onPick} />;
 }
 
 function SessionList({
@@ -333,6 +294,8 @@ function SessionList({
             <SessionRow
               key={targetKey(row.selection)}
               row={row}
+              view={view}
+              path={workspace?.path}
               active={
                 targetKey(row.selection) === targetKey(selection) ||
                 (!!selection.taskId && row.selection.taskId === selection.taskId)
