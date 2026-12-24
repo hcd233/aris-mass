@@ -178,9 +178,17 @@ func (s *stream) finish(t turn) error {
 	// 先按原生 ID 复核所有已发前缀，避免错误的回读消息被当作新回复追加。
 	saved := map[string]string{}
 	for _, i := range t.Items {
-		if i.Type == agentMessage && !i.hidden() {
-			saved[i.ID] = i.Text
+		if i.Type != agentMessage || strings.TrimSpace(i.ID) == "" || strings.TrimSpace(i.Text) == "" {
+			continue
 		}
+		if out := s.messages[i.ID]; out != nil && out.hidden {
+			continue
+		}
+		saved[i.ID] = i.Text
+	}
+	// 工具执行、空文字或只有提问都不足以确认本轮已回复。
+	if len(saved) == 0 {
+		return native.ErrNative
 	}
 	for id, out := range s.messages {
 		if !strings.HasPrefix(saved[id], out.text.String()) {

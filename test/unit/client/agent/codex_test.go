@@ -605,6 +605,22 @@ func codexProbe(t *testing.T) {
 
 func codexPersisted(t *testing.T) {
 	t.Helper()
+	for _, script := range []string{
+		"persist thread/turns/list#withoutAssistant",
+		"persist thread/turns/list#blocked",
+		"persist thread/turns/list#noVisibleReply",
+		"hidden thread/turns/list#saved",
+	} {
+		t.Run(script, func(t *testing.T) {
+			t.Parallel()
+			f := newCodexCase(t, "send", codexSendSteps+"turn/start#"+script)
+			if err := f.run(t, false); !errors.Is(err, native.ErrNative) {
+				t.Fatalf("没有可见的本轮原生回复不能成功 %v", err)
+			}
+			f.check(t, "history user")
+			f.calls(t)
+		})
+	}
 	for _, kind := range []string{"withoutAssistant", "wrongAssistant", "blocked"} {
 		f := newCodexCase(t, "send", codexSendSteps+"turn/start thread/turns/list#"+kind)
 		if err := f.run(t, false); !errors.Is(err, native.ErrNative) {
