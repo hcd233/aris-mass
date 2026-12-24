@@ -1,0 +1,6 @@
+[
+  {"type":"history","before":null,"messages":[]},
+  {"type":"user","messageId":"question","text":"断网测试","createdAt":"2026-12-24T10:00:00Z"},
+  {"type":"delta","messageId":"response","text":"第一部分"},
+  {"type":"delta","messageId":"response","text":"第二部分"}
+]

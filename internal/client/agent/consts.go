@@ -15,3 +15,16 @@ const (
 	retryCeiling         = 15 * time.Second
 	retryJitterFactor    = 5
 )
+
+const (
+	maxRunning    = 2
+	pollRetention = 2 * time.Minute
+	leaseMargin   = 5 * time.Second
+	flushDelay    = 50 * time.Millisecond
+	batchLimit    = 64
+	outboxLimit   = 1 << 20
+	// 两个规范 UUID 的批次头和无正文的 error 终态各自不到 128 字节。
+	envelopeReserve = 128
+	backpressure    = 2 * time.Second
+	drainTimeout    = 2 * time.Second
+)
