@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef } from "react";
-import { usePaginatedList } from "@/hooks/use-paginated-list";
+import { usePaginatedList, type LoadOptions } from "@/hooks/use-paginated-list";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { api } from "@/lib/api-client";
 import { useT } from "@/lib/i18n";
@@ -58,5 +58,14 @@ export function useModelList(opts: {
     setSort(next.sort);
   };
 
-  return { items, pageInfo, loading, sortField, sort, toggleSort, refresh: reload };
+  return {
+    items,
+    pageInfo,
+    loading,
+    sortField,
+    sort,
+    toggleSort,
+    refresh: (page?: number, pageSize?: number, options?: LoadOptions) =>
+      reload(page, pageSize, options),
+  };
 }

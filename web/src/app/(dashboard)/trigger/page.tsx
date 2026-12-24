@@ -44,7 +44,7 @@ import { PaginationBar } from "@/components/pagination-bar";
 import { FilterBar } from "@/components/filter-bar/filter-bar";
 import { useFilterBar } from "@/components/filter-bar/use-filter-bar";
 import { toast } from "sonner";
-import { usePaginatedList } from "@/hooks/use-paginated-list";
+import { usePaginatedList, type LoadOptions } from "@/hooks/use-paginated-list";
 import { useOptimisticUpdate } from "@/hooks/use-optimistic-update";
 import { useDeleteConfirm } from "@/hooks/use-delete-confirm";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -120,9 +120,9 @@ export default function TriggerPage() {
     },
   });
   const fetchItems = useCallback(
-    async (page: number, pageSize: number, query?: string) => {
+    async (page: number, pageSize: number, query?: string, options?: LoadOptions) => {
       // 翻页/刷新清空选中（对齐 sessions）
-      if (await load(page, pageSize, query)) setSelected(new Set());
+      if (await load(page, pageSize, query, options)) setSelected(new Set());
     },
     [load],
   );
@@ -164,7 +164,9 @@ export default function TriggerPage() {
     onConfirm: async (item) => {
       await api.deleteTrigger(item.id);
       toast.success(t("trigger.deleted_success"));
-      fetchItems(pageInfo.page, pageInfo.pageSize, queryParams.freeText || undefined);
+      fetchItems(pageInfo.page, pageInfo.pageSize, queryParams.freeText || undefined, {
+        silent: true,
+      });
     },
     onError: (err) => showErrorToast(err, { title: t("trigger.delete_error") }),
     closeOnError: false,
@@ -210,7 +212,9 @@ export default function TriggerPage() {
         ),
       );
       setSelected(new Set());
-      fetchItems(pageInfo.page, pageInfo.pageSize, queryParams.freeText || undefined);
+      fetchItems(pageInfo.page, pageInfo.pageSize, queryParams.freeText || undefined, {
+        silent: true,
+      });
     } catch (err) {
       showErrorToast(err, { title: t("trigger.batch_delete_error") });
     } finally {

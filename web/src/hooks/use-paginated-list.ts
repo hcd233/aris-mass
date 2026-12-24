@@ -140,8 +140,8 @@ export function usePaginatedList<T, Q = void, X = undefined>(
   );
 
   const reload = useCallback(
-    async (page?: number, pageSize?: number) => {
-      if (active.current) return load(page, pageSize, active.current.query);
+    async (page?: number, pageSize?: number, options?: LoadOptions) => {
+      if (active.current) return load(page, pageSize, active.current.query, options);
     },
     [load],
   );

@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { usePaginatedList } from "@/hooks/use-paginated-list";
+import { usePaginatedList, type LoadOptions } from "@/hooks/use-paginated-list";
 import { Check, Copy, ExternalLink, Share2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api-client";
@@ -59,8 +59,8 @@ export default function SharesPage() {
   const [refreshedAt, setRefreshedAt] = useState<number>(0);
 
   const fetchShares = useCallback(
-    async (page: number, pageSize: number) => {
-      if (await load(page, pageSize)) setRefreshedAt(Date.now());
+    async (page: number, pageSize: number, options?: LoadOptions) => {
+      if (await load(page, pageSize, undefined, options)) setRefreshedAt(Date.now());
     },
     [load],
   );
@@ -87,7 +87,7 @@ export default function SharesPage() {
     onConfirm: async (share) => {
       await api.deleteShare(share.shareId);
       toast.success(t("shares.revoke_success"));
-      fetchShares(pageInfo.page, pageInfo.pageSize);
+      fetchShares(pageInfo.page, pageInfo.pageSize, { silent: true });
     },
     onError: (err) => showErrorToast(err, { title: t("shares.revoke_error") }),
   });

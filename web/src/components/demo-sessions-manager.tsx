@@ -20,7 +20,7 @@ import { TableSkeleton } from "@/components/table-skeleton";
 import { PaginationBar } from "@/components/pagination-bar";
 import { DeleteConfirmDialog } from "@/components/delete-confirm-dialog";
 import { ProviderIcon } from "@/components/provider-icon";
-import { usePaginatedList } from "@/hooks/use-paginated-list";
+import { usePaginatedList, type LoadOptions } from "@/hooks/use-paginated-list";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { toast } from "sonner";
 import { cn, formatDateTime } from "@/lib/utils";
@@ -226,8 +226,8 @@ export function DemoSessionsManager() {
   const [removeConfirmOpen, setRemoveConfirmOpen] = useState(false);
 
   const fetchSelected = useCallback(
-    async (page: number, pageSize: number) => {
-      if (await load(page, pageSize)) setSelectedIds(new Set());
+    async (page: number, pageSize: number, options?: LoadOptions) => {
+      if (await load(page, pageSize, undefined, options)) setSelectedIds(new Set());
     },
     [load],
   );
@@ -263,7 +263,7 @@ export function DemoSessionsManager() {
       await api.removeDemoSessions(ids);
       toast.success(t("demo.remove_success").replace("{count}", String(ids.length)));
       setSelectedIds(new Set());
-      await fetchSelected(selectedPageInfo.page, selectedPageInfo.pageSize);
+      await fetchSelected(selectedPageInfo.page, selectedPageInfo.pageSize, { silent: true });
     } catch (err) {
       showErrorToast(err, { title: t("demo.remove_error") });
     } finally {

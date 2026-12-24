@@ -1,6 +1,7 @@
 import { act, Children, isValidElement, type ComponentType, type ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api-client";
+import { DeleteConfirmDialog } from "@/components/delete-confirm-dialog";
 import { FilterBar } from "@/components/filter-bar/filter-bar";
 import { SegmentedChoice } from "@/components/segmented-choice";
 import { renderHook, stubLocalStorage } from "../../../../../test/render-hook";
@@ -11,7 +12,13 @@ import UpstreamPage from "../page";
 import { model } from "./model-fixture";
 
 vi.mock("@/lib/api-client", () => ({
-  api: { listUpstream: vi.fn(), listModelsPage: vi.fn(), updateModel: vi.fn() },
+  api: {
+    listUpstream: vi.fn(),
+    listModelsPage: vi.fn(),
+    updateModel: vi.fn(),
+    deleteModel: vi.fn(),
+    deleteEndpoint: vi.fn(),
+  },
 }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/lib/auth-context", () => ({
@@ -23,16 +30,17 @@ vi.mock("@/lib/i18n", () => {
 });
 
 // 仅读取页面实际交给列表和视图切换控件的回调，无需浏览器 DOM。
-function propsOf<P>(tree: ReactNode, component: ComponentType<P>) {
-  let props: P | undefined;
+function propsOf<P>(tree: ReactNode, component: ComponentType<P>, occurrence = 0) {
+  const found: P[] = [];
   function visit(children: ReactNode) {
     Children.forEach(children, (child) => {
       if (!isValidElement<{ children?: ReactNode }>(child)) return;
-      if (child.type === component) props = child.props as P;
+      if (child.type === component) found.push(child.props as P);
       else visit(child.props.children);
     });
   }
   visit(tree);
+  const props = found[occurrence];
   if (!props) throw new Error("找不到页面组件 " + component.name);
   return props;
 }
@@ -118,4 +126,76 @@ it.each([
     expect(api.listUpstream).toHaveBeenCalledTimes(to === "grouped" ? 2 : 1);
     expect(api.listModelsPage).toHaveBeenCalledTimes(to === "flat" ? 2 : 1);
   }
+});
+
+it("删除模型后静默刷新，刷新在途时列表不被骨架屏替换", async () => {
+  stubLocalStorage();
+  const deleting = Promise.withResolvers<void>();
+  const reloading = Promise.withResolvers<Awaited<ReturnType<typeof api.listUpstream>>>();
+  vi.mocked(api.deleteModel).mockReturnValueOnce(deleting.promise);
+  const page = await renderHook(UpstreamPage);
+  vi.mocked(api.listUpstream).mockReturnValueOnce(reloading.promise);
+
+  await act(async () => propsOf(page.current, GroupedView).onDeleteModel(model));
+  await act(async () => {
+    void propsOf(page.current, DeleteConfirmDialog, 1).onConfirm();
+  });
+  await act(async () => deleting.resolve());
+
+  expect(api.deleteModel).toHaveBeenCalledWith(model.id);
+  expect(propsOf(page.current, GroupedView).groups[0].models[0].alias).toBe(model.alias);
+  await act(async () =>
+    reloading.resolve({
+      error: null,
+      pageInfo: { page: 1, pageSize: 10, total: 0 },
+      modelTotal: 0,
+      groups: [],
+    }),
+  );
+  expect(api.listUpstream).toHaveBeenCalledTimes(2);
+});
+
+it("删除端点后静默刷新，刷新在途时列表不被骨架屏替换", async () => {
+  stubLocalStorage();
+  const deleting = Promise.withResolvers<void>();
+  const reloading = Promise.withResolvers<Awaited<ReturnType<typeof api.listUpstream>>>();
+  vi.mocked(api.deleteEndpoint).mockReturnValueOnce(deleting.promise);
+  const page = await renderHook(UpstreamPage);
+  vi.mocked(api.listUpstream).mockReturnValueOnce(reloading.promise);
+
+  await act(async () =>
+    propsOf(page.current, GroupedView).onDeleteEndpoint({
+      id: 1,
+      name: "test",
+      openaiBaseURL: "",
+      anthropicBaseURL: "",
+      googleBaseURL: "",
+      maskedAPIKey: "",
+      authType: "api_key",
+      visibility: "private",
+      supportOpenAIChatCompletion: true,
+      supportOpenAIResponse: false,
+      supportAnthropicMessage: false,
+      supportGoogleInteraction: false,
+      supportOpenAIDecision: false,
+      createdAt: "",
+      updatedAt: "",
+    }),
+  );
+  await act(async () => {
+    void propsOf(page.current, DeleteConfirmDialog, 0).onConfirm();
+  });
+  await act(async () => deleting.resolve());
+
+  expect(api.deleteEndpoint).toHaveBeenCalledWith(1);
+  expect(propsOf(page.current, GroupedView).groups).toHaveLength(1);
+  await act(async () =>
+    reloading.resolve({
+      error: null,
+      pageInfo: { page: 1, pageSize: 10, total: 0 },
+      modelTotal: 0,
+      groups: [],
+    }),
+  );
+  expect(api.listUpstream).toHaveBeenCalledTimes(2);
 });

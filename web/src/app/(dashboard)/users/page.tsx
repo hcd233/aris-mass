@@ -198,7 +198,9 @@ export default function UsersPage() {
           await api.deleteUser(user.id);
           toast.success(t("users.delete_success"));
         }
-        fetchUsers(pageInfo.page, pageInfo.pageSize, queryParams);
+        fetchUsers(pageInfo.page, pageInfo.pageSize, queryParams, {
+          silent: action === "delete",
+        });
       } catch (err) {
         const titles: Record<UserAction, string> = {
           promote: t("users.approve_error"),
