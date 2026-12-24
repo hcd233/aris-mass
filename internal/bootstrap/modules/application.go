@@ -236,7 +236,14 @@ func NewRevokeAPIKeyHandler(
 	repo apikey.APIKeyRepository,
 	cache *redis.Client,
 ) apikeyport.RevokeAPIKeyHandler {
-	return apikeycommand.NewRevokeAPIKeyHandler(repo, invalidateAPIKeyAuthCache(cache))
+	block := func(ctx context.Context, ownerID, keyID uint) error {
+		if cache == nil || ownerID == 0 {
+			return nil
+		}
+		revoked := fmt.Sprintf(constant.AgentRevokedKeyTemplate, ownerID, keyID)
+		return cache.Set(ctx, revoked, 1, constant.AgentRevokedTTL).Err()
+	}
+	return apikeycommand.NewRevokeAPIKeyHandler(repo, invalidateAPIKeyAuthCache(cache), block)
 }
 
 // invalidateAPIKeyAuthCache 构造删除 auth:apikey:<sha256> 缓存的回调。

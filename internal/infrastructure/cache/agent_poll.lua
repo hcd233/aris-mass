@@ -6,6 +6,8 @@ if op == 'offline' then
     redis.call('HSET',m,'offline',1)
     return {'ok'}
 end
+-- 每次等待重入都要检查，包括原 pollId 的回执重取。检查与出队在同一脚本中。
+if redis.call('EXISTS',KEYS[3]) == 1 then return {'denied'} end
 if get('offline') == '1' then return {'conflict'} end
 
 local poll,capacity,digest,phase = ARGV[5],tonumber(ARGV[6]),ARGV[7],ARGV[8]
@@ -53,7 +55,7 @@ if not retry then
     delivered = ''
     local queued = redis.call('ZCARD',queue)
     local running = redis.call('ZCARD',active)-queued
-    if capacity > 0 and running < 2 then
+    if capacity > 0 and running < maxRunning then
         if queued == 0 and phase == 'wait' then
             redis.call('HSET',receipt,'digest',digest)
             redis.call('EXPIRE',receipt,120)

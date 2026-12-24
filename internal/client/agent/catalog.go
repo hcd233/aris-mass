@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/hcd233/aris-mass/internal/client/agent/native"
+	"github.com/hcd233/aris-mass/internal/client/agent/pi"
 	wire "github.com/hcd233/aris-mass/internal/common/agentwire"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/samber/lo"
@@ -36,9 +37,11 @@ type Catalog struct {
 type catalogTask struct {
 	id     string
 	action string
+	file   string
 }
 
 type toolCatalog struct {
+	files      pi.Index
 	summary    wire.Harness
 	skipped    int
 	targets    map[string]native.Target
@@ -47,6 +50,7 @@ type toolCatalog struct {
 	revision   int64
 	generation int64
 	published  int64
+	confirmed  string
 	waitPoll   uint64
 	cancel     context.CancelFunc
 	wake       chan struct{}
@@ -145,6 +149,16 @@ func (c *Catalog) Resolve(in wire.TaskInput) (native.Target, error) {
 	if in.Action != enum.AgentActionHistory {
 		tool.invalidate()
 	}
+	if in.Harness == enum.AgentHarnessPi && in.Action == enum.AgentActionCreate {
+		target.RecordCreate = func(path string) {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if task := tool.active[lock]; task.id == in.TaskID {
+				task.file = path
+				tool.active[lock] = task
+			}
+		}
+	}
 	if target.FileInfo != nil && (in.Action == enum.AgentActionSend || in.Action == enum.AgentActionRename) {
 		// 下一任务可能随触发重扫的同一轮 poll 到达。只接纳当前任务确认的同一文件。
 		target.RecordWrite = func(saved os.FileInfo) {
@@ -188,12 +202,11 @@ func (c *Catalog) Finish(in wire.TaskInput) {
 	if tool == nil || in.TaskID == "" {
 		return
 	}
-	task := catalogTask{id: in.TaskID, action: in.Action}
 	key := in.SessionID
 	if in.Action == enum.AgentActionCreate {
-		key, _ = lo.FindKey(tool.active, task)
+		key, _ = lo.FindKeyBy(tool.active, func(_ string, task catalogTask) bool { return task.id == in.TaskID })
 	}
-	if tool.active[key] != task {
+	if task := tool.active[key]; task.id != in.TaskID || task.action != in.Action {
 		return
 	}
 	delete(tool.active, key)
@@ -251,9 +264,10 @@ func (c *Catalog) ApplyPoll(token uint64, revisions map[string]int64) {
 }
 
 type localIndex struct {
+	digest  string
 	report  wire.ReportInput
 	targets map[string]native.Target
-	writing map[string]bool
+	writing map[string]native.Target
 	dirs    map[string]string
 	base    native.Target
 }
@@ -303,14 +317,15 @@ func (idx *localIndex) session(s native.Session) bool {
 	}
 	target.NativeID = s.ID
 	target.RecordedCWD = s.CWD
-	if idx.writing[id] {
+	_, writing := idx.writing[id]
+	if writing {
 		// 写入中的元数据可能只更新了一半，不能据此授予任何能力。
 		s.Busy, s.Capabilities = true, nil
 	}
 	target.Busy = s.Busy
 	if target.Harness == enum.AgentHarnessPi {
 		target.File, target.FileInfo = s.File, s.FileInfo
-		if !idx.writing[id] && !target.CheckFile() {
+		if !writing && !target.CheckFile() {
 			return false
 		}
 	}

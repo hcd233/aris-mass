@@ -9,6 +9,7 @@ import (
 	"github.com/bytedance/sonic"
 	"github.com/bytedance/sonic/ast"
 	"github.com/google/uuid"
+	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
@@ -57,7 +58,7 @@ func (in TaskInput) Valid() bool {
 		return false
 	}
 	if in.Action == enum.AgentActionCreate {
-		return in.SessionID == "" && ValidPrompt(in.Text)
+		return in.SessionID == "" && in.validUserEvent()
 	}
 	if !ValidID(in.SessionID) {
 		return false
@@ -66,7 +67,7 @@ func (in TaskInput) Valid() bool {
 	case enum.AgentActionHistory, enum.AgentActionArchive:
 		return in.Text == "" && in.Title == ""
 	case enum.AgentActionSend:
-		return in.Title == "" && ValidPrompt(in.Text)
+		return in.Title == "" && in.validUserEvent()
 	case enum.AgentActionRename:
 		return in.Text == "" && in.Title != ""
 	default:
@@ -82,6 +83,19 @@ func ValidTaskID(s string) bool {
 func ValidBefore(s string) bool {
 	return !strings.ContainsAny(s, pathSeparators) && strings.TrimSpace(s) != "" &&
 		utf8.ValidString(s) && strings.IndexFunc(s, unicode.IsControl) < 0
+}
+
+// 两端都用 taskId 标识本轮输入。按最长的 UTC 时间戳和队列分隔符预留预算，
+// 以免任务已受理才发现转义后的正文无法装入单个事件。
+func (in TaskInput) validUserEvent() bool {
+	if !ValidPrompt(in.Text) {
+		return false
+	}
+	at := time.Unix(0, 1).UTC()
+	data, err := sonic.Marshal(Event{
+		Seq: 2, Type: enum.AgentEventUser, MessageID: in.TaskID, Text: in.Text, CreatedAt: &at,
+	})
+	return err == nil && len(data)+1+constant.AgentEventReserve <= constant.AgentMaxPageBytes
 }
 
 func ValidPrompt(s string) bool {

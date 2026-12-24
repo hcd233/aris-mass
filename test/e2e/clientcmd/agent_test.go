@@ -63,6 +63,9 @@ func TestAgentDaemon(t *testing.T) {
 		"锁文件被替换后下线":    agentLockReplaced,
 		"锁内批次被改写后下线":   agentLockOverwritten,
 		"启动过程中配置切换":    agentConfigRace,
+		"注册期间启动目录被替换":  agentStartDirRace,
+		"旧账号持锁不能确认新启动": agentOldConfig,
+		"停止标志阻止重复启动":   agentStopping,
 		"损坏的陈旧锁可以重建":   agentStaleLock,
 		"停止长轮询时回收扫描进程": agentCancelScan,
 		"显式启动和原有状态":    agentInit,
@@ -749,6 +752,55 @@ func agentConfigRace(t *testing.T, c *agentCLI) {
 		t.Fatalf("polls %d, offline %d", c.polls.Load(), c.offline.Load())
 	}
 	assertAgentText(t, string(notice), c.server.URL, "权限", "aris agent stop")
+}
+
+func agentStartDirRace(t *testing.T, c *agentCLI) {
+	t.Helper()
+	cmd, _ := startWhileBlocked(t, c)
+	waitAgent(t, func() bool { return c.registered.Load() == 1 })
+	if err := os.Rename(cmd.Dir, cmd.Dir+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(cmd.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c.registerGate <- struct{}{}
+	if err := cmd.Wait(); err == nil || c.polls.Load() != 0 || c.offline.Load() != 1 {
+		t.Fatalf("启动目录已替换，start %v，poll %d，offline %d", err, c.polls.Load(), c.offline.Load())
+	}
+	assertAgentText(t, c.run(t, "status", true), "已停止")
+}
+
+// 暂停测试自己启动的守护进程，固定配置变化到原批次释放锁之间的窗口。
+func holdRunningAgent(t *testing.T, c *agentCLI) localStatus {
+	t.Helper()
+	c.start(t)
+	waitAgent(t, func() bool { return c.polls.Load() > 0 })
+	old := c.read()
+	if old.PID <= 1 || syscall.Kill(old.PID, syscall.SIGSTOP) != nil {
+		t.Fatal("无法暂停测试进程")
+	}
+	t.Cleanup(func() { _ = syscall.Kill(old.PID, syscall.SIGCONT) })
+	return old
+}
+
+func agentOldConfig(t *testing.T, c *agentCLI) {
+	t.Helper()
+	holdRunningAgent(t, c)
+	c.save(t, c.server.URL, "private-different-key")
+	assertAgentText(t, c.run(t, "start", false), "重试")
+	if c.registered.Load() != 1 {
+		t.Fatal("旧进程未退出前不能重复注册")
+	}
+}
+
+func agentStopping(t *testing.T, c *agentCLI) {
+	t.Helper()
+	old := holdRunningAgent(t, c)
+	if err := os.WriteFile(filepath.Join(c.dir, "stop-"+old.BootID), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	assertAgentText(t, c.run(t, "start", false), "重试")
 }
 
 func agentStaleLock(t *testing.T, c *agentCLI) {

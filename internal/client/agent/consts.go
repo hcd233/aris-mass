@@ -1,6 +1,10 @@
 package agent
 
-import "time"
+import (
+	"time"
+
+	"github.com/hcd233/aris-mass/internal/common/constant"
+)
 
 const (
 	agentDirName      = "agent"
@@ -10,17 +14,18 @@ const (
 )
 
 const (
-	daemonLockName = "daemon.lock"
-	statusFileName = "status.json"
-	stopPrefix     = "stop-"
-	startTimeout   = 10 * time.Second
-	statusInterval = 250 * time.Millisecond
-	maxStatusBytes = 64 << 10
-	daemonEnv      = "ARIS_AGENT_CHILD"
-	pathEnv        = "PATH"
-	startCommand   = "start"
-	readyFD        = 3
-	controlFD      = 4
+	directoryIDFormat = "%d:%d"
+	daemonLockName    = "daemon.lock"
+	statusFileName    = "status.json"
+	stopPrefix        = "stop-"
+	startTimeout      = 10 * time.Second
+	statusInterval    = 250 * time.Millisecond
+	maxStatusBytes    = 64 << 10
+	daemonEnv         = "ARIS_AGENT_CHILD"
+	pathEnv           = "PATH"
+	startCommand      = "start"
+	readyFD           = 3
+	controlFD         = 4
 )
 
 const (
@@ -39,14 +44,15 @@ const (
 )
 
 const (
-	maxRunning    = 2
+	maxRunning    = constant.AgentMaxRunning
 	pollRetention = 2 * time.Minute
 	leaseMargin   = 5 * time.Second
 	flushDelay    = 50 * time.Millisecond
-	batchLimit    = 64
+	batchLimit    = constant.AgentMaxEventCount
 	outboxLimit   = 1 << 20
-	// 两个规范 UUID 的批次头和无正文的 error 终态各自不到 128 字节。
-	envelopeReserve = 128
+	// 每项至少包含序号、类型和分隔符。只预分配指针槽，背压由实际编码字节控制。
+	outboxSlots     = outboxLimit / len(`{"seq":1,"type":""},`)
+	envelopeReserve = constant.AgentEventReserve
 	backpressure    = 2 * time.Second
 	drainTimeout    = 2 * time.Second
 )

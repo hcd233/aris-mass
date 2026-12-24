@@ -20,6 +20,7 @@ import (
 // Status 只持久化本次启动及同步摘要。BootID 非空表示持锁，PID 为零表示仍在注册。
 type Status struct {
 	BootID        string     `json:"bootId"`
+	ConfigID      string     `json:"configId"`
 	PID           int        `json:"pid"`
 	Version       string     `json:"version"`
 	CWD           string     `json:"cwd"`
@@ -121,6 +122,13 @@ func lockBoot(lock *os.File) string {
 
 func (l *daemonLock) valid() bool {
 	return lockBoot(l.file) == l.boot && !stopRequested(l.marker)
+}
+
+// 信号或认证失败退出时也标记收尾，不能把等待下线的旧批次当作启动成功。
+func (l *daemonLock) markStopping() {
+	if l.valid() {
+		_ = atomicfile.Write(l.marker, nil, 0o600) //nolint:errcheck // 尽力通知并发启动，随后释放锁。
+	}
 }
 
 func (l *daemonLock) watch(ctx context.Context, cancel context.CancelFunc) {

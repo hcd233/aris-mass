@@ -67,6 +67,10 @@ func History(in wire.TaskInput, branch string, messages []wire.Message) (wire.Ev
 		}
 	}
 	slices.Reverse(page.Messages)
+	// 上报异步进行，不能等服务端拒收历史后才阻止本机发送 prompt。
+	if !slices.IsSortedFunc(page.Messages, func(a, b wire.Message) int { return a.CreatedAt.Compare(b.CreatedAt) }) {
+		return wire.Event{}, ErrNative
+	}
 	return page, nil
 }
 

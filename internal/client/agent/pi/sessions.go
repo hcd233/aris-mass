@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/hcd233/aris-mass/internal/client/agent/native"
 	wire "github.com/hcd233/aris-mass/internal/common/agentwire"
 	"github.com/hcd233/aris-mass/internal/common/enum"
+	"golang.org/x/sys/unix"
 )
 
 type entry struct {
@@ -261,14 +263,51 @@ func (s *session) history(in wire.TaskInput) (wire.Event, error) {
 	return native.History(in, root, messages)
 }
 
-func (a *adapter) scan(ctx context.Context, out *native.Snapshot) error {
+// Index 只保存最近一次完整扫描的本机元信息和文件身份，不保留正文、父链或文件锁状态。
+type Index struct {
+	mu    sync.Mutex
+	files map[string]fileMetadata
+}
+
+type fileMetadata struct {
+	native.Session
+	changed  unix.Timespec
+	readOnly bool
+}
+
+// 原生进程可能正追加半条记录，只沿用已确认的句柄和同一文件的标题，不授予新能力。
+func (m fileMetadata) busySession(target native.Target) native.Session {
+	s := native.Session{
+		ID: target.NativeID, CWD: target.RecordedCWD, File: target.File, FileInfo: target.FileInfo,
+		UpdatedAt: target.FileInfo.ModTime(), Busy: true,
+	}
+	if m.ID == s.ID && os.SameFile(m.FileInfo, target.FileInfo) {
+		s.Title = m.Title
+	}
+	return s
+}
+
+func (a *adapter) scan(
+	ctx context.Context,
+	out *native.Snapshot,
+	index *Index,
+	writing map[string]native.Target,
+) error {
+	index.mu.Lock()
+	defer index.mu.Unlock()
 	info, err := os.Lstat(a.root)
 	if errors.Is(err, os.ErrNotExist) {
+		index.files = nil
 		return nil
 	}
 	if err != nil || !info.IsDir() || !owned(info) {
 		return native.ErrTargetChanged
 	}
+	byFile := make(map[string]native.Target, len(writing))
+	for _, target := range writing {
+		byFile[target.File] = target
+	}
+	next := map[string]fileMetadata{}
 	seen := map[string]bool{}
 	err = filepath.WalkDir(a.root, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -280,7 +319,23 @@ func (a *adapter) scan(ctx context.Context, out *native.Snapshot) error {
 		if !d.Type().IsRegular() || filepath.Ext(path) != jsonl {
 			return nil
 		}
-		s, err := a.metadata(ctx, path, out.Capabilities)
+		cached := index.files[path]
+		var s native.Session
+		var err error
+		if target, ok := byFile[path]; ok {
+			if target.FileInfo == nil {
+				// 新建尚无可信旧句柄，等任务结束再扫描首次落盘结果。
+				return nil
+			}
+			s = cached.busySession(target)
+		} else {
+			s, err = a.metadata(
+				ctx,
+				path,
+				out.Capabilities,
+				&cached,
+			)
+		}
 		if errors.Is(err, native.ErrTargetChanged) {
 			out.Skipped++
 			return nil
@@ -292,24 +347,48 @@ func (a *adapter) scan(ctx context.Context, out *native.Snapshot) error {
 			return native.ErrTargetChanged
 		}
 		seen[s.ID] = true
+		next[path] = cached
 		out.Sessions = append(out.Sessions, s)
 		return nil
 	})
+	if err == nil {
+		index.files = next
+	}
 	return err
 }
 
-func (a *adapter) metadata(ctx context.Context, path string, actions []string) (native.Session, error) {
+func (a *adapter) metadata(
+	ctx context.Context,
+	path string,
+	actions []string,
+	cached *fileMetadata,
+) (native.Session, error) {
 	file, err := a.open(path)
 	if err != nil {
 		return native.Session{}, err
 	}
 	defer closeRead(file)
-	s, err := readSession(ctx, file, false, 0)
+	info, err := file.Stat()
 	if err != nil {
-		return native.Session{}, err
+		return native.Session{}, native.ErrNative
 	}
+	// 编辑器可能原地等长改写并恢复 mtime；校验已打开文件的 ctime，不能复用旧会话身份。
+	var stat unix.Stat_t
+	if err := unix.Fstat(int(file.Fd()), &stat); err != nil {
+		return native.Session{}, native.ErrNative
+	}
+	prior := cached.FileInfo
+	if !os.SameFile(prior, info) || cached.changed != stat.Ctim || prior.Size() != info.Size() || !prior.ModTime().Equal(info.ModTime()) {
+		parsed, err := readSession(ctx, file, false, 0)
+		if err != nil {
+			return native.Session{}, err
+		}
+		*cached = fileMetadata{Session: parsed.Session, changed: stat.Ctim, readOnly: parsed.readOnly}
+	}
+	// 锁和工具版本可能独立于文件变化；只修改本轮副本的能力。
+	s := cached.Session
 	s.Capabilities = []string{enum.AgentActionHistory}
-	if s.checkWritable() == nil && slices.Contains(actions, enum.AgentActionArchive) {
+	if !cached.readOnly && !s.Busy && slices.Contains(actions, enum.AgentActionArchive) {
 		if err := lock(file); err == nil {
 			unlock(file)
 			s.Capabilities = slices.DeleteFunc(slices.Clone(actions), func(action string) bool { return action == enum.AgentActionCreate })
@@ -317,5 +396,5 @@ func (a *adapter) metadata(ctx context.Context, path string, actions []string) (
 			s.Busy = errors.Is(err, native.ErrBusy)
 		}
 	}
-	return s.Session, nil
+	return s, nil
 }
