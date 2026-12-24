@@ -251,6 +251,15 @@ cd web && npm ci && npm run dev   # http://localhost:3000
 
 服务端 CLI：`server start`、`database migrate`、`object migrate`（`cmd/server`）；规范与静态分析：`lint conv/static`（`cmd/lint`）；`aris` 客户端 CLI：`aris init`、`aris model export`、`aris status`、`aris update`（`cmd/client`）。
 
+### 从网页连接本机 Codex 和 Pi
+
+1. 在目标机器用 `aris init` 配置当前账号。已有有效配置可跳过。
+2. 进入工作目录，运行 `aris agent start`。用 `aris agent status` 检查上报状态。
+3. 在同一账号的控制台打开「Agent → 连接」，依次选择设备、工具和会话。会话按工作目录分组。可在目录旁新建会话，在会话行尾的「…」中改名或确认归档。
+4. 关页后任务继续执行，重新打开可补读回复。运行 `aris agent stop` 会中断本机守护进程执行的任务，重新启动不会自动重发。
+
+**授权范围**　启动后，账号可使用本机工具的权限访问已发现会话和启动目录。目录选择不能限制工具访问其他文件。请只连接可信服务。详见[本机授权与归档恢复](docs/superpowers/specs/2026-12-23-agent-connections-cli-design.md)和[三端联调](test/e2e/agent_connection/README.md)。
+
 ## API 概览
 
 所有 API 由 Huma 注册并生成 OpenAPI，开发环境可在 `/docs` 交互查看。
@@ -259,6 +268,8 @@ cd web && npm ci && npm run dev   # http://localhost:3000
 | --- | --- | --- |
 | `/api/openai/v1` · `/api/anthropic/v1` | `X-API-Key` | LLM 兼容入口：chat/completions、responses、messages、count_tokens、models |
 | `/api/cli/v1/model/list` · `/aris/client/check` | `X-API-Key` | `aris` 客户端模型分发与客户端 Key 检查 |
+| `/api/cli/v1/agent` | Bearer API Key + `X-Aris-Device` | [设备登记、清单上报、任务领取、事件确认和下线](docs/superpowers/specs/2026-12-24-agent-connections-flows.md#1-接口总表) |
+| `/api/web/v1/agent` | JWT | [本账号的设备、工作目录、原生会话操作与流式回放](docs/superpowers/specs/2026-12-24-agent-connections-flows.md#1-接口总表) |
 | `/api/web/v1/oauth2` · `/token` | 公开（限流） | OAuth2 登录/回调、Token 刷新 |
 | `/api/web/v1/user` | JWT | 个人资料；管理员可列表、审核（approve/demote）、删除用户 |
 | `/api/web/v1/apikey` · `/session` · `/dataset` | JWT + Owner 隔离 | API Key、会话/分享、数据集导出 |
