@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useOptimisticUpdate } from "@/hooks/use-optimistic-update";
-import { usePaginatedList } from "@/hooks/use-paginated-list";
+import { usePaginatedList, type LoadOptions } from "@/hooks/use-paginated-list";
 import { api } from "@/lib/api-client";
 import { showErrorToast } from "@/lib/api-error-handler";
 import { useAuth } from "@/lib/auth-context";
@@ -177,8 +177,10 @@ export default function UpstreamPage() {
   });
 
   const refresh = useCallback(
-    async (page?: number, pageSize?: number, qp?: FilterBarQueryParams) => {
-      const result = await (qp ? load(page, pageSize, qp) : reload(page, pageSize));
+    async (page?: number, pageSize?: number, qp?: FilterBarQueryParams, options?: LoadOptions) => {
+      const result = await (qp
+        ? load(page, pageSize, qp, options)
+        : reload(page, pageSize, options));
       if (result?.extra !== undefined) setModelTotal(result.extra);
     },
     [load, reload],
@@ -192,9 +194,10 @@ export default function UpstreamPage() {
   }, [groupedQueryParams, view, refresh, cancel]);
 
   // 写入期间可能已经切换视图，只有仍持有活动查询的一侧会发请求。
-  const refreshAll = () => {
-    void refresh();
-    void flat.refresh();
+  // silent=true 不切骨架屏：删除后列表高度不塌陷，滚动容器不会把位置钳回顶部。
+  const refreshAll = (options?: LoadOptions) => {
+    void refresh(undefined, undefined, undefined, options);
+    void flat.refresh(undefined, undefined, options);
   };
 
   // 定价弹窗：定价是模型行的平级操作，只作用于已保存模型（新建弹窗不再含定价）
@@ -324,7 +327,7 @@ export default function UpstreamPage() {
     onConfirm: async (ep) => {
       await api.deleteEndpoint(ep.id);
       toast.success(t("endpoints.deleted_success"));
-      refreshAll();
+      refreshAll({ silent: true });
     },
     onError: (err) => showErrorToast(err, { title: t("endpoints.delete_error") }),
   });
@@ -391,7 +394,7 @@ export default function UpstreamPage() {
     onConfirm: async ({ model }) => {
       await api.deleteModel(model.id);
       toast.success(t("models.deleted_success"));
-      refreshAll();
+      refreshAll({ silent: true });
     },
     onError: (err) => showErrorToast(err, { title: t("models.delete_error") }),
   });

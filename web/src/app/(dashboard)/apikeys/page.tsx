@@ -115,7 +115,9 @@ export default function APIKeysPage() {
     onConfirm: async (key) => {
       await api.deleteAPIKey(key.id);
       toast.success(t("apikeys.deleted_success"));
-      fetchKeys(pageInfo.page, pageInfo.pageSize, queryParams.freeText || undefined);
+      fetchKeys(pageInfo.page, pageInfo.pageSize, queryParams.freeText || undefined, {
+        silent: true,
+      });
     },
     onError: (err) => showErrorToast(err, { title: t("apikeys.delete_error") }),
   });
