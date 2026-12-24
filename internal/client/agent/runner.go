@@ -41,6 +41,7 @@ type Runner struct {
 	active   map[string]*lease
 	recent   map[string]time.Time
 	wake     chan struct{}
+	refresh  bool
 	issue    string
 }
 
@@ -97,7 +98,7 @@ func (r *Runner) checkConfig(ctx context.Context) error {
 
 func (r *Runner) poll(ctx context.Context) error {
 	for {
-		in := r.request()
+		in, refresh := r.request()
 		token := r.input.Catalog.BeginPoll()
 		sent, out, err := r.retryPoll(ctx, in)
 		if err != nil {
@@ -111,7 +112,7 @@ func (r *Runner) poll(ctx context.Context) error {
 			out.Task = nil
 		}
 		r.applyLeases(ctx, sent, out)
-		if out.Task != nil && r.Active() < maxRunning {
+		if refresh || out.Task != nil && r.Active() < maxRunning {
 			continue
 		}
 		// 服务端满载时即使本机有空位也会立即空返回。只补足本轮剩余的心跳间隔。
@@ -125,7 +126,7 @@ func (r *Runner) poll(ctx context.Context) error {
 	}
 }
 
-func (r *Runner) request() wire.PollInput {
+func (r *Runner) request() (wire.PollInput, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	// 本次容量快照已计入先前的释放，只有之后的释放才能提前结束等待。
@@ -140,10 +141,17 @@ func (r *Runner) request() wire.PollInput {
 		}
 	}
 	slices.Sort(active)
+	// 写后仅发一次不领取任务的心跳。它不会被空队列阻塞，获取新版本后立即恢复领取。
+	refresh := r.refresh
+	r.refresh = false
+	capacity := maxRunning - len(r.active)
+	if refresh {
+		capacity = 0
+	}
 	return wire.PollInput{
 		BootID: r.input.Catalog.input.BootID, PollID: uuid.NewString(),
-		Capacity: maxRunning - len(r.active), ActiveTaskIDs: active,
-	}
+		Capacity: capacity, ActiveTaskIDs: active,
+	}, refresh
 }
 
 func (r *Runner) retryPoll(ctx context.Context, in wire.PollInput) (time.Time, wire.PollResult, error) {
@@ -226,7 +234,8 @@ func (r *Runner) reserve(l *lease, session string) bool {
 }
 
 func (r *Runner) execute(ctx context.Context, in wire.TaskInput, l *lease, busy bool) {
-	defer r.release(in.TaskID, l)
+	var refresh bool
+	defer func() { r.release(in.TaskID, l, refresh) }()
 	out := newOutbox(
 		ctx,
 		r.input.Catalog.input.BootID,
@@ -288,6 +297,7 @@ func (r *Runner) execute(ctx context.Context, in wire.TaskInput, l *lease, busy 
 	} else if sendErr != nil && reason == "" {
 		reason = enum.AgentReasonInterrupted
 	}
+	refresh = reason == "" && in.Action != enum.AgentActionHistory
 	if reason != "" {
 		r.mu.Lock()
 		r.issue = reason
@@ -323,9 +333,10 @@ func (r *Runner) runNative(ctx context.Context, target native.Target, in wire.Ta
 	return err
 }
 
-func (r *Runner) release(id string, l *lease) {
+func (r *Runner) release(id string, l *lease, refresh bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.refresh = r.refresh || refresh
 	l.timer.Stop()
 	l.stop(nil)
 	delete(r.active, id)

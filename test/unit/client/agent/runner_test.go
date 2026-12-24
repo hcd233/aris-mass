@@ -190,6 +190,23 @@ func (f *runnerCase) respond(in *wire.TaskInput, leases ...string) {
 	synctest.Wait()
 }
 
+func (f *runnerCase) refresh(t *testing.T) wire.PollInput {
+	t.Helper()
+	synctest.Wait()
+	if len(f.polls) != 1 {
+		t.Fatal("写后没有立即请求新版本")
+	}
+	p := <-f.polls
+	if p.Capacity != 0 || len(p.ActiveTaskIDs) != 0 {
+		t.Fatal("写后重扫需要一次只取版本的心跳", p)
+	}
+	f.respond(nil)
+	if len(f.polls) != 1 {
+		t.Fatal("写后心跳未立即恢复正常领取")
+	}
+	return p
+}
+
 func runnerPoll(t *testing.T) {
 	t.Helper()
 	f := newRunnerCase(t)
@@ -304,6 +321,7 @@ func runnerReplay(t *testing.T) {
 	<-f.polls
 	<-time.After(119 * time.Second)
 	f.respond(nil)
+	f.refresh(t)
 	<-f.polls
 	f.respond(&task, task.TaskID)
 	if len(f.starts) != 1 {
@@ -708,6 +726,7 @@ func runnerTerminal(t *testing.T) {
 	if len(f.batches) != 0 || f.runner.Active() != 0 || len(f.starts) != 1 || f.runner.LastIssue() != "" {
 		t.Fatal("已确认终态仍被当作中断")
 	}
+	f.refresh(t)
 }
 
 func runnerHandoff(t *testing.T) {
@@ -772,8 +791,23 @@ func runnerRetrySnapshot(t *testing.T) {
 		t.Fatal("已释放任务改变了在途轮询重试")
 	}
 	f.respond(nil)
+	heartbeat := <-f.polls
+	f.replies <- pollReply{err: ierr.ErrProxySend}
+	synctest.Wait()
+	if len(f.polls) != 0 {
+		t.Fatal("写后心跳重试未退避")
+	}
+	<-time.After(time.Second)
+	retry = f.refresh(t)
+	if !reflect.DeepEqual(heartbeat, retry) || heartbeat.PollID == p.PollID {
+		t.Fatal("写后心跳重试更改请求或复用旧轮询")
+	}
 	if next := <-f.polls; len(next.ActiveTaskIDs) != 0 || next.Capacity != 2 || next.PollID == p.PollID {
 		t.Fatal("未发起新的空闲轮询")
+	}
+	f.respond(nil)
+	if len(f.polls) != 0 {
+		t.Fatal("单次重扫心跳不应引起空闲忙轮询")
 	}
 }
 
@@ -929,6 +963,7 @@ func runnerThrottle(t *testing.T) {
 	<-f.batches
 	f.acks <- eventReply{out: wire.EventResult{AckSeq: 1, State: "succeeded"}}
 	synctest.Wait()
+	f.refresh(t)
 	if len(f.polls) != 1 || (<-f.polls).Capacity != 2 {
 		t.Fatal("第二项结束未立即唤醒轮询")
 	}

@@ -15,6 +15,14 @@ if saved[1] and saved[1] ~= digest then return {'duplicate'} end
 local delivered = saved[2]
 local retry = delivered ~= false
 
+-- 写入落地或租约失效后立即答复，让守护进程及时核实终态并重新获取清单版本。
+for i=9,#ARGV do
+    if (tonumber(redis.call('ZSCORE',active,ARGV[i])) or 0) <= now then
+        phase = 'final'
+        break
+    end
+end
+
 -- 相同 pollId 在等待期间只占一个回执，空串表示已完成的空结果。
 if saved[1] and not retry and phase == 'wait' and redis.call('ZCARD',queue) == 0 then
     return {'wait'}

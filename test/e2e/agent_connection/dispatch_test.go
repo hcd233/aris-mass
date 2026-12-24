@@ -465,36 +465,9 @@ func TestAgentDispatch(t *testing.T) {
 	t.Run("等待时入队与取消", func(t *testing.T) {
 		t.Parallel()
 		f := newDispatch(t)
-		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
-		defer cancel()
-		p := f.pollInput(1)
-		result := make(chan wire.PollResult, 1)
-		var wg sync.WaitGroup
-		wg.Go(func() {
-			got, err := f.store.Poll(ctx, f.device, p)
-			if err != nil {
-				t.Error(err)
-			}
-			result <- got
-		})
-		tick := time.NewTicker(10 * time.Millisecond)
-		defer tick.Stop()
-		key := dispatchPrefix + "poll:" + f.device.MachineID + ":" + p.BootID + ":" + p.PollID
-		for f.client.Exists(ctx, key).Val() == 0 {
-			select {
-			case <-ctx.Done():
-				wg.Wait()
-				t.Fatal(ctx.Err())
-			case <-tick.C:
-			}
-		}
-		f.submit(t, f.send)
-		wg.Wait()
-		if got := <-result; got.Task == nil || *got.Task != f.send {
+		got := f.waitingPoll(t, f.pollInput(1), func() { f.submit(t, f.send) })
+		if got.Task == nil || *got.Task != f.send {
 			t.Fatal(got)
-		}
-		if ttl := f.client.TTL(ctx, key).Val(); ttl < 119*time.Second || ttl > 120*time.Second {
-			t.Fatal(ttl)
 		}
 		timeout, stop := context.WithTimeout(t.Context(), 50*time.Millisecond)
 		defer stop()
@@ -502,4 +475,55 @@ func TestAgentDispatch(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	t.Run("已完成任务唤醒空轮询且重试不多取", func(t *testing.T) {
+		t.Parallel()
+		f := newDispatch(t)
+		f.deliver(t, f.send)
+		p := f.pollInput(1, f.send.TaskID)
+		got := f.waitingPoll(t, p, func() { f.ack(t, f.send.TaskID, eventFixture(t).Events...) })
+		if got.Task != nil || len(got.Leases) != 0 || got.CatalogRevisions["codex"] != 13 {
+			t.Fatal("终态未唤醒轮询", got)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+		defer cancel()
+		if got, err := f.store.Poll(ctx, f.device, f.pollInput(1, f.send.TaskID)); err != nil || len(got.Leases) != 0 {
+			t.Fatal("已结束的任务不应占用轮询", got, err)
+		}
+		next := f.send
+		next.TaskID = uuid.NewString()
+		f.submit(t, next)
+		if replay, err := f.store.Poll(ctx, f.device, p); err != nil || replay.Task != nil || len(replay.Leases) != 0 {
+			t.Fatal("重发空回执时多取任务", replay, err)
+		}
+		f.deliver(t, next)
+	})
+}
+
+func (f *dispatchFixture) waitingPoll(t *testing.T, p wire.PollInput, during func()) wire.PollResult {
+	t.Helper()
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	var got wire.PollResult
+	var err error
+	wg.Go(func() { got, err = f.store.Poll(ctx, f.device, p) })
+	tick := time.Tick(10 * time.Millisecond)
+	key := dispatchPrefix + "poll:" + f.device.MachineID + ":" + p.BootID + ":" + p.PollID
+	for f.client.Exists(ctx, key).Val() == 0 {
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-tick:
+		}
+	}
+	during()
+	wg.Wait()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ttl := f.client.TTL(ctx, key).Val(); ttl < 119*time.Second || ttl > 120*time.Second {
+		t.Fatal(ttl)
+	}
+	return got
 }
