@@ -614,8 +614,28 @@ export function createAgentSession(userId: number) {
     }
     if (generation || (result.reason && !view.reason)) update({ reason: result.reason });
     if (!generation && !history) return result;
-    const synced = await afterAction();
+    let synced = await afterAction();
     signal.throwIfAborted();
+    // 新建的临时清单行没有能力。给 CLI 一次重扫时间，之后仍由常规刷新接管。
+    if (
+      synced &&
+      task.action === "create" &&
+      !result.reason &&
+      !manualReconnect &&
+      view.selection.sessionId &&
+      view.catalogStatus === "ready" &&
+      selectedMachine(view.machines, view.selection).machine?.online &&
+      view.catalog?.sessions.some(
+        (s) =>
+          s.workspaceId === view.selection.workspaceId &&
+          s.sessionId === view.selection.sessionId &&
+          s.capabilities?.length === 0,
+      )
+    ) {
+      await waitForRetry(signal, 1000);
+      synced = await afterAction();
+      signal.throwIfAborted();
+    }
     following = false;
     const input = synced && generation && !manualReconnect ? historyInput() : null;
     if (input) await startHistory(input, signal);

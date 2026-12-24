@@ -448,3 +448,17 @@ _Avoid_: state store, snapshot store, resume store
 **AgentEvent（Agent 事件）**:
 agent-runtime 通过 gRPC stream 返回给 aris-mass 的实时事件。包含：assistant 文本消息（流式分块）、reasoning/thinking 内容、工具调用开始、工具调用结果、interrupt（如询问用户）、turn 完成通知、错误、状态变更。aris-mass 接收到后通过 WebSocket 推送到 Web 前端 channel。
 _Avoid_: agent message, execution event, agent update
+
+## Agent Connections（Agent 连接）
+
+**原生会话（Native Session）**
+Codex 或 Pi 在本机保存的对话。用户通过 `aris agent start` 启动守护进程，按账号、安装实例、工具、工作目录和会话共同定位目标。原生会话标识仅在该范围内有效。删除将对话移入本机归档。
+
+**网关会话（Session）**
+代理捕获的请求与响应记录，沿用评分、分享、审计和训练数据的访问规则。网关会话 ID 和根据 User-Agent 推断的 AgentHarness 均不能授权操作原生会话。
+
+**连接任务（Agent Task）**
+对本机发起的一次读取历史、新建、发送、改名或归档操作。API 按账号和 `taskId` 在有效期内幂等受理。浏览器离开只断开读取，守护进程仍可执行。任务中断时先核对本机结果，不自动重新执行。
+
+**已应用序号（lastAppliedSeq）**
+网页已按顺序合入当前任务内容的最后一条事件序号。API 的 `lastSeq` 表示已保存进度，`ackSeq` 供守护进程核对连续写入。网页只在对应内容仍在内存时使用非零 `after`。

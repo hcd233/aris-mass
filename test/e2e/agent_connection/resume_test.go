@@ -21,7 +21,10 @@ import (
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/infrastructure/database/model"
 	"github.com/hcd233/aris-mass/internal/infrastructure/repository"
+	"github.com/hcd233/aris-mass/internal/logger"
 	"github.com/redis/go-redis/v9"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 //nolint:paralleltest // 构造 JWT 签名器会临时替换全局配置。
@@ -37,7 +40,41 @@ func TestAgentResumeAcrossReplicas(t *testing.T) {
 	}
 	t.Run("同名机器和目录", checkAgentIsolation)
 	t.Run("更换启动批次与撤销密钥", checkAgentBoot)
+	t.Run("停止时仍有旧轮询", func(t *testing.T) { checkAgentShutdown(t, cli) })
 	t.Run("共享存储不可用", checkAgentUnavailable)
+}
+
+func checkAgentShutdown(t *testing.T, cli string) {
+	t.Helper()
+	client := agentRedis(t)
+	core, logs := observer.New(zap.InfoLevel)
+	original := *logger.Logger()
+	*logger.Logger() = *zap.New(core)
+	// 等栈中的真实 stop 和两个 API 都退出，再检查已断开客户端看不到的服务端结果。
+	t.Cleanup(func() {
+		*logger.Logger() = original
+		polls := logs.FilterField(zap.String("path", cliAgentPath+"/poll"))
+		if polls.FilterField(zap.Int("bizErrorCode", 10009)).Len() == 0 ||
+			polls.FilterField(zap.Int("bizErrorCode", 10000)).Len() != 0 {
+			t.Error("下线后的在途轮询应返回批次冲突", polls.All())
+		}
+	})
+	s := newAgentStack(t, "codex", client, cli)
+	deadline := time.After(5 * time.Second)
+	for range time.Tick(20 * time.Millisecond) {
+		keys, err := client.Keys(t.Context(), dispatchPrefix+"poll:"+s.task.MachineID+":*").Result()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(keys) != 0 {
+			return
+		}
+		select {
+		case <-deadline:
+			t.Fatal("未进入长轮询")
+		default:
+		}
+	}
 }
 
 func checkResume(t *testing.T, s *agentStack, lost string) {

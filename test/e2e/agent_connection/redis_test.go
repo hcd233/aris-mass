@@ -31,7 +31,11 @@ func agentRedis(t *testing.T) *redis.Client {
 	if err = l.Close(); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), "redis-server", "-", "--bind", "127.0.0.1", "--save", "", "--appendonly", "no")
+	// t.Context 在清理前就会取消。等守护进程下线、API 处理完在途轮询后，再由下方清理函数收回 Redis。
+	cmd := exec.CommandContext(
+		context.WithoutCancel(t.Context()),
+		"redis-server", "-", "--bind", "127.0.0.1", "--save", "", "--appendonly", "no",
+	)
 	cmd.Dir = t.TempDir()
 	cmd.Stdin = strings.NewReader("port " + port + "\n")
 	if err = cmd.Start(); err != nil {

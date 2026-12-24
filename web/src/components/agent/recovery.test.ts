@@ -268,6 +268,47 @@ describe("agent recovery", () => {
     expect(net.post).not.toHaveBeenCalled();
   });
 
+  it.each(["确认", "仍无能力", "退出"])("新建遇到空能力时仅主动核对一次，%s", async (result) => {
+    const { view } = open({ ...directory, sessionId: null, taskId: null });
+    await tick();
+    const temporary = { ...native.sessions[0], capabilities: [] };
+    const report = (catalogId: string) => ({
+      ...machine,
+      harnesses: [{ ...machine.harnesses[0], catalogId }],
+    });
+    net.list.mockResolvedValueOnce([report("c2")]).mockResolvedValue([report("c3")]);
+    net.page
+      .mockResolvedValueOnce({ ...catalog, catalogId: "c2", sessions: [temporary] })
+      .mockResolvedValue({
+        ...catalog,
+        catalogId: "c3",
+        sessions: result === "确认" ? catalog.sessions : [temporary],
+      });
+    net.stream.mockImplementationOnce(async function* () {
+      yield { taskId: "r1", seq: 1, type: "bound", sessionId: "s1" };
+      yield { taskId: "r1", seq: 2, type: "user", messageId: "u1", text: "问题", createdAt: time };
+      yield { taskId: "r1", seq: 3, type: "done", sessionId: "s1" };
+    });
+    const created = view().submit({ ...directory, taskId: "r1", action: "create", text: "问题" });
+    await tick();
+    expect(view().catalog?.catalogId).toBe("c2");
+    expect(canSubmit(view(), send)).toBe(false);
+    if (result === "退出") {
+      const cancelled = expect(created).rejects.toMatchObject({ name: "AbortError" });
+      clearAgentSelection(7);
+      await tick(2000);
+      await cancelled;
+      expect(snapshot()).toBeNull();
+      expect(net.list).toHaveBeenCalledTimes(2);
+      return;
+    }
+    await tick(5000);
+    await created;
+    expect(canSubmit(view(), send)).toBe(result === "确认");
+    expect(net.list).toHaveBeenCalledTimes(3);
+    expect(net.post).toHaveBeenCalledTimes(1);
+  });
+
   it("切走时中止旧读取，乱序结果无法覆盖目标，退出清空该账号定位与草稿", async () => {
     const late = Promise.withResolvers<AgentTaskSummary>();
     net.latest.mockReturnValueOnce(late.promise);

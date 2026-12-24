@@ -22,6 +22,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/hcd233/aris-mass/internal/api"
 	"github.com/hcd233/aris-mass/internal/application/agentconnection/query"
+	identityquery "github.com/hcd233/aris-mass/internal/application/identity/query"
 	wire "github.com/hcd233/aris-mass/internal/common/agentwire"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/inflight"
@@ -31,6 +32,7 @@ import (
 	"github.com/hcd233/aris-mass/internal/infrastructure/cache"
 	"github.com/hcd233/aris-mass/internal/infrastructure/database/model"
 	"github.com/hcd233/aris-mass/internal/infrastructure/jwt"
+	"github.com/hcd233/aris-mass/internal/infrastructure/repository"
 	"github.com/hcd233/aris-mass/internal/logger"
 	"github.com/hcd233/aris-mass/internal/middleware"
 	"github.com/hcd233/aris-mass/internal/router"
@@ -51,10 +53,11 @@ const (
 	agentPendingKey = "sk-HTTP-test-agent-pending"
 )
 
-// 生产分组要求其他模块可取方法值。请求只经过真实的 Agent 与 CLI 探活处理器。
+// 生产分组要求其他模块可取方法值。浏览器凭测试 JWT 经真实处理器加载当前用户。
 func agentRoutes(app *fiber.App, db *gorm.DB, client *redis.Client) huma.API {
 	h := api.NewHumaAPI(app)
 	store := cache.NewAgentStore(client)
+	user := identityquery.NewGetCurrentUserHandler(repository.NewUserRepository(db))
 	router.RegisterAPIRouter(h, router.APIRouterDependencies{
 		DB: db, Cache: client,
 		AccessSigner:      agentSigner(time.Hour),
@@ -63,7 +66,7 @@ func agentRoutes(app *fiber.App, db *gorm.DB, client *redis.Client) huma.API {
 		PingHandler:       struct{ handler.PingHandler }{},
 		TokenHandler:      struct{ handler.TokenHandler }{},
 		Oauth2Handler:     struct{ handler.Oauth2Handler }{},
-		UserHandler:       struct{ handler.UserHandler }{},
+		UserHandler:       handler.NewUserHandler(handler.UserDependencies{GetCurrentUser: user}),
 		DemoHandler:       struct{ handler.DemoHandler }{},
 		APIKeyHandler:     struct{ handler.APIKeyHandler }{},
 		SessionHandler:    struct{ handler.SessionHandler }{},

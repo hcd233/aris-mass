@@ -49,6 +49,7 @@ function TaskNotice({ view }: { view: AgentSessionView }) {
       "{time}",
       formatRelativeTime(machine.lastSeenAt, locale),
     );
+    if (reason) message = t("agent.reason_" + reason) + " " + message;
   } else if (reason) {
     message = t("agent.reason_" + reason);
   } else if (status === "error" || catalogStatus === "error") {
