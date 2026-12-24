@@ -44,6 +44,40 @@ function useEndText({ status, transcript, reason }: AgentSessionView) {
   return t(status === "idle" && !reason ? "agent.latest" : "agent.saved");
 }
 
+type ReadingAnchor = { index: number; offset: number };
+
+function firstVisible(root: HTMLElement): ReadingAnchor | null {
+  const top = root.getBoundingClientRect().top;
+  const items = root.querySelectorAll<HTMLElement>("[data-message-index]");
+  // 长会话滚动时只测量二分定位所需的条目。
+  let start = 0;
+  let end = items.length;
+  while (start < end) {
+    const mid = Math.floor((start + end) / 2);
+    if (items[mid].getBoundingClientRect().bottom <= top) start = mid + 1;
+    else end = mid;
+  }
+  const item = items[start];
+  return item
+    ? { index: Number(item.dataset.messageIndex), offset: item.getBoundingClientRect().top - top }
+    : null;
+}
+
+function restorePosition(root: HTMLElement, anchor: ReadingAnchor | null) {
+  if (!anchor) {
+    root.scrollTop = root.scrollHeight;
+    return;
+  }
+  const node = root.querySelector<HTMLElement>(`[data-message-index="${anchor.index}"]`);
+  if (!node) return;
+  const rect = node.getBoundingClientRect();
+  const offset = Math.max(anchor.offset, 1 - rect.height);
+  const delta = rect.top - root.getBoundingClientRect().top - offset;
+  // scrollTop 可能只支持整数，避免半像素偏差在多次排版时累积。
+  if (Math.abs(delta) > 0.5) root.scrollTop += delta;
+  return node;
+}
+
 function Conversation({ view }: { view: AgentSessionView }) {
   const { transcript, selection, status } = view;
   const t = useT();
@@ -51,8 +85,8 @@ function Conversation({ view }: { view: AgentSessionView }) {
   const endText = useEndText(view);
   const mobile = useIsMobile();
   const rootRef = useRef<HTMLDivElement>(null);
-  const follow = useRef(true);
-  const anchor = useRef<{ node: HTMLElement; top: number } | null>(null);
+  // null 表示跟随底部。用消息 ID 和相对偏移跨越移动布局重建，避免保留旧 DOM。
+  const anchor = useRef<ReadingAnchor | null>(null);
   const scope = targetKey(selection);
   const [selected, setSelected] = useState<{ selection: AgentSelection; messageIndex: number }>();
   const jump = selected?.selection === selection ? selected : undefined;
@@ -75,7 +109,6 @@ function Conversation({ view }: { view: AgentSessionView }) {
 
   // 保留页标题与选择栏，只有切换目标才重置阅读位置。
   useLayoutEffect(() => {
-    follow.current = true;
     anchor.current = null;
   }, [scope]);
 
@@ -83,15 +116,13 @@ function Conversation({ view }: { view: AgentSessionView }) {
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return;
+    restorePosition(root, anchor.current);
     const onScroll = () => {
-      follow.current = root.scrollHeight - root.clientHeight - root.scrollTop <= 8;
-      // 等待上一页时仍能继续阅读，前插时保留最近一次滚动后的位置。
-      const pending = anchor.current;
-      if (pending) pending.top = pending.node.getBoundingClientRect().top;
+      const atEnd = root.scrollHeight - root.clientHeight - root.scrollTop <= 8;
+      anchor.current = atEnd ? null : firstVisible(root);
     };
-    const observer = new ResizeObserver(() => {
-      if (follow.current) root.scrollTop = root.scrollHeight;
-    });
+    // 消息区重建时屏外条目先按估高占位，浏览器完成排版后要按真实高度校准。
+    const observer = new ResizeObserver(() => restorePosition(root, anchor.current));
     observer.observe(root);
     if (root.firstElementChild) observer.observe(root.firstElementChild);
     root.addEventListener("scroll", onScroll, { passive: true });
@@ -103,37 +134,26 @@ function Conversation({ view }: { view: AgentSessionView }) {
 
   useLayoutEffect(() => {
     const root = rootRef.current;
-    if (!root) return;
-    const previous = anchor.current;
-    if (previous && transcript?.prepend && root.contains(previous.node)) {
-      root.scrollTop += previous.node.getBoundingClientRect().top - previous.top;
-      anchor.current = null;
-    } else if (follow.current && messages.length) root.scrollTop = root.scrollHeight;
-  }, [messages, transcript, mobile]);
+    if (root && messages.length && (!anchor.current || transcript?.prepend))
+      restorePosition(root, anchor.current);
+  }, [messages, transcript]);
 
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!jump || !root) return;
-    const node = root.querySelector<HTMLElement>(`[data-message-index="${jump.messageIndex}"]`);
-    if (!node) return;
-    follow.current = false;
-    node.focus({ preventScroll: true });
-    root.scrollTop += node.getBoundingClientRect().top - root.getBoundingClientRect().top - 24;
-  }, [jump, mobile]);
+    anchor.current = { index: jump.messageIndex, offset: 24 };
+    restorePosition(root, anchor.current)?.focus({ preventScroll: true });
+  }, [jump]);
 
   const before = transcript?.before;
   const earlier = before && transcript.terminal && transcript.taskId !== selection.taskId;
   const canLoad = earlier && canSubmit(view, { ...selection, action: "history", before });
   function loadEarlier() {
     if (!canLoad) return;
-    const node = rootRef.current?.querySelector<HTMLElement>("[data-message-index]");
-    const pending = node ? { node, top: node.getBoundingClientRect().top } : null;
-    anchor.current = pending;
+    if (rootRef.current) anchor.current = firstVisible(rootRef.current);
     const input = buildTask(selection, { action: "history", before }, crypto.randomUUID());
-    void view.submit(input).catch(() => {
-      // 保留原窗口，失败与重连提示由输入区统一显示。
-      if (anchor.current === pending) anchor.current = null;
-    });
+    // 保留原窗口，失败与重连提示由输入区统一显示。
+    void view.submit(input).catch(() => {});
   }
 
   const loading = !messages.length && view.busy;

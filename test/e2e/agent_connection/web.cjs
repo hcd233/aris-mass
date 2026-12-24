@@ -425,6 +425,59 @@ test("agent connections layout", async (t) => {
     await page.locator("[data-question-target]").filter({ hasText: "更早消息 0" }).waitFor();
     assert.ok(await root.evaluate((el) => el.scrollTop < 20));
   });
+  await t.test("跨屏重建保留阅读位置和输入焦点，不重复跳转旧提问", async (t) => {
+    const data = fixture();
+    data.history = Array.from({ length: 28 }, (_, i) => ({
+      ...messages[i % 4],
+      messageId: "m" + i,
+    }));
+    const page = await open(t, browser, data, {
+      width: 800,
+      selection: { ...target, taskId: null },
+    });
+    const root = page.locator(scrollRoot);
+    const reading = page.locator(transcript).nth(14);
+    const input = page.locator("textarea");
+    await page.getByRole("navigation", { name: "用户提问" }).getByRole("button").first().click();
+    await page.locator("[data-question-target]:focus").waitFor();
+    async function resize(width) {
+      const old = await root.elementHandle();
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForFunction((node) => !node.isConnected, old);
+      await root.waitFor();
+      assert.ok(await input.evaluate((el) => el === document.activeElement), "保留输入焦点");
+    }
+    const offset = () =>
+      reading.evaluate(
+        (el, selector) =>
+          el.getBoundingClientRect().y - el.closest(selector).getBoundingClientRect().y,
+        scrollRoot,
+      );
+    await reading.scrollIntoViewIfNeeded();
+    await root.evaluate(
+      (el, delta) =>
+        new Promise((resolve) => {
+          el.addEventListener("scroll", () => resolve(), { once: true });
+          el.scrollTop += delta;
+        }),
+      (await offset()) - 10,
+    );
+    await input.focus();
+    const before = await offset();
+    assert.ok(Math.abs(before - 10) <= 1, "当前消息已定位在阅读区顶部附近");
+    await resize(750);
+    const after = await offset();
+    assert.ok(Math.abs(after - before) <= 1, JSON.stringify({ before, after }));
+    const atEnd = (selector) => {
+      const el = document.querySelector(selector);
+      return el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
+    };
+    await page.locator("[data-slot=message-scroller-button][data-direction=end]").click();
+    await page.waitForFunction(atEnd, scrollRoot);
+    await input.focus();
+    await resize(800);
+    await page.waitForFunction(atEnd, scrollRoot);
+  });
   await t.test("跨前后台只从连续序号续读，上滚不抢位置，重开从零回放，退出清空定位", async (t) => {
     const data = fixture();
     const taskId = "30656afc-b279-4c85-b372-2ece91cb2d7b";
