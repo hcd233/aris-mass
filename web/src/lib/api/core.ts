@@ -41,8 +41,10 @@ export class ApiError extends Error {
           parsed.code !== undefined
             ? (parsed as { code: number; message: string })
             : (parsed as { error?: { code?: number; message?: string } }).error;
-        if (biz && biz.code !== undefined && biz.message !== undefined) {
-          this.structured = parseError({ code: biz.code, message: biz.message });
+        const message =
+          biz?.message ?? (typeof biz?.code === "number" ? translate("error.unknown") : undefined);
+        if (biz?.code !== undefined && message !== undefined) {
+          this.structured = parseError({ code: biz.code, message });
           this.structured.httpStatus = status;
           this.structured.rawBody = body;
         }
@@ -239,7 +241,9 @@ export function fetchWithAuth(
     const biz = extractBizError(parseBody(text));
     if (
       (res.status === 401 && streamType === "application/x-ndjson") ||
-      ((res.status === 200 || res.status === 401) && biz?.code === BusinessErrorCode.Unauthorized)
+      ((res.status === 200 || res.status === 401) &&
+        biz?.code === BusinessErrorCode.Unauthorized &&
+        (streamType === "application/x-ndjson" || biz.message !== undefined))
     ) {
       throw new SessionUnauthorized();
     }
@@ -251,12 +255,15 @@ export function fetchWithAuth(
  * 从响应体中提取统一业务错误结构；body 无 error 或 error 为 null（成功）时返回 null。
  * 管理 API 统一错误契约：HTTP 200 + {error:{code,message}}，成功时 error 为 null 或缺失。
  */
-function extractBizError(body: unknown): { code: number; message: string } | null {
+function extractBizError(body: unknown): { code: number; message?: string } | null {
   if (!body || typeof body !== "object") return null;
   const err = (body as { error?: unknown }).error;
   if (!err || typeof err !== "object") return null;
   const biz = err as { code?: unknown; message?: unknown };
-  if (typeof biz.code === "number" && typeof biz.message === "string") {
+  if (
+    typeof biz.code === "number" &&
+    (typeof biz.message === "string" || biz.message === undefined)
+  ) {
     return { code: biz.code, message: biz.message };
   }
   return null;

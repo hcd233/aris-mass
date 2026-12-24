@@ -1137,3 +1137,137 @@ export interface DashboardCacheSavingsCurrency {
 export interface DashboardCacheSavingsRsp extends CommonRsp {
   data?: DashboardCacheSavingsCurrency[];
 }
+
+// ─── Agent Connections ─────────────────────────────────────────────────────────
+
+export type AgentHarness = "codex" | "pi";
+export type AgentHarnessStatus = "ready" | "missing" | "degraded";
+export type AgentTaskState = "queued" | "running" | "succeeded" | "failed" | "interrupted";
+
+export const AGENT_TASK_REASONS = [
+  "queue_timeout",
+  "interrupted",
+  "target_changed",
+  "busy",
+  "unsupported",
+  "approval_required",
+  "native_error",
+  "output_limit",
+  "history_changed",
+] as const;
+export type AgentTaskReason = (typeof AGENT_TASK_REASONS)[number];
+
+export interface AgentTarget {
+  machineId: string;
+  harness: AgentHarness;
+  workspaceId: string;
+  sessionId: string;
+}
+
+/** 目录已选但尚未绑定时，taskId 区分本地草稿和已提交的创建任务。 */
+export interface AgentSelection {
+  machineId: string | null;
+  harness: AgentHarness | null;
+  workspaceId: string | null;
+  sessionId: string | null;
+  taskId: string | null;
+}
+
+export type AgentTaskInput = Omit<AgentTarget, "sessionId"> & { taskId: string } & (
+    | { action: "history"; sessionId: string; before?: string }
+    | { action: "create"; text: string; title?: string }
+    | { action: "send"; sessionId: string; text: string }
+    | { action: "rename"; sessionId: string; title: string }
+    | { action: "archive"; sessionId: string }
+  );
+
+export type AgentAction = AgentTaskInput["action"];
+
+export interface AgentTaskSummary extends Omit<AgentTarget, "sessionId"> {
+  taskId: string;
+  action: AgentAction;
+  sessionId?: string;
+  state: AgentTaskState;
+  lastSeq: number;
+  createdAt: string;
+  updatedAt: string;
+  reason?: AgentTaskReason;
+}
+
+export interface AgentTaskRsp extends CommonRsp {
+  task: AgentTaskSummary | null;
+}
+
+export interface AgentHarnessSummary {
+  harness: AgentHarness;
+  version: string;
+  status: AgentHarnessStatus;
+  capabilities: AgentAction[];
+  catalogId: string;
+  parts: number;
+  workspaceCount: number;
+  sessionCount: number;
+}
+
+export interface AgentMachine {
+  machineId: string;
+  name: string;
+  os: string;
+  arch: string;
+  version: string;
+  online: boolean;
+  lastSeenAt: string;
+  harnesses: AgentHarnessSummary[];
+  activeTasks: AgentTaskSummary[];
+}
+
+export interface AgentMachineListRsp extends CommonRsp {
+  machines: AgentMachine[];
+}
+
+export interface AgentCatalogQuery {
+  machineId: string;
+  harness: AgentHarness;
+  catalogId: string;
+  part: number;
+}
+
+export interface AgentWorkspace {
+  workspaceId: string;
+  path: string;
+  available: boolean;
+}
+
+export interface AgentSession {
+  workspaceId: string;
+  sessionId: string;
+  title: string;
+  updatedAt: string;
+  busy: boolean;
+  capabilities: AgentAction[];
+}
+
+export interface AgentCatalogPage {
+  catalogId: string;
+  part: number;
+  parts: number;
+  workspaces: AgentWorkspace[];
+  sessions: AgentSession[];
+}
+
+export interface AgentMessage {
+  messageId: string;
+  role: "user" | "assistant";
+  text: string;
+  createdAt: string;
+}
+
+export type AgentEvent = { taskId: string; seq: number } & (
+  | { type: "bound"; sessionId: string; title?: string }
+  | { type: "history"; messages: AgentMessage[]; before: string | null }
+  | { type: "user"; messageId: string; text: string; createdAt: string }
+  | { type: "delta"; messageId: string; text: string }
+  | { type: "tool"; toolId: string; name: string; phase: "started" | "finished" | "failed" }
+  | { type: "done"; sessionId: string; title?: string }
+  | { type: "error"; reason: AgentTaskReason }
+);

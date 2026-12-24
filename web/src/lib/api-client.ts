@@ -12,6 +12,7 @@ import { triggerApi } from "./api/trigger";
 import { cronApi } from "./api/cron";
 import { metricsApi } from "./api/metrics";
 import { datasetApi } from "./api/dataset";
+import { agentApi } from "./api/agent";
 
 export { AUTH_EXPIRED_EVENT, ApiError } from "./api/core";
 
@@ -34,4 +35,5 @@ export const api = {
   ...cronApi,
   ...metricsApi,
   ...datasetApi,
+  ...agentApi,
 };
