@@ -80,12 +80,18 @@ export function waitForRetry(signal: AbortSignal, ms: number) {
 
 const retrySeconds = [1, 2, 4, 8, 15];
 
+export interface ActiveReader {
+  taskId: string;
+  check(summary: AgentTaskSummary): void;
+}
+
 interface Reader {
   signal: AbortSignal;
   task: AgentTaskSummary;
   state: TranscriptState;
   progress: (state: TranscriptState, task: AgentTaskSummary) => void;
   reconnect: (pause: boolean) => Promise<void>;
+  observe: (reader: ActiveReader | undefined) => void;
 }
 
 /** EOF、缺口和非法记录都先查原任务。只有新的连续事件才能重置退避。 */
@@ -95,9 +101,12 @@ export async function readTask(reader: Reader): Promise<TranscriptState> {
   let attempts = 0;
   let verify = false;
   let historyReceived = false;
+  let refreshed: AgentTaskSummary | undefined;
+  let lastRestartSeq = -1;
   while (true) {
     signal.throwIfAborted();
-    const manual = verify && attempts === retrySeconds.length;
+    const resumed = !!refreshed;
+    const manual = verify && !resumed && attempts === retrySeconds.length;
     if (manual) {
       await reconnect(true);
       attempts = 0;
@@ -105,7 +114,8 @@ export async function readTask(reader: Reader): Promise<TranscriptState> {
     if (verify) {
       await reconnect(false);
       try {
-        const next = await api.getAgentTask(task.taskId, signal);
+        const next = refreshed ?? (await api.getAgentTask(task.taskId, signal));
+        refreshed = undefined;
         signal.throwIfAborted();
         if (
           next.action !== task.action ||
@@ -131,15 +141,34 @@ export async function readTask(reader: Reader): Promise<TranscriptState> {
         if (errorCode(error) === BusinessErrorCode.NotFound) throw error;
       }
       // 手动重连不需要再等一个退避周期。
-      if (!manual || verify) {
+      if ((!manual && !resumed) || verify) {
         const ms = retrySeconds[attempts++] * 1000;
         await waitForRetry(signal, Math.min(15_000, ms * (0.8 + Math.random() * 0.4)));
       }
       if (verify) continue;
     }
+    // 前台发现读者落后时，仅中止这次 HTTP 读取。原迭代器退出后再从内存位置继续。
+    const restart = new AbortController();
+    reader.observe({
+      taskId: task.taskId,
+      check(summary) {
+        const { lastSeq } = summary;
+        if (
+          lastSeq <= lastRestartSeq ||
+          lastSeq < state.lastAppliedSeq ||
+          (lastSeq === state.lastAppliedSeq && isRunning(summary))
+        )
+          return;
+        lastRestartSeq = lastSeq;
+        refreshed = summary;
+        restart.abort();
+      },
+    });
     try {
-      for await (const event of api.streamAgentTask(task.taskId, state.lastAppliedSeq, signal)) {
+      const reading = AbortSignal.any([signal, restart.signal]);
+      for await (const event of api.streamAgentTask(task.taskId, state.lastAppliedSeq, reading)) {
         signal.throwIfAborted();
+        if (restart.signal.aborted) break;
         const next = applyEvent(state, event);
         if (next === state) continue;
         if (next.gap) break;
@@ -153,6 +182,8 @@ export async function readTask(reader: Reader): Promise<TranscriptState> {
     } catch (error) {
       signal.throwIfAborted();
       if (errorCode(error) === BusinessErrorCode.NotFound) throw error;
+    } finally {
+      reader.observe(undefined);
     }
     verify = true;
   }

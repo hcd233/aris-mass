@@ -8,6 +8,7 @@ import { BusinessErrorCode } from "@/lib/api-errors";
 import type {
   AgentMachine,
   AgentSelection,
+  AgentTarget,
   AgentTaskInput,
   AgentTaskReason,
   AgentTaskSummary,
@@ -21,6 +22,7 @@ import {
   readTask,
   resolveReplay,
   waitForRetry,
+  type ActiveReader,
 } from "./recovery";
 import {
   asTarget,
@@ -82,17 +84,19 @@ const initial = {
 /** 每次挂载只持有一个账号、一个当前目标读者。切换目标时以新 signal 标记视图版本。 */
 export function createAgentSession(userId: number) {
   const drafts = new Map<string, string>();
-  // 原文只在内存保留到核实回执，用来判断用户是否已经改写草稿。
-  const pending = new Map<string, string | undefined>();
+  // 原操作仅在内存保留到核实回执，翻页需要原 before，发送需要判断草稿是否已改写。
+  const pending = new Map<string, AgentTaskInput | undefined>();
+  let inspectId: string | undefined;
   const submissions = new Map<
     string,
-    { action: AgentTaskInput["action"]; request: Promise<void> }
+    { taskId: string; action: AgentTaskInput["action"]; request: Promise<void> }
   >();
   let current = new AbortController();
   let metadata: AbortController | undefined;
   let notify: (() => void) | undefined;
   let resume: (() => void) | undefined;
   let following = false;
+  let reader: ActiveReader | undefined;
   let historyRequested = false;
   let manualReconnect = false;
   let expiredTaskId: string | null = null;
@@ -112,8 +116,8 @@ export function createAgentSession(userId: number) {
     notify?.();
   }
 
-  function remember(selection = view.selection) {
-    saveSelection(userId, selection, [...pending.keys()]);
+  function remember() {
+    saveSelection(userId, view.selection, [...pending.keys()]);
   }
 
   function setDraft(text: string) {
@@ -128,8 +132,10 @@ export function createAgentSession(userId: number) {
     current.abort();
     metadata?.abort();
     submissions.clear();
+    inspectId = undefined;
     resume = undefined;
     following = false;
+    reader = undefined;
     historyRequested = false;
     manualReconnect = false;
     expiredTaskId = null;
@@ -139,6 +145,10 @@ export function createAgentSession(userId: number) {
     const selection = selectionIds(input);
     if (!notify || targetKey(selection) === targetKey(view.selection)) return;
     if (selection.machineId && !selectedMachine(view.machines, selection).machine?.online) return;
+    changeSelection(selection);
+  }
+
+  function changeSelection(selection: AgentSelection) {
     const sameCatalog =
       selection.machineId === view.selection.machineId &&
       selection.harness === view.selection.harness;
@@ -230,19 +240,54 @@ export function createAgentSession(userId: number) {
     update({ status, busy: false });
   }
 
-  async function verifyPending(signal: AbortSignal) {
-    let verified: AgentTaskSummary | undefined;
-    for (const [id, text] of pending) {
+  async function queryPending(id: string, signal: AbortSignal, selected = true) {
+    try {
       const task = await api.getAgentTask(id, signal);
       signal.throwIfAborted();
+      if (inspectId === id) inspectId = undefined;
+      return task;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (selected && errorCode(error) === BusinessErrorCode.NotFound) inspectId = id;
+      throw error;
+    }
+  }
+
+  async function verifyPending(signal: AbortSignal) {
+    let verified: AgentTaskSummary | undefined;
+    let history: { task: AgentTaskSummary; input?: AgentTaskInput } | undefined;
+    const posting = new Set(Array.from(submissions.values(), (s) => s.taskId));
+    for (const [id, input] of [...pending]) {
+      if (posting.has(id)) continue;
+      let task = await queryPending(id, signal);
+      signal.throwIfAborted();
+      if (input) checkReceipt(input, task);
+      const selected = matchesTask(view.selection, task);
+      if (task.action === "history" && selected) {
+        history = { task, input };
+        continue;
+      }
+      if (task.action === "rename" || task.action === "archive") {
+        task = await waitForManagement(task, signal);
+        signal.throwIfAborted();
+      }
       pending.delete(id);
-      if (id === view.selection.taskId && isGeneration(task) && matchesTask(view.selection, task)) {
+      if (id === view.selection.taskId && isGeneration(task) && selected) {
         verified = task;
-        if (view.draft === text) setDraft("");
+        if (input && "text" in input && view.draft === input.text) setDraft("");
+      } else if ((task.action === "rename" || task.action === "archive") && task.sessionId) {
+        if (task.state === "succeeded") {
+          finishManagement(
+            { ...task, sessionId: task.sessionId },
+            task.action,
+            input?.action === "rename" ? input.title : undefined,
+          );
+          signal.throwIfAborted();
+        } else if (selected) update({ reason: task.reason ?? "interrupted" });
       }
       remember();
     }
-    return verified;
+    return { verified, history };
   }
 
   async function refresh(readOnly = false) {
@@ -250,20 +295,38 @@ export function createAgentSession(userId: number) {
     if (!notify || signal.aborted) return;
     const read = beginRefresh();
     try {
-      const verified =
-        !following && !submissions.size && pending.size ? await verifyPending(read) : undefined;
+      const checked = !following && pending.size ? await verifyPending(read) : undefined;
       read.throwIfAborted();
       await refreshMachines(read);
       read.throwIfAborted();
+      if (reader) {
+        const active = reader;
+        const summary = await api.getAgentTask(active.taskId, read);
+        if (!read.aborted && active === reader) active.check(summary);
+        return;
+      }
       if (following || signal.aborted) return;
       const { selection, transcript } = view;
       const { machine } = selectedMachine(view.machines, selection);
+      if (checked?.history) {
+        const { task, input } = checked.history;
+        pending.delete(task.taskId);
+        remember();
+        if (!machine?.activeTasks.some((t) => isGeneration(t) && matchesTask(selection, t))) {
+          const state = createTranscript(input ?? task, transcript);
+          historyRequested = true;
+          following = true;
+          manualReconnect = readOnly;
+          void follow(task, state, signal).catch((error) => failed(signal, error));
+          return;
+        }
+      }
       const input = historyInput();
       const recovery = {
         selection,
         activeTasks: machine?.activeTasks ?? [],
         memory: transcript,
-        verified,
+        verified: checked?.verified,
         canReadHistory: !!input && !readOnly,
       };
       let decision = resolveReplay(recovery);
@@ -326,7 +389,7 @@ export function createAgentSession(userId: number) {
     following = false;
     if (pending.size) {
       update({
-        status: errorCode(error) === BusinessErrorCode.NotFound ? "inspect" : "verifying",
+        status: inspectId && pending.has(inspectId) ? "inspect" : "verifying",
         busy: true,
       });
     } else if (
@@ -356,8 +419,9 @@ export function createAgentSession(userId: number) {
   }
 
   function acknowledge() {
-    if (view.status !== "inspect") return;
-    const [id] = pending.keys();
+    if (view.status !== "inspect" || !inspectId) return;
+    const id = inspectId;
+    inspectId = undefined;
     pending.delete(id);
     if (id === view.selection.taskId) bind({ ...view.selection, taskId: null });
     else remember();
@@ -385,6 +449,9 @@ export function createAgentSession(userId: number) {
       task,
       state,
       signal,
+      observe(active) {
+        if (!signal.aborted) reader = active;
+      },
       progress: (next, summary) => {
         publish(next, summary);
         const status = history ? "history" : "following";
@@ -422,11 +489,18 @@ export function createAgentSession(userId: number) {
     return result;
   }
 
-  async function post(input: AgentTaskInput, signal: AbortSignal) {
+  function checkReceipt(input: AgentTaskInput, task: AgentTaskSummary) {
+    const expected = { ...input, sessionId: input.action === "create" ? null : input.sessionId };
+    if (task.action !== input.action || !matchesTask(expected, task))
+      throw new Error("Agent task target changed");
+  }
+
+  async function post(input: AgentTaskInput, signal: AbortSignal, selected: boolean) {
     const generation = input.action === "send" || input.action === "create";
-    const selection = generation ? { ...view.selection, taskId: input.taskId } : view.selection;
-    pending.set(input.taskId, generation ? input.text : undefined);
-    remember(selection);
+    const previous = view.selection;
+    pending.set(input.taskId, input);
+    if (generation) bind({ ...previous, taskId: input.taskId });
+    else remember();
     let task: AgentTaskSummary;
     try {
       task = await api.submitAgentTask(input, signal);
@@ -435,22 +509,33 @@ export function createAgentSession(userId: number) {
       const code = errorCode(error);
       if (code && code !== BusinessErrorCode.Internal) {
         pending.delete(input.taskId);
-        remember();
+        if (generation) bind(previous);
+        else remember();
         throw error;
       }
-      if (generation) bind(selection);
       if (input.action !== "rename" && input.action !== "archive") update({ status: "verifying" });
-      task = await api.getAgentTask(input.taskId, signal);
+      task = await queryPending(input.taskId, signal, selected);
     }
     signal.throwIfAborted();
-    const expected = { ...input, sessionId: input.action === "create" ? null : input.sessionId };
-    if (task.action !== input.action || !matchesTask(expected, task))
-      throw new Error("Agent task target changed");
+    checkReceipt(input, task);
     pending.delete(input.taskId);
-    if (generation) {
-      if (view.draft === input.text) setDraft("");
-      bind(selection);
-    } else remember();
+    if (generation && view.draft === input.text) setDraft("");
+    remember();
+    return task;
+  }
+
+  async function waitForManagement(task: AgentTaskSummary, signal: AbortSignal) {
+    while (isRunning(task)) {
+      await waitForRetry(signal, 1000);
+      const next = await api.getAgentTask(task.taskId, signal);
+      signal.throwIfAborted();
+      if (
+        next.action !== task.action ||
+        !matchesTask({ ...task, sessionId: task.sessionId ?? null }, next)
+      )
+        throw new Error("Agent task target changed");
+      task = next;
+    }
     return task;
   }
 
@@ -469,30 +554,34 @@ export function createAgentSession(userId: number) {
       }
       following = false;
     } else {
-      while (isRunning(task)) {
-        await waitForRetry(signal, 1000);
-        task = await api.getAgentTask(input.taskId, signal);
-        signal.throwIfAborted();
-      }
+      task = await waitForManagement(task, signal);
+      signal.throwIfAborted();
       if (task.state !== "succeeded") throw new Error(task.reason ?? task.state);
     }
+    finishManagement(input, input.action, input.action === "rename" ? input.title : undefined);
+    if (signal.aborted) return;
+    await afterAction();
+    if (selected && !signal.aborted) ready();
+  }
+
+  function finishManagement(target: AgentTarget, action: "rename" | "archive", title?: string) {
     const { catalog } = view;
-    if (catalog) {
+    if (
+      catalog &&
+      target.machineId === view.selection.machineId &&
+      target.harness === view.selection.harness
+    ) {
       const sessions = catalog.sessions.flatMap((s) => {
-        if (s.sessionId !== input.sessionId || s.workspaceId !== input.workspaceId) return [s];
-        return input.action === "archive" ? [] : [{ ...s, title: input.title }];
+        if (s.sessionId !== target.sessionId || s.workspaceId !== target.workspaceId) return [s];
+        return action === "archive" ? [] : [{ ...s, title: title ?? s.title }];
       });
       update({ catalog: { ...catalog, sessions } });
     }
-    if (input.action === "archive") {
-      drafts.delete(targetKey(input));
-      if (selected) {
-        select({ ...view.selection, workspaceId: null, sessionId: null, taskId: null });
-        return;
-      }
+    if (action === "archive") {
+      drafts.delete(targetKey({ ...target, taskId: null }));
+      if (sameTarget(view.selection, target))
+        changeSelection({ ...view.selection, workspaceId: null, sessionId: null, taskId: null });
     }
-    await afterAction();
-    if (selected && !signal.aborted) ready();
   }
 
   async function execute(input: AgentTaskInput, signal: AbortSignal) {
@@ -510,7 +599,7 @@ export function createAgentSession(userId: number) {
       });
     }
     try {
-      const task = await post(input, signal);
+      const task = await post(input, signal, selected);
       signal.throwIfAborted();
       if (row) {
         await manage(input, task, signal);
@@ -528,7 +617,7 @@ export function createAgentSession(userId: number) {
   }
 
   function submit(input: AgentTaskInput) {
-    const selected = input.action === "create" ? view.selection : input;
+    const selected = input.action === "create" ? { ...view.selection, taskId: null } : input;
     const key = targetKey(selected);
     const existing = submissions.get(key);
     if (existing) {
@@ -542,7 +631,7 @@ export function createAgentSession(userId: number) {
     const request = execute(input, signal).finally(() => {
       if (submissions.get(key)?.request === request) submissions.delete(key);
     });
-    submissions.set(key, { action: input.action, request });
+    submissions.set(key, { taskId: input.taskId, action: input.action, request });
     return request;
   }
 

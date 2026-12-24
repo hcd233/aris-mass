@@ -488,6 +488,234 @@ describe("agent recovery", () => {
     expect(view().draft).toBe("");
   });
 
+  it("首次 history 的回执及查证都丢失，重连用原任务恢复，无需重新下发", async () => {
+    net.page.mockResolvedValue(native);
+    net.post.mockRejectedValueOnce(Error("timeout"));
+    net.get.mockRejectedValueOnce(Error("timeout")).mockImplementation(async (taskId) => ({
+      ...task,
+      taskId,
+      action: "history",
+      state: "succeeded",
+      lastSeq: 2,
+    }));
+    net.stream.mockImplementation(async function* (taskId) {
+      yield {
+        taskId,
+        type: "history",
+        seq: 1,
+        before: null,
+        messages: [{ messageId: "h1", text: "已落盘", role: "user", createdAt: time }],
+      };
+      yield { taskId, type: "done", seq: 2, sessionId: "s1" };
+    });
+    const { view, refresh } = open({ ...target, taskId: null });
+    await tick();
+    expect(view().status).toBe("verifying");
+    const id = net.post.mock.calls[0][0].taskId;
+    view().reconnect();
+    await tick();
+    expect(net.stream.mock.calls.map(([taskId, after]) => [taskId, after])).toEqual([[id, 0]]);
+    expect(view().transcript?.history[0].text).toBe("已落盘");
+    expect(view().selection.taskId).toBeNull();
+    await refresh();
+    expect(net.post).toHaveBeenCalledTimes(1);
+  });
+
+  it("重连翻页沿用原先的 before，保留当前窗口，不在本地持久化游标", async () => {
+    net.page.mockResolvedValue(native);
+    net.stream.mockImplementation(async function* (taskId) {
+      const older = taskId === "page2";
+      yield {
+        taskId,
+        type: "history",
+        seq: 1,
+        before: older ? null : "cursor",
+        messages: [{ messageId: older ? "h1" : "h2", text: "提问", role: "user", createdAt: time }],
+      };
+      yield { taskId, type: "done", seq: 2, sessionId: "s1" };
+    });
+    const { view } = open({ ...target, taskId: null });
+    await tick();
+    net.post.mockRejectedValueOnce(Error("timeout"));
+    net.get.mockRejectedValueOnce(Error("timeout")).mockResolvedValue({
+      ...task,
+      taskId: "page2",
+      action: "history",
+      state: "succeeded",
+      lastSeq: 2,
+    });
+    await view()
+      .submit({ ...target, taskId: "page2", action: "history", before: "cursor" })
+      .catch(() => {});
+    expect(snapshot()).toEqual({ ...target, taskId: null, pendingTaskIds: ["page2"] });
+    view().reconnect();
+    await tick();
+    expect(view().transcript?.history.map((m) => m.messageId)).toEqual(["h1", "h2"]);
+    expect(net.post).toHaveBeenCalledTimes(2);
+  });
+
+  it("重新核对归档已成功时，清除当前选择、旧正文和草稿", async () => {
+    net.latest.mockResolvedValue({ ...task, state: "succeeded", lastSeq: 5 });
+    const { view } = open(selection);
+    await tick();
+    view().setDraft("未提交");
+    net.post.mockRejectedValueOnce(Error("timeout"));
+    net.get.mockRejectedValueOnce(Error("timeout")).mockResolvedValue({
+      ...task,
+      action: "archive",
+      taskId: "op",
+      state: "succeeded",
+      lastSeq: 1,
+    });
+    await view()
+      .submit({ ...target, taskId: "op", action: "archive" })
+      .catch(() => {});
+    view().reconnect();
+    await tick();
+    expect(view().selection.sessionId).toBeNull();
+    expect(view().transcript).toBeNull();
+    expect(view().draft).toBe("");
+    expect(net.post).toHaveBeenCalledTimes(1);
+  });
+
+  it("create 等回执时另一行改名不能覆盖任务定位，重开可从已完成的 create 恢复", async () => {
+    const late = Promise.withResolvers<AgentTaskSummary>();
+    net.post.mockReturnValueOnce(late.promise).mockImplementationOnce(async (input) => ({
+      ...summary(input),
+      state: "succeeded",
+      lastSeq: 1,
+    }));
+    const { view, stop } = open({ ...directory, taskId: null, sessionId: null });
+    await tick();
+    const posting = view()
+      .submit({ ...directory, action: "create", taskId: "r1", text: "问题" })
+      .catch(() => {});
+    await view().submit({ ...other, taskId: "op", action: "rename", title: "新标题" });
+    const saved = snapshot();
+    stop();
+    late.resolve({ ...task, action: "create" });
+    await posting;
+    net.get.mockResolvedValue({ ...task, action: "create", state: "succeeded", lastSeq: 3 });
+    net.stream.mockImplementation(async function* (taskId) {
+      yield { taskId, type: "user", seq: 1, messageId: "u1", text: "问题", createdAt: time };
+      yield { taskId, type: "bound", seq: 2, sessionId: "s1" };
+      yield { taskId, type: "done", seq: 3, sessionId: "s1" };
+    });
+    const reopened = open();
+    await tick();
+    expect(saved).toEqual({ ...directory, sessionId: null, taskId: "r1", pendingTaskIds: ["r1"] });
+    expect(reopened.view().selection).toEqual(selection);
+    expect(reopened.view().transcript?.user?.text).toBe("问题");
+    expect(net.post).toHaveBeenCalledTimes(2);
+  });
+
+  it("人工确认只移除当前查无结果的 ID，不能误删更早发出的另一行请求", async () => {
+    const late = Promise.withResolvers<AgentTaskSummary>();
+    const { view } = open({ ...target, taskId: null });
+    await tick();
+    net.post.mockReturnValueOnce(late.promise).mockRejectedValueOnce(Error("timeout"));
+    net.get.mockRejectedValueOnce(rejected(10003));
+    const rename = view().submit({ ...other, taskId: "op", action: "rename", title: "新标题" });
+    await view()
+      .submit(send)
+      .catch(() => {});
+    expect(view().status).toBe("inspect");
+    view().acknowledge();
+    const saved = snapshot();
+    late.resolve({
+      ...task,
+      taskId: "op",
+      sessionId: "s2",
+      action: "rename",
+      state: "succeeded",
+      lastSeq: 1,
+    });
+    await rename;
+    expect(saved).toEqual({ ...target, taskId: null, pendingTaskIds: ["op"] });
+    expect(snapshot().pendingTaskIds).toBeUndefined();
+  });
+
+  it("前台核对到未读事件才替换挂起的读流，按原游标继续且同时只有一个读者", async () => {
+    net.list.mockResolvedValueOnce([{ ...machine, activeTasks: [task] }]);
+    let readers = 0;
+    let peak = 0;
+    net.stream.mockImplementation(async function* (id, after, signal) {
+      peak = Math.max(peak, ++readers);
+      try {
+        if (after === 0) {
+          yield* events.slice(0, 3);
+          await new Promise<void>((resolve) =>
+            signal.addEventListener("abort", () => resolve(), { once: true }),
+          );
+        } else yield* events.slice(after);
+      } finally {
+        readers--;
+      }
+    });
+    const { view, refresh } = open(selection);
+    await tick();
+    await refresh();
+    await refresh();
+    expect(net.stream).toHaveBeenCalledTimes(1);
+    net.get.mockResolvedValue({ ...task, state: "succeeded", lastSeq: 5 });
+    await refresh();
+    await tick();
+    expect(net.stream.mock.calls.map(([id, after]) => [id, after])).toEqual([
+      ["r1", 0],
+      ["r1", 3],
+    ]);
+    expect(peak).toBe(1);
+    expect(view().transcript?.assistants[0].text).toBe("回答");
+    expect(view().transcript?.terminal).toBe(true);
+    expect(net.post).not.toHaveBeenCalled();
+  });
+
+  it("其他行后到的查无结果响应不能改变当前人工确认的任务", async () => {
+    const late = Promise.withResolvers<AgentTaskSummary>();
+    const { view } = open({ ...target, taskId: null });
+    await tick();
+    net.post.mockReturnValueOnce(late.promise).mockRejectedValueOnce(Error("timeout"));
+    net.get.mockRejectedValue(rejected(10003));
+    const rename = view()
+      .submit({ ...other, taskId: "op", action: "rename", title: "新标题" })
+      .catch(() => {});
+    await view()
+      .submit(send)
+      .catch(() => {});
+    expect(view().status).toBe("inspect");
+    late.reject(Error("offline"));
+    await rename;
+    view().acknowledge();
+    expect(snapshot()).toEqual({ ...target, taskId: null, pendingTaskIds: ["op"] });
+  });
+
+  it("另一行仍在等待回执不妨碍查证当前发送，也不提前查证在途请求", async () => {
+    const late = Promise.withResolvers<AgentTaskSummary>();
+    const { view } = open({ ...target, taskId: null });
+    await tick();
+    net.post.mockReturnValueOnce(late.promise).mockRejectedValueOnce(Error("timeout"));
+    net.get.mockRejectedValueOnce(Error("timeout"));
+    const rename = view().submit({ ...other, taskId: "op", action: "rename", title: "新标题" });
+    await view()
+      .submit(send)
+      .catch(() => {});
+    view().reconnect();
+    await tick();
+    const saved = snapshot();
+    late.resolve({
+      ...task,
+      action: "rename",
+      taskId: "op",
+      sessionId: "s2",
+      state: "succeeded",
+      lastSeq: 1,
+    });
+    await rename;
+    expect(net.get.mock.calls.map(([id]) => id)).toEqual(["r1", "r1"]);
+    expect(saved).toEqual({ ...selection, pendingTaskIds: ["op"] });
+    expect(view().transcript?.assistants[0].text).toBe("回答");
+  });
+
   it("清单换版从第零页重读，旧页和失败的刷新不能覆盖完整目录", async () => {
     const version = (catalogId: string) => ({
       ...machine,
