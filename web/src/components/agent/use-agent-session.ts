@@ -248,27 +248,36 @@ export function createAgentSession(userId: number) {
       return task;
     } catch (error) {
       signal.throwIfAborted();
-      if (selected && errorCode(error) === BusinessErrorCode.NotFound) inspectId = id;
+      if (selected && errorCode(error) === BusinessErrorCode.NotFound) inspectId ??= id;
       throw error;
     }
   }
 
   async function verifyPending(signal: AbortSignal) {
     let verified: AgentTaskSummary | undefined;
-    let history: { task: AgentTaskSummary; input?: AgentTaskInput } | undefined;
+    let history: { task: AgentTaskSummary; input: AgentTaskInput } | undefined;
     const posting = new Set(Array.from(submissions.values(), (s) => s.taskId));
+    // 人工确认期间，刷新只能重新核实界面上这一项。
+    const inspecting = inspectId;
     for (const [id, input] of [...pending]) {
-      if (posting.has(id)) continue;
+      if (posting.has(id) || (inspecting && id !== inspecting)) continue;
       let task = await queryPending(id, signal);
       signal.throwIfAborted();
       if (input) checkReceipt(input, task);
       const selected = matchesTask(view.selection, task);
       if (task.action === "history" && selected) {
-        history = { task, input };
-        continue;
+        // 摘要没有 before。失去原请求或翻页窗口后，只能重新定位最新一页。
+        if (
+          input?.action === "history" &&
+          (input.before === undefined || input.before === view.transcript?.before)
+        ) {
+          history = { task, input };
+          continue;
+        }
+        historyRequested = false;
       }
-      if (task.action === "rename" || task.action === "archive") {
-        task = await waitForManagement(task, signal);
+      if (!isGeneration(task) && (selected || task.action !== "history")) {
+        task = await waitForShortTask(task, signal);
         signal.throwIfAborted();
       }
       pending.delete(id);
@@ -313,7 +322,7 @@ export function createAgentSession(userId: number) {
         pending.delete(task.taskId);
         remember();
         if (!machine?.activeTasks.some((t) => isGeneration(t) && matchesTask(selection, t))) {
-          const state = createTranscript(input ?? task, transcript);
+          const state = createTranscript(input, transcript);
           historyRequested = true;
           following = true;
           manualReconnect = readOnly;
@@ -388,8 +397,10 @@ export function createAgentSession(userId: number) {
     if (signal.aborted) return;
     following = false;
     if (pending.size) {
+      const id = inspectId;
       update({
-        status: inspectId && pending.has(inspectId) ? "inspect" : "verifying",
+        status: id && pending.has(id) ? "inspect" : "verifying",
+        acknowledge: () => acknowledge(id),
         busy: true,
       });
     } else if (
@@ -418,9 +429,8 @@ export function createAgentSession(userId: number) {
     else void refresh(true);
   }
 
-  function acknowledge() {
-    if (view.status !== "inspect" || !inspectId) return;
-    const id = inspectId;
+  function acknowledge(id?: string) {
+    if (view.status !== "inspect" || !id || inspectId !== id) return;
     inspectId = undefined;
     pending.delete(id);
     if (id === view.selection.taskId) bind({ ...view.selection, taskId: null });
@@ -524,7 +534,7 @@ export function createAgentSession(userId: number) {
     return task;
   }
 
-  async function waitForManagement(task: AgentTaskSummary, signal: AbortSignal) {
+  async function waitForShortTask(task: AgentTaskSummary, signal: AbortSignal) {
     while (isRunning(task)) {
       await waitForRetry(signal, 1000);
       const next = await api.getAgentTask(task.taskId, signal);
@@ -554,7 +564,7 @@ export function createAgentSession(userId: number) {
       }
       following = false;
     } else {
-      task = await waitForManagement(task, signal);
+      task = await waitForShortTask(task, signal);
       signal.throwIfAborted();
       if (task.state !== "succeeded") throw new Error(task.reason ?? task.state);
     }

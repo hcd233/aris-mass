@@ -554,6 +554,67 @@ describe("agent recovery", () => {
     expect(net.post).toHaveBeenCalledTimes(2);
   });
 
+  it("关页前的翻页只剩任务 ID 时先核实，再从无游标的最新历史重建", async () => {
+    localStorage.setItem(
+      key,
+      JSON.stringify({ ...target, taskId: null, pendingTaskIds: ["page2"] }),
+    );
+    net.page.mockResolvedValue(native);
+    net.get.mockResolvedValue({
+      ...task,
+      taskId: "page2",
+      action: "history",
+      state: "succeeded",
+      lastSeq: 2,
+    });
+    net.stream.mockImplementation(async function* (taskId) {
+      const older = taskId === "page2";
+      yield {
+        taskId,
+        type: "history",
+        seq: 1,
+        before: older ? null : "cursor",
+        messages: [
+          { messageId: older ? "old" : "latest", text: "提问", role: "user", createdAt: time },
+        ],
+      };
+      yield { taskId, type: "done", seq: 2, sessionId: "s1" };
+    });
+    const { view, refresh } = open();
+    await tick();
+    expect(net.get).toHaveBeenCalledWith("page2", expect.any(AbortSignal));
+    expect(view().transcript?.history.map((m) => m.messageId)).toEqual(["latest"]);
+    expect(view().transcript?.before).toBe("cursor");
+    expect(net.get.mock.invocationCallOrder[0]).toBeLessThan(
+      net.latest.mock.invocationCallOrder[0],
+    );
+    await refresh();
+    await tick();
+    expect(net.post.mock.calls.map(([input]) => input.action)).toEqual(["history"]);
+    expect(net.post.mock.calls[0][0]).not.toHaveProperty("before");
+    expect(net.stream.mock.calls.map(([id]) => id)).not.toContain("page2");
+    expect(snapshot()).toEqual({ ...target, taskId: null });
+  });
+
+  it("没有原窗口时，离线重开按最新生成回放，不能显示旧的 history 页", async () => {
+    localStorage.setItem(key, JSON.stringify({ ...selection, pendingTaskIds: ["page2"] }));
+    net.list.mockResolvedValue([{ ...machine, online: false }]);
+    net.get.mockResolvedValue({
+      ...task,
+      taskId: "page2",
+      action: "history",
+      state: "succeeded",
+      lastSeq: 2,
+    });
+    net.latest.mockResolvedValue({ ...task, taskId: "r2", state: "succeeded", lastSeq: 5 });
+    const { view } = open();
+    await tick();
+    expect(net.stream.mock.calls.map(([id]) => id)).toEqual(["r2"]);
+    expect(view().selection.taskId).toBe("r2");
+    expect(view().transcript?.assistants[0].text).toBe("回答");
+    expect(net.post).not.toHaveBeenCalled();
+  });
+
   it("重新核对归档已成功时，清除当前选择、旧正文和草稿", async () => {
     net.latest.mockResolvedValue({ ...task, state: "succeeded", lastSeq: 5 });
     const { view } = open(selection);
@@ -685,6 +746,8 @@ describe("agent recovery", () => {
     expect(view().status).toBe("inspect");
     late.reject(Error("offline"));
     await rename;
+    await view().refresh();
+    expect(view().status).toBe("inspect");
     view().acknowledge();
     expect(snapshot()).toEqual({ ...target, taskId: null, pendingTaskIds: ["op"] });
   });
@@ -714,6 +777,21 @@ describe("agent recovery", () => {
     expect(net.get.mock.calls.map(([id]) => id)).toEqual(["r1", "r1"]);
     expect(saved).toEqual({ ...selection, pendingTaskIds: ["op"] });
     expect(view().transcript?.assistants[0].text).toBe("回答");
+  });
+
+  it("上次确认按钮的延迟回调不能移除下一条待确认记录", async () => {
+    localStorage.setItem(key, JSON.stringify({ ...selection, pendingTaskIds: ["r1", "op"] }));
+    net.get.mockRejectedValue(rejected(10003));
+    const { view } = open();
+    await tick();
+    const first = view().acknowledge;
+    first();
+    await tick();
+    expect(view().status).toBe("inspect");
+    first();
+    expect(snapshot().pendingTaskIds).toEqual(["op"]);
+    view().acknowledge();
+    expect(snapshot().pendingTaskIds).toBeUndefined();
   });
 
   it("清单换版从第零页重读，旧页和失败的刷新不能覆盖完整目录", async () => {
