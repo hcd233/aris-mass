@@ -1,17 +1,11 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type Dispatch,
-  type SetStateAction,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { SetListItems } from "./use-paginated-list";
 
 interface UseOptimisticUpdateOptions<T> {
   /** 列表 state setter；乐观更新与失败回滚都会通过它改写列表 */
-  setItems: Dispatch<SetStateAction<T[]>>;
+  setItems: SetListItems<T>;
   /** 行定位 key：返回该行的唯一标识（如 id / name），用于定位回滚与禁用控件 */
   getKey: (item: T) => string | number;
   /** 实际写入后端；参数为乐观应用 patch 后的新对象，失败时需抛出错误 */
@@ -61,17 +55,27 @@ export function useOptimisticUpdate<T>(options: UseOptimisticUpdateOptions<T>) {
     const { setItems, getKey, update, onSuccess, onError } = optionsRef.current;
     const key = getKey(item);
     const optimistic = { ...item, ...patch };
+    const patchRow = (fields: Partial<T>, phase: "pending" | "settled") => {
+      setItems(
+        (rows) => rows.map((row) => (getKey(row) === key ? { ...row, ...fields } : row)),
+        phase,
+      );
+    };
 
     busyRef.current = true;
     setUpdatingKey(key);
-    // 乐观应用：立即本地更新该行
-    setItems((list) => list.map((i) => (getKey(i) === key ? optimistic : i)));
+    patchRow(patch, "pending");
 
     update(optimistic)
-      .then(() => onSuccess?.(optimistic))
+      .then(() => {
+        // 写入期间也可能开始了新的刷新；把已确认的字段合并到最新列表。
+        patchRow(patch, "settled");
+        onSuccess?.(optimistic);
+      })
       .catch((err) => {
-        // 失败回滚：恢复原对象
-        setItems((list) => list.map((i) => (getKey(i) === key ? item : i)));
+        const rollback: Partial<T> = {};
+        for (const field in patch) rollback[field] = item[field];
+        patchRow(rollback, "settled");
         onError?.(err, item);
       })
       .finally(() => {

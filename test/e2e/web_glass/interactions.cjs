@@ -268,6 +268,63 @@ test("登录身份与恢复", async (t) => {
     });
   }
 
+  async function rotate(page, token) {
+    await page.evaluate((token) => {
+      localStorage.setItem("access_token", token);
+      window.dispatchEvent(new StorageEvent("storage", { key: "access_token" }));
+    }, token);
+  }
+
+  await t.test("换号复核暂停控制台和明文 Key 弹窗，确认新账号后销毁旧弹窗", async (t) => {
+    const next = Promise.withResolvers();
+    const { page } = await open(t, browser, "apikeys/", {
+      theme: "anthropic",
+      reducedMotion: "reduce",
+      async respond(key, req) {
+        if (key === "user/current" && req.headers().authorization === "Bearer second")
+          return next.promise;
+        if (key === "apikey/list")
+          return { json: { keys: [], pageInfo: { ...pageInfo, total: 0 } } };
+        if (key === "apikey" && req.method() === "POST")
+          return { json: { key: { id: 1, name: "first", key: "local-first-secret" } } };
+      },
+    });
+    await page.getByRole("button", { name: "创建密钥", exact: true }).first().click();
+    await page.locator("#key-name").fill("first");
+    await page.locator("#key-name").press("Enter");
+    const secret = page.getByText("local-first-secret", { exact: true });
+    await secret.waitFor();
+    await rotate(page, "second");
+    assert.equal(await secret.isVisible(), false);
+    assert.equal(await page.locator("[data-slot=sidebar-wrapper]").isVisible(), false);
+    next.resolve({ json: { user: { ...user, id: 2, name: "第二个账号" } } });
+    await page.getByText("第二个账号", { exact: true }).first().waitFor();
+    await secret.waitFor({ state: "detached" });
+  });
+
+  await t.test("跨标签续期遇到临时故障，原地重试保留未保存的资料", async (t) => {
+    let attempts = 0;
+    const { page } = await open(t, browser, "profile/", {
+      reducedMotion: "reduce",
+      async respond(key, req) {
+        if (key === "user/current" && req.headers().authorization === "Bearer renewed") {
+          if (++attempts === 1) return { status: 503, json: {} };
+          return { json: { user } };
+        }
+      },
+    });
+    const name = page.locator("#profile-name");
+    await name.fill("未保存的名字");
+    await rotate(page, "renewed");
+    const retry = page.getByRole("button", { name: "重试" });
+    await retry.waitFor();
+    assert.equal(await name.isVisible(), false);
+    await retry.click();
+    await name.waitFor();
+    assert.equal(await name.inputValue(), "未保存的名字");
+    assert.equal(attempts, 2);
+  });
+
   await t.test("直接访问回调页仅在已有身份时跳转", async (t) => {
     const { page: guest } = await open(t, browser, "callback/", {
       reducedMotion: "reduce",
@@ -448,8 +505,10 @@ test("登录面板与进度交接", async (t) => {
         body: '<a href="' + origin + "/web/" + callback + '">Authorize</a>',
       }),
     );
+    const button = page.getByRole("button", { name: new RegExp(provider, "i") });
+    await button.waitFor();
     const popup = page.context().waitForEvent("page", { timeout: 2500 });
-    await page.getByRole("button", { name: new RegExp(provider, "i") }).click();
+    await button.click();
     const child = await popup;
     await child.waitForURL("https://provider.test/**");
     assert.ok(await child.evaluate(() => !window.opener));
@@ -463,13 +522,23 @@ test("登录面板与进度交接", async (t) => {
       .getByText(/GitHub/)
       .first()
       .waitFor();
+    // 在点击前就记录交接帧。跨进程轮询可能直接错过短暂的 inert 状态。
+    const transition = await page.evaluateHandle(() => {
+      const state = { mark: null };
+      const observer = new MutationObserver(() => {
+        if (!document.querySelector(".login-stage[inert][data-login-exit]")) return;
+        state.mark = document.querySelector("[data-login-progress] [data-login-mark]");
+        if (state.mark) observer.disconnect();
+      });
+      observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+      return state;
+    });
     await child.getByRole("link").click({ noWaitAfter: true });
-    const mark = await page.locator("[data-login-progress] [data-login-mark]").elementHandle();
-    await page.locator(".login-stage[inert][data-login-exit]").waitFor({ state: "attached" });
     await page.getByRole("slider").waitFor();
     assert.equal(await page.locator(".login-stage").count(), 0);
     assert.ok(child.isClosed());
-    assert.ok(await mark.evaluate((el) => el.isConnected));
+    assert.ok(await transition.evaluate(({ mark }) => mark?.isConnected), "交接阶段未复用进度标记");
+    await transition.dispose();
     assert.equal(new URL(page.url()).pathname, "/web/login/");
     assert.deepEqual(writes, ["oauth2/callback"]);
     await page.getByRole("slider").press("End");

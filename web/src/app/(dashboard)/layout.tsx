@@ -405,6 +405,14 @@ function MobileTopBar({ onSearch }: { onSearch: () => void }) {
 }
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
+  return (
+    <PermissionGuard allowDemo>
+      <DashboardShell>{children}</DashboardShell>
+    </PermissionGuard>
+  );
+}
+
+function DashboardShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const isMobile = useIsMobile();
@@ -481,79 +489,77 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <PermissionGuard allowDemo>
-      <SidebarProvider
-        open={!collapsed}
-        onOpenChange={handleOpenChange}
-        className="page-surface h-dvh overflow-hidden bg-background text-foreground"
-      >
-        {/* 桌面固定侧栏；移动端自动降级为 Sheet 抽屉（宽度 w-72） */}
-        <Sidebar collapsible="icon" className="border-sidebar-border">
-          <SidebarHeader className="flex h-14 flex-row items-center justify-between border-b border-sidebar-border/60 px-3">
-            {(!collapsed || isMobile) && (
-              <span className="flex min-w-0 items-center gap-2.5">
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary font-display text-sm font-semibold text-sidebar-primary-foreground shadow-2xs">
-                  A
-                </span>
-                <span className="font-display text-lg font-semibold tracking-tight text-sidebar-foreground">
-                  {t("layout.aris_mass")}
-                </span>
+    <SidebarProvider
+      open={!collapsed}
+      onOpenChange={handleOpenChange}
+      className="page-surface h-dvh overflow-hidden bg-background text-foreground"
+    >
+      {/* 桌面固定侧栏；移动端自动降级为 Sheet 抽屉（宽度 w-72） */}
+      <Sidebar collapsible="icon" className="border-sidebar-border">
+        <SidebarHeader className="flex h-14 flex-row items-center justify-between border-b border-sidebar-border/60 px-3">
+          {(!collapsed || isMobile) && (
+            <span className="flex min-w-0 items-center gap-2.5">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary font-display text-sm font-semibold text-sidebar-primary-foreground shadow-2xs">
+                A
               </span>
-            )}
-            {/* 移动端抽屉点遮罩即可关闭，折叠开关只对桌面有意义 */}
-            {!isMobile && (
-              <TooltipProvider>
-                <TooltipRoot>
-                  <TooltipTrigger
-                    render={
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={toggleCollapsed}
-                        aria-label={t("layout.sidebar_toggle")}
-                        className={cn(
-                          "text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-foreground",
-                          collapsed && "mx-auto",
-                        )}
-                      >
-                        {collapsed ? (
-                          <PanelLeftOpen className="size-4" />
-                        ) : (
-                          <PanelLeftClose className="size-4" />
-                        )}
-                      </Button>
-                    }
-                  />
-                  <TooltipContent side={collapsed ? "right" : "bottom"}>
-                    {t("layout.sidebar_toggle")}
-                  </TooltipContent>
-                </TooltipRoot>
-              </TooltipProvider>
-            )}
-          </SidebarHeader>
-          <SidebarContent className="overflow-y-auto! py-3">
-            <NavSearchButton
-              collapsed={collapsed && !isMobile}
-              onClick={() => setPaletteOpen(true)}
-            />
-            <SidebarNav groups={NAV_GROUPS} openGroups={openGroups} onToggleGroup={toggleGroup} />
-          </SidebarContent>
-          <SidebarFooter className="border-t border-sidebar-border/60 p-2">
-            <UserBar collapsed={collapsed && !isMobile} />
-          </SidebarFooter>
-        </Sidebar>
+              <span className="font-display text-lg font-semibold tracking-tight text-sidebar-foreground">
+                {t("layout.aris_mass")}
+              </span>
+            </span>
+          )}
+          {/* 移动端抽屉点遮罩即可关闭，折叠开关只对桌面有意义 */}
+          {!isMobile && (
+            <TooltipProvider>
+              <TooltipRoot>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={toggleCollapsed}
+                      aria-label={t("layout.sidebar_toggle")}
+                      className={cn(
+                        "text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                        collapsed && "mx-auto",
+                      )}
+                    >
+                      {collapsed ? (
+                        <PanelLeftOpen className="size-4" />
+                      ) : (
+                        <PanelLeftClose className="size-4" />
+                      )}
+                    </Button>
+                  }
+                />
+                <TooltipContent side={collapsed ? "right" : "bottom"}>
+                  {t("layout.sidebar_toggle")}
+                </TooltipContent>
+              </TooltipRoot>
+            </TooltipProvider>
+          )}
+        </SidebarHeader>
+        <SidebarContent className="overflow-y-auto! py-3">
+          <NavSearchButton
+            collapsed={collapsed && !isMobile}
+            onClick={() => setPaletteOpen(true)}
+          />
+          <SidebarNav groups={NAV_GROUPS} openGroups={openGroups} onToggleGroup={toggleGroup} />
+        </SidebarContent>
+        <SidebarFooter className="border-t border-sidebar-border/60 p-2">
+          <UserBar collapsed={collapsed && !isMobile} />
+        </SidebarFooter>
+      </Sidebar>
 
-        {/* Main content */}
-        <SidebarInset className="overflow-hidden">
-          <MobileTopBar onSearch={() => setPaletteOpen(true)} />
-          {/* 预留滚动条槽：页面随翻译变长/变短时滚动条出现与消失不改变主体宽度 */}
-          <div className="flex-1 overflow-y-auto [scrollbar-gutter:stable] p-4 md:p-8 lg:p-10">
-            {/* 所有控制台页面共用同一主体宽度，不要在页面里自行加宽或收窄 */}
-            <div className="mx-auto max-w-[1600px]">{children}</div>
-          </div>
-        </SidebarInset>
-        <NavCommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
-      </SidebarProvider>
-    </PermissionGuard>
+      {/* Main content */}
+      <SidebarInset className="overflow-hidden">
+        <MobileTopBar onSearch={() => setPaletteOpen(true)} />
+        {/* 预留滚动条槽：页面随翻译变长/变短时滚动条出现与消失不改变主体宽度 */}
+        <div className="flex-1 overflow-y-auto [scrollbar-gutter:stable] p-4 md:p-8 lg:p-10">
+          {/* 所有控制台页面共用同一主体宽度，不要在页面里自行加宽或收窄 */}
+          <div className="mx-auto max-w-[1600px]">{children}</div>
+        </div>
+      </SidebarInset>
+      <NavCommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+    </SidebarProvider>
   );
 }
