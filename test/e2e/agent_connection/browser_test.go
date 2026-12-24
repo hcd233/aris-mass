@@ -82,7 +82,7 @@ func (s *agentStack) browserServer(t *testing.T) *httptest.Server {
 		switch path := r.URL.Path; {
 		case strings.HasPrefix(path, "/web/"):
 			static.ServeHTTP(w, r)
-		case path == "/api/web/v1/user/current", strings.HasPrefix(path, webAgentPath+"/"):
+		case path == "/api/web/v1/user/current", path == "/api/web/v1/demo/status", strings.HasPrefix(path, webAgentPath+"/"):
 			proxy.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)

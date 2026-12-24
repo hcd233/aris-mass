@@ -22,6 +22,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/hcd233/aris-mass/internal/api"
 	"github.com/hcd233/aris-mass/internal/application/agentconnection/query"
+	democommand "github.com/hcd233/aris-mass/internal/application/demo/command"
 	identityquery "github.com/hcd233/aris-mass/internal/application/identity/query"
 	wire "github.com/hcd233/aris-mass/internal/common/agentwire"
 	"github.com/hcd233/aris-mass/internal/common/enum"
@@ -53,11 +54,13 @@ const (
 	agentPendingKey = "sk-HTTP-test-agent-pending"
 )
 
-// 生产分组要求其他模块可取方法值。浏览器凭测试 JWT 经真实处理器加载当前用户。
+// 生产分组要求其他模块可取方法值。浏览器会加载当前用户，退出后登录页会查询 Demo 状态。
 func agentRoutes(app *fiber.App, db *gorm.DB, client *redis.Client) huma.API {
 	h := api.NewHumaAPI(app)
 	store := cache.NewAgentStore(client)
-	user := identityquery.NewGetCurrentUserHandler(repository.NewUserRepository(db))
+	users := repository.NewUserRepository(db)
+	user := identityquery.NewGetCurrentUserHandler(users)
+	demo := democommand.NewDemoStatusHandler(repository.NewDemoConfigRepository(db), users)
 	router.RegisterAPIRouter(h, router.APIRouterDependencies{
 		DB: db, Cache: client,
 		AccessSigner:      agentSigner(time.Hour),
@@ -67,7 +70,7 @@ func agentRoutes(app *fiber.App, db *gorm.DB, client *redis.Client) huma.API {
 		TokenHandler:      struct{ handler.TokenHandler }{},
 		Oauth2Handler:     struct{ handler.Oauth2Handler }{},
 		UserHandler:       handler.NewUserHandler(handler.UserDependencies{GetCurrentUser: user}),
-		DemoHandler:       struct{ handler.DemoHandler }{},
+		DemoHandler:       handler.NewDemoHandler(handler.DemoHandlerDependencies{Status: demo}),
 		APIKeyHandler:     struct{ handler.APIKeyHandler }{},
 		SessionHandler:    struct{ handler.SessionHandler }{},
 		EndpointHandler:   struct{ handler.EndpointHandler }{},
@@ -155,7 +158,7 @@ func agentDB(t *testing.T) *gorm.DB {
 	}
 	conn.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = conn.Close() })
-	if err := db.AutoMigrate(&model.User{}, &model.ProxyAPIKey{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.ProxyAPIKey{}, &model.DemoConfig{}); err != nil {
 		t.Fatal(err)
 	}
 	perms := []enum.Permission{enum.PermissionUser, enum.PermissionAdmin, enum.PermissionDemo, enum.PermissionPending}

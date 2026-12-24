@@ -4,7 +4,7 @@ const { existsSync } = require("node:fs");
 const { createServer } = require("node:http");
 const path = require("node:path");
 const { test } = require("node:test");
-const { chromium } = require("playwright");
+const { launchBrowser } = require("./chromium.cjs");
 
 const root = path.resolve(__dirname, "../../../web/out");
 const routePath = "agent/connections/";
@@ -262,10 +262,7 @@ test("agent connections layout", async (t) => {
     existsSync(path.join(root, routePath, "index.html")),
     "静态导出缺少 /web/agent/connections/",
   );
-  const browser = await chromium.launch({
-    headless: true,
-    ...(!existsSync(chromium.executablePath()) && { channel: "chrome" }),
-  });
+  const browser = await launchBrowser();
   t.after(() => browser.close());
   for (const role of ["demo", "pending"]) {
     await t.test(role + " 无权触发 Agent 请求", async (t) => {

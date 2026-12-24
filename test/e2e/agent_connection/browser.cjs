@@ -4,6 +4,7 @@ const { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync } = requ
 const { join } = require("node:path");
 const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
+const { launchBrowser, missingBrowser } = require("./chromium.cjs");
 
 const lines = createInterface({ input: process.stdin });
 const replies = lines[Symbol.asyncIterator]();
@@ -34,6 +35,12 @@ async function openContext(browser) {
     storageState: { cookies: [], origins: [{ origin, localStorage }] },
   });
   context.setDefaultTimeout(12000);
+  context.on("response", (response) => {
+    if (response.status() >= 400) {
+      const path = new URL(response.url()).pathname;
+      errors.push(`${response.request().method()} ${path} ${response.status()}`);
+    }
+  });
   await context.route("**/*", (route) =>
     new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
   );
@@ -486,25 +493,14 @@ async function switchAccount(browser) {
 
 async function main() {
   config = await signal();
-  let chromium;
-  try {
-    ({ chromium } = require("playwright"));
-  } catch (e) {
-    if (e.code !== "MODULE_NOT_FOUND" || !e.message.startsWith("Cannot find module 'playwright'"))
-      throw e;
-    console.error("缺少 Playwright，请配置 NODE_PATH");
-    process.exitCode = 77;
-    return;
-  }
   let browser;
   try {
-    browser = await chromium.launch({
-      headless: true,
-      ...(!existsSync(chromium.executablePath()) && { channel: "chrome" }),
-    });
+    browser = await launchBrowser();
   } catch (e) {
-    if (!/executable doesn't exist|distribution 'chrome' is not found/i.test(e.message)) throw e;
-    console.error("缺少 Chromium 或 Chrome", e.message);
+    if (e.code === "MODULE_NOT_FOUND" && e.message.startsWith("Cannot find module 'playwright'"))
+      console.error("缺少 Playwright，请配置 NODE_PATH");
+    else if (missingBrowser.test(e.message)) console.error("缺少 Chromium 或 Chrome", e.message);
+    else throw e;
     process.exitCode = 77;
     return;
   }
