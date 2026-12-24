@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { AUTH_EXPIRED_EVENT, api } from "./api-client";
+import { clearAgentSelection } from "./agent-selection";
 import { refreshSession } from "./api/core";
 import { normalizeDemoModules } from "./demo-modules";
 import { clearTokens, getAccessToken, getRefreshToken, saveTokens } from "./token-store";
@@ -43,6 +44,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // 客户端导航会保留 Provider。旧会话的成功、失败及 Demo 配置都不能写入新会话。
   const session = useRef(0);
+  const confirmedUser = useRef<number | null>(null);
   const fetchUser = useCallback(async () => {
     const version = session.current;
     try {
@@ -59,6 +61,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       if (version !== session.current) return false;
       const token = getAccessToken();
+      if (token && user) {
+        if (confirmedUser.current !== null && confirmedUser.current !== user.id) {
+          clearAgentSelection(confirmedUser.current);
+        }
+        confirmedUser.current = user.id;
+      }
       setAccessToken(token);
       setUser(token ? (user ?? null) : null);
       setDemoModules(token ? modules : null);
@@ -127,6 +135,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const resetSession = useCallback(() => {
     session.current++;
+    if (confirmedUser.current !== null) clearAgentSelection(confirmedUser.current);
+    confirmedUser.current = null;
     setIsLoading(false);
     setAccessToken(null);
     setUser(null);

@@ -1,0 +1,585 @@
+"use client";
+
+import { useMemo, useSyncExternalStore } from "react";
+import { useAutoRefresh } from "@/hooks/use-auto-refresh";
+import { agentSelectionKey } from "@/lib/agent-selection";
+import { api } from "@/lib/api-client";
+import { BusinessErrorCode } from "@/lib/api-errors";
+import type {
+  AgentMachine,
+  AgentSelection,
+  AgentTaskInput,
+  AgentTaskReason,
+  AgentTaskSummary,
+} from "@/lib/types";
+import { canSubmit, loadCatalog, selectedMachine, type AgentCatalog } from "./catalog";
+import {
+  errorCode,
+  isGeneration,
+  isRunning,
+  matchesTask,
+  readTask,
+  resolveReplay,
+  waitForRetry,
+} from "./recovery";
+import {
+  asTarget,
+  emptySelection,
+  readSelection,
+  sameTarget,
+  saveSelection,
+  selectionIds,
+  targetKey,
+} from "./selection";
+import { createTranscript, type TranscriptState } from "./transcript";
+
+export interface AgentSessionView {
+  selection: AgentSelection;
+  machines: AgentMachine[];
+  catalog: AgentCatalog | null;
+  catalogStatus: "idle" | "loading" | "ready" | "error";
+  transcript: TranscriptState | null;
+  task: AgentTaskSummary | null;
+  status:
+    | "loading"
+    | "idle"
+    | "offline"
+    | "readonly"
+    | "waiting"
+    | "posting"
+    | "verifying"
+    | "inspect"
+    | "queued"
+    | "following"
+    | "history"
+    | "reconnecting"
+    | "paused"
+    | "error";
+  reason: AgentTaskReason | null;
+  busy: boolean;
+  draft: string;
+  setDraft(text: string): void;
+  select(target: AgentSelection): void;
+  submit(input: AgentTaskInput): Promise<void>;
+  reconnect(): void;
+  refresh(): Promise<void>;
+  acknowledge(): void;
+}
+
+const initial = {
+  selection: emptySelection,
+  machines: [],
+  catalog: null,
+  catalogStatus: "idle",
+  transcript: null,
+  task: null,
+  status: "loading",
+  reason: null,
+  busy: true,
+  draft: "",
+} as const;
+
+/** 每次挂载只持有一个账号、一个当前目标读者。切换目标时以新 signal 标记视图版本。 */
+export function createAgentSession(userId: number) {
+  const drafts = new Map<string, string>();
+  // 原文只在内存保留到核实回执，用来判断用户是否已经改写草稿。
+  const pending = new Map<string, string | undefined>();
+  const submissions = new Map<
+    string,
+    { action: AgentTaskInput["action"]; request: Promise<void> }
+  >();
+  let current = new AbortController();
+  let metadata: AbortController | undefined;
+  let notify: (() => void) | undefined;
+  let resume: (() => void) | undefined;
+  let following = false;
+  let historyRequested = false;
+  let manualReconnect = false;
+  let expiredTaskId: string | null = null;
+  let view: AgentSessionView = {
+    ...initial,
+    machines: [],
+    setDraft,
+    select,
+    submit,
+    refresh,
+    reconnect,
+    acknowledge,
+  };
+
+  function update(changes: Partial<AgentSessionView>) {
+    view = { ...view, ...changes };
+    notify?.();
+  }
+
+  function remember(selection = view.selection) {
+    saveSelection(userId, selection, [...pending.keys()]);
+  }
+
+  function setDraft(text: string) {
+    if (!notify || !view.selection.workspaceId) return;
+    const key = targetKey(view.selection);
+    if (text) drafts.set(key, text);
+    else drafts.delete(key);
+    update({ draft: text });
+  }
+
+  function resetReader() {
+    current.abort();
+    metadata?.abort();
+    submissions.clear();
+    resume = undefined;
+    following = false;
+    historyRequested = false;
+    manualReconnect = false;
+    expiredTaskId = null;
+  }
+
+  function select(input: AgentSelection) {
+    const selection = selectionIds(input);
+    if (!notify || targetKey(selection) === targetKey(view.selection)) return;
+    if (selection.machineId && !selectedMachine(view.machines, selection).machine?.online) return;
+    const sameCatalog =
+      selection.machineId === view.selection.machineId &&
+      selection.harness === view.selection.harness;
+    resetReader();
+    current = new AbortController();
+    update({
+      ...initial,
+      selection,
+      machines: view.machines,
+      catalog: sameCatalog ? view.catalog : null,
+      draft: drafts.get(targetKey(selection)) ?? "",
+    });
+    remember();
+    void refresh();
+  }
+
+  function bind(selection: AgentSelection) {
+    const previous = targetKey(view.selection);
+    const key = targetKey(selection);
+    if (previous !== key) {
+      drafts.delete(previous);
+      if (view.draft) drafts.set(key, view.draft);
+    }
+    update({ selection });
+    remember();
+  }
+
+  function beginRefresh() {
+    metadata?.abort();
+    metadata = new AbortController();
+    return metadata.signal;
+  }
+
+  async function refreshMachines(signal: AbortSignal) {
+    for (let attempt = 0; ; attempt++) {
+      const machines = await api.listAgentMachines(signal);
+      signal.throwIfAborted();
+      const { machine, harness } = selectedMachine(machines, view.selection);
+      if (!machine || !harness?.catalogId || !harness.parts) {
+        update({ machines, catalog: null, catalogStatus: "idle" });
+        return;
+      }
+      if (harness.catalogId === view.catalog?.catalogId) {
+        update({ machines, catalogStatus: "ready" });
+        return;
+      }
+      update({ machines, catalogStatus: "loading" });
+      try {
+        const catalog = await loadCatalog(machine.machineId, harness, signal);
+        signal.throwIfAborted();
+        update({ catalog, catalogStatus: "ready" });
+        return;
+      } catch (error) {
+        signal.throwIfAborted();
+        if (!attempt && errorCode(error) === BusinessErrorCode.ResourceLocked) continue;
+        update({ catalogStatus: "error" });
+        return;
+      }
+    }
+  }
+
+  // 操作已由本机确认。刷新失败只能标记目录过期，不能把成功的操作改判为失败。
+  async function afterAction() {
+    const read = beginRefresh();
+    try {
+      await refreshMachines(read);
+      return !read.aborted;
+    } catch {
+      if (!read.aborted) update({ catalogStatus: "error" });
+      return false;
+    }
+  }
+
+  function historyInput() {
+    const target = asTarget(view.selection);
+    if (!target || historyRequested) return null;
+    const input = { ...target, action: "history", taskId: crypto.randomUUID() } as const;
+    return canSubmit({ ...view, busy: false }, input) ? input : null;
+  }
+
+  function ready() {
+    const { machine } = selectedMachine(view.machines, view.selection);
+    const status =
+      view.selection.machineId && !machine?.online
+        ? "offline"
+        : view.selection.sessionId && !historyRequested && !historyInput()
+          ? "readonly"
+          : "idle";
+    update({ status, busy: false });
+  }
+
+  async function verifyPending(signal: AbortSignal) {
+    let verified: AgentTaskSummary | undefined;
+    for (const [id, text] of pending) {
+      const task = await api.getAgentTask(id, signal);
+      signal.throwIfAborted();
+      pending.delete(id);
+      if (id === view.selection.taskId && isGeneration(task) && matchesTask(view.selection, task)) {
+        verified = task;
+        if (view.draft === text) setDraft("");
+      }
+      remember();
+    }
+    return verified;
+  }
+
+  async function refresh(readOnly = false) {
+    const { signal } = current;
+    if (!notify || signal.aborted) return;
+    const read = beginRefresh();
+    try {
+      const verified =
+        !following && !submissions.size && pending.size ? await verifyPending(read) : undefined;
+      read.throwIfAborted();
+      await refreshMachines(read);
+      read.throwIfAborted();
+      if (following || signal.aborted) return;
+      const { selection, transcript } = view;
+      const { machine } = selectedMachine(view.machines, selection);
+      const input = historyInput();
+      const recovery = {
+        selection,
+        activeTasks: machine?.activeTasks ?? [],
+        memory: transcript,
+        verified,
+        canReadHistory: !!input && !readOnly,
+      };
+      let decision = resolveReplay(recovery);
+      if (decision.kind === "wait" && decision.taskId) {
+        const task = await api.getAgentTask(decision.taskId, read);
+        read.throwIfAborted();
+        if (isRunning(task)) {
+          update({ status: "waiting", busy: true });
+          return;
+        }
+        recovery.activeTasks = recovery.activeTasks.filter((t) => t.taskId !== task.taskId);
+        decision = resolveReplay(recovery);
+      }
+      if (decision.kind === "verify") {
+        const task = await api.getAgentTask(decision.taskId, read);
+        read.throwIfAborted();
+        if (!matchesTask(selection, task)) throw new Error("Agent task target changed");
+        decision = resolveReplay({ ...recovery, verified: task });
+      } else if (decision.kind === "latest") {
+        const latest = await api.getLatestAgentTask(decision.target, read);
+        read.throwIfAborted();
+        decision = resolveReplay({ ...recovery, latest });
+      }
+      if (following || signal.aborted) return;
+      if (decision.kind === "subscribe") {
+        const { task, after } = decision;
+        if (task.taskId === expiredTaskId) {
+          update({ status: "error", busy: false });
+          return;
+        }
+        if (view.task?.taskId !== task.taskId || !transcript?.terminal) {
+          following = true;
+          manualReconnect = readOnly;
+          historyRequested = false;
+          const state = after && transcript ? transcript : createTranscript(task, transcript);
+          void follow(task, state, signal).catch((error) => failed(signal, error));
+          return;
+        }
+      } else if (
+        (decision.kind === "readonly" || decision.kind === "history") &&
+        selection.sessionId &&
+        selection.taskId
+      ) {
+        bind({ ...selection, taskId: null });
+        update({ task: null, transcript: null, reason: null });
+        historyRequested = false;
+      }
+      if (input && !readOnly && (decision.kind === "history" || decision.kind === "subscribe")) {
+        void startHistory(input, signal);
+      } else ready();
+    } catch (error) {
+      if (read.aborted) return;
+      update({ catalogStatus: "error" });
+      if (!following) failed(signal, error);
+    }
+  }
+
+  function failed(signal: AbortSignal, error: unknown) {
+    if (signal.aborted) return;
+    following = false;
+    if (pending.size) {
+      update({
+        status: errorCode(error) === BusinessErrorCode.NotFound ? "inspect" : "verifying",
+        busy: true,
+      });
+    } else if (
+      errorCode(error) === BusinessErrorCode.NotFound &&
+      view.selection.taskId &&
+      view.transcript &&
+      !view.transcript.terminal
+    ) {
+      expiredTaskId = view.selection.taskId;
+      bind({ ...view.selection, taskId: null });
+      update({ task: null, transcript: null, status: "loading", busy: true });
+      void refresh(manualReconnect);
+    } else {
+      update({ status: "error", busy: false });
+    }
+  }
+
+  function startHistory(input: AgentTaskInput, signal: AbortSignal) {
+    return execute(input, signal).catch(() => {
+      /* 旧窗口仍可读取，失败状态由 submit 保留。 */
+    });
+  }
+
+  function reconnect() {
+    if (resume) resume();
+    else void refresh(true);
+  }
+
+  function acknowledge() {
+    if (view.status !== "inspect") return;
+    const [id] = pending.keys();
+    pending.delete(id);
+    if (id === view.selection.taskId) bind({ ...view.selection, taskId: null });
+    else remember();
+    void refresh(true);
+  }
+
+  async function follow(task: AgentTaskSummary, state: TranscriptState, signal: AbortSignal) {
+    const generation = isGeneration(task);
+    const history = task.action === "history";
+    function publish(next: TranscriptState, summary: AgentTaskSummary) {
+      if (!generation) return;
+      if (
+        view.selection.taskId !== next.taskId ||
+        view.selection.sessionId !== next.target.sessionId
+      )
+        bind({ ...next.target, taskId: next.taskId });
+      update({ transcript: next, task: summary });
+    }
+    publish(state, task);
+    update({
+      busy: true,
+      status: history ? "history" : task.state === "queued" ? "queued" : "following",
+    });
+    const result = await readTask({
+      task,
+      state,
+      signal,
+      progress: (next, summary) => {
+        publish(next, summary);
+        const status = history ? "history" : "following";
+        if (view.status !== status) update({ status });
+      },
+      reconnect: async (pause) => {
+        if (pause) {
+          update({ status: "paused" });
+          await new Promise<void>((resolve, reject) => {
+            const cancel = () => reject(signal.reason);
+            signal.addEventListener("abort", cancel, { once: true });
+            resume = () => {
+              signal.removeEventListener("abort", cancel);
+              resume = undefined;
+              manualReconnect = true;
+              resolve();
+            };
+          });
+        }
+        signal.throwIfAborted();
+        update({ status: "reconnecting" });
+      },
+    });
+    signal.throwIfAborted();
+    if (generation) publish(result, task);
+    if (history && !result.reason) update({ transcript: result });
+    if (generation || (result.reason && !view.reason)) update({ reason: result.reason });
+    if (!generation && !history) return result;
+    const synced = await afterAction();
+    signal.throwIfAborted();
+    following = false;
+    const input = synced && generation && !manualReconnect ? historyInput() : null;
+    if (input) await startHistory(input, signal);
+    else ready();
+    return result;
+  }
+
+  async function post(input: AgentTaskInput, signal: AbortSignal) {
+    const generation = input.action === "send" || input.action === "create";
+    const selection = generation ? { ...view.selection, taskId: input.taskId } : view.selection;
+    pending.set(input.taskId, generation ? input.text : undefined);
+    remember(selection);
+    let task: AgentTaskSummary;
+    try {
+      task = await api.submitAgentTask(input, signal);
+    } catch (error) {
+      signal.throwIfAborted();
+      const code = errorCode(error);
+      if (code && code !== BusinessErrorCode.Internal) {
+        pending.delete(input.taskId);
+        remember();
+        throw error;
+      }
+      if (generation) bind(selection);
+      if (input.action !== "rename" && input.action !== "archive") update({ status: "verifying" });
+      task = await api.getAgentTask(input.taskId, signal);
+    }
+    signal.throwIfAborted();
+    const expected = { ...input, sessionId: input.action === "create" ? null : input.sessionId };
+    if (task.action !== input.action || !matchesTask(expected, task))
+      throw new Error("Agent task target changed");
+    pending.delete(input.taskId);
+    if (generation) {
+      if (view.draft === input.text) setDraft("");
+      bind(selection);
+    } else remember();
+    return task;
+  }
+
+  async function manage(
+    input: Extract<AgentTaskInput, { action: "rename" | "archive" }>,
+    task: AgentTaskSummary,
+    signal: AbortSignal,
+  ) {
+    const selected = sameTarget(view.selection, input);
+    if (selected) {
+      const result = await follow(task, createTranscript(task), signal);
+      signal.throwIfAborted();
+      if (result.reason) {
+        update({ reason: result.reason });
+        throw new Error(result.reason);
+      }
+      following = false;
+    } else {
+      while (isRunning(task)) {
+        await waitForRetry(signal, 1000);
+        task = await api.getAgentTask(input.taskId, signal);
+        signal.throwIfAborted();
+      }
+      if (task.state !== "succeeded") throw new Error(task.reason ?? task.state);
+    }
+    const { catalog } = view;
+    if (catalog) {
+      const sessions = catalog.sessions.flatMap((s) => {
+        if (s.sessionId !== input.sessionId || s.workspaceId !== input.workspaceId) return [s];
+        return input.action === "archive" ? [] : [{ ...s, title: input.title }];
+      });
+      update({ catalog: { ...catalog, sessions } });
+    }
+    if (input.action === "archive") {
+      drafts.delete(targetKey(input));
+      if (selected) {
+        select({ ...view.selection, workspaceId: null, sessionId: null, taskId: null });
+        return;
+      }
+    }
+    await afterAction();
+    if (selected && !signal.aborted) ready();
+  }
+
+  async function execute(input: AgentTaskInput, signal: AbortSignal) {
+    const row = input.action === "rename" || input.action === "archive";
+    const selected = !row || sameTarget(view.selection, input);
+    if (selected) {
+      metadata?.abort();
+      manualReconnect = false;
+      following = true;
+      historyRequested = input.action === "history" || (row && historyRequested);
+      update({
+        status: "posting",
+        busy: true,
+        reason: input.action === "history" ? view.reason : null,
+      });
+    }
+    try {
+      const task = await post(input, signal);
+      signal.throwIfAborted();
+      if (row) {
+        await manage(input, task, signal);
+      } else {
+        const result = await follow(task, createTranscript(input, view.transcript), signal);
+        if (result.reason) throw new Error(result.reason);
+      }
+    } catch (error) {
+      if (!signal.aborted) {
+        if (selected) failed(signal, error);
+        if (errorCode(error) === BusinessErrorCode.ResourceLocked) void refresh();
+      }
+      throw error;
+    }
+  }
+
+  function submit(input: AgentTaskInput) {
+    const selected = input.action === "create" ? view.selection : input;
+    const key = targetKey(selected);
+    const existing = submissions.get(key);
+    if (existing) {
+      return existing.action === input.action
+        ? existing.request
+        : Promise.reject(new Error("Agent target busy"));
+    }
+    if (!notify || !canSubmit(view, input))
+      return Promise.reject(new Error("Agent target unavailable"));
+    const { signal } = current;
+    const request = execute(input, signal).finally(() => {
+      if (submissions.get(key)?.request === request) submissions.delete(key);
+    });
+    submissions.set(key, { action: input.action, request });
+    return request;
+  }
+
+  function subscribe(listener: () => void) {
+    if (!Number.isSafeInteger(userId) || userId <= 0) return () => {};
+    notify = listener;
+    current = new AbortController();
+    const { selection, pendingTaskIds } = readSelection(userId);
+    for (const taskId of pendingTaskIds) pending.set(taskId, undefined);
+    update({ ...initial, selection, machines: [], draft: drafts.get(targetKey(selection)) ?? "" });
+    const key = agentSelectionKey(userId);
+    const logout = () => {
+      resetReader();
+      drafts.clear();
+      pending.clear();
+      update({ ...initial, machines: [] });
+      notify = undefined;
+    };
+    const onStorage = (event: StorageEvent) => {
+      if ((event.key === key || event.key === null) && event.newValue === null) logout();
+    };
+    window.addEventListener(key, logout);
+    window.addEventListener("storage", onStorage);
+    void refresh();
+    return () => {
+      window.removeEventListener(key, logout);
+      window.removeEventListener("storage", onStorage);
+      notify = undefined;
+      resetReader();
+    };
+  }
+
+  return { subscribe, getSnapshot: () => view, refresh };
+}
+
+export function useAgentSession(userId: number): AgentSessionView {
+  const session = useMemo(() => createAgentSession(userId), [userId]);
+  useAutoRefresh(userId > 0 ? 15_000 : 0, session.refresh);
+  return useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
+}

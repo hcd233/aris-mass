@@ -69,12 +69,18 @@ export function createTranscript(
 function mergeHistory(state: TranscriptState, event: HistoryEvent) {
   const { history } = state;
   const page = new Map(event.messages.map((m) => [m.messageId, m]));
+  const messages = Array.from(page.values());
   if (state.prepend) {
+    const overlap = history.filter((m) => page.has(m.messageId)).length;
+    if (
+      messages.slice(messages.length - overlap).some((m, i) => m.messageId !== history[i].messageId)
+    ) {
+      throw new Error("Agent history window changed");
+    }
     for (const m of history) page.set(m.messageId, m);
     return { history: Array.from(page.values()), before: event.before };
   }
   // 新尾页必须与旧窗口后缀连续重叠，才可复用旧窗口的更早部分及其游标。
-  const messages = Array.from(page.values());
   const start = history.findIndex((m) => page.has(m.messageId));
   if (
     event.before &&

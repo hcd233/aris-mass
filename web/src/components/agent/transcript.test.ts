@@ -210,6 +210,13 @@ describe("agent transcript", () => {
     expect(toMessages(previous).map((m) => m.message.content)).toEqual(["h3"]);
   });
 
+  it("前插页与现有窗口乱序交叠时拒绝拼接，保留旧窗口", () => {
+    const previous = history([native("h3"), native("h4")], "before-h3");
+    expect(() => history([native("h2"), native("h4")], null, previous, "before-h3")).toThrow();
+    expect(() => history([native("h4"), native("h3")], null, previous, "before-h3")).toThrow();
+    expect(previous.history.map((m) => m.messageId)).toEqual(["h3", "h4"]);
+  });
+
   it("成功的原生整页替换本轮，不拿临时消息 ID 或正文去重", () => {
     const complete = replay(1, 2, 3, 4, 5);
     const fresh = history(
