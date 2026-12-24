@@ -138,7 +138,7 @@ export function PaginationBar({
                 min={1}
                 max={totalPages}
                 defaultValue={pageInfo.page}
-                className="h-8 w-14 rounded-md bg-transparent px-1 text-center tabular-nums pointer-coarse:h-10"
+                className="hide-number-spinner h-8 w-14 rounded-md bg-transparent px-1 text-center tabular-nums pointer-coarse:h-10"
                 onKeyDown={handlePageInputKeyDown}
                 onBlur={handlePageInputBlur}
               />

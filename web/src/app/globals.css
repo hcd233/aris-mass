@@ -507,3 +507,17 @@
   background-image: none;
   -webkit-text-fill-color: currentColor;
 }
+
+/* 隐藏 number 输入框的原生增减箭头（分页页码输入等）。
+ * 只影响外观：仍保留数字键盘、min/max 约束与上下方向键增减。 */
+@utility hide-number-spinner {
+  appearance: textfield;
+  -moz-appearance: textfield;
+
+  &::-webkit-inner-spin-button,
+  &::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    appearance: none;
+    margin: 0;
+  }
+}

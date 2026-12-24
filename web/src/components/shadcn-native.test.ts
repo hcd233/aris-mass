@@ -117,6 +117,11 @@ describe("③ 组合修正", () => {
     },
   );
 
+  it("分页页码输入框隐藏原生增减箭头", () => {
+    expect(read("components/pagination-bar.tsx")).toContain("hide-number-spinner");
+    expect(read("app/globals.css")).toContain("@utility hide-number-spinner {");
+  });
+
   it("列表分页导航桌面靠右、移动端居中", () => {
     const src = read("components/pagination-bar.tsx");
     expect(src).toContain("md:justify-between");
