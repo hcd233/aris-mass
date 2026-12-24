@@ -45,10 +45,22 @@ func (c *Catalog) Run(ctx context.Context) error {
 
 func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan time.Time) error {
 	c.mu.Lock()
-	if parent.Err() != nil || tool.waitPoll != 0 || tool.writes != 0 {
+	if parent.Err() != nil || tool.waitPoll != 0 {
 		c.mu.Unlock()
 		return parent.Err()
 	}
+	writing := make(map[string]bool, len(tool.active))
+	for id, task := range tool.active {
+		if task.action == enum.AgentActionCreate && id == task.id {
+			tool.pending = true
+			c.mu.Unlock()
+			return nil
+		}
+		if task.action != enum.AgentActionHistory {
+			writing[id] = true
+		}
+	}
+	tool.pending = false
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	tool.cancel = cancel
@@ -60,7 +72,7 @@ func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan
 	}
 	c.mu.Unlock()
 
-	idx, pages, skipped := c.scan(ctx, header)
+	idx, pages, skipped := c.scan(ctx, header, writing)
 	c.mu.Lock()
 	if ctx.Err() == nil {
 		tool.skipped = skipped
@@ -92,6 +104,14 @@ func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan
 	if err != nil || idx == nil {
 		return err
 	}
+	// 写入开始和结束均会取消在途扫描。仍在写入时只保留原句柄及适配器核验过的回写。
+	for id := range writing {
+		if target, ok := tool.targets[id]; ok {
+			idx.targets[id] = target
+		} else {
+			delete(idx.targets, id)
+		}
+	}
 	tool.published = header.Generation
 	tool.targets = idx.targets
 	tool.summary = wire.Harness{
@@ -102,7 +122,7 @@ func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan
 	return nil
 }
 
-func (c *Catalog) scan(ctx context.Context, header wire.ReportInput) (*localIndex, []wire.ReportInput, int) {
+func (c *Catalog) scan(ctx context.Context, header wire.ReportInput, writing map[string]bool) (*localIndex, []wire.ReportInput, int) {
 	adapter := c.input.Discover(header.Harness)
 	if adapter == nil {
 		header.Status = enum.AgentStatusMissing
@@ -116,7 +136,8 @@ func (c *Catalog) scan(ctx context.Context, header wire.ReportInput) (*localInde
 	}
 	header.Status = enum.AgentStatusReady
 	idx := &localIndex{
-		report: header,
+		report:  header,
+		writing: writing,
 		base: native.Target{
 			Harness: header.Harness, MachineID: c.input.Registration.MachineID, Adapter: adapter,
 			CWD: c.input.CWD, DirInfo: start,

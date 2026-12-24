@@ -33,12 +33,17 @@ type Catalog struct {
 	poll  uint64
 }
 
+type catalogTask struct {
+	id     string
+	action string
+}
+
 type toolCatalog struct {
 	summary    wire.Harness
 	skipped    int
 	targets    map[string]native.Target
-	active     map[string]string
-	writes     int
+	active     map[string]catalogTask
+	pending    bool
 	revision   int64
 	generation int64
 	published  int64
@@ -60,7 +65,7 @@ func NewCatalog(in CatalogInput) *Catalog {
 		tool := &toolCatalog{
 			summary:  wire.Harness{Harness: name},
 			revision: revision,
-			active:   map[string]string{},
+			active:   map[string]catalogTask{},
 			wake:     make(chan struct{}, 1),
 		}
 		if !ok || revision < 0 {
@@ -112,6 +117,11 @@ func (c *Catalog) Resolve(in wire.TaskInput) (native.Target, error) {
 		c.mu.Unlock()
 		return native.Target{}, native.ErrUnsupported
 	}
+	lock := cmp.Or(in.SessionID, in.TaskID)
+	if tool.active[lock].id != "" {
+		c.mu.Unlock()
+		return native.Target{}, native.ErrBusy
+	}
 	published := tool.published
 	target, ok := tool.targets[cmp.Or(in.SessionID, in.WorkspaceID)]
 	c.mu.Unlock()
@@ -128,13 +138,11 @@ func (c *Catalog) Resolve(in wire.TaskInput) (native.Target, error) {
 	if tool.summary.Status != enum.AgentStatusReady || tool.published != published {
 		return native.Target{}, native.ErrTargetChanged
 	}
-	lock := cmp.Or(in.SessionID, in.TaskID)
-	if tool.active[lock] != "" {
+	if tool.active[lock].id != "" {
 		return native.Target{}, native.ErrBusy
 	}
-	tool.active[lock] = in.TaskID
+	tool.active[lock] = catalogTask{id: in.TaskID, action: in.Action}
 	if in.Action != enum.AgentActionHistory {
-		tool.writes++
 		tool.invalidate()
 	}
 	if target.FileInfo != nil && (in.Action == enum.AgentActionSend || in.Action == enum.AgentActionRename) {
@@ -142,7 +150,7 @@ func (c *Catalog) Resolve(in wire.TaskInput) (native.Target, error) {
 		target.RecordWrite = func(saved os.FileInfo) {
 			c.mu.Lock()
 			defer c.mu.Unlock()
-			if tool.active[lock] != in.TaskID || tool.published != published {
+			if tool.active[lock].id != in.TaskID {
 				return
 			}
 			current := tool.targets[lock]
@@ -156,17 +164,41 @@ func (c *Catalog) Resolve(in wire.TaskInput) (native.Target, error) {
 	return target, nil
 }
 
+// 新建获得会话 ID 前不能判断哪些目标正在写入。绑定后只保护对应会话。
+func (c *Catalog) bind(in wire.TaskInput, id string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	tool := c.tools[in.Harness]
+	task := tool.active[in.TaskID]
+	if task.id != in.TaskID || task.action != enum.AgentActionCreate || tool.active[id].id != "" {
+		return native.ErrBusy
+	}
+	delete(tool.active, in.TaskID)
+	tool.active[id] = task
+	if tool.pending {
+		tool.requestScan()
+	}
+	return nil
+}
+
 func (c *Catalog) Finish(in wire.TaskInput) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	tool := c.tools[in.Harness]
-	key := cmp.Or(in.SessionID, in.TaskID)
-	if tool == nil || in.TaskID == "" || tool.active[key] != in.TaskID {
+	if tool == nil || in.TaskID == "" {
+		return
+	}
+	task := catalogTask{id: in.TaskID, action: in.Action}
+	key := in.SessionID
+	if in.Action == enum.AgentActionCreate {
+		key, _ = lo.FindKey(tool.active, task)
+	}
+	if tool.active[key] != task {
 		return
 	}
 	delete(tool.active, key)
 	if in.Action != enum.AgentActionHistory {
-		tool.writes--
+		tool.invalidate()
 		tool.waitPoll = c.poll + 1
 		return
 	}
@@ -221,6 +253,7 @@ func (c *Catalog) ApplyPoll(token uint64, revisions map[string]int64) {
 type localIndex struct {
 	report  wire.ReportInput
 	targets map[string]native.Target
+	writing map[string]bool
 	dirs    map[string]string
 	base    native.Target
 }
@@ -270,10 +303,14 @@ func (idx *localIndex) session(s native.Session) bool {
 	}
 	target.NativeID = s.ID
 	target.RecordedCWD = s.CWD
+	if idx.writing[id] {
+		// 写入中的元数据可能只更新了一半，不能据此授予任何能力。
+		s.Busy, s.Capabilities = true, nil
+	}
 	target.Busy = s.Busy
 	if target.Harness == enum.AgentHarnessPi {
 		target.File, target.FileInfo = s.File, s.FileInfo
-		if !target.CheckFile() {
+		if !idx.writing[id] && !target.CheckFile() {
 			return false
 		}
 	}

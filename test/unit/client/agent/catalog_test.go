@@ -31,12 +31,20 @@ func TestAgentCatalog(t *testing.T) {
 		"超限与部分扫描失败保留上版":   catalogDegraded,
 		"坏记录计数留在本机":       catalogSkipped,
 		"写入取消旧扫描且等待全新轮询":  catalogWrite,
-		"分页冲突从头扫描":        catalogConflict,
-		"启动目录重扫不能跟随替换":    catalogStartChanged,
-		"会话目录别名被重定向":      catalogAliasChanged,
-		"瞬态错误重传同页":        catalogRetry,
-		"扫描异常时立即停用旧目标":    catalogDisable,
-		"取消旧扫描仍须处理认证失效":   catalogAuth,
+		"并行重扫保留已核验的回写": func(t *testing.T) {
+			t.Helper()
+			catalogConcurrentWrite(t, false)
+		},
+		"并行重扫不得接管替换文件": func(t *testing.T) {
+			t.Helper()
+			catalogConcurrentWrite(t, true)
+		},
+		"分页冲突从头扫描":      catalogConflict,
+		"启动目录重扫不能跟随替换":  catalogStartChanged,
+		"会话目录别名被重定向":    catalogAliasChanged,
+		"瞬态错误重传同页":      catalogRetry,
+		"扫描异常时立即停用旧目标":  catalogDisable,
+		"取消旧扫描仍须处理认证失效": catalogAuth,
 		"持续断网不阻塞定时重扫": func(t *testing.T) {
 			t.Helper()
 			catalogRetryRescan(t, false)
@@ -453,6 +461,65 @@ func catalogWrite(t *testing.T) {
 	synctest.Wait()
 	if len(pi.pages) != 2 || pi.pages[1].BaseRevision != 5 || pi.pages[1].Generation <= 2 || pi.pages[1].Sessions[0].Title != in.Title {
 		t.Fatal("新轮询后需要完整重扫并重置 baseRevision")
+	}
+}
+
+func catalogConcurrentWrite(t *testing.T, replace bool) {
+	t.Helper()
+	f := newCatalogCase(t)
+	pi := f.tools["pi"]
+	c := f.run(t)
+	in := f.task("pi", "send")
+	target, err := c.Resolve(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := f.task("pi", "create")
+	if _, err = c.Resolve(create); err != nil {
+		t.Fatal(err)
+	}
+	catalogTick()
+	if pi.scans != 1 {
+		t.Fatal("新建尚未绑定，不能提前发布")
+	}
+	if replace {
+		if err = os.Rename(target.File, target.File+".old"); err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(target.File, []byte(f.Prompt), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		pi.snapshot.Sessions[0].FileInfo, err = os.Stat(target.File)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.Finish(create)
+	c.ApplyPoll(c.BeginPoll(), map[string]int64{"codex": 0, "pi": 5})
+	synctest.Wait()
+	if len(pi.pages) != 2 || pi.pages[1].BaseRevision != 5 {
+		t.Fatal("新建结束后应独立重扫")
+	}
+	if row := pi.pages[1].Sessions[0]; !row.Busy || row.Capabilities == nil || len(row.Capabilities) != 0 {
+		t.Fatal("重扫不得提前授予正在写入的会话任何能力", row)
+	}
+	if _, err = c.Resolve(f.task("pi", "rename")); !errors.Is(err, native.ErrBusy) {
+		t.Fatal("同会话仍须互斥", err)
+	}
+	if !replace {
+		if err = os.WriteFile(target.File, []byte(f.Prompt+"回复"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		saved, statErr := os.Stat(target.File)
+		if statErr != nil {
+			t.Fatal(statErr)
+		}
+		target.RecordWrite(saved)
+	}
+	c.Finish(in)
+	_, err = c.Resolve(f.task("pi", "rename"))
+	if replace && !errors.Is(err, native.ErrTargetChanged) || !replace && err != nil {
+		t.Fatal("后续任务仅可接受原文件的已核验写入", err)
 	}
 }
 

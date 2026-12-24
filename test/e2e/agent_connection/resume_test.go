@@ -37,11 +37,89 @@ func TestAgentResumeAcrossReplicas(t *testing.T) {
 			})
 		}
 		t.Run(harness+"/归档时仍有旧读者", func(t *testing.T) { checkArchivedReader(t, harness, cli) })
+		t.Run(harness+"/并行新建", func(t *testing.T) {
+			checkConcurrentCreate(t, newAgentStack(t, harness, agentRedis(t), cli))
+		})
 	}
 	t.Run("同名机器和目录", checkAgentIsolation)
 	t.Run("更换启动批次与撤销密钥", checkAgentBoot)
 	t.Run("停止时仍有旧轮询", func(t *testing.T) { checkAgentShutdown(t, cli) })
 	t.Run("共享存储不可用", checkAgentUnavailable)
+}
+
+func checkConcurrentCreate(t *testing.T, s *agentStack) {
+	t.Helper()
+	release := s.hold()
+	defer release()
+	s.submit(t, s.task, false)
+	stream := "/task/stream?id=" + s.task.TaskID
+	first := readResume(t, s.a.web(t, stream, nil), true)
+	checkRunning(t, s.b, s.task.TaskID)
+
+	in := s.task
+	in.SessionID, in.Action, in.Text = "", "create", "另一个问题"
+	run := func() string {
+		t.Helper()
+		in.TaskID = uuid.NewString()
+		s.submit(t, in, false)
+		events := readResume(t, s.b.web(t, "/task/stream?id="+in.TaskID, nil), false)
+		if len(events) == 0 || events[len(events)-1].Type != "done" {
+			t.Fatal("第二个会话操作失败", in.Action, events)
+		}
+		return events[len(events)-1].SessionID
+	}
+	in.SessionID = run()
+	if in.SessionID == "" || in.SessionID == s.task.SessionID {
+		t.Fatal("新建会话身份错误")
+	}
+	in.Action, in.Text, in.Title = "rename", "", "并行改名"
+	deadline := time.After(8 * time.Second)
+	tick := time.Tick(100 * time.Millisecond)
+	for !agentCanRename(t, s.a, in) {
+		select {
+		case <-deadline:
+			t.Fatal("另一个会话仍在生成时，新建会话迟迟未获复核")
+		case <-tick:
+		}
+	}
+	if run() != in.SessionID {
+		t.Fatal("改名命中了错误会话")
+	}
+	checkRunning(t, s.b, s.task.TaskID)
+	release()
+	tail := readResume(t, s.b.web(t, stream+"&after=3", nil), false)
+	if len(first) != 3 || len(tail) != 2 || len(s.prompts(t)) != 2 {
+		t.Fatal("并行新建干扰了原任务", first, tail)
+	}
+	checkResumedEvents(t, s.task, slices.Concat(first, tail))
+}
+
+func agentCanRename(t *testing.T, a *agentHTTP, in wire.TaskInput) bool {
+	t.Helper()
+	machines := agentSuccess[wire.MachineList](t, a.web(t, "/machine/list", nil))
+	for _, h := range machines.Machines[0].Harnesses {
+		if h.Harness != in.Harness {
+			continue
+		}
+		path := "/catalog?part=0&machineId=" + in.MachineID + "&harness=" + in.Harness + "&catalogId=" + h.CatalogID
+		body := agentBody(t, a.web(t, path, nil))
+		if code, err := sonic.Get(body, "error", "code"); err == nil {
+			if n, _ := code.Int64(); n == 10009 {
+				return false // 两次读取之间发布了新版本。
+			}
+			t.Fatal("清单读取失败", string(body))
+		}
+		var page wire.CatalogPage
+		if err := sonic.Unmarshal(body, &page); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range page.Sessions {
+			if row.SessionID == in.SessionID {
+				return slices.Contains(row.Capabilities, "rename")
+			}
+		}
+	}
+	return false
 }
 
 func checkAgentShutdown(t *testing.T, cli string) {

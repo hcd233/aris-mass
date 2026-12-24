@@ -251,7 +251,7 @@ func (r *Runner) execute(ctx context.Context, in wire.TaskInput, l *lease, busy 
 		if !r.reserve(l, id) || l.prior != nil {
 			return native.ErrBusy
 		}
-		return nil
+		return r.input.Catalog.bind(in, id)
 	}
 	done := make(chan error, 1)
 	go func() {

@@ -47,6 +47,9 @@ func (f *agentFaults) wait(r *http.Request) {
 	gate := f.first
 	if r.URL.Path == "/second" {
 		gate = f.second
+	} else {
+		// 每次 hold 只暂停第一轮生成，允许另一会话并行完成。
+		f.first = nil
 	}
 	f.mu.Unlock()
 	if gate != nil {
