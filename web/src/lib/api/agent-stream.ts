@@ -22,7 +22,7 @@ function isAgentEvent(value: unknown, taskId: string): value is AgentEvent {
   switch (event.type) {
     case "history":
       return (
-        (event.before === null || validID(event.before)) &&
+        (event.before === null || (validID(event.before) && !/[/\\:]/.test(event.before))) &&
         Array.isArray(event.messages) &&
         event.messages.every(
           (message) =>
@@ -45,7 +45,11 @@ function isAgentEvent(value: unknown, taskId: string): value is AgentEvent {
       );
     case "bound":
     case "done":
-      return validID(event.sessionId) && (event.title === undefined || validID(event.title));
+      return (
+        typeof event.sessionId === "string" &&
+        /^[0-9a-f]{64}$/.test(event.sessionId) &&
+        (event.title === undefined || validID(event.title))
+      );
     case "error":
       return AGENT_TASK_REASONS.includes(event.reason);
     default:

@@ -312,11 +312,26 @@ function SessionList({
   );
 }
 
+export function useSessionTitle(view: AgentSessionView) {
+  const t = useT();
+  const { selection, catalog } = view;
+  const session = catalog?.sessions.find(
+    (s) => s.workspaceId === selection.workspaceId && s.sessionId === selection.sessionId,
+  );
+  return selection.sessionId
+    ? session?.title || view.transcript?.title || t("agent.untitled")
+    : selection.taskId
+      ? t(view.transcript?.terminal ? "agent.creation_failed" : "agent.creating")
+      : selection.workspaceId
+        ? t("agent.new_session")
+        : undefined;
+}
+
 export function DestinationBar({ view }: { view: AgentSessionView }): ReactElement {
   const t = useT();
   const [menu, setMenu] = useState<Level | null>(null);
   const [help, setHelp] = useState(false);
-  const { machines, selection, catalog } = view;
+  const { machines, selection } = view;
   const { machine, harness } = selectedMachine(machines, selection);
   const disabled = {
     device: false,
@@ -327,16 +342,7 @@ export function DestinationBar({ view }: { view: AgentSessionView }): ReactEleme
   if (menu && disabled[menu]) setMenu(null);
   const choices = machineChoices(machines);
   const current = choices.find((c) => c.machine === machine);
-  const session = catalog?.sessions.find(
-    (s) => s.workspaceId === selection.workspaceId && s.sessionId === selection.sessionId,
-  );
-  const title = selection.sessionId
-    ? session?.title || view.transcript?.title || t("agent.untitled")
-    : selection.taskId
-      ? t(view.transcript?.terminal ? "agent.creation_failed" : "agent.creating")
-      : selection.workspaceId
-        ? t("agent.new_session")
-        : undefined;
+  const title = useSessionTitle(view);
   function pick(next: AgentSelection | null) {
     if (!next) return;
     setMenu(null);

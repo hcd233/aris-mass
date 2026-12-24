@@ -2,7 +2,7 @@
 
 import { useMemo, type ReactNode, type Ref } from "react";
 import { MessagesSquare } from "lucide-react";
-import type { MessageItem } from "@/lib/types";
+import type { AgentHarness, MessageItem } from "@/lib/types";
 import { useT } from "@/lib/i18n";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import { groupTranscript } from "@/components/chat/transcript-groups";
 
 interface SessionTranscriptProps {
   messages: MessageItem[];
+  assistantHarness?: AgentHarness;
   hasMore: boolean;
   failed: boolean;
   loading: boolean;
@@ -35,6 +36,7 @@ interface SessionTranscriptProps {
  */
 export function SessionTranscript({
   messages,
+  assistantHarness,
   hasMore,
   failed,
   loading,
@@ -85,18 +87,24 @@ export function SessionTranscript({
         }
 
         const { message, index } = entry;
-        const key = `message-${message.messageIndex ?? index}`;
-        const isTarget = targetIndex !== undefined && message.messageIndex === targetIndex;
+        // 连接页使用本地稳定 ID，前插历史时保留原提问与滚动锚点。
+        const messageIndex = assistantHarness ? message.id : message.messageIndex;
+        const key = `message-${messageIndex ?? index}`;
+        const isTarget = targetIndex !== undefined && messageIndex === targetIndex;
         return (
           <MessageScrollerItem
             key={key}
             messageId={key}
-            data-message-index={message.messageIndex}
+            data-message-index={messageIndex}
             data-question-target={isTarget || undefined}
             tabIndex={isTarget ? -1 : undefined}
             className="data-[question-target=true]:[content-visibility:visible] data-[question-target=true]:**:data-[slot=bubble-content]:ring-2 data-[question-target=true]:**:data-[slot=bubble-content]:ring-ring/60"
           >
-            <ChatMessage message={message} toolResultsByID={toolResultsByID} />
+            <ChatMessage
+              message={message}
+              toolResultsByID={toolResultsByID}
+              assistantHarness={assistantHarness}
+            />
           </MessageScrollerItem>
         );
       })}

@@ -12,7 +12,7 @@
  * are skipped here — they're inlined into the matched ToolCalls row.
  */
 
-import type { MessageItem } from "@/lib/types";
+import type { AgentHarness, MessageItem } from "@/lib/types";
 import { formatClockTime } from "@/lib/utils";
 import { extractContent, type ToolResultInfo } from "./content-extract";
 import { isToolResultMessage } from "./transcript-groups";
@@ -24,10 +24,11 @@ export { buildToolResultsByID } from "./content-extract";
 
 interface ChatMessageProps {
   message: MessageItem;
+  assistantHarness?: AgentHarness;
   toolResultsByID: Record<string, ToolResultInfo>;
 }
 
-export function ChatMessage({ message, toolResultsByID }: ChatMessageProps) {
+export function ChatMessage({ message, toolResultsByID, assistantHarness }: ChatMessageProps) {
   const { role } = message.message;
 
   if (isToolResultMessage(message)) return null;
@@ -42,5 +43,11 @@ export function ChatMessage({ message, toolResultsByID }: ChatMessageProps) {
     return <SystemMessage text={text} time={time} />;
   }
 
-  return <AssistantMessage message={message} toolResultsByID={toolResultsByID} />;
+  return (
+    <AssistantMessage
+      message={message}
+      toolResultsByID={toolResultsByID}
+      assistantHarness={assistantHarness}
+    />
+  );
 }

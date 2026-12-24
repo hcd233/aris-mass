@@ -1,5 +1,6 @@
 import { Sparkles, ShieldAlert } from "lucide-react";
-import type { MessageItem } from "@/lib/types";
+import type { AgentHarness, MessageItem } from "@/lib/types";
+import { harnessNames } from "@/components/agent/actions";
 import { ProviderIcon } from "@/components/provider-icon";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
@@ -23,19 +24,21 @@ function PartRefusal({ text }: { text: string }) {
   );
 }
 
-function modelIcon(model: string) {
-  return <ProviderIcon protocol={model} size={14} className="shrink-0" />;
-}
-
 interface AssistantMessageProps {
   message: MessageItem;
+  assistantHarness?: AgentHarness;
   toolResultsByID: Record<string, ToolResultInfo>;
 }
 
-export function AssistantMessage({ message, toolResultsByID }: AssistantMessageProps) {
+export function AssistantMessage({
+  message,
+  toolResultsByID,
+  assistantHarness,
+}: AssistantMessageProps) {
   const t = useT();
   const { role, content, tool_calls, reasoning_content, refusal } = message.message;
   const { modelId } = message;
+  const avatar = assistantHarness ?? modelId;
   const { text, parts } = extractContent(content);
   const isAssistant = role === "assistant";
 
@@ -45,8 +48,8 @@ export function AssistantMessage({ message, toolResultsByID }: AssistantMessageP
     <Message className="group/msg">
       <MessageAvatar className="size-8">
         {isAssistant ? (
-          modelId ? (
-            (modelIcon(modelId) ?? <Sparkles className="size-4" />)
+          avatar ? (
+            <ProviderIcon protocol={avatar} size={14} decorative={!!assistantHarness} />
           ) : (
             <Sparkles className="size-4" />
           )
@@ -56,14 +59,19 @@ export function AssistantMessage({ message, toolResultsByID }: AssistantMessageP
       </MessageAvatar>
 
       <MessageContent>
-        {(modelId || time || text) && (
+        {(avatar || time || text) && (
           <MessageHeader className="min-h-8 gap-2 px-0">
+            {isAssistant && assistantHarness && (
+              <span className="text-[11px] font-medium text-foreground/80">
+                {harnessNames[assistantHarness]}
+              </span>
+            )}
             {isAssistant && modelId && (
               <span className="font-mono text-[11px] font-medium tracking-tight text-foreground/80">
                 {modelId}
               </span>
             )}
-            {isAssistant && modelId && time && (
+            {isAssistant && avatar && time && (
               <span aria-hidden className="text-muted-foreground/40">
                 ·
               </span>

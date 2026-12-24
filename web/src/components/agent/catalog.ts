@@ -69,7 +69,7 @@ export function rowIssue(view: AgentSessionView, target: AgentSelection) {
 // 渲染时只需目标和动作。用户确认后再创建 taskId 和请求正文。
 export function canSubmit(
   view: AgentSessionView,
-  input: AgentTaskInput | (AgentSelection & { action: Exclude<AgentAction, "history"> }),
+  input: AgentTaskInput | (AgentSelection & { action: AgentAction; before?: string }),
 ): boolean {
   const machine = readyMachine(view, input.action);
   const { catalog, selection } = view;

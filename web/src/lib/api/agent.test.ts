@@ -9,7 +9,7 @@ const target = {
   machineId: "mac01",
   harness: "codex",
   workspaceId: "w01",
-  sessionId: "s01",
+  sessionId: "af".repeat(32),
 } as const satisfies AgentTarget;
 const time = "2026-12-23T15:00:01Z";
 const task: AgentTaskSummary = {
@@ -91,7 +91,8 @@ describe("agent transport", () => {
       "/api/web/v1/agent/machine/list",
       "/api/web/v1/agent/catalog?machineId=mac01&harness=codex&catalogId=a%2Bb&part=0",
       "/api/web/v1/agent/task?id=r01",
-      "/api/web/v1/agent/task/latest?machineId=mac01&harness=codex&workspaceId=w01&sessionId=s01",
+      "/api/web/v1/agent/task/latest?machineId=mac01&harness=codex&workspaceId=w01&sessionId=" +
+        target.sessionId,
     ]);
     for (const [, init] of fetchMock.mock.calls) {
       expect(init?.signal).toBe(signal);
@@ -101,10 +102,10 @@ describe("agent transport", () => {
 
   it.each([
     { action: "create", text: "  问题\n", title: "标题" },
-    { action: "send", sessionId: "s01", text: "  问题\n" },
-    { action: "history", sessionId: "s01", before: "cursor" },
-    { action: "rename", sessionId: "s01", title: "标题" },
-    { action: "archive", sessionId: "s01" },
+    { action: "send", sessionId: target.sessionId, text: "  问题\n" },
+    { action: "history", sessionId: target.sessionId, before: "cursor" },
+    { action: "rename", sessionId: target.sessionId, title: "标题" },
+    { action: "archive", sessionId: target.sessionId },
   ] as const)("只提交 $action 白名单内的字段", async ({ action, ...fields }) => {
     const input = {
       ...target,
@@ -170,7 +171,7 @@ describe("agent transport", () => {
 
   it("逐字节拆开中文并保留跨块半行，忽略空行，处理同一块内的多条事件", async () => {
     const next = { ...delta, seq: 4, text: "继续" };
-    const end = { taskId: "r01", seq: 5, type: "done", sessionId: "s01" };
+    const end = { taskId: "r01", seq: 5, type: "done", sessionId: target.sessionId };
     const body = new ReadableStream({
       start(controller) {
         for (const b of encoder.encode(JSON.stringify(delta))) controller.enqueue(Uint8Array.of(b));
@@ -199,7 +200,7 @@ describe("agent transport", () => {
     const events = [
       { type: "history", messages: [], before: null },
       { type: "user", messageId: "u1", text: "问题", createdAt: time },
-      { type: "bound", sessionId: "s01" },
+      { type: "bound", sessionId: target.sessionId },
       { type: "delta", messageId: "a1", text: " " },
       { type: "tool", toolId: "t1", name: "read", phase: "started" },
       { type: "error", reason: "interrupted" },
@@ -226,8 +227,15 @@ describe("agent transport", () => {
     { messageId: "" },
     { text: null },
     { type: "done", sessionId: "" },
+    { type: "done", sessionId: "a".repeat(63) },
+    { type: "done", sessionId: "g".repeat(64) },
+    { type: "bound", sessionId: "A".repeat(64) },
+    { type: "bound", sessionId: "a".repeat(65) },
     { type: "user", createdAt: null },
     { type: "history", messages: [], before: "" },
+    { type: "history", messages: [], before: "dir/session" },
+    { type: "history", messages: [], before: "dir\\session" },
+    { type: "history", messages: [], before: "dir:session" },
     { type: "history", messages: [{ role: "system" }], before: null },
     { type: "tool", toolId: "t1", name: "read", phase: "unknown" },
     { type: "error", reason: "stderr" },
@@ -235,7 +243,8 @@ describe("agent transport", () => {
     const { body, cancel } = openStream(
       encoder.encode(JSON.stringify({ ...delta, ...fields }) + "\n"),
     );
-    await expect(read(2)).rejects.toThrow();
+    const events = api.streamAgentTask("r01", 2, signal)[Symbol.asyncIterator]();
+    await expect(events.next()).rejects.toThrow();
     expect(cancel).toHaveBeenCalledOnce();
     expect(body.locked).toBe(false);
   });
