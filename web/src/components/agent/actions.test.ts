@@ -1,5 +1,5 @@
 import { onTestFinished, describe, expect, it, vi } from "vitest";
-import { api } from "@/lib/api-client";
+import { api, ApiError } from "@/lib/api-client";
 import type { AgentCatalogPage, AgentMachine, AgentSelection, AgentTaskSummary } from "@/lib/types";
 import { buildTask, canSend, isSubmitKey, validTitle } from "./actions";
 import { canSubmit } from "./catalog";
@@ -70,8 +70,10 @@ function open(withHistory = false) {
   }
   vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
-  vi.spyOn(api, "listAgentMachines").mockResolvedValue([machine]);
-  vi.spyOn(api, "getAgentCatalog").mockResolvedValue(catalog);
+  const list = vi
+    .spyOn(api, "listAgentMachines")
+    .mockResolvedValue([machine, { ...machine, machineId: "m2" }]);
+  const page = vi.spyOn(api, "getAgentCatalog").mockResolvedValue(catalog);
   vi.spyOn(api, "getLatestAgentTask").mockResolvedValue(null);
   const post = vi
     .spyOn(api, "submitAgentTask")
@@ -99,10 +101,123 @@ function open(withHistory = false) {
     store.getSnapshot().select(target);
     await vi.advanceTimersByTimeAsync(0);
   }
-  return { view: store.getSnapshot, select, post, poll, stream };
+  function publish(catalogId: string, sessions = catalog.sessions) {
+    list.mockResolvedValue([{ ...machine, harnesses: [{ ...machine.harnesses[0], catalogId }] }]);
+    page.mockResolvedValue({ ...catalog, catalogId, sessions });
+  }
+  return { view: store.getSnapshot, select, post, poll, stream, list, publish };
 }
 
 describe("agent actions", () => {
+  it.each(["target_changed", "history_changed"] as const)(
+    "其他行 %s 后旧清单不能再写，切换设备不串行，新清单复核后再开放",
+    async (reason) => {
+      const { view, select, poll, post, publish } = open();
+      await select();
+      view().setDraft("A 草稿");
+      const previous = view();
+      const rename = buildTask(other, { action: "rename", title: "新标题" }, taskId);
+      poll.mockResolvedValueOnce({ ...archived, action: "rename", state: "failed", reason });
+      const rejected = expect(view().submit(rename)).rejects.toThrow(reason);
+      await vi.advanceTimersByTimeAsync(1000);
+      await rejected;
+      expect(canSubmit(view(), rename)).toBe(false);
+      await expect(view().submit({ ...rename, taskId: crypto.randomUUID() })).rejects.toThrow();
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(view().reason).toBeNull();
+      expect(view().status).toBe(previous.status);
+      expect(view().draft).toBe("A 草稿");
+      expect(canSend(view())).toBe(true);
+      await view().refresh();
+      expect(canSubmit(view(), rename)).toBe(false);
+      await select({ ...other, machineId: "m2" });
+      expect(canSubmit(view(), { ...rename, machineId: "m2" })).toBe(true);
+      await select();
+      expect(canSubmit(view(), rename)).toBe(false);
+      publish("c2");
+      await view().refresh();
+      expect(canSubmit(view(), rename)).toBe(true);
+    },
+  );
+
+  it.each(["断线", "查无任务", "切换机器", "归档行已消失"])(
+    "另一行归档核实时%s，当前目标仍能刷新、发送，不重发归档",
+    async (mode) => {
+      const { view, select, poll, post, list, publish } = open();
+      await select();
+      const request = buildTask(other, { action: "archive" }, taskId);
+      const missing = new ApiError(
+        200,
+        JSON.stringify({ error: { code: 10003, message: "找不到任务" } }),
+      );
+      poll
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockRejectedValue(mode === "断线" ? new Error("offline") : missing);
+      const failure = expect(view().submit(request)).rejects.toThrow("offline");
+      await vi.advanceTimersByTimeAsync(1000);
+      await failure;
+      if (mode === "切换机器") await select({ ...other, machineId: "m2" });
+      if (mode === "归档行已消失") publish("c2", view().catalog!.sessions.slice(0, 1));
+      view().setDraft("A 草稿");
+      const selected = view().selection;
+      list.mockClear();
+      await view().refresh();
+      expect(list).toHaveBeenCalled();
+      expect(view().catalogStatus).toBe("ready");
+      expect(view().selection).toEqual(selected);
+      expect(view().busy).toBe(false);
+      expect(view().status).not.toBe("inspect");
+      expect(canSubmit(view(), request)).toBe(false);
+      if (mode === "归档行已消失") expect(view().catalog?.sessions).toHaveLength(1);
+      expect(canSend(view())).toBe(true);
+      await view().submit(
+        buildTask(selected, { action: "send", text: view().draft }, crypto.randomUUID()),
+      );
+      expect(post.mock.calls.map(([input]) => input.action)).toEqual(["archive", "send"]);
+      expect(poll.mock.calls.every(([id]) => id === taskId)).toBe(true);
+    },
+  );
+
+  it("另一行的核实尚未返回时，当前会话仍可刷新", async () => {
+    const { view, select, poll, list } = open();
+    await select();
+    const pending = Promise.withResolvers<AgentTaskSummary>();
+    poll.mockRejectedValueOnce(new Error("offline")).mockReturnValueOnce(pending.promise);
+    const failed = expect(
+      view().submit(buildTask(other, { action: "archive" }, taskId)),
+    ).rejects.toThrow("offline");
+    await vi.advanceTimersByTimeAsync(1000);
+    await failed;
+    list.mockClear();
+    const refreshing = view().refresh();
+    await vi.advanceTimersByTimeAsync(0);
+    const readCount = list.mock.calls.length;
+    pending.resolve(archived);
+    await refreshing;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readCount).toBe(1);
+    expect(view().catalog?.sessions).toHaveLength(1);
+  });
+
+  it("当前目标归档查无任务时仍需人工核对，确认前不可写入", async () => {
+    const { view, select, poll, post } = open();
+    await select();
+    post.mockRejectedValueOnce(new Error("offline"));
+    poll.mockRejectedValue(
+      new ApiError(200, JSON.stringify({ error: { code: 10003, message: "找不到任务" } })),
+    );
+    await expect(
+      view().submit(buildTask(current, { action: "archive" }, taskId)),
+    ).rejects.toThrow();
+    await view().refresh();
+    expect(view().status).toBe("inspect");
+    expect(view().busy).toBe(true);
+    view().acknowledge();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(view().busy).toBe(false);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
   it("另一行仍在等待归档时，当前行的明确拒绝不会变成待核实", async () => {
     const { view, select, poll, stream } = open();
     await select();

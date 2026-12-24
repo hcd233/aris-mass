@@ -18,7 +18,7 @@ import { useI18n } from "@/lib/i18n";
 import { AGENT_TASK_REASONS } from "@/lib/types";
 import { cn, formatRelativeTime } from "@/lib/utils";
 import { buildTask, harnessNames, isSubmitKey, validTitle } from "./actions";
-import { canSubmit, machineChoices, type CatalogRow } from "./catalog";
+import { canSubmit, machineChoices, rowIssue, type CatalogRow } from "./catalog";
 import { isGeneration } from "./recovery";
 import type { AgentSessionView } from "./use-agent-session";
 
@@ -37,6 +37,22 @@ export function SessionRow({
 }) {
   const { t, locale } = useI18n();
   const { selection, session, task, title } = row;
+  const issue = rowIssue(view, selection);
+  const notice = issue && (
+    <div
+      role="status"
+      className="flex w-full items-center gap-1 py-1 pr-1 pl-5 text-xs text-muted-foreground"
+    >
+      <span className="min-w-0 flex-1 wrap-anywhere">
+        {t(
+          issue === "inspect" || issue === "verifying" ? "agent." + issue : "agent.reason_" + issue,
+        )}
+      </span>
+      <Button type="button" size="xs" variant="outline" onClick={() => void view.refresh()}>
+        {t("common.refresh")}
+      </Button>
+    </div>
+  );
   const [editing, setEditing] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -160,16 +176,18 @@ export function SessionRow({
             {t("agent.invalid_name")}
           </p>
         )}
+        {notice}
       </div>
     );
   }
 
-  const disabled = !!task || session?.busy || (active && view.busy);
+  const disabled = !!issue || !!task || session?.busy || (active && view.busy);
   // 暂停时让出弹窗，用户才能操作外面的重新连接和人工核对按钮。
   if (
     deleting &&
-    active &&
-    (view.status === "paused" || view.status === "inspect" || view.status === "verifying")
+    (issue ||
+      (active &&
+        (view.status === "paused" || view.status === "inspect" || view.status === "verifying")))
   )
     setDeleting(false);
   const machine =
@@ -179,7 +197,7 @@ export function SessionRow({
     <div
       data-session-row={selection.sessionId ?? selection.taskId}
       className={cn(
-        "flex min-w-0 items-center rounded-xl pr-1 hover:bg-foreground/5 has-[[aria-expanded=true]]:bg-foreground/5",
+        "flex min-w-0 flex-wrap items-center rounded-xl pr-1 hover:bg-foreground/5 has-[[aria-expanded=true]]:bg-foreground/5",
         active && "bg-muted hover:bg-muted moonshot:bg-foreground/10",
       )}
     >
@@ -244,6 +262,7 @@ export function SessionRow({
           </DropdownMenuContent>
         </DropdownMenu>
       )}
+      {notice}
       {machine && path && selection.harness && (
         <DeleteConfirmDialog
           open={deleting}

@@ -41,7 +41,20 @@ import {
 } from "./selection";
 import { createTranscript, type TranscriptState } from "./transcript";
 
+// 重开后只能从摘要恢复操作及目标，没有重命名时输入的标题。
+type Management = AgentTarget & { action: "rename" | "archive"; taskId: string; title?: string };
+type PendingInput = AgentTaskInput | Management;
+interface RowIssue {
+  reason: "target_changed" | "history_changed" | "verifying" | "inspect";
+  catalogId?: string;
+}
+
+function pendingReason(error: unknown) {
+  return errorCode(error) === BusinessErrorCode.NotFound ? "inspect" : "verifying";
+}
+
 export interface AgentSessionView {
+  rowIssues?: ReadonlyMap<string, RowIssue>;
   selection: AgentSelection;
   machines: AgentMachine[];
   catalog: AgentCatalog | null;
@@ -75,6 +88,7 @@ export interface AgentSessionView {
 }
 
 const initial = {
+  rowIssues: undefined,
   selection: emptySelection,
   machines: [],
   catalog: null,
@@ -91,7 +105,7 @@ const initial = {
 export function createAgentSession(userId: number) {
   const drafts = new Map<string, string>();
   // 原操作仅在内存保留到核实回执，翻页需要原 before，发送需要判断草稿是否已改写。
-  const pending = new Map<string, AgentTaskInput | undefined>();
+  const pending = new Map<string, PendingInput | undefined>();
   let inspectId: string | undefined;
   const submissions = new Map<
     string,
@@ -127,6 +141,36 @@ export function createAgentSession(userId: number) {
 
   function remember() {
     saveSelection(userId, view.selection, [...pending.keys()]);
+  }
+
+  function setRowIssue(target: AgentTarget, cause?: AgentTaskReason | "inspect" | "verifying") {
+    const selection = { ...target, taskId: null };
+    const key = targetKey(selection);
+    const reason =
+      cause === "target_changed" ||
+      cause === "history_changed" ||
+      cause === "verifying" ||
+      cause === "inspect"
+        ? cause
+        : undefined;
+    const catalogId =
+      reason === "target_changed" || reason === "history_changed"
+        ? selectedMachine(view.machines, selection).harness?.catalogId
+        : undefined;
+    const old = view.rowIssues?.get(key);
+    if (old?.reason === reason && old?.catalogId === catalogId) return;
+    const rowIssues = new Map(view.rowIssues);
+    if (reason) rowIssues.set(key, { reason, catalogId });
+    else rowIssues.delete(key);
+    update({ rowIssues });
+  }
+
+  function otherRow(input?: PendingInput): Management | undefined {
+    return input &&
+      (input.action === "rename" || input.action === "archive") &&
+      !sameTarget(view.selection, input)
+      ? input
+      : undefined;
   }
 
   function setDraft(text: string) {
@@ -166,6 +210,7 @@ export function createAgentSession(userId: number) {
     update({
       ...initial,
       selection,
+      rowIssues: view.rowIssues,
       machines: view.machines,
       catalog: sameCatalog ? view.catalog : null,
       draft: drafts.get(targetKey(selection)) ?? "",
@@ -262,6 +307,26 @@ export function createAgentSession(userId: number) {
     }
   }
 
+  // 其他行每次刷新只查一次原 ID。即使请求一直挂起也不阻塞当前目标的读写。
+  async function verifyOtherRow(input: Management, signal: AbortSignal) {
+    try {
+      const task = await queryPending(input.taskId, signal, false);
+      signal.throwIfAborted();
+      checkReceipt(input, task);
+      if (isRunning(task)) {
+        setRowIssue(input, "verifying");
+        return;
+      }
+      pending.delete(input.taskId);
+      remember();
+      if (task.state === "succeeded") {
+        finishManagement(input, input.action, input.action === "rename" ? input.title : undefined);
+      } else setRowIssue(input, task.reason);
+    } catch (error) {
+      if (!signal.aborted) setRowIssue(input, pendingReason(error));
+    }
+  }
+
   async function verifyPending(signal: AbortSignal) {
     let verified: AgentTaskSummary | undefined;
     let history: { task: AgentTaskSummary; input: AgentTaskInput } | undefined;
@@ -270,10 +335,27 @@ export function createAgentSession(userId: number) {
     const inspecting = inspectId;
     for (const [id, input] of [...pending]) {
       if (posting.has(id) || (inspecting && id !== inspecting)) continue;
+      const other = otherRow(input);
+      if (other) {
+        void verifyOtherRow(other, signal);
+        continue;
+      }
+      if (following) continue;
       let task = await queryPending(id, signal);
       signal.throwIfAborted();
       if (input) checkReceipt(input, task);
       const selected = matchesTask(view.selection, task);
+      if (!input && isRunning(task)) {
+        const { machineId, harness, workspaceId, sessionId, action } = task;
+        if (sessionId && (action === "rename" || action === "archive")) {
+          const operation = { machineId, harness, workspaceId, sessionId, action, taskId: id };
+          pending.set(id, operation);
+          if (!selected) {
+            setRowIssue(operation, "verifying");
+            continue;
+          }
+        }
+      }
       if (task.action === "history" && selected) {
         // 摘要没有 before。失去原请求或翻页窗口后，只能重新定位最新一页。
         if (
@@ -301,7 +383,11 @@ export function createAgentSession(userId: number) {
             input?.action === "rename" ? input.title : undefined,
           );
           signal.throwIfAborted();
-        } else if (selected) update({ reason: task.reason ?? "interrupted" });
+        } else {
+          const reason = task.reason ?? "interrupted";
+          setRowIssue({ ...task, sessionId: task.sessionId }, reason);
+          if (selected) update({ reason });
+        }
       }
       remember();
     }
@@ -313,7 +399,7 @@ export function createAgentSession(userId: number) {
     if (!notify || signal.aborted) return;
     const read = beginRefresh();
     try {
-      const checked = !following && pending.size ? await verifyPending(read) : undefined;
+      const checked = pending.size ? await verifyPending(read) : undefined;
       read.throwIfAborted();
       await refreshMachines(read);
       read.throwIfAborted();
@@ -405,7 +491,11 @@ export function createAgentSession(userId: number) {
   function failed(signal: AbortSignal, error: unknown, submittedId?: string) {
     if (signal.aborted) return;
     following = false;
-    if (submittedId ? pending.has(submittedId) : pending.size) {
+    if (
+      submittedId
+        ? pending.has(submittedId)
+        : [...pending.values()].some((input) => !otherRow(input))
+    ) {
       const id = inspectId;
       update({
         status: id && pending.has(id) ? "inspect" : "verifying",
@@ -441,6 +531,8 @@ export function createAgentSession(userId: number) {
   function acknowledge(id?: string) {
     if (view.status !== "inspect" || !id || inspectId !== id) return;
     inspectId = undefined;
+    const input = pending.get(id);
+    if (input?.action === "rename" || input?.action === "archive") setRowIssue(input);
     pending.delete(id);
     if (id === view.selection.taskId) bind({ ...view.selection, taskId: null });
     else remember();
@@ -497,6 +589,8 @@ export function createAgentSession(userId: number) {
     signal.throwIfAborted();
     if (generation) publish(result, task);
     if (history && !result.reason) {
+      const target = asTarget(view.selection);
+      if (target) setRowIssue(target);
       update({ transcript: result, reason: targetChanged(view) ? null : view.reason });
     }
     if (generation || (result.reason && !view.reason)) update({ reason: result.reason });
@@ -510,7 +604,7 @@ export function createAgentSession(userId: number) {
     return result;
   }
 
-  function checkReceipt(input: AgentTaskInput, task: AgentTaskSummary) {
+  function checkReceipt(input: PendingInput, task: AgentTaskSummary) {
     const expected = { ...input, sessionId: input.action === "create" ? null : input.sessionId };
     if (task.action !== input.action || !matchesTask(expected, task))
       throw new Error("Agent task target changed");
@@ -561,11 +655,7 @@ export function createAgentSession(userId: number) {
     return task;
   }
 
-  async function manage(
-    input: Extract<AgentTaskInput, { action: "rename" | "archive" }>,
-    task: AgentTaskSummary,
-    signal: AbortSignal,
-  ) {
+  async function manage(input: Management, task: AgentTaskSummary, signal: AbortSignal) {
     const selected = sameTarget(view.selection, input);
     let title = input.action === "rename" ? input.title : undefined;
     let reason: AgentTaskReason | null = null;
@@ -582,6 +672,7 @@ export function createAgentSession(userId: number) {
     remember();
     if (selected) following = false;
     if (reason) {
+      setRowIssue(input, reason);
       if (selected) update({ reason });
       throw new Error(reason);
     }
@@ -592,6 +683,7 @@ export function createAgentSession(userId: number) {
   }
 
   function finishManagement(target: AgentTarget, action: "rename" | "archive", title?: string) {
+    setRowIssue(target);
     const { catalog } = view;
     if (
       catalog &&
@@ -637,6 +729,7 @@ export function createAgentSession(userId: number) {
     } catch (error) {
       if (!signal.aborted) {
         if (selected) failed(signal, error, input.taskId);
+        else if (row && pending.has(input.taskId)) setRowIssue(input, pendingReason(error));
         if (errorCode(error) === BusinessErrorCode.ResourceLocked) void refresh();
       }
       throw error;

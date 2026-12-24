@@ -62,6 +62,13 @@ export function targetChanged({ reason }: AgentSessionView) {
   return reason === "target_changed" || reason === "history_changed";
 }
 
+export function rowIssue(view: AgentSessionView, target: AgentSelection) {
+  const issue = view.rowIssues?.get(targetKey(target));
+  // 只有同一目标取得新版本的完整清单后，才能重新按能力判断是否可写。
+  if (issue?.catalogId && issue.catalogId !== view.catalog?.catalogId) return undefined;
+  return issue?.reason;
+}
+
 // 渲染时只需目标和动作。用户确认后再创建 taskId 和请求正文。
 export function canSubmit(
   view: AgentSessionView,
@@ -89,17 +96,18 @@ export function canSubmit(
     );
   }
   const current = sameTarget(selection, input);
+  const issue = rowIssue(view, input);
+  if ((current && view.busy) || issue === "verifying" || issue === "inspect") return false;
+  if (
+    (issue || (current && targetChanged(view))) &&
+    (input.action !== "history" || input.before !== undefined)
+  )
+    return false;
   if ((input.action === "send" || input.action === "history") && !current) return false;
   if (
     input.action === "history" &&
     input.before !== undefined &&
     (input.before !== view.transcript?.before || view.transcript.taskId === selection.taskId)
-  )
-    return false;
-  if (
-    current &&
-    (view.busy ||
-      (targetChanged(view) && (input.action !== "history" || input.before !== undefined)))
   )
     return false;
   if (

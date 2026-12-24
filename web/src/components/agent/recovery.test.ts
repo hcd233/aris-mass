@@ -456,6 +456,28 @@ describe("agent recovery", () => {
     expect(view().selection.taskId).toBeNull();
   });
 
+  it.each(["rename", "archive"] as const)(
+    "重开后首次摘要已定位另一行 %s，之后丢失回执不会占用当前会话",
+    async (action) => {
+      const saved = { ...target, taskId: null, pendingTaskIds: ["op"] };
+      const running = { ...task, ...other, action, taskId: "op" };
+      net.get.mockResolvedValueOnce(running).mockRejectedValueOnce(rejected(10003));
+      const { view, refresh } = open(saved);
+      await tick();
+      expect(view().busy).toBe(false);
+      expect(view().catalogStatus).toBe("ready");
+      await refresh();
+      expect(view().busy).toBe(false);
+      expect(view().status).not.toBe("inspect");
+      expect(snapshot()).toEqual(saved);
+      net.get.mockResolvedValueOnce({ ...running, state: "succeeded" });
+      await refresh();
+      expect(snapshot()).toEqual({ ...target, taskId: null });
+      expect(net.get.mock.calls.map(([id]) => id)).toEqual(["op", "op", "op"]);
+      expect(net.post).not.toHaveBeenCalled();
+    },
+  );
+
   it("其他行管理的回执丢失不能覆盖当前生成定位，核实后只清除待确认 ID", async () => {
     net.latest.mockResolvedValue({ ...task, state: "succeeded", lastSeq: 5 });
     const { view } = open(selection);
@@ -468,9 +490,15 @@ describe("agent recovery", () => {
     expect(snapshot()).toEqual({ ...selection, pendingTaskIds: ["op"] });
     view().reconnect();
     await tick();
+    expect(view().status).not.toBe("inspect");
+    expect(view().busy).toBe(false);
+    view().acknowledge();
+    expect(snapshot()).toEqual({ ...selection, pendingTaskIds: ["op"] });
+    view().select(other);
+    await tick();
     expect(view().status).toBe("inspect");
     view().acknowledge();
-    expect(snapshot()).toEqual(selection);
+    expect(snapshot()).toEqual(other);
   });
 
   it("确认已受理时清掉仍保留的原稿，防止重连后误点再次发送", async () => {
