@@ -9,6 +9,7 @@ import (
 	"io"
 	"os/exec"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -60,7 +61,8 @@ type frame struct {
 }
 
 type rpcError struct {
-	Code int `json:"code"`
+	Code    int    `json:"code"`
+	Message string `json:"message"`
 }
 
 type rpcResult struct {
@@ -140,7 +142,7 @@ func (r *rpc) initialize(ctx context.Context) error {
 	if r.version == "" {
 		return native.ErrUnsupported
 	}
-	if err := r.write(sonic.Marshal(rpcInput{Method: initialized})); err != nil {
+	if err := r.request(ctx, rpcInput{Method: initialized}); err != nil {
 		return err
 	}
 	cfg, err := r.call(ctx, configRead, parameters{})
@@ -155,11 +157,28 @@ func (r *rpc) initialize(ctx context.Context) error {
 	return nil
 }
 
-func (r *rpc) write(raw []byte, err error) error {
+func (r *rpc) request(ctx context.Context, input rpcInput) error {
+	raw, err := sonic.Marshal(input)
 	if err != nil {
 		return native.ErrNative
 	}
-	if _, err := r.stdin.Write(append(raw, '\n')); err != nil {
+	return r.write(ctx, raw)
+}
+
+// 管道写入可能在子进程停止读取后阻塞。到期终止自有进程组，释放所有读端。
+func (r *rpc) write(ctx context.Context, raw []byte) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	writer, cancel := context.WithTimeout(ctx, writeTimeout)
+	defer cancel()
+	stop := context.AfterFunc(writer, r.stop)
+	defer stop()
+	_, err := r.stdin.Write(append(raw, '\n'))
+	if writer.Err() != nil {
+		return writer.Err()
+	}
+	if err != nil {
 		return native.ErrNative
 	}
 	return nil
@@ -176,7 +195,7 @@ func (r *rpc) next(ctx context.Context) (frame, error) {
 		}
 	}
 	if f.Method != "" && len(f.ID) > 0 {
-		return f, r.decline(f)
+		return f, r.decline(ctx, f)
 	}
 	return f, nil
 }
@@ -190,7 +209,7 @@ func (r *rpc) call(ctx context.Context, method string, p parameters) (rpcResult,
 	ctx, cancel := context.WithTimeout(ctx, metadataTimeout)
 	defer cancel()
 	r.seq++
-	if err := r.write(sonic.Marshal(rpcInput{ID: r.seq, Method: method, Params: p})); err != nil {
+	if err := r.request(ctx, rpcInput{ID: r.seq, Method: method, Params: p}); err != nil {
 		return zero, err
 	}
 	size := 0
@@ -208,6 +227,9 @@ func (r *rpc) call(ctx context.Context, method string, p parameters) (rpcResult,
 		}
 		if string(f.ID) != strconv.Itoa(r.seq) {
 			continue
+		}
+		if f.Error != nil && f.Error.Code == invalidRequest && strings.HasPrefix(f.Error.Message, invalidIDPrefix) {
+			return zero, native.ErrTargetChanged
 		}
 		if f.Error != nil && (f.Error.Code == requestUnsupported || f.Error.Code == invalidRequest) {
 			return zero, native.ErrUnsupported
@@ -228,7 +250,7 @@ func isTurnEvent(method string) bool {
 }
 
 // 任何服务端交互请求都终止本次操作。保留原始请求 ID，绝不回显请求中的指令或路径。
-func (r *rpc) decline(f frame) error {
+func (r *rpc) decline(ctx context.Context, f frame) error {
 	type rejection struct {
 		Decision    string    `json:"decision,omitempty"`
 		Permissions *struct{} `json:"permissions,omitempty"`
@@ -253,7 +275,11 @@ func (r *rpc) decline(f frame) error {
 	default:
 		reply.Error = &failure{Code: requestUnsupported, Message: unsupported}
 	}
-	if err := r.write(sonic.Marshal(reply)); err != nil {
+	data, err := sonic.Marshal(reply)
+	if err != nil {
+		return native.ErrNative
+	}
+	if err := r.write(ctx, data); err != nil {
 		return err
 	}
 	return native.ErrApprovalRequired

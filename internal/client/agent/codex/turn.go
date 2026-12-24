@@ -11,18 +11,20 @@ import (
 )
 
 type progress struct {
-	ThreadID string `json:"threadId"`
-	TurnID   string `json:"turnId"`
-	ItemID   string `json:"itemId"`
-	Delta    string `json:"delta"`
-	Turn     turn   `json:"turn"`
-	Item     item   `json:"item"`
+	ThreadID   string      `json:"threadId"`
+	TurnID     string      `json:"turnId"`
+	ItemID     string      `json:"itemId"`
+	Delta      string      `json:"delta"`
+	Moderation *moderation `json:"moderation"`
+	Turn       turn        `json:"turn"`
+	Item       item        `json:"item"`
 }
 
 type output struct {
 	id     string
 	text   strings.Builder
 	closed bool
+	hidden bool
 }
 
 type stream struct {
@@ -45,6 +47,9 @@ func (r *rpc) startTurn(ctx context.Context, id, text string, emit func(wire.Eve
 		return native.ErrNative
 	}
 	s := stream{threadID: id, turnID: result.Turn.ID, messages: map[string]*output{}, emit: emit}
+	if err := s.checkDisplay(result.Turn); err != nil {
+		return err
+	}
 	if err := s.follow(ctx, r); err != nil {
 		return err
 	}
@@ -109,7 +114,7 @@ func (s *stream) receive(f frame) (bool, error) {
 		}
 		switch p.Turn.Status {
 		case completed:
-			return true, nil
+			return true, s.checkDisplay(p.Turn)
 		case interrupted:
 			return true, context.Canceled
 		default:
@@ -119,13 +124,20 @@ func (s *stream) receive(f frame) (bool, error) {
 	if p.TurnID != s.turnID {
 		return false, nil
 	}
+	// 当前协议的增量通常不携带显示规则，若工具显式返回则同样按该条目屏蔽。
+	if f.Method == agentDelta {
+		p.Item = item{Type: agentMessage, ID: p.ItemID, Moderation: p.Moderation}
+	}
+	if p.Item.hidden() {
+		return false, s.hide(p.Item)
+	}
 	switch f.Method {
 	case itemStarted:
 		if p.Item.Type == agentMessage && p.Item.ID != "" {
 			s.track(p.Item.ID)
 		}
 	case agentDelta:
-		if out := s.messages[p.ItemID]; out != nil && !out.closed {
+		if out := s.messages[p.ItemID]; out != nil && !out.closed && !out.hidden {
 			return false, s.append(out, p.Delta)
 		}
 	case itemCompleted:
@@ -137,7 +149,44 @@ func (s *stream) receive(f frame) (bool, error) {
 	return false, nil
 }
 
+func (s *stream) checkDisplay(t turn) error {
+	for _, i := range t.Items {
+		if err := s.hide(i); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// 隐藏决定不可逆，已发出的增量也不能撤回。迟到的隐藏标记必须终止本轮。
+func (s *stream) hide(i item) error {
+	if !i.hidden() || i.ID == "" {
+		return nil
+	}
+	out := s.track(i.ID)
+	out.hidden = true
+	if out.text.Len() > 0 {
+		return native.ErrNative
+	}
+	return nil
+}
+
 func (s *stream) finish(t turn) error {
+	if err := s.checkDisplay(t); err != nil {
+		return err
+	}
+	// 先按原生 ID 复核所有已发前缀，避免错误的回读消息被当作新回复追加。
+	saved := map[string]string{}
+	for _, i := range t.Items {
+		if i.Type == agentMessage && !i.hidden() {
+			saved[i.ID] = i.Text
+		}
+	}
+	for id, out := range s.messages {
+		if !strings.HasPrefix(saved[id], out.text.String()) {
+			return native.ErrNative
+		}
+	}
 	for _, i := range t.Items {
 		if err := s.complete(i); err != nil {
 			return err
@@ -156,10 +205,13 @@ func (s *stream) track(id string) *output {
 }
 
 func (s *stream) complete(i item) error {
-	if i.Type != agentMessage || i.ID == "" {
+	if i.Type != agentMessage || i.ID == "" || i.hidden() {
 		return nil
 	}
 	out := s.track(i.ID)
+	if out.hidden {
+		return nil
+	}
 	extra, ok := strings.CutPrefix(i.Text, out.text.String())
 	if !ok {
 		return native.ErrNative

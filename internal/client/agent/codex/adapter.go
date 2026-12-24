@@ -4,6 +4,7 @@ package codex
 import (
 	"cmp"
 	"context"
+	"errors"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -109,7 +110,48 @@ func (a *adapter) Scan(ctx context.Context, cwd string) (native.Snapshot, error)
 	if err != nil {
 		return native.Snapshot{}, err
 	}
+	supported, err := r.probeTurns(ctx, snapshot.Sessions)
+	if err != nil {
+		return native.Snapshot{}, err
+	}
+	if !supported {
+		snapshot.Capabilities = slices.DeleteFunc(snapshot.Capabilities, requiresTurns)
+		for i := range snapshot.Sessions {
+			session := &snapshot.Sessions[i]
+			session.Capabilities = slices.DeleteFunc(session.Capabilities, requiresTurns)
+		}
+	}
 	return snapshot, nil
+}
+
+func requiresTurns(action string) bool {
+	return action == enum.AgentActionHistory || action == enum.AgentActionCreate || action == enum.AgentActionSend
+}
+
+// 每轮扫描重新探测，不跨程序版本缓存能力。空目录用固定非法 ID 区分方法存在与未知方法。
+func (r *rpc) probeTurns(ctx context.Context, sessions []native.Session) (bool, error) {
+	id := probeThreadID
+	for _, session := range sessions {
+		if slices.Contains(session.Capabilities, enum.AgentActionHistory) {
+			id = session.ID
+			break
+		}
+	}
+	result, err := r.call(ctx, turnsList, parameters{ThreadID: id, ItemsView: threadUnloaded, Limit: 1})
+	if id == probeThreadID && errors.Is(err, native.ErrTargetChanged) {
+		return true, nil
+	}
+	if errors.Is(err, native.ErrUnsupported) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var turns []turn
+	if sonic.Unmarshal(result.Data, &turns) != nil || turns == nil {
+		return false, native.ErrNative
+	}
+	return len(turns) == 0 || len(turns) == 1 && turns[0].ItemsView == threadUnloaded && len(turns[0].Items) == 0, nil
 }
 
 // 显式向所有提供方查询活动线程。单个目标也沿用同一筛选，避免 thread/read 读到已归档的线程。

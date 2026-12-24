@@ -33,11 +33,25 @@ type item struct {
 	Text        string                 `json:"text"`
 	StartedAtMS int64                  `json:"startedAtMs"`
 	Content     sonic.NoCopyRawMessage `json:"content"`
+	Moderation  *moderation            `json:"moderation"`
+}
+
+type moderation struct {
+	Display struct {
+		Mode string `json:"mode"`
+	} `json:"display"`
+}
+
+func (i item) hidden() bool {
+	return i.Type == agentMessage && i.Moderation != nil && i.Moderation.Display.Mode != show
 }
 
 func (i item) visible() (role, text string) {
 	switch i.Type {
 	case agentMessage:
+		if i.hidden() {
+			return "", ""
+		}
 		return roleAssistant, i.Text
 	case userMessage:
 		var parts []part

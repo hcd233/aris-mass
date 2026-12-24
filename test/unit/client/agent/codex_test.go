@@ -30,6 +30,11 @@ func TestCodexNativeSession(t *testing.T) {
 	}
 	for name, test := range map[string]func(*testing.T){
 		"扫描所有提供方与游标": codexScan,
+		"重扫复核原生方法":   codexProbe,
+		"回读缺少助手":     codexPersisted,
+		"隐藏历史":       codexHiddenHistory,
+		"隐藏增量和补齐":    codexHiddenOutput,
+		"写入超时":       codexBlocked,
 		"兼容性":        codexCompatibility,
 		"只读可见历史":     codexHistory,
 		"继续与去重":      codexSend,
@@ -77,6 +82,10 @@ func codexServer(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, frame := range frames[i] {
+			if string(frame) == `"stopReading"` {
+				<-time.After(30 * time.Second)
+				return
+			}
 			body := strings.ReplaceAll(string(frame), `"@id"`, string(call.ID))
 			body = strings.ReplaceAll(body, "\n", "")
 			if _, err := os.Stdout.WriteString(body + "\n"); err != nil {
@@ -233,7 +242,7 @@ func (f *codexCase) check(t *testing.T, types string) {
 
 func codexScan(t *testing.T) {
 	t.Helper()
-	f := newCodexCase(t, "", "thread/list thread/list#next")
+	f := newCodexCase(t, "", "thread/list thread/list#next thread/turns/list#probe")
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	snapshot, err := f.target.Adapter.Scan(ctx, f.target.CWD)
@@ -251,7 +260,11 @@ func codexScan(t *testing.T) {
 		t.Fatal("其他提供方和忙碌线程仅可读取")
 	}
 	calls := f.calls(t)
-	for i, call := range calls[3:] {
+	probe := calls[5]["params"].(map[string]any)
+	if probe["itemsView"] != "notLoaded" || probe["limit"] != float64(1) || probe["threadId"] != "thread" {
+		t.Fatal("扫描只能探测一轮元数据")
+	}
+	for i, call := range calls[3:5] {
 		args := call["params"].(map[string]any)
 		providers, ok := args["modelProviders"].([]any)
 		if !ok || len(providers) != 0 || i == 1 && args["cursor"] != "next" {
@@ -269,7 +282,7 @@ const (
 func codexCompatibility(t *testing.T) {
 	t.Helper()
 	for _, version := range []string{"0.179.0", "0.181.0"} {
-		f := newCodexCase(t, "", "initialize#"+version+" initialized config/read thread/list thread/list#next")
+		f := newCodexCase(t, "", "initialize#"+version+" initialized config/read thread/list thread/list#next thread/turns/list#probe")
 		snap, err := f.target.Adapter.Scan(t.Context(), f.target.CWD)
 		if err != nil || len(snap.Sessions) != 3 || snap.Version != version {
 			t.Fatalf("版本 %s 探测结果 %v", version, err)
@@ -281,7 +294,7 @@ func codexCompatibility(t *testing.T) {
 			t.Fatal("兼容小版本不能要求逐个升级适配器")
 		}
 	}
-	f := newCodexCase(t, "", "initialize initialized config/read#unknown thread/list thread/list#next")
+	f := newCodexCase(t, "", "initialize initialized config/read#unknown thread/list thread/list#next thread/turns/list#probe")
 	snap, err := f.target.Adapter.Scan(t.Context(), f.target.CWD)
 	if err != nil || !slices.Equal(snap.Capabilities, []string{"history"}) {
 		t.Fatal("无法确认当前提供方时保留可安全读取的历史")
@@ -558,4 +571,89 @@ func nativeProcesses(t *testing.T) {
 			t.Fatal("未 Wait 回收子进程")
 		}
 	}
+}
+
+func codexProbe(t *testing.T) {
+	t.Helper()
+	f := newCodexCase(t, "", "thread/list#active thread/turns/list#unknown")
+	for range 2 {
+		a := codex.New(f.target.Binary)
+		snap, err := a.Scan(t.Context(), f.target.CWD)
+		if err != nil || len(snap.Sessions) != 1 {
+			t.Fatal("应保留独立能力", err)
+		}
+		if !slices.Equal(snap.Capabilities, []string{"rename", "archive"}) || !slices.Equal(snap.Sessions[0].Capabilities, snap.Capabilities) {
+			t.Fatal("不支持原生分页仍开放历史、创建或续写")
+		}
+		f.calls(t)
+	}
+	empty := newCodexCase(t, "", "thread/list#empty thread/turns/list#invalid")
+	snap, err := empty.target.Adapter.Scan(t.Context(), empty.target.CWD)
+	if err != nil || !slices.Contains(snap.Capabilities, "create") {
+		t.Fatal("空清单经无效线程探测后仍可新建", err)
+	}
+	empty.calls(t)
+}
+
+func codexPersisted(t *testing.T) {
+	t.Helper()
+	for _, kind := range []string{"withoutAssistant", "wrongAssistant", "blocked"} {
+		f := newCodexCase(t, "send", codexSendSteps+"turn/start thread/turns/list#"+kind)
+		if err := f.run(t, false); !errors.Is(err, native.ErrNative) {
+			t.Fatalf("持久回读 %s 不一致不应成功 %v", kind, err)
+		}
+		f.check(t, "history user "+strings.TrimSpace(strings.Repeat("delta ", 3)))
+		if f.events[4].Text != "完成" {
+			t.Fatal("不应补发隐藏消息")
+		}
+	}
+}
+
+func codexHiddenHistory(t *testing.T) {
+	t.Helper()
+	f := newCodexCase(t, "history", "thread/list#active thread/read thread/turns/list#moderation")
+	if err := f.run(t, false); err != nil {
+		t.Fatal(err)
+	}
+	f.check(t, "history done")
+	m := f.events[0].Messages
+	if len(m) != 2 || m[1].Text != "保留" {
+		t.Fatal("不得展示隐藏、拦截或未知展示方式的内容")
+	}
+}
+
+func codexHiddenOutput(t *testing.T) {
+	t.Helper()
+	for _, kind := range []string{"direct", "hidden", "unknown", "persist"} {
+		f := newCodexCase(t, "send", codexSendSteps+"turn/start#"+kind+" thread/turns/list#moderation")
+		if err := f.run(t, false); err != nil {
+			t.Fatal(kind, err)
+		}
+		f.check(t, "history user delta done")
+		if f.events[2].Text != "保留" {
+			t.Fatal("只可发送已确认可见的助手回复")
+		}
+	}
+	for _, kind := range []string{"late turn/interrupt", "summary"} {
+		f := newCodexCase(t, "send", codexSendSteps+"turn/start#"+kind)
+		if err := f.run(t, false); !errors.Is(err, native.ErrNative) {
+			t.Fatal("已发出增量后发现被隐藏必须失败", kind, err)
+		}
+		f.check(t, "history user delta")
+		f.calls(t)
+	}
+}
+
+func codexBlocked(t *testing.T) {
+	t.Helper()
+	f := newCodexCase(t, "send", "thread/list#active thread/resume thread/turns/list#stall")
+	f.task.Text = "x" + strings.Repeat("\x01", 64*1024-1)
+	ctx, cancel := context.WithTimeout(t.Context(), 9*time.Second)
+	defer cancel()
+	err := f.target.Adapter.Run(ctx, f.target, f.task, func(e wire.Event) error { f.events = append(f.events, e); return nil })
+	if ctx.Err() != nil || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("写入未在父任务超时前返回 %v", err)
+	}
+	f.check(t, "history user")
+	f.calls(t)
 }

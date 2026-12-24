@@ -7,6 +7,7 @@ const (
 	maxEarlyBytes      = 1 << 20
 	maxOutputBytes     = 8 << 20
 	metadataTimeout    = 20 * time.Second
+	writeTimeout       = 2 * time.Second
 	interruptTimeout   = 500 * time.Millisecond
 	maxCursorPages     = 4096
 	turnPageSize       = 16
@@ -14,29 +15,32 @@ const (
 	invalidRequest     = -32600
 	knownMinor         = 180
 
-	initialize    = "initialize"
-	initialized   = "initialized"
-	configRead    = "config/read"
-	threadList    = "thread/list"
-	threadStart   = "thread/start"
-	threadRead    = "thread/read"
-	threadResume  = "thread/resume"
-	threadName    = "thread/name/set"
-	threadArchive = "thread/archive"
-	turnsList     = "thread/turns/list"
-	turnStart     = "turn/start"
-	turnInterrupt = "turn/interrupt"
-	turnCompleted = "turn/completed"
-	itemStarted   = "item/started"
-	itemCompleted = "item/completed"
-	agentDelta    = "item/agentMessage/delta"
-	agentMessage  = "agentMessage"
-	userMessage   = "userMessage"
-	full          = "full"
-	completed     = "completed"
-	inProgress    = "inProgress"
-	textType      = "text"
-	paginated     = "paginated"
+	initialize      = "initialize"
+	initialized     = "initialized"
+	configRead      = "config/read"
+	threadList      = "thread/list"
+	threadStart     = "thread/start"
+	threadRead      = "thread/read"
+	threadResume    = "thread/resume"
+	threadName      = "thread/name/set"
+	threadArchive   = "thread/archive"
+	turnsList       = "thread/turns/list"
+	turnStart       = "turn/start"
+	turnInterrupt   = "turn/interrupt"
+	turnCompleted   = "turn/completed"
+	itemStarted     = "item/started"
+	itemCompleted   = "item/completed"
+	agentDelta      = "item/agentMessage/delta"
+	agentMessage    = "agentMessage"
+	userMessage     = "userMessage"
+	full            = "full"
+	completed       = "completed"
+	inProgress      = "inProgress"
+	textType        = "text"
+	paginated       = "paginated"
+	show            = "show"
+	probeThreadID   = "!"
+	invalidIDPrefix = "invalid thread id:"
 )
 
 const (
