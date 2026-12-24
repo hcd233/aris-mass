@@ -28,24 +28,8 @@ func loadDevice(ctx context.Context, root string) ([deviceBytes]byte, error) {
 		return device, err
 	}
 	defer func() { _ = dir.Close() }() //nolint:errcheck // 只读目录，关闭时释放短期锁
-	// 只串行化身份初始化，不占用守护进程的 daemon.lock。
-	flags := syscall.LOCK_EX
-	if ctx.Done() != nil {
-		flags |= syscall.LOCK_NB
-	}
-	for {
-		err := syscall.Flock(int(dir.Fd()), flags)
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
-			return device, ierr.Wrap(ierr.ErrInternal, err, "lock device directory")
-		}
-		select {
-		case <-ctx.Done():
-			return device, ctx.Err()
-		case <-time.After(statusInterval):
-		}
+	if err := lockAgentDir(ctx, dir); err != nil {
+		return device, err
 	}
 	path := filepath.Join(dir.Name(), deviceFileName)
 	// 禁止跟随链接，若文件被换成 FIFO 也不会在检查类型前阻塞。
@@ -74,6 +58,28 @@ func loadDevice(ctx context.Context, root string) ([deviceBytes]byte, error) {
 		return [deviceBytes]byte{}, ierr.Wrap(ierr.ErrInternal, err, "read device identity")
 	}
 	return device, nil
+}
+
+// lockAgentDir 仅在初始化设备或写状态时短暂持有，等待期间可响应停止请求。
+func lockAgentDir(ctx context.Context, dir *os.File) error {
+	flags := syscall.LOCK_EX
+	if ctx.Done() != nil {
+		flags |= syscall.LOCK_NB
+	}
+	for {
+		err := syscall.Flock(int(dir.Fd()), flags)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			return ierr.Wrap(ierr.ErrInternal, err, "lock agent directory")
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(statusInterval):
+		}
+	}
 }
 
 // openAgentDir 复用现有配置目录，不更改其权限，也不跟随配置根或私有目录的符号链接。

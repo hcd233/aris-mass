@@ -43,6 +43,11 @@ var errStart = ierr.New(ierr.ErrInternal, "无法启动 Agent，请检查本机�
 
 // Start 重新执行当前二进制。只有子进程持锁、注册并保存首份状态后才确认接单。
 func Start(ctx context.Context, cwd, version string) (Status, error) {
+	return StartWithNotice(ctx, cwd, version, nil)
+}
+
+// StartWithNotice 在父进程启动后台实例前通知调用方本次已校验的服务地址。
+func StartWithNotice(ctx context.Context, cwd, version string, notice func(string)) (Status, error) {
 	paths, err := config.DefaultPaths()
 	if err != nil {
 		return Status{}, errStart
@@ -68,6 +73,9 @@ func Start(ctx context.Context, cwd, version string) (Status, error) {
 	}
 	if os.Getenv(daemonEnv) == "1" {
 		return Status{}, in.child(ctx)
+	}
+	if notice != nil {
+		notice(in.origin)
 	}
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
@@ -207,28 +215,29 @@ func (s startup) child(parent context.Context) error {
 		return err
 	}
 	defer closeFile(dir)
-	boot := uuid.NewString()
-	lock, err := lockDaemon(dir.Name(), boot)
+	lock, err := lockDaemon(dir, uuid.NewString())
 	if errors.Is(err, syscall.EWOULDBLOCK) {
 		return notifyFailure(ready, alreadyRunning)
 	}
 	if err != nil {
 		return err
 	}
-	defer closeFile(lock)
-	marker := filepath.Join(dir.Name(), stopPrefix+boot)
-	defer func() { _ = os.Remove(marker) }() //nolint:errcheck // 信号或鉴权失败退出时没有停止标志。
+	defer closeFile(lock.file)
+	defer func() { _ = os.Remove(lock.marker) }() //nolint:errcheck // 信号或鉴权失败退出时没有停止标志。
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go lock.watch(ctx, cancel)
 	// 父进程提前退出会关闭控制管道，即使此时正在等设备锁，也要退出本批次。
 	accepted := make(chan struct{})
 	go func() {
 		var ack [1]byte
 		if _, err := io.ReadFull(control, ack[:]); err != nil || ack[0] != started {
-			stop()
+			cancel()
 			return
 		}
 		close(accepted)
 	}()
-	return s.serve(ctx, boot, ready, accepted)
+	return s.serve(ctx, lock, ready, accepted)
 }
 
 func notifyFailure(ready *os.File, code byte) error {
@@ -236,7 +245,7 @@ func notifyFailure(ready *os.File, code byte) error {
 	return err
 }
 
-func (s startup) serve(ctx context.Context, boot string, ready *os.File, accepted <-chan struct{}) error {
+func (s startup) serve(ctx context.Context, lock *daemonLock, ready *os.File, accepted <-chan struct{}) error {
 	device, err := loadDevice(ctx, s.paths.Root)
 	if err != nil {
 		return err
@@ -245,11 +254,15 @@ func (s startup) serve(ctx context.Context, boot string, ready *os.File, accepte
 	if err != nil {
 		return notifyFailure(ready, configChanged)
 	}
-	d := &daemon{client: client}
+	d := &daemon{client: client, lock: lock}
 	runner := NewRunner(RunnerInput{Paths: s.paths, Config: s.cfg, Source: s.source, Poll: d.poll, Event: client.Event})
 	if err := runner.checkConfig(ctx); err != nil {
 		return notifyFailure(ready, configChanged)
 	}
+	if !lock.valid() {
+		return context.Canceled
+	}
+	boot := lock.boot
 	registration, err := client.Register(ctx, wire.RegisterInput{
 		BootID: boot, Name: s.name, OS: runtime.GOOS, Arch: runtime.GOARCH,
 		Version: s.version, ProtocolVersion: constant.AgentProtocolVersion,
@@ -265,8 +278,7 @@ func (s startup) serve(ctx context.Context, boot string, ready *os.File, accepte
 		defer cancel()
 		_, _ = client.Offline(offline, wire.OfflineInput{BootID: boot}) //nolint:errcheck // 无法送达时由服务端心跳期限兜底。
 	}()
-	dir := filepath.Join(s.paths.Root, agentDirName)
-	if err := runner.checkConfig(ctx); err != nil || stopRequested(filepath.Join(dir, stopPrefix+boot)) {
+	if err := runner.checkConfig(ctx); err != nil {
 		return notifyFailure(ready, configChanged)
 	}
 	runner.input.Catalog = NewCatalog(CatalogInput{
@@ -276,7 +288,7 @@ func (s startup) serve(ctx context.Context, boot string, ready *os.File, accepte
 		BootID: boot, PID: os.Getpid(), Version: s.version, CWD: s.cwd, Connected: true, LastHeartbeat: time.Now(),
 		Codex: initialTool(enum.AgentHarnessCodex), Pi: initialTool(enum.AgentHarnessPi),
 	}
-	if err := d.status.save(dir); err != nil {
+	if err := d.status.save(ctx, lock); err != nil {
 		return err
 	}
 	// 启动命令提前退出时管道断开，绝不在没有父进程确认的情况下开始轮询。
@@ -287,7 +299,10 @@ func (s startup) serve(ctx context.Context, boot string, ready *os.File, accepte
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-accepted:
-		return d.run(ctx, runner, dir)
+		if ctx.Err() != nil || !lock.valid() {
+			return context.Canceled
+		}
+		return d.run(ctx, runner)
 	}
 }
 
@@ -319,12 +334,19 @@ func initialTool(name string) ToolStatus {
 
 type daemon struct {
 	client *api.AgentClient
+	lock   *daemonLock
 	mu     sync.Mutex
 	status Status
 }
 
 func (d *daemon) poll(ctx context.Context, in wire.PollInput) (wire.PollResult, error) {
+	if !d.lock.valid() {
+		return wire.PollResult{}, context.Canceled
+	}
 	out, err := d.client.Poll(ctx, in)
+	if err == nil && !d.lock.valid() {
+		return wire.PollResult{}, context.Canceled
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.status.Connected = err == nil
@@ -363,11 +385,10 @@ func (d *daemon) snapshot(runner *Runner) Status {
 	return status
 }
 
-func (d *daemon) run(ctx context.Context, runner *Runner, dir string) error {
+func (d *daemon) run(ctx context.Context, runner *Runner) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	last := d.status
-	marker := filepath.Join(dir, stopPrefix+last.BootID)
 	done := make(chan error, 1)
 	go func() { done <- runner.Run(ctx) }()
 	tick := time.Tick(statusInterval)
@@ -376,13 +397,13 @@ func (d *daemon) run(ctx context.Context, runner *Runner, dir string) error {
 		case err := <-done:
 			return err
 		case <-tick:
-			if stopRequested(marker) || runner.checkConfig(ctx) != nil {
+			if runner.checkConfig(ctx) != nil {
 				cancel()
 				return <-done
 			}
 			current := d.snapshot(runner)
 			if current != last {
-				if err := current.save(dir); err != nil {
+				if err := current.save(ctx, d.lock); err != nil {
 					cancel()
 					<-done
 					return err

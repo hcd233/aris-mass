@@ -41,12 +41,20 @@ type ToolStatus struct {
 	Skipped    int    `json:"skipped"`
 }
 
-func (s Status) save(dir string) error {
+func (s Status) save(ctx context.Context, lock *daemonLock) error {
 	data, err := sonic.Marshal(s)
 	if err != nil {
 		return ierr.ErrDTOMarshal
 	}
-	return atomicfile.Write(filepath.Join(dir, statusFileName), data, 0o600)
+	// 与下一批次的设备初始化互斥，避免旧进程在新进程发布状态后覆盖它。
+	if err := lockAgentDir(ctx, lock.dir); err != nil {
+		return err
+	}
+	defer func() { _ = syscall.Flock(int(lock.dir.Fd()), syscall.LOCK_UN) }() //nolint:errcheck // 目录关闭也会释放锁。
+	if ctx.Err() != nil || !lock.valid() {
+		return context.Canceled
+	}
+	return atomicfile.Write(filepath.Join(lock.dir.Name(), statusFileName), data, 0o600)
 }
 
 func closeFile(file *os.File) {
@@ -67,8 +75,8 @@ func privateFile(path string, flags int) (*os.File, error) {
 }
 
 // 锁文件只写当前批次标识。复用同一 inode，持锁期间不能 rename 或删除锁文件。
-func lockDaemon(dir, boot string) (*os.File, error) {
-	lock, err := privateFile(filepath.Join(dir, daemonLockName), os.O_CREATE|os.O_RDWR)
+func lockDaemon(dir *os.File, boot string) (*daemonLock, error) {
+	lock, err := privateFile(filepath.Join(dir.Name(), daemonLockName), os.O_CREATE|os.O_RDWR)
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +92,50 @@ func lockDaemon(dir, boot string) (*os.File, error) {
 		closeFile(lock)
 		return nil, err
 	}
-	return lock, nil
+	return &daemonLock{file: lock, dir: dir, boot: boot, marker: filepath.Join(dir.Name(), stopPrefix+boot)}, nil
+}
+
+type daemonLock struct {
+	file   *os.File
+	dir    *os.File
+	boot   string
+	marker string
+}
+
+// flock 锁定的是已打开的文件。路径或文件内的批次被替换后，旧进程不再拥有本机控制权。
+func lockBoot(lock *os.File) string {
+	data, err := io.ReadAll(io.NewSectionReader(lock, 0, maxStatusBytes))
+	if err != nil || !wire.ValidTaskID(string(data)) {
+		return ""
+	}
+	held, err := lock.Stat()
+	if err != nil {
+		return ""
+	}
+	current, err := os.Lstat(lock.Name())
+	if err != nil || !os.SameFile(held, current) || current.Mode() != 0o600 || !ownerMatches(current) {
+		return ""
+	}
+	return string(data)
+}
+
+func (l *daemonLock) valid() bool {
+	return lockBoot(l.file) == l.boot && !stopRequested(l.marker)
+}
+
+func (l *daemonLock) watch(ctx context.Context, cancel context.CancelFunc) {
+	tick := time.Tick(statusInterval)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick:
+			if !l.valid() {
+				cancel()
+				return
+			}
+		}
+	}
 }
 
 func activeBoot(root string) (string, error) {
@@ -111,11 +162,11 @@ func activeBoot(root string) (string, error) {
 	if !errors.Is(err, syscall.EWOULDBLOCK) {
 		return "", err
 	}
-	data, err := io.ReadAll(io.LimitReader(lock, maxStatusBytes))
-	if err != nil || !wire.ValidTaskID(string(data)) {
+	boot := lockBoot(lock)
+	if boot == "" {
 		return "", ierr.New(ierr.ErrValidation, "无法确认当前 Agent 启动批次")
 	}
-	return string(data), nil
+	return boot, nil
 }
 
 // ReadStatus 只查看本机。未持锁或锁的批次不同，残留状态文件无效。

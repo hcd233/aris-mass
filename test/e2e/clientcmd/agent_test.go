@@ -56,6 +56,12 @@ func TestAgentDaemon(t *testing.T) {
 		"设备文件损坏及时退出":   agentInvalidDevice,
 		"不合法地址不显示凭据":   agentInvalidURL,
 		"父进程退出打断设备锁等待": agentParentBlocked,
+		"停止打断设备锁等待":    agentStopBlocked,
+		"设备锁释放前已请求停止":  agentStopBeforeRegister,
+		"停止打断注册":       agentStopRegister,
+		"停止打断父进程确认等待":  agentStopConfirm,
+		"锁文件被替换后下线":    agentLockReplaced,
+		"锁内批次被改写后下线":   agentLockOverwritten,
 		"启动过程中配置切换":    agentConfigRace,
 		"损坏的陈旧锁可以重建":   agentStaleLock,
 		"停止长轮询时回收扫描进程": agentCancelScan,
@@ -373,7 +379,7 @@ func agentDenied(t *testing.T, c *agentCLI) {
 	t.Helper()
 	c.reject.Store(true)
 	out := c.run(t, "start", false)
-	assertAgentText(t, out, "认证")
+	assertAgentText(t, out, c.server.URL, "认证")
 	if strings.Contains(out, "已连接") || c.registered.Load() != 1 {
 		t.Fatal("wrong register result")
 	}
@@ -399,14 +405,7 @@ func holdAgentDir(t *testing.T, c *agentCLI) *os.File {
 func agentParentBlocked(t *testing.T, c *agentCLI) {
 	t.Helper()
 	holdAgentDir(t, c)
-	cmd := c.command(t.Context(), "agent", "start")
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	waitAgent(t, func() bool {
-		raw, _ := os.ReadFile(filepath.Join(c.dir, "daemon.lock"))
-		return wire.ValidTaskID(string(raw))
-	})
+	cmd, _ := startWhileBlocked(t, c)
 	if err := cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
@@ -416,6 +415,141 @@ func agentParentBlocked(t *testing.T, c *agentCLI) {
 	waitAgent(t, func() bool { return strings.Contains(c.run(t, "status", true), "已停止") })
 	if c.registered.Load() != 0 {
 		t.Fatal("orphan tried to register")
+	}
+}
+
+func startWhileBlocked(t *testing.T, c *agentCLI) (cmd *exec.Cmd, boot string) {
+	t.Helper()
+	cmd = c.command(t.Context(), "agent", "start")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waitAgent(t, func() bool {
+		raw, _ := os.ReadFile(filepath.Join(c.dir, "daemon.lock"))
+		boot = string(raw)
+		return wire.ValidTaskID(boot)
+	})
+	return cmd, boot
+}
+
+func stopDuringStart(t *testing.T, c *agentCLI, cmd *exec.Cmd) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	err := c.command(ctx, "agent", "stop").Run()
+	if err != nil {
+		_ = cmd.Process.Kill()
+	}
+	if startErr := cmd.Wait(); err != nil || startErr == nil || c.polls.Load() != 0 {
+		t.Fatalf("stop failed during startup: stop %v, start %v, polls %d", err, startErr, c.polls.Load())
+	}
+	assertAgentText(t, c.run(t, "status", true), "已停止")
+}
+
+func agentStopBlocked(t *testing.T, c *agentCLI) {
+	t.Helper()
+	holdAgentDir(t, c)
+	cmd, _ := startWhileBlocked(t, c)
+	stopDuringStart(t, c, cmd)
+	if c.registered.Load() != 0 {
+		t.Fatal("registered while waiting for device lock")
+	}
+}
+
+func agentStopBeforeRegister(t *testing.T, c *agentCLI) {
+	t.Helper()
+	dir := holdAgentDir(t, c)
+	c.registerGate <- struct{}{}
+	cmd, boot := startWhileBlocked(t, c)
+	if err := os.WriteFile(filepath.Join(c.dir, "stop-"+boot), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err == nil || c.registered.Load() != 0 {
+		t.Fatalf("registered after stop: start %v, registrations %d", err, c.registered.Load())
+	}
+}
+
+func agentStopRegister(t *testing.T, c *agentCLI) {
+	t.Helper()
+	cmd, _ := startWhileBlocked(t, c)
+	waitAgent(t, func() bool { return c.registered.Load() == 1 })
+	stopDuringStart(t, c, cmd)
+}
+
+func agentStopConfirm(t *testing.T, c *agentCLI) {
+	t.Helper()
+	cmd, _ := startWhileBlocked(t, c)
+	waitAgent(t, func() bool { return c.registered.Load() == 1 })
+	if err := cmd.Process.Signal(syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cmd.Process.Signal(syscall.SIGCONT)
+		if err := cmd.Wait(); err == nil {
+			t.Error("parent acknowledged stopped daemon")
+		}
+	}()
+	c.registerGate <- struct{}{}
+	waitAgent(t, func() bool { return c.read().PID > 0 })
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	if err := c.command(ctx, "agent", "stop").Run(); err != nil {
+		t.Fatal(err)
+	}
+	if c.polls.Load() != 0 || c.offline.Load() != 1 {
+		t.Fatalf("polls %d, offline %d", c.polls.Load(), c.offline.Load())
+	}
+}
+
+func startBeforeLockChange(t *testing.T, c *agentCLI) localStatus {
+	t.Helper()
+	c.blockPoll.Store(true)
+	c.start(t)
+	waitAgent(t, func() bool { return c.polls.Load() > 0 })
+	old := c.read()
+	t.Cleanup(func() {
+		if c.offline.Load() == 0 {
+			_ = os.WriteFile(filepath.Join(c.dir, "stop-"+old.BootID), nil, 0o600)
+			waitAgent(t, func() bool { return c.offline.Load() > 0 })
+		}
+	})
+	return old
+}
+
+func agentLockOverwritten(t *testing.T, c *agentCLI) {
+	t.Helper()
+	startBeforeLockChange(t, c)
+	if err := os.WriteFile(filepath.Join(c.dir, "daemon.lock"), []byte("invalid"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitAgent(t, func() bool {
+		out, err := c.command(t.Context(), "agent", "status").Output()
+		return c.offline.Load() == 1 && err == nil && strings.Contains(string(out), "已停止")
+	})
+}
+
+func agentLockReplaced(t *testing.T, c *agentCLI) {
+	t.Helper()
+	old := startBeforeLockChange(t, c)
+	lock := filepath.Join(c.dir, "daemon.lock")
+	if err := os.Rename(lock, lock+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lock, []byte(old.BootID), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.start(t)
+	waitAgent(t, func() bool { return c.offline.Load() == 1 && c.polls.Load() == 2 })
+	if current := c.read(); current.BootID == old.BootID || current.PID == old.PID {
+		t.Fatal("old daemon overwrote new status")
+	}
+	assertAgentText(t, c.run(t, "status", true), "运行中")
+	c.run(t, "stop", true)
+	if c.offline.Load() != 2 {
+		t.Fatal("replacement daemon failed to stop")
 	}
 }
 
@@ -591,10 +725,20 @@ func (c *agentCLI) terminal(t *testing.T, init bool) string {
 func agentConfigRace(t *testing.T, c *agentCLI) {
 	t.Helper()
 	cmd := c.command(t.Context(), "agent", "start")
+	output, err := os.CreateTemp(c.home, "notice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = output.Close() }()
+	cmd.Stdout = output
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	waitAgent(t, func() bool { return c.registered.Load() == 1 })
+	notice, err := os.ReadFile(output.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
 	c.save(t, c.server.URL, "private-replaced")
 	c.registerGate <- struct{}{}
 	if err := cmd.Wait(); err == nil {
@@ -604,6 +748,7 @@ func agentConfigRace(t *testing.T, c *agentCLI) {
 	if c.polls.Load() != 0 || c.offline.Load() != 1 {
 		t.Fatalf("polls %d, offline %d", c.polls.Load(), c.offline.Load())
 	}
+	assertAgentText(t, string(notice), c.server.URL, "权限", "aris agent stop")
 }
 
 func agentStaleLock(t *testing.T, c *agentCLI) {

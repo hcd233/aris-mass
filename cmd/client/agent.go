@@ -43,11 +43,13 @@ func startAgent(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	out := cmd.OutOrStdout()
-	ui.PrintLines(out,
-		"当前账号可以查看本机 Codex、Pi 的工作目录和会话标题，打开会话后可读取对话、发起任务、改名或归档。",
-		"任务会使用你已授予工具的权限，可能读取或修改本机文件。关闭终端后仍会运行。执行 aris agent stop 可停止。",
-	)
-	status, err := agent.Start(cmd.Context(), cwd, version)
+	status, err := agent.StartWithNotice(cmd.Context(), cwd, version, func(origin string) {
+		ui.PrintLines(out,
+			"将连接到 "+origin+"。",
+			"当前账号可以查看本机 Codex、Pi 的工作目录和会话标题，打开会话后可读取对话、发起任务、改名或归档。",
+			"任务会使用你已授予工具的权限，可能读取或修改本机文件。关闭终端后仍会运行。执行 aris agent stop 可停止。",
+		)
+	})
 	if err != nil {
 		return err
 	}
@@ -66,7 +68,7 @@ func startAgent(cmd *cobra.Command, _ []string) error {
 	if len(tools) > 0 {
 		summary = "正在同步 " + strings.Join(tools, "、")
 	}
-	ui.PrintLines(out, fmt.Sprintf("已连接 %s · %s · %s", status.Host, status.Name, summary))
+	ui.PrintLines(out, fmt.Sprintf("已连接 %s · %s", status.Name, summary))
 	return nil
 }
 
