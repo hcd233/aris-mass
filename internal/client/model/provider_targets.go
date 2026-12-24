@@ -171,27 +171,23 @@ func (OpenCodeTarget) ConfigPaths(home string) []string {
 
 // Write merge 本工具 provider 的 models 到既有配置；provider 段只覆盖本工具管理的键
 func (OpenCodeTarget) Write(path, host, apiKey string, models []api.ClientModel) error {
+	return writeDefault(OpenCodeTarget{}, path, host, apiKey, models)
+}
+
+func (b *batch) prepareOpenCode() error {
+	path, models := b.conn.Path, b.models
 	cfg, err := readJSONObject(path)
 	if err != nil {
 		return err
 	}
-	providers := childMap(cfg, clientModelKeyProvider)
-	migrateLegacyProvider(providers)
-	provider, _ := providers[clientModelProviderID].(map[string]any)
-	if provider == nil {
-		provider = map[string]any{
-			clientModelKeyName: clientModelProviderID,
-			clientModelKeyNPM:  clientModelOpenCodeNPM,
-		}
-		providers[clientModelProviderID] = provider
+	section := clientModelKeyProvider
+	if b.conn.isModern {
+		section = clientModelKeyProviders
 	}
-	// name/baseURL/apiKey 由本工具管理，每次导出覆盖：保留旧值会让存量配置永远停在错误地址。
-	// models 保持 merge 语义，保留用户手工添加的模型。
-	provider[clientModelKeyName] = clientModelProviderID
-	options := childMap(provider, clientModelKeyOptions)
-	childMap(options, clientModelKeyHeaders)[constant.HTTPHeaderAuthorization] = clientModelAuthBearer + apiKey
-	options[clientModelKeyBaseURL] = host + constant.OpenAIProxyPrefix
-
+	providers := childMap(cfg, section)
+	migrateLegacyProvider(providers)
+	provider := childMap(providers, clientModelProviderID)
+	b.configureOpenCode(provider)
 	entries := childMap(provider, clientModelKeyModels)
 	for _, m := range models {
 		caps := m.Capabilities
@@ -214,17 +210,18 @@ func (OpenCodeTarget) Write(path, host, apiKey string, models []api.ClientModel)
 		entry.Attachment = slices.ContainsFunc(caps, func(c string) bool {
 			return slices.Contains(constant.ClientModelAttachmentModalities, c)
 		})
-		entries[m.Alias] = entry
+		if b.conn.isModern {
+			entries[m.Alias] = modernModel(entry, m)
+		} else {
+			entries[m.Alias] = entry
+		}
 	}
 
 	data, err := sonicMarshal(cfg)
 	if err != nil {
 		return err
 	}
-	if err := backupAndWrite(path, data); err != nil {
-		return err
-	}
-	return secureDefaultDir(path)
+	return b.add(data)
 }
 
 // ─── Pi ───
@@ -260,6 +257,11 @@ func (PiTarget) ConfigPaths(home string) []string {
 
 // Write merge 模型到 providers.<providerID>.models 列表（Pi models.json 顶层为 providers 包裹）
 func (PiTarget) Write(path, host, apiKey string, models []api.ClientModel) error {
+	return writeDefault(PiTarget{}, path, host, apiKey, models)
+}
+
+func (b *batch) preparePi() error {
+	path, apiKey, models := b.conn.Path, b.apiKey, b.models
 	cfg, err := readJSONObject(path)
 	if err != nil {
 		return err
@@ -271,9 +273,9 @@ func (PiTarget) Write(path, host, apiKey string, models []api.ClientModel) error
 	// models 保持 merge 语义：服务端列表内的同名条目整体刷新（否则调价后仍是旧价），
 	// 用户自己添加的模型（不在服务端列表内）原样保留。
 	provider[clientModelKeyName] = clientModelProviderID
-	provider[clientModelKeyBaseUrl] = host + constant.OpenAIProxyPrefix
+	provider[clientModelKeyBaseUrl] = b.conn.baseURL(b.protocol)
 	provider[clientModelKeyAPIKey] = apiKey
-	provider[clientModelKeyAPI] = clientModelAPIOpenAI
+	provider[clientModelKeyAPI] = b.protocol
 	rawModels, _ := provider[clientModelKeyModels].([]any)
 	// 服务端列表内的同名条目原地刷新（否则调价后重导出仍是旧价），其余条目（用户自加）不动。
 	index := make(map[string]int, len(rawModels))
@@ -300,10 +302,7 @@ func (PiTarget) Write(path, host, apiKey string, models []api.ClientModel) error
 	if err != nil {
 		return err
 	}
-	if err := backupAndWrite(path, data); err != nil {
-		return err
-	}
-	return secureDefaultDir(path)
+	return b.add(data)
 }
 
 // newPiModel 生成 Pi 单模型配置：Pi 的 input 只接受 text/image（pdf/video/audio

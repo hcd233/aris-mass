@@ -4,13 +4,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
-	"github.com/google/uuid"
 	"github.com/samber/lo"
 
 	"github.com/hcd233/aris-mass/internal/client/api"
-	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
@@ -70,6 +67,11 @@ func (QoderTarget) ConfigPaths(home string) []string {
 // Write 幂等 patch providers：按 baseUrl 匹配已指向本网关的 provider 原地刷新，
 // 未命中时新建 qoder-custom-<uuid>；其余配置与用户自加模型原样保留。
 func (QoderTarget) Write(path, host, apiKey string, models []api.ClientModel) error {
+	return writeDefault(QoderTarget{}, path, host, apiKey, models)
+}
+
+func (b *batch) prepareQoder() error {
+	path, apiKey, models := b.conn.Path, b.apiKey, b.models
 	if _, err := os.Stat(path); err != nil {
 		if os.IsNotExist(err) {
 			return ierr.New(ierr.ErrValidation, clientModelQoderSettingsMissingMessage)
@@ -81,17 +83,15 @@ func (QoderTarget) Write(path, host, apiKey string, models []api.ClientModel) er
 		return err
 	}
 	providers := childMap(cfg, clientModelKeyProviders)
-	baseURL := host + constant.OpenAIProxyPrefix
-	provider := findQoderProvider(providers, baseURL)
-	if provider == nil {
-		provider = map[string]any{}
-		providers[clientModelQoderProviderPrefix+uuid.NewString()] = provider
-	}
-	provider[clientModelKeyBaseUrl] = baseURL
+	provider := childMap(providers, b.conn.ID)
+	provider[clientModelKeyBaseUrl] = b.conn.baseURL(b.protocol)
 	provider[clientModelKeyAPIKey] = apiKey
 	provider[clientModelKeyType] = clientModelQoderProviderType
-	provider[clientModelKeyProtocol] = clientModelQoderProtocol
+	provider[clientModelKeyProtocol] = b.conn.adapter(b.protocol)
 	provider[clientModelKeyAuthType] = clientModelQoderAuthType
+	if b.protocol == apiMessages {
+		provider[clientModelKeyAuthType] = qoderAPIKey
+	}
 
 	rawModels, _ := provider[clientModelKeyModels].([]any)
 	index := make(map[string]int, len(rawModels))
@@ -120,22 +120,7 @@ func (QoderTarget) Write(path, host, apiKey string, models []api.ClientModel) er
 	if err != nil {
 		return err
 	}
-	return backupAndWrite(path, data)
-}
-
-// findQoderProvider 按 baseUrl 匹配既有 provider（忽略尾部斜杠）。
-func findQoderProvider(providers map[string]any, baseURL string) map[string]any {
-	for _, value := range providers {
-		provider, ok := value.(map[string]any)
-		if !ok {
-			continue
-		}
-		providerBaseURL, _ := provider[clientModelKeyBaseUrl].(string)
-		if strings.TrimRight(providerBaseURL, "/") == baseURL {
-			return provider
-		}
-	}
-	return nil
+	return b.add(data)
 }
 
 // newQoderModel 服务端模型 → Qoder 模型条目：长度缺失回落默认值，思考能力只保留 Qoder 支持的档位。

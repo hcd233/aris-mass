@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 
-	"github.com/charmbracelet/huh"
-	"github.com/samber/lo"
+	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/hcd233/aris-mass/internal/client/api"
 	clientconfig "github.com/hcd233/aris-mass/internal/client/config"
@@ -65,76 +65,49 @@ func RunExport(ctx context.Context, opts ExportOptions) error {
 	if len(models) == 0 {
 		return ierr.New(ierr.ErrValidation, clientModelExportEmptyModelsMessage)
 	}
-	// 回显拉取结果（spinner 结束会清屏，保留上下文到终端输出）
-	ui.PrintLines(out, ui.CheckRowOK(fmt.Sprintf(clientModelExportFetchDoneFormat, len(models)), ""))
-
-	options := lo.Map(models, func(m api.ClientModel, _ int) huh.Option[string] {
-		label := fmt.Sprintf(clientModelExportOptionFormat, m.Alias, m.UpstreamModel, m.ContextLength, m.MaxOutputTokens)
-		return huh.NewOption(label, m.Alias)
-	})
-	var selectedAliases []string
-	field := huh.NewMultiSelect[string]().
-		Title(clientModelExportSelectModelsTitle).
-		Options(options...).
-		Validate(func(v []string) error {
-			if len(v) == 0 {
-				return ierr.New(ierr.ErrValidation, clientModelExportModelsRequiredMessage)
-			}
-			return nil
-		}).
-		Value(&selectedAliases)
-	if formErr := ui.NewForm(ttyIn, ttyOut, field).Run(); formErr != nil {
-		return formErr
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ierr.Wrap(ierr.ErrInternal, err, "resolve home directory")
 	}
-	selectedIdx := lo.SliceToMap(selectedAliases, func(alias string) (string, bool) { return alias, true })
-
-	selected := lo.Filter(models, func(m api.ClientModel, _ int) bool { return selectedIdx[m.Alias] })
-	// 回显选中模型（huh 表单结束会清屏，保留交互上下文到终端输出）
-	ui.PrintLines(out, ui.SectionTitle(clientModelExportSelectedTitle))
-	for _, m := range selected {
-		ui.PrintLines(out, fmt.Sprintf(clientModelExportSelectedFormat, m.Alias))
+	wizard := NewWizard(home, host, models)
+	program := tea.NewProgram(
+		wizard,
+		tea.WithContext(ctx),
+		tea.WithInput(ttyIn),
+		tea.WithOutput(ttyOut),
+	)
+	if _, err := program.Run(); err != nil {
+		return ierr.Wrap(ierr.ErrInternal, err, "run export wizard")
 	}
-
-	targets := Targets()
-	targetOptions := lo.Map(targets, func(tgt Target, _ int) huh.Option[string] {
-		return huh.NewOption(tgt.Label(), tgt.Key())
-	})
-	var targetKey string
-	selectField := huh.NewSelect[string]().
-		Title(clientModelExportSelectTargetTitle).
-		Options(targetOptions...).
-		Value(&targetKey)
-	if formErr := ui.NewForm(ttyIn, ttyOut, selectField).Run(); formErr != nil {
-		return formErr
+	plan, approved := wizard.Result()
+	if !approved {
+		return ierr.New(ierr.ErrValidation, "export canceled; no files written")
 	}
-
-	target, _ := lo.Find(targets, func(tgt Target) bool { return tgt.Key() == targetKey })
-
-	home, homeErr := os.UserHomeDir()
-	if homeErr != nil {
-		return ierr.Wrap(ierr.ErrInternal, homeErr, "resolve home directory")
-	}
-	configPaths := target.ConfigPaths(home)
-	// 回显目标选择（huh 表单结束会清屏，保留交互上下文到终端输出）
-	ui.PrintLines(out, ui.CheckRowOK(fmt.Sprintf(clientModelExportTargetResultFormat, target.Label()), ""))
+	target := wizard.targets[wizard.target]
 	ui.PrintLines(out, fmt.Sprintf(clientModelExportWritingFormat, target.Label()))
-	writeErr := ui.RunCommit(ctx, func() error {
-		for _, path := range configPaths {
-			if err := target.Write(path, host, cfg.APIKey, selected); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if writeErr != nil {
+	var backups []string
+	if err := ui.RunCommit(ctx, func() error {
+		var writeErr error
+		backups, writeErr = plan.Apply(cfg.APIKey)
 		return writeErr
+	}); err != nil {
+		return err
 	}
-
-	summaryLines := []string{fmt.Sprintf(clientModelExportDoneFormat, target.Label(), len(selected))}
-	for _, path := range configPaths {
-		summaryLines = append(summaryLines, clientModelExportConfigPathPrefix+path)
+	lines := []string{fmt.Sprintf(clientModelExportDoneFormat, target.Label(), len(plan.Models))}
+	for _, c := range plan.Connections {
+		protocol := c.Changes(plan.Models, plan.Protocol).Protocol
+		if c.ID != "" && c.key != clientModelTargetClaudeCode {
+			lines = append(lines, "Provider: "+plain(c.ID))
+		}
+		lines = append(lines, "Protocol: "+protocolName(protocol))
+		if u, err := url.Parse(c.baseURL(protocol)); err == nil && u.Host != "" {
+			lines = append(lines, "Base URL: "+plain(u.Scheme+"://"+u.Host+u.EscapedPath()))
+		}
+		lines = append(lines, clientModelExportConfigPathPrefix+plain(c.Path))
 	}
-	summaryLines = append(summaryLines, clientModelExportBackupHint)
-	ui.PrintLines(out, ui.SummaryPanel(summaryLines...))
+	for _, path := range backups {
+		lines = append(lines, "Backup: "+plain(path))
+	}
+	ui.PrintLines(out, ui.SummaryPanel(lines...))
 	return nil
 }

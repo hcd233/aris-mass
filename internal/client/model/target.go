@@ -3,10 +3,8 @@ package model
 
 import (
 	"os"
-	"path/filepath"
 
 	"github.com/hcd233/aris-mass/internal/client/api"
-	"github.com/hcd233/aris-mass/internal/client/atomicfile"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
 
@@ -33,20 +31,6 @@ func Targets() []Target {
 		QoderTarget{},
 		MiniMaxCodeTarget{},
 	}
-}
-
-// backupAndWrite 备份已有文件为 .bak 后原子写入 data（0600 私有权限）
-func backupAndWrite(path string, data []byte) error {
-	if original, err := os.ReadFile(path); err == nil { //nolint:gosec // path 由调用方传入固定配置路径
-		if bakErr := atomicfile.Write(path+".bak", original, 0o600); bakErr != nil {
-			return ierr.Wrap(ierr.ErrInternal, bakErr, "backup config file")
-		}
-	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return ierr.Wrap(ierr.ErrInternal, err, "create config directory")
-	}
-	return atomicfile.Write(path, data, 0o600)
 }
 
 // readJSONObject 读取 JSON 对象配置；文件不存在、为空或为 null 时返回空对象。

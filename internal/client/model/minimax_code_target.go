@@ -49,6 +49,8 @@ type miniMaxProvider struct {
 }
 
 type miniMaxModel struct {
+	// 识别模型级手写协议或地址，不将它们误当作可覆盖的供应商默认值。
+	Overrides  map[string]any `yaml:",inline"`
 	Name       string
 	Enabled    bool
 	Limit      limitSpec
@@ -62,6 +64,11 @@ type miniMaxModel struct {
 }
 
 func (MiniMaxCodeTarget) Write(path, host, apiKey string, models []api.ClientModel) error {
+	return writeDefault(MiniMaxCodeTarget{}, path, host, apiKey, models)
+}
+
+func (b *batch) prepareMiniMaxCode() error {
+	path, apiKey, models := b.conn.Path, b.apiKey, b.models
 	root, err := readMiniMaxConfig(path)
 	if err != nil {
 		return err
@@ -70,17 +77,14 @@ func (MiniMaxCodeTarget) Write(path, host, apiKey string, models []api.ClientMod
 	if err := root.Decode(&cfg); err != nil {
 		return ierr.New(ierr.ErrValidation, "invalid MiniMax Code provider configuration")
 	}
-	baseURL := strings.TrimRight(host, "/") + constant.OpenAIProxyPrefix
-	id, err := miniMaxProviderID(cfg.Providers, baseURL)
-	if err != nil {
-		return err
-	}
+	baseURL := b.conn.baseURL(b.protocol)
+	id := b.conn.ID
 	previous := cfg.Providers[id]
 	provider := miniMaxProvider{
 		Name:    cmp.Or(previous.Name, clientModelLabelArisMass),
 		Kind:    clientModelMiniMaxCustomKind,
 		Enabled: true,
-		API:     cmp.Or(previous.API, clientModelAPIOpenAI),
+		API:     b.protocol,
 		Models:  make(map[string]miniMaxModel, len(models)),
 	}
 	provider.Options.BaseURL = baseURL
@@ -104,7 +108,7 @@ func (MiniMaxCodeTarget) Write(path, host, apiKey string, models []api.ClientMod
 	if err := encoder.Close(); err != nil {
 		return ierr.Wrap(ierr.ErrInternal, err, "close MiniMax Code encoder")
 	}
-	return backupAndWrite(path, buf.Bytes())
+	return b.add(buf.Bytes())
 }
 
 func readMiniMaxConfig(path string) (*yaml.Node, error) {
@@ -122,34 +126,6 @@ func readMiniMaxConfig(path string) (*yaml.Node, error) {
 		return nil, ierr.New(ierr.ErrValidation, "expected a single MiniMax Code YAML document")
 	}
 	return doc.Content[0], nil
-}
-
-// 桌面端可以把 aris-mass 切换为 Responses。只认同一网关，不接管其他 Responses 供应商。
-func miniMaxProviderID(providers map[string]miniMaxProvider, baseURL string) (string, error) {
-	var match string
-	for id, p := range providers {
-		isArisResponses := id == clientModelProviderID && p.API == clientModelMiniMaxResponses
-		if p.API != clientModelAPIOpenAI && !isArisResponses {
-			continue
-		}
-		if strings.TrimRight(p.Options.BaseURL, "/") != baseURL {
-			continue
-		}
-		if strings.TrimSpace(id) == "" {
-			return "", ierr.New(ierr.ErrValidation, "empty MiniMax Code provider ID")
-		}
-		if match != "" {
-			return "", ierr.New(ierr.ErrValidation, "multiple MiniMax Code providers match this gateway")
-		}
-		match = id
-	}
-	if match == "" {
-		if _, exists := providers[clientModelProviderID]; exists {
-			return "", ierr.New(ierr.ErrValidation, "MiniMax Code provider aris-mass is already in use")
-		}
-		return clientModelProviderID, nil
-	}
-	return match, nil
 }
 
 func newMiniMaxModel(m api.ClientModel, name string) miniMaxModel {

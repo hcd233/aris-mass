@@ -2,6 +2,8 @@
 package ui
 
 import (
+	"os"
+
 	"github.com/charmbracelet/huh"
 	"github.com/charmbracelet/lipgloss"
 )
@@ -25,4 +27,16 @@ func HuhTheme() *huh.Theme {
 	theme.Focused.ErrorIndicator = theme.Focused.ErrorIndicator.Foreground(colorError)
 	theme.Focused.ErrorMessage = theme.Focused.ErrorMessage.Foreground(colorError)
 	return theme
+}
+
+// Prompt、Hint、Success、Warning 共用当前终端的语义色，NO_COLOR 下仍保留文字标志。
+func Prompt(s string) string  { return tone(s, colorPrimary) }
+func Hint(s string) string    { return tone(s, colorMuted) }
+func Success(s string) string { return tone(s, colorSuccess) }
+func Warning(s string) string { return tone(s, colorWarning) }
+func tone(s string, color lipgloss.TerminalColor) string {
+	if _, off := os.LookupEnv(noColorEnv); off {
+		return s
+	}
+	return lipgloss.NewStyle().Foreground(color).Render(s)
 }
