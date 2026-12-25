@@ -44,7 +44,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { StateSwap } from "@/components/motion/state-swap";
 import { useT } from "@/lib/i18n";
-import { api } from "@/lib/api-client";
+import { useModelPrefill } from "./use-model-prefill";
 import type { ModelCapability, ReasoningEffort } from "@/lib/types";
 import { applyModelSpec, REASONING_EFFORTS } from "./model-efforts";
 import { formatTokenCount } from "@/lib/utils";
@@ -133,43 +133,32 @@ export function ModelDialog({
   open,
   onOpenChange,
   form,
-  setForm,
+  setForm: updateForm,
   saving,
   onSave,
 }: ModelDialogProps) {
   const t = useT();
   const editing = !!form.original;
-  const [fetching, setFetching] = useState(false);
-  // 提示绑定触发时的模型名：改名后提示自然失效，无需在 effect 里清理状态
-  const [autofillHint, setAutofillHint] = useState<{
-    kind: "filled" | "miss";
-    name: string;
-  } | null>(null);
-
-  /**
-   * 显式触发规格导入：命中即覆盖上下文 / 最大输出 / 模态 / 推理强度四件套。
-   * 按钮是用户主动点击，不存在「自动覆盖手填值」的顾虑，故不做 dirty 保护；
-   * 未命中或上游不可达只给内联提示，表单不动（不弹全局错误）。
-   */
-  const fetchSpec = async () => {
-    const name = form.upstreamModel.trim();
-    if (!name || fetching) return;
-    setFetching(true);
-    try {
-      const rsp = await api.prefillModelSpec(name);
-      setForm((f) => applyModelSpec(f, name, rsp));
-      setAutofillHint({ kind: rsp.found ? "filled" : "miss", name });
-    } catch {
-      setAutofillHint({ kind: "miss", name });
-    } finally {
-      setFetching(false);
-    }
+  const { busy: fetching, run, invalidate, message } = useModelPrefill();
+  const setForm: ModelDialogProps["setForm"] = (next) => {
+    invalidate();
+    updateForm(next);
   };
-
-  const hint =
-    autofillHint && autofillHint.name === form.upstreamModel.trim() ? autofillHint.kind : "";
+  const fetchSpec = () => {
+    const name = form.upstreamModel.trim();
+    return run(name, (rsp) => {
+      updateForm((current) => (current === form ? applyModelSpec(current, name, rsp) : current));
+      return rsp.specIssues?.length ? "models.prefill_partial" : "models.autofill_filled";
+    });
+  };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) invalidate();
+        onOpenChange(next);
+      }}
+    >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{editing ? t("models.edit") : t("models.create")}</DialogTitle>
@@ -238,7 +227,7 @@ export function ModelDialog({
               type="button"
               variant="outline"
               size="sm"
-              disabled={!form.upstreamModel.trim() || fetching}
+              disabled={saving || !form.upstreamModel.trim() || fetching}
               onClick={fetchSpec}
             >
               <StateSwap
@@ -248,14 +237,9 @@ export function ModelDialog({
               />
               {t("models.spec_fetch")}
             </Button>
-            {hint === "filled" && (
-              <span className="text-[11px] text-muted-foreground">
-                {t("models.autofill_filled")}
-              </span>
-            )}
-            {hint === "miss" && (
-              <span className="text-[11px] text-muted-foreground">{t("models.autofill_miss")}</span>
-            )}
+            <span role="status" className="text-xs text-muted-foreground wrap-anywhere">
+              {message}
+            </span>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <Field>
@@ -393,7 +377,10 @@ export function ModelDialog({
             {t("common.cancel")}
           </Button>
           <Button
-            onClick={onSave}
+            onClick={() => {
+              invalidate();
+              onSave();
+            }}
             disabled={!form.alias.trim() || !form.upstreamModel.trim() || saving}
           >
             {saving ? t("common.saving") : editing ? t("common.update") : t("common.create")}

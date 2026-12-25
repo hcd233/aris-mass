@@ -3,6 +3,13 @@ package client_models_cost
 
 import (
 	"context"
+	"github.com/hcd233/aris-mass/internal/application/model/port"
+	"github.com/hcd233/aris-mass/internal/application/model/query"
+	"github.com/hcd233/aris-mass/internal/dto"
+	"github.com/hcd233/aris-mass/internal/infrastructure/modelsdev"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/hcd233/aris-mass/internal/application/llmproxy/usecase"
@@ -48,5 +55,34 @@ func TestListClientModelsCost(t *testing.T) {
 	}
 	if rsp.Models[1].Cost != nil {
 		t.Fatalf("unpriced model must omit cost, got %+v", rsp.Models[1].Cost)
+	}
+}
+
+func TestV2ClientBasePrice(t *testing.T) {
+	t.Parallel()
+	body, err := os.ReadFile("../modelsdev/fixtures/bands_v2.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(body) }))
+	defer srv.Close()
+	c := modelsdev.NewClient(srv.Client(), nil)
+	c.Source = srv.URL
+	res, err := query.NewPrefillSpecHandler(c).Handle(t.Context(), port.PrefillSpecQuery{UpstreamModel: "gpt-6.3-astra"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	price, err := port.PricingFromDTO(&dto.PricingDTO{Currency: res.Currency, Rules: res.Rules})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := &detailsRepo{details: []*llmproxy.ModelDetailProjection{{Alias: "astra", Pricing: price}}}
+	ctx := context.WithValue(t.Context(), constant.CtxKeyUserID, uint(1))
+	rsp, err := usecase.NewListClientModels(repo).Handle(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rsp.Models[0].Cost; got == nil || got.CacheWrite != 10 || got.Input != 8 {
+		t.Fatalf("base price: %+v", got)
 	}
 }

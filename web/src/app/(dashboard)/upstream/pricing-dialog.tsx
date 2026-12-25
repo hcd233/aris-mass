@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useModelPrefill } from "./use-model-prefill";
 import {
   Dialog,
   DialogContent,
@@ -14,7 +14,7 @@ import { Download } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import { StateSwap } from "@/components/motion/state-swap";
 import { useT } from "@/lib/i18n";
-import { api } from "@/lib/api-client";
+import { applyPricingPrefill } from "./prefill";
 import type { PricingDTO } from "@/lib/types";
 import { PricingEditor } from "./pricing-editor";
 
@@ -49,31 +49,17 @@ export function PricingDialog({
   onSave,
 }: PricingDialogProps) {
   const t = useT();
-  const [importing, setImporting] = useState(false);
-  const [importHint, setImportHint] = useState<"" | "filled" | "miss">("");
-
-  const importPricing = async () => {
-    const name = upstreamModel.trim();
-    if (!name || importing) return;
-    setImporting(true);
-    try {
-      const rsp = await api.prefillModelSpec(name);
-      const rules = rsp.pricing?.rules ?? [];
-      if (!rsp.found || rules.length === 0) {
-        setImportHint("miss");
-        return;
-      }
-      onChange({ currency: "USD", rules });
-      setImportHint("filled");
-    } catch {
-      setImportHint("miss");
-    } finally {
-      setImporting(false);
-    }
-  };
-
+  const { busy: importing, run, invalidate, message } = useModelPrefill();
+  const importPricing = () =>
+    run(upstreamModel.trim(), (rsp) => applyPricingPrefill(rsp, onChange));
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) invalidate();
+        onOpenChange(next);
+      }}
+    >
       {/* 规则条数多时弹窗可能超出视口：正文整体可滚，勿依赖 DialogContent 默认居中裁切 */}
       <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
@@ -88,7 +74,7 @@ export function PricingDialog({
             type="button"
             variant="outline"
             size="sm"
-            disabled={!upstreamModel.trim() || importing}
+            disabled={saving || !upstreamModel.trim() || importing}
             onClick={importPricing}
           >
             <StateSwap
@@ -98,25 +84,37 @@ export function PricingDialog({
             />
             {t("upstream.pricing.fetch")}
           </Button>
-          {importHint === "filled" && (
-            <span className="text-[11px] text-muted-foreground">
-              {t("upstream.pricing.fetch_filled")}
-            </span>
-          )}
-          {importHint === "miss" && (
-            <span className="text-[11px] text-muted-foreground">
-              {t("upstream.pricing.fetch_miss")}
-            </span>
-          )}
+          <span className="text-xs text-muted-foreground">{t("upstream.pricing.standard")}</span>
+          <span role="status" className="text-xs text-muted-foreground wrap-anywhere">
+            {message}
+          </span>
         </div>
 
-        <PricingEditor value={value} onChange={onChange} />
+        <PricingEditor
+          value={value}
+          onChange={(next) => {
+            invalidate();
+            onChange(next);
+          }}
+        />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button
+            variant="outline"
+            onClick={() => {
+              invalidate();
+              onOpenChange(false);
+            }}
+          >
             {t("common.cancel")}
           </Button>
-          <Button onClick={onSave} disabled={saving}>
+          <Button
+            onClick={() => {
+              invalidate();
+              onSave();
+            }}
+            disabled={saving}
+          >
             {saving ? t("common.saving") : t("common.save")}
           </Button>
         </DialogFooter>

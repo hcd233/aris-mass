@@ -128,14 +128,14 @@ _Avoid_: breaker, cooldown, blacklist
 _Avoid_: model features, model flags
 
 **ModelReasoningEfforts（模型推理强度档位）**:
-模型可接受的推理强度档位集合，持久化为 `Model` 表 `reasoning_efforts` 列（text 列 + serializer:json，默认 `[]`），成员为已知枚举 `ReasoningEffort`（`none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`，枚举序即由弱到强的规范输出序，保存时去重并按此排序）。空集合表示**未配置**（不等于「不支持推理」）。来源：「从 models.dev 获取规格」一并导入 `reasoning_options` 中 `type=effort` 的 `values`（toggle / budget_tokens 不消费），也可在模型弹窗以七枚 chips 手选；不批量回填存量模型。`aris model export` 仅在已配置时写入：OpenCode 写 `reasoning: true` + 每档一个 `variants.<effort>.reasoningEffort`，并把内置变体（low/medium/high/max）中不支持的标 `disabled`；Pi 写 `reasoning: true` + `thinkingLevelMap`（支持档同名透传、其余 `null` 隐藏，`off` 仅在支持 `none` 时映射为 `none`）；DSH 覆盖 `reasoningEfforts`（`off` 恒在首位，支持 `none` 时为 `none`、否则 `null` 即不传参），未配置时保留手写值；Codex / Claude Code 只有全局推理强度，不写。
+模型可接受的推理强度档位集合，持久化为 `Model` 表 `reasoning_efforts` 列（text 列 + serializer:json，默认 `[]`），成员为已知枚举 `ReasoningEffort`（`none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`，枚举序即由弱到强的规范输出序，保存时去重并按此排序）。空集合表示**未配置**（不等于「不支持推理」）。来源：「从 models.dev 获取规格」一并导入 v2 模型级 `capabilities.reasoning.effort`（toggle / budget_tokens 不消费），也可在模型弹窗以七枚 chips 手选；不批量回填存量模型。`aris model export` 仅在已配置时写入：OpenCode 写 `reasoning: true` + 每档一个 `variants.<effort>.reasoningEffort`，并把内置变体（low/medium/high/max）中不支持的标 `disabled`；Pi 写 `reasoning: true` + `thinkingLevelMap`（支持档同名透传、其余 `null` 隐藏，`off` 仅在支持 `none` 时映射为 `none`）；DSH 覆盖 `reasoningEfforts`（`off` 恒在首位，支持 `none` 时为 `none`、否则 `null` 即不传参），未配置时保留手写值；Codex / Claude Code 只有全局推理强度，不写。
 
 **ModelPricing（模型定价）**:
 挂在 Model 上的计费配置：币种（固定 USD，空=未计价）+ 定价规则表。价格单位为「每 1M tokens 的微单位」（1e-6 货币单位，int64 入账，禁浮点）。`currency` 为空 ⇔ 规则为空 ⇔ 未计价（审计 cost 记 NULL）；`currency` 非空且四价全 0 ⇔ 免费模型（审计 cost 记 0）。计价只覆盖 LLM 代理成功调用（失败不计费）。
 _Avoid_: price config, billing config, rate card
 
 **PricingRule（定价规则）**:
-一条「可选时段条件 + 可选上下文区间条件 + 四类单价（输入/输出/缓存创建/缓存读取）」的计价规则。缓存创建分 5m/1h 两档（Anthropic 双 TTL）：`cache_creation_price` 为 5m 档价兼作 1h 未配置时的回落价，`cache_creation_1h_price` 可选（0=回落 5m 档）；存量规则零迁移，多条组成规则表，**数组顺序 = 匹配优先级（第一命中）**，且任意 prompt 有价可依：要么恰含一条无条件默认规则，要么无时段规则的上下文区间从 0 连续覆盖（末档可有界，上界=模型上下文）。计价按整段跳档：命中哪条规则，全部 token 按该规则单价计。
+一条「可选时段条件 + 可选上下文区间条件 + 四类单价（输入/输出/缓存创建/缓存读取）」的计价规则。缓存创建分 5m/1h 两档（Anthropic 双 TTL）：`cache_creation_price` 为 5m 档价兼作 1h 未配置时的回落价，`cache_creation_1h_price` 可选（0=回落 5m 档）；Responses 的 30m/12h 写入价分别可选（省略回落通用价、显式 0 免费）。多条组成规则表，**数组顺序 = 匹配优先级（第一命中）**，且任意 prompt 有价可依：要么恰含一条无条件默认规则，要么无时段规则的上下文区间从 0 连续覆盖（末档可有界，上界=模型上下文）。计价按整段跳档：命中哪条规则，全部 token 按该规则单价计。
 _Avoid_: price tier, rate rule
 
 **TimeWindow（时段窗口）**:
@@ -151,11 +151,11 @@ _Avoid_: context pricing, token bracket
 _Avoid_: token fields, usage mapping
 
 **EstimatedCost（估算费用）**:
-一次模型调用的费用估算（`model_call_audits.cost_micro`，微单位，NULL=未计价）。按调用时刻与 prompt 总 token 匹配定价规则，各项按「单价 × tokens / 1e6 四舍五入」求和。Anthropic 写入使用规则的 5m/1h 价。OpenAI Responses 的 30m/12h 写入分别使用命中规则的输入价 × 1.25 和 × 2.5。请求时快照费用及 `pricing_currency`，统计按币种聚合。
+一次模型调用的费用估算（`model_call_audits.cost_micro`，微单位，NULL=未计价）。按调用时刻与 prompt 总 token 匹配定价规则，各项按「单价 × tokens / 1e6 四舍五入」求和。Anthropic 写入使用规则的 5m/1h 价。OpenAI Responses 使用命中规则的 30m/12h 价；未配置的档位回落通用写价并标为参考。请求时快照费用及 `pricing_currency`，统计按币种聚合。
 _Avoid_: cost, billing amount, charge
 
 **SpecPrefill（模型规格导入）**:
-从 models.dev 公开规格按 `upstream_model` 精确匹配（trim 后、区分大小写）查询模型规格与定价（`GET /model/spec/prefill`，返回上下文/最大输出/输入模态/定价四件套），由**显式按钮**触发且只有一个消费方负责一段：模型弹窗的「从 models.dev 获取规格」填规格三件套（上下文/最大输出/输入模态），定价弹窗的「从 models.dev 获取定价」整体替换规则表（导入的上下文分档区间平铺 `[0, models.dev 上下文)`，末档上界取规格自身的 contextLength，不追加默认规则；models.dev 无时段窗口数据，需手填）。命中即覆盖、未命中或上游不可达只给内联提示（无 toast、不弹全局错误），**永不自动改价**。
+按 `upstream_model` 去除首尾空白、区分大小写精确匹配 models.dev v2 全量目录。`GET /model/spec/prefill` 返回唯一来源及可用规格（上下文、最大输出、输入模态、推理强度），独立返回标准文本价。`specIssues` 中的项保留原值。缓存写价仅使用明示的数字或 5m/1h、30m/12h，短档兼作通用价。上下文 `gt N` 从 N+1 起、`gte N` 从 N 起，按输入输出下界并集展开连续区间，末界取规格。无法表达或缺价时整组省略 `pricing` 并提供 `pricingIssue`，不跨渠道补价。两个按钮只更新各自草稿，须另行保存；未命中和服务不可用均不覆盖。
 _Avoid_: price import, auto pricing, autofill
 
 **ConfigMissing（配置缺失检测）**:

@@ -2,7 +2,11 @@
 package model_call_pricing
 
 import (
+	"github.com/hcd233/aris-mass/internal/application/model/port"
+	"github.com/hcd233/aris-mass/internal/application/model/query"
+	"github.com/hcd233/aris-mass/internal/infrastructure/modelsdev"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
@@ -297,5 +301,53 @@ func TestCacheCostMissingTierFallsBackToReference(t *testing.T) {
 	}
 	if lo.FromPtr(task.CacheWriteLongCostMicro) != 500 {
 		t.Fatalf("long write = %v, want 500", task.CacheWriteLongCostMicro)
+	}
+}
+
+func fromV2(t *testing.T, file, id string) vo.Pricing {
+	t.Helper()
+	body, err := os.ReadFile("../modelsdev/fixtures/" + file + ".json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(body) }))
+	defer srv.Close()
+	c := modelsdev.NewClient(srv.Client(), nil)
+	c.Source = srv.URL
+	res, err := query.NewPrefillSpecHandler(c).Handle(t.Context(), port.PrefillSpecQuery{UpstreamModel: id})
+	if err != nil || len(res.Rules) == 0 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	p, err := port.PricingFromDTO(&dto.PricingDTO{Currency: res.Currency, Rules: res.Rules})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestV2ResponsesCost(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("fixtures/responses_cache_usage.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var response dto.OpenAICreateResponseRsp
+	if err := sonic.Unmarshal(raw, &response); err != nil {
+		t.Fatal(err)
+	}
+	task := &dto.ModelCallAuditTask{UpstreamStatusCode: http.StatusOK, UpstreamProtocol: enum.ProtocolOpenAIResponse}
+	task.SetTokensFromResponseUsage(&response)
+	usecase.PriceModelCall(task, fromV2(t, "bands_v2", "gpt-6.3-astra"))
+	if lo.FromPtr(task.CacheCreateCostMicro) != 110000 || lo.FromPtr(task.CacheWriteLongCostMicro) != 80000 || lo.FromPtr(task.CostMicro) != 139600 || task.CacheCostStatus != "comparable" {
+		t.Fatalf("write=%d long=%d total=%d status=%s", lo.FromPtr(task.CacheCreateCostMicro), lo.FromPtr(task.CacheWriteLongCostMicro), lo.FromPtr(task.CostMicro), task.CacheCostStatus)
+	}
+}
+
+func TestV2AnthropicCost(t *testing.T) {
+	t.Parallel()
+	task := &dto.ModelCallAuditTask{UpstreamStatusCode: http.StatusOK, CacheCreationInputTokens: 2000, CacheCreation1hInputTokens: 1000}
+	usecase.PriceModelCall(task, fromV2(t, "cache_prices_v2", "claude-sonnet-4-6"))
+	if lo.FromPtr(task.CacheCreateCostMicro) != 9750 || task.CacheCostStatus != "comparable" {
+		t.Errorf("cost=%d status=%s", lo.FromPtr(task.CacheCreateCostMicro), task.CacheCostStatus)
 	}
 }

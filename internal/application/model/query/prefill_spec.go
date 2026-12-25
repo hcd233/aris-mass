@@ -2,6 +2,8 @@ package query
 
 import (
 	"context"
+	"github.com/hcd233/aris-mass/internal/common/constant"
+	"slices"
 	"strings"
 
 	"go.uber.org/zap"
@@ -24,64 +26,76 @@ func NewPrefillSpecHandler(provider port.ModelSpecProvider) port.PrefillSpecHand
 	return &prefillSpecHandler{provider: provider}
 }
 
-// Handle 按 upstream_model 精确匹配；未命中/拉取失败一律 found=false（录入不被阻塞）。
-// 规格四件套（上下文/最大输出/输入模态/推理强度）原样透传；报价的上下文分档映射为区间规则：
-// 前档 [ContextMin, 下一档 ContextMin)，多档时末档上界取 spec.ContextLength（模型最大上下文），
-// 区间平铺 [0, ContextLength) 不再追加兜底默认规则（超出末档上界由计价回落末档价）；
-// 时段窗口 models.dev 无数据，不在导入范围（用户手填）。
-//
-//   - 返回 error：恒为 nil
+// Handle 独立返回可用规格；任何报价问题都阻止整组规则导入。
 func (h *prefillSpecHandler) Handle(ctx context.Context, q port.PrefillSpecQuery) (*port.PrefillSpecResult, error) {
 	name := strings.TrimSpace(q.UpstreamModel)
 	if name == "" {
 		return &port.PrefillSpecResult{}, nil
 	}
 	spec, ok, err := h.provider.Describe(ctx, name)
-	if err != nil {
-		// 降级为未命中（录入不被阻塞），但必须留痕：否则数据源故障只表现为「一直未命中」
-		logger.WithCtx(ctx).Warn("[ModelQuery] Describe model spec failed", zap.String("upstreamModel", name), zap.Error(err))
+	if err != nil || !ok {
+		res := &port.PrefillSpecResult{}
+		if err != nil {
+			res.LookupIssue = enum.PrefillUnavailable
+			logger.WithCtx(ctx).Warn("[ModelQuery] Model catalog unavailable", zap.String("upstreamModel", name))
+		} else {
+			logger.WithCtx(ctx).Debug("[ModelQuery] Model not listed", zap.String("upstreamModel", name))
+		}
+		return res, nil
 	}
-	if err == nil && ok {
-		return &port.PrefillSpecResult{
-			Found:            true,
-			ContextLength:    spec.ContextLength,
-			MaxOutputTokens:  spec.MaxOutputTokens,
-			InputModalities:  spec.InputModalities,
-			ReasoningEfforts: spec.ReasoningEfforts,
-			Currency:         enum.CurrencyUSD,
-			Rules:            tiersToRules(spec.Quote.Tiers, spec.ContextLength),
-		}, nil
+	res := &port.PrefillSpecResult{
+		Found: true, SourceProvider: spec.SourceProvider,
+		SpecIssues: spec.SpecIssues, PricingIssue: spec.PricingIssue,
 	}
-	return &port.PrefillSpecResult{}, nil
+	if !slices.Contains(spec.SpecIssues, enum.PrefillContextLength) {
+		res.ContextLength = spec.ContextLength
+	}
+	if !slices.Contains(spec.SpecIssues, enum.PrefillMaxOutputTokens) {
+		res.MaxOutputTokens = spec.MaxOutputTokens
+	}
+	if !slices.Contains(spec.SpecIssues, enum.PrefillCapabilities) {
+		res.InputModalities = spec.InputModalities
+	}
+	if !slices.Contains(spec.SpecIssues, enum.PrefillReasoningEfforts) {
+		res.ReasoningEfforts = spec.ReasoningEfforts
+	}
+	if res.PricingIssue == "" {
+		res.Rules, res.PricingIssue = tiersToRules(spec.Quote.Tiers, res.ContextLength)
+	}
+	if res.PricingIssue != "" {
+		logger.WithCtx(ctx).Debug("[ModelQuery] Pricing not importable", zap.String("provider", spec.SourceProvider), zap.String("issue", string(res.PricingIssue)))
+		return res, nil
+	}
+	res.Currency = enum.CurrencyUSD
+	return res, nil
 }
 
-// tiersToRules 分档报价 → 区间规则：前档 [min, 下一档 min)；多档且 ContextLength 大于末档
-// 起点时，末档区间为 [末档 min, ContextLength)，区间平铺 [0, ContextLength)；
-// 单档或 ContextLength 不足时，末档清零区间归为无条件默认规则。
-func tiersToRules(tiers []port.PricingTier, contextLength int64) []dto.PricingRuleDTO {
-	rules := make([]dto.PricingRuleDTO, 0, len(tiers))
-	for i, tier := range tiers {
-		rule := dto.PricingRuleDTO{
-			ContextMin:         tier.ContextMin,
-			InputPrice:         tier.Input,
-			OutputPrice:        tier.Output,
-			CacheCreationPrice: tier.CacheCreation,
-			CacheReadPrice:     tier.CacheRead,
+// tiersToRules 验证完整区间，避免用无条件默认规则掩盖无效末档。
+func tiersToRules(tiers []port.PricingTier, contextLength int64) ([]dto.PricingRuleDTO, enum.PrefillPricingIssue) {
+	if len(tiers) == 0 {
+		return nil, enum.PrefillMissingPrice
+	}
+	if len(tiers) > constant.PricingMaxRules || tiers[0].ContextMin != 0 {
+		return nil, enum.PrefillInvalidTiers
+	}
+	rules := make([]dto.PricingRuleDTO, len(tiers))
+	for i, t := range tiers {
+		rule := dto.PricingRuleDTO{ContextMin: t.ContextMin, InputPrice: t.Input, OutputPrice: t.Output,
+			CacheCreationPrice: t.CacheCreation, CacheReadPrice: t.CacheRead, CacheCreation1hPrice: t.CacheCreation1h,
+			CacheCreation30mPrice: t.CacheCreation30m, CacheCreation12hPrice: t.CacheCreation12h}
+		if len(tiers) > 1 {
+			rule.ContextMax = contextLength
+			if i+1 < len(tiers) {
+				rule.ContextMax = tiers[i+1].ContextMin
+			}
+			if rule.ContextMax <= rule.ContextMin {
+				return nil, enum.PrefillInvalidTiers
+			}
 		}
-		if i < len(tiers)-1 {
-			rule.ContextMax = tiers[i+1].ContextMin
-		}
-		rules = append(rules, rule)
+		rules[i] = rule
 	}
-	if len(rules) == 0 {
-		return rules
+	if _, err := port.PricingFromDTO(&dto.PricingDTO{Currency: enum.CurrencyUSD, Rules: rules}); err != nil {
+		return nil, enum.PrefillInvalidPrice
 	}
-	last := &rules[len(rules)-1]
-	if len(tiers) > 1 && contextLength > last.ContextMin {
-		last.ContextMax = contextLength
-		return rules
-	}
-	last.ContextMin = 0
-	last.ContextMax = 0
-	return rules
+	return rules, ""
 }

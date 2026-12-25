@@ -17,7 +17,7 @@ import { useState } from "react";
 import { Plus, Trash2, ArrowUp, ArrowDown } from "lucide-react";
 import { useT } from "@/lib/i18n";
 import type { PricingDTO, PricingRuleDTO, TimeWindowDTO } from "@/lib/types";
-import { isDefaultRule, emptyPricingRule } from "./pricing-rule";
+import { isDefaultRule, emptyPricingRule, optionalWritePrice } from "./pricing-rule";
 
 export interface PricingEditorProps {
   value: PricingDTO;
@@ -351,24 +351,35 @@ export function PricingEditor({ value, onChange }: PricingEditorProps) {
                     ["upstream.pricing.cacheCreation12hPrice", "cache_creation_12h_price"],
                     ["upstream.pricing.cacheReadPrice", "cache_read_price"],
                   ] as const
-                ).map(([labelKey, field]) => (
-                  <Field key={field} className="gap-1">
-                    <FieldLabel htmlFor={`${keys[idx]}-${field}`} className="text-xs">
-                      {t(labelKey)}
-                    </FieldLabel>
-                    <Input
-                      id={`${keys[idx]}-${field}`}
-                      className="hide-number-spinner"
-                      type="number"
-                      min={0}
-                      step={0.000001}
-                      // 必须传 number：React 对 number 输入框用宽松比较（"0.0" == 0）保留 DOM 中间态；
-                      // 传字符串会严格比较，把 "0.0" 回写成 "0"，导致 0.05 这类小数无法逐字输入
-                      value={rule[field] ?? 0}
-                      onChange={(e) => patchRule(idx, { [field]: priceOrZero(e.target.value) })}
-                    />
-                  </Field>
-                ))}
+                ).map(([labelKey, field]) => {
+                  const optional =
+                    field === "cache_creation_30m_price" || field === "cache_creation_12h_price";
+                  return (
+                    <Field key={field} className="gap-1">
+                      <FieldLabel htmlFor={`${keys[idx]}-${field}`} className="text-xs">
+                        {t(labelKey)}
+                      </FieldLabel>
+                      <Input
+                        id={`${keys[idx]}-${field}`}
+                        className="hide-number-spinner"
+                        type="number"
+                        min={0}
+                        step={0.000001}
+                        // 必须传 number：React 对 number 输入框用宽松比较（"0.0" == 0）保留 DOM 中间态；
+                        // 传字符串会严格比较，把 "0.0" 回写成 "0"，导致 0.05 这类小数无法逐字输入
+                        value={rule[field] ?? (optional ? "" : 0)}
+                        placeholder={optional ? t("upstream.pricing.fallback") : undefined}
+                        onChange={(e) => {
+                          if (e.target.validity.badInput) return;
+                          const value = optional
+                            ? optionalWritePrice(e.target.value)
+                            : priceOrZero(e.target.value);
+                          if (value !== null) patchRule(idx, { [field]: value });
+                        }}
+                      />
+                    </Field>
+                  );
+                })}
               </div>
             </div>
           ))}

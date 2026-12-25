@@ -12,6 +12,17 @@ func TestSpecPrefill(t *testing.T) {
 	if obj["found"] != true {
 		t.Fatalf("claude-sonnet-4-5 must be found: %v", obj)
 	}
+	if provider, ok := obj["sourceProvider"].(string); !ok || provider == "" {
+		t.Fatal("missing provider")
+	}
+	if _, wrapped := obj["data"]; wrapped {
+		t.Fatal("unexpected response wrapper")
+	}
+	_, hasPrice := obj["pricing"]
+	_, hasIssue := obj["pricingIssue"]
+	if hasPrice == hasIssue {
+		t.Fatal("expected exactly one pricing outcome")
+	}
 	if _, ok := obj["contextLength"].(float64); !ok {
 		t.Fatalf("contextLength missing: %v", obj)
 	}
@@ -23,7 +34,7 @@ func TestSpecPrefill(t *testing.T) {
 	}
 	miss := getJSON(t, env["BASE_URL"], env["WEB_JWT"],
 		"/api/web/v1/model/spec/prefill?upstreamModel=__no_such_model__")
-	if miss["found"] != false {
+	if miss["found"] != false || miss["pricing"] != nil || miss["lookupIssue"] != nil {
 		t.Fatalf("unknown model must miss: %v", miss)
 	}
 }

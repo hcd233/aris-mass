@@ -30,3 +30,12 @@ describe("emptyPricingRule", () => {
     );
   });
 });
+
+import { optionalWritePrice } from "../pricing-rule";
+it("可选写价清空不等于免费", () => {
+  expect(optionalWritePrice("")).toBeUndefined();
+  expect(optionalWritePrice("0")).toBe(0);
+  expect(optionalWritePrice("1.125")).toBe(1.125);
+  for (const raw of ["bad", "-1", "1000001", "Infinity"])
+    expect(optionalWritePrice(raw)).toBeNull();
+});

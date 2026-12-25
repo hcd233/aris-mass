@@ -1,0 +1,142 @@
+{
+  "z": {
+    "models": {
+      "third": {
+        "type": "chat",
+        "recommended_api": "messages"
+      },
+      "m": {
+        "cost": {
+          "text": {
+            "input": {
+              "price": 2
+            },
+            "output": {
+              "price": 5
+            }
+          }
+        }
+      }
+    }
+  },
+  "a": {
+    "models": {
+      "third": {
+        "type": "decision",
+        "recommended_api": "decision",
+        "limit": {
+          "context": 13
+        }
+      }
+    }
+  },
+  "anthropic": {
+    "models": {
+      "m": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 999
+        }
+      }
+    }
+  },
+  "openai": {
+    "models": {
+      "m": {
+        "type": "chat",
+        "recommended_api": "responses",
+        "limit": {
+          "context": 100,
+          "output": 20
+        },
+        "modalities": {
+          "input": [
+            "image/jpeg",
+            "image/png",
+            "application/pdf",
+            "video/mp4",
+            "audio/wav",
+            "text",
+            "future"
+          ]
+        },
+        "capabilities": {
+          "reasoning": {
+            "supported": true,
+            "effort": [
+              "max",
+              "default",
+              "low",
+              "low",
+              "disabled"
+            ]
+          }
+        },
+        "api": {
+          "responses": {
+            "capabilities": {
+              "reasoning": {
+                "supported": true,
+                "effort": [
+                  "high"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "bad": {
+        "type": "chat",
+        "limit": {
+          "input": 70,
+          "context": 0
+        },
+        "modalities": {
+          "input": [
+            "unknown"
+          ]
+        },
+        "capabilities": {
+          "reasoning": {
+            "supported": true,
+            "effort": [
+              "future"
+            ]
+          }
+        },
+        "cost": "broken"
+      },
+      "off": {
+        "capabilities": {
+          "reasoning": {
+            "supported": false
+          }
+        }
+      },
+      "budget": {
+        "capabilities": {
+          "reasoning": {
+            "supported": true,
+            "budget": {
+              "min": 1
+            }
+          }
+        }
+      },
+      "wrong": {
+        "capabilities": {
+          "reasoning": {
+            "supported": true,
+            "effort": 1
+          }
+        }
+      },
+      "missing": {},
+      "us.only": {
+        "type": "chat",
+        "canonical_id": "only"
+      }
+    }
+  }
+}

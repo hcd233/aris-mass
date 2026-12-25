@@ -1,0 +1,602 @@
+{
+  "openai": {
+    "models": {
+      "kimi-k3.2-flash": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 0.3,
+              "cache": {
+                "read": 0.006,
+                "write": 0.3
+              }
+            },
+            "output": {
+              "price": 1.2
+            }
+          }
+        }
+      },
+      "claude-sonnet-4-6": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 3,
+              "cache": {
+                "read": 0.006,
+                "write": {
+                  "5m": 3.75,
+                  "1h": 6
+                }
+              }
+            },
+            "output": {
+              "price": 15
+            }
+          }
+        }
+      },
+      "short": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 3,
+              "cache": {
+                "read": 0.006,
+                "write": {
+                  "5m": 4
+                }
+              }
+            },
+            "output": {
+              "price": 15
+            }
+          }
+        }
+      },
+      "responses": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 3,
+              "cache": {
+                "read": 0.006,
+                "write": {
+                  "30m": 10,
+                  "12h": 20
+                }
+              }
+            },
+            "output": {
+              "price": 15
+            }
+          }
+        }
+      },
+      "freeTTL": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 3,
+              "cache": {
+                "read": 0.006,
+                "write": {
+                  "30m": 0,
+                  "12h": 0
+                }
+              }
+            },
+            "output": {
+              "price": 15
+            }
+          }
+        }
+      },
+      "only30": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 3,
+              "cache": {
+                "read": 0.006,
+                "write": {
+                  "30m": 10
+                }
+              }
+            },
+            "output": {
+              "price": 15
+            }
+          }
+        }
+      },
+      "freeLong": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 3,
+              "cache": {
+                "read": 0.006,
+                "write": {
+                  "5m": 3,
+                  "1h": 0
+                }
+              }
+            },
+            "output": {
+              "price": 15
+            }
+          }
+        }
+      },
+      "badorder": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 3,
+              "cache": {
+                "read": 0.006,
+                "write": {
+                  "1h": 6,
+                  "5m": 3
+                }
+              }
+            },
+            "output": {
+              "price": 15
+            }
+          }
+        }
+      },
+      "long": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 3,
+              "cache": {
+                "read": 0.006,
+                "write": {
+                  "12h": 5
+                }
+              }
+            },
+            "output": {
+              "price": 15
+            }
+          }
+        }
+      },
+      "mixed": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 3,
+              "cache": {
+                "read": 0.006,
+                "write": {
+                  "5m": 3,
+                  "12h": 4
+                }
+              }
+            },
+            "output": {
+              "price": 15
+            }
+          }
+        }
+      },
+      "dup": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 3,
+              "cache": {
+                "read": 0.006,
+                "write": {
+                  "5m": 3, "5m": 4
+                }
+              }
+            },
+            "output": {
+              "price": 15
+            }
+          }
+        }
+      },
+      "unknown": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 3,
+              "cache": {
+                "read": 0.006,
+                "write": {
+                  "1d": 5
+                }
+              }
+            },
+            "output": {
+              "price": 15
+            }
+          }
+        }
+      },
+      "empty": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 3,
+              "cache": {
+                "read": 0.006,
+                "write": {}
+              }
+            },
+            "output": {
+              "price": 15
+            }
+          }
+        }
+      },
+      "negativeTTL": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 3,
+              "cache": {
+                "read": 0.006,
+                "write": {
+                  "30m": -1
+                }
+              }
+            },
+            "output": {
+              "price": 15
+            }
+          }
+        }
+      },
+      "array": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 3,
+              "cache": {
+                "read": 0.006,
+                "write": [
+                  1
+                ]
+              }
+            },
+            "output": {
+              "price": 15
+            }
+          }
+        }
+      },
+      "kimi-k3.1-pro": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 0,
+              "cache": {
+                "explicit": {
+                  "read": 0.2,
+                  "write": {
+                    "5m": 2,
+                    "1h": 4
+                  }
+                }
+              }
+            },
+            "output": {
+              "price": 0
+            }
+          }
+        }
+      },
+      "conflict": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 0,
+              "cache": {
+                "read": 0.01,
+                "explicit": {
+                  "read": 0.005
+                }
+              }
+            },
+            "output": {
+              "price": 0
+            }
+          }
+        }
+      },
+      "double": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 0,
+              "cache": {
+                "write": 3,
+                "explicit": {
+                  "write": 4
+                }
+              }
+            },
+            "output": {
+              "price": 0
+            }
+          }
+        }
+      },
+      "equal": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 0,
+              "cache": {
+                "write": {
+                  "30m": 10
+                },
+                "explicit": {
+                  "write": {
+                    "30m": 10
+                  }
+                }
+              }
+            },
+            "output": {
+              "price": 0
+            }
+          }
+        }
+      },
+      "free": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 0
+            },
+            "output": {
+              "price": 0
+            }
+          }
+        }
+      },
+      "unit": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 0,
+              "unit": "character"
+            },
+            "output": {
+              "price": 0
+            }
+          }
+        }
+      },
+      "max": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 1000000
+            },
+            "output": {
+              "price": 0
+            }
+          }
+        }
+      },
+      "big": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 1000001
+            },
+            "output": {
+              "price": 0
+            }
+          }
+        }
+      },
+      "invalid": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": "x"
+            },
+            "output": {
+              "price": 0
+            }
+          }
+        }
+      },
+      "negative": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": -1
+            },
+            "output": {
+              "price": 0
+            }
+          }
+        }
+      },
+      "small": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 1e-7
+            },
+            "output": {
+              "price": 0
+            }
+          }
+        }
+      },
+      "missing": {
+        "type": "chat",
+        "recommended_api": "messages",
+        "limit": {
+          "context": 100
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": null
+            },
+            "output": {
+              "price": 0
+            }
+          }
+        }
+      },
+      "noOutput": {
+        "limit": {"context": 100},
+        "cost": {
+          "text": {
+            "input": {
+              "price": 1
+            },
+            "output": {
+              "price": null
+            }
+          }
+        }
+      }
+    }
+  }
+}

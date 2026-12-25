@@ -7,13 +7,9 @@ import (
 	"github.com/hcd233/aris-mass/internal/common/enum"
 )
 
-// reasoning_options 只消费 type=effort：未知值（default）丢弃，按枚举序输出；toggle/budget_tokens 忽略
 func TestDescribeReasoningEfforts(t *testing.T) {
 	t.Parallel()
-	c := newTestClient(t, `{"anthropic":{"models":{
-		"claude-opus-4-7":{"reasoning_options":[{"type":"toggle"},{"type":"effort","values":["max","low","default","high"]},{"type":"budget_tokens","min":1024}]},
-		"gemini-like":{"reasoning_options":[{"type":"budget_tokens","min":128}]},
-		"plain":{}}}}`)
+	c := newTestClient(t, string(fixture(t, "client_v2")))
 	spec, ok, err := c.Describe(t.Context(), "claude-opus-4-7")
 	if err != nil || !ok {
 		t.Fatalf("describe: ok=%v err=%v", ok, err)

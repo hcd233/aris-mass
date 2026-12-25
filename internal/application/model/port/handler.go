@@ -93,6 +93,10 @@ type PrefillSpecQuery struct {
 // Rules 为按上下文区间分档的定价规则数组（升序，区间平铺 [0, ContextLength)；
 // 单档或无上下文数据时为一条无条件默认规则）。
 type PrefillSpecResult struct {
+	SourceProvider   string
+	SpecIssues       []enum.PrefillSpecField
+	PricingIssue     enum.PrefillPricingIssue
+	LookupIssue      enum.PrefillLookupIssue
 	Found            bool
 	ContextLength    int64
 	MaxOutputTokens  int64

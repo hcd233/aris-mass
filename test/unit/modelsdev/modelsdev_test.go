@@ -29,17 +29,9 @@ func newTestClient(t *testing.T, doc string) *modelsdev.Client {
 	return c
 }
 
-// docNested 真实形态：provider → models → modelId（含官方与中转、string/number 价、分档）
-const docNested = `{
-  "nano-gpt": {"models": {"gemini-2.5-pro": {"cost": {"input": 1.25, "output": 10, "cache_read": "0.125"}}}},
-  "google": {"models": {"gemini-2.5-pro": {"cost": {"input": 1.25, "output": 10, "cache_read": 0.125, "tiers": [
-      {"input": 2.5, "output": 15, "cache_read": 0.25, "tier": {"type": "context", "size": 200000}}]}}}},
-  "abacus": {"models": {"gemini-2.5-pro": {"cost": {"input": 9, "output": 9}}, "other": {"cost": {"input": 1}}}}
-}`
-
 func TestDescribeNestedStructureOfficialProviderWins(t *testing.T) {
 	t.Parallel()
-	c := newTestClient(t, docNested)
+	c := newTestClient(t, string(fixture(t, "client_v2")))
 	spec, ok, err := c.Describe(t.Context(), "gemini-2.5-pro")
 	if err != nil || !ok {
 		t.Fatalf("describe: ok=%v err=%v", ok, err)
@@ -59,7 +51,7 @@ func TestDescribeNestedStructureOfficialProviderWins(t *testing.T) {
 
 func TestDescribeFallbackToNonOfficial(t *testing.T) {
 	t.Parallel()
-	c := newTestClient(t, docNested)
+	c := newTestClient(t, string(fixture(t, "client_v2")))
 	spec, ok, err := c.Describe(t.Context(), "other")
 	if err != nil || !ok {
 		t.Fatalf("describe: ok=%v err=%v", ok, err)
@@ -74,24 +66,10 @@ func TestDescribeFallbackToNonOfficial(t *testing.T) {
 
 func TestDescribeTiersSortedAndDedup(t *testing.T) {
 	t.Parallel()
-	c := newTestClient(t, `{"p": {"models": {"m": {"cost": {"input": 2.5, "tiers": [
-		{"input": 6.25, "tier": {"type": "context", "size": 128000}},
-		{"input": 5, "tier": {"type": "context", "size": 32000}},
-		{"input": 3, "tier": {"type": "context", "size": 0}}]}}}}}`)
-	spec, ok, err := c.Describe(t.Context(), "m")
-	if err != nil || !ok {
-		t.Fatalf("describe: ok=%v err=%v", ok, err)
-	}
-	q := spec.Quote
-	// size=0 档覆盖平铺价；升序去重后 0 / 32000 / 128000
-	if len(q.Tiers) != 3 {
-		t.Fatalf("tiers = %+v", q.Tiers)
-	}
-	if q.Tiers[0].ContextMin != 0 || q.Tiers[0].Input != 3 {
-		t.Fatalf("tier0 = %+v", q.Tiers[0])
-	}
-	if q.Tiers[1].ContextMin != 32000 || q.Tiers[2].ContextMin != 128000 {
-		t.Fatalf("order = %+v", q.Tiers)
+	c := newTestClient(t, string(fixture(t, "bands_v2")))
+	spec, ok, err := c.Describe(t.Context(), "conflict")
+	if err != nil || !ok || spec.PricingIssue != enum.PrefillInvalidTiers || len(spec.Quote.Tiers) > 0 {
+		t.Fatalf("conflict: %+v, %v", spec, err)
 	}
 }
 
@@ -110,10 +88,7 @@ func TestDescribeFetchErrorSurfaces(t *testing.T) {
 
 func TestDescribeLimitAndModalities(t *testing.T) {
 	t.Parallel()
-	c := newTestClient(t, `{"anthropic":{"models":{"claude-sonnet-4-5":{
-		"limit":{"context":200000,"output":64000},
-		"modalities":{"input":["text","image","pdf","hologram"],"output":["text"]},
-		"cost":{"input":1,"output":5}}}}}`)
+	c := newTestClient(t, string(fixture(t, "client_v2")))
 	spec, ok, err := c.Describe(t.Context(), "claude-sonnet-4-5")
 	if err != nil || !ok {
 		t.Fatalf("describe: ok=%v err=%v", ok, err)
@@ -133,7 +108,7 @@ func TestDescribeLimitAndModalities(t *testing.T) {
 
 func TestDescribeMissingLimitAndModalities(t *testing.T) {
 	t.Parallel()
-	c := newTestClient(t, `{"openai":{"models":{"m":{"cost":{"input":3}}}}}`)
+	c := newTestClient(t, string(fixture(t, "client_v2")))
 	spec, ok, err := c.Describe(t.Context(), "m")
 	if err != nil || !ok {
 		t.Fatalf("describe: ok=%v err=%v", ok, err)
@@ -155,22 +130,19 @@ func countingServer(t *testing.T, doc func(n int32) string) (*httptest.Server, *
 	return srv, &hits
 }
 
-func TestDescribeNullCostAsZero(t *testing.T) {
+func TestDescribeNullCostIsMissing(t *testing.T) {
 	t.Parallel()
-	c := newTestClient(t, `{"p":{"models":{"m":{"cost":{"input":1,"output":null,"cache_read":"null"}}}}}`)
-	spec, ok, err := c.Describe(t.Context(), "m")
-	if err != nil || !ok {
-		t.Fatalf("null cost must not fail the lookup: ok=%v err=%v", ok, err)
-	}
-	if tier := spec.Quote.Tiers[0]; tier.Input != 1 || tier.Output != 0 {
-		t.Fatalf("tier = %+v", tier)
+	c := newTestClient(t, string(fixture(t, "cache_prices_v2")))
+	spec, ok, err := c.Describe(t.Context(), "noOutput")
+	if err != nil || !ok || spec.PricingIssue != enum.PrefillMissingPrice || len(spec.Quote.Tiers) > 0 {
+		t.Fatalf("null pricing: %+v %v", spec, err)
 	}
 }
 
 // 解析结果进程内缓存：连续查询只回源一次（此前每次 Describe 都重新反序列化整份文档）
 func TestDescribeCachesParsedCatalog(t *testing.T) {
 	t.Parallel()
-	srv, hits := countingServer(t, func(int32) string { return docNested })
+	srv, hits := countingServer(t, func(int32) string { return string(fixture(t, "client_v2")) })
 	c := modelsdev.NewClient(srv.Client(), nil)
 	c.Source = srv.URL
 	for range 3 {
@@ -192,7 +164,7 @@ func TestDescribeInvalidDocNotCached(t *testing.T) {
 		if n == 1 {
 			return "<html>bad gateway</html>"
 		}
-		return docNested
+		return string(fixture(t, "client_v2"))
 	})
 	c := modelsdev.NewClient(srv.Client(), rdb)
 	c.Source = srv.URL
@@ -218,7 +190,7 @@ func TestDescribeCorruptRedisCacheRefetches(t *testing.T) {
 		t.Fatal(err)
 	}
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
-	srv, hits := countingServer(t, func(int32) string { return docNested })
+	srv, hits := countingServer(t, func(int32) string { return string(fixture(t, "client_v2")) })
 	c := modelsdev.NewClient(srv.Client(), rdb)
 	c.Source = srv.URL
 	if _, ok, err := c.Describe(t.Context(), "gemini-2.5-pro"); err != nil || !ok {

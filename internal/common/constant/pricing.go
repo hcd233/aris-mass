@@ -18,7 +18,7 @@ const (
 	// PricingModelsDevCacheTTL models.dev 定价文档的 Redis 缓存时长。
 	PricingModelsDevCacheTTL = 24 * time.Hour
 	// PricingModelsDevMaxDocBytes models.dev 定价文档读取上限（防异常大响应）。
-	PricingModelsDevMaxDocBytes = 16 << 20
+	PricingModelsDevMaxDocBytes = 32 << 20
 	// PricingParseBitSize 价格字符串解析的浮点位宽。
 	PricingParseBitSize = 64
 	// PricingModelsDevParsedTTL models.dev 解析结果的进程内缓存时长（避免每次请求重解析数 MB 文档）。
