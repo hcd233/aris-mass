@@ -455,6 +455,9 @@ _Avoid_: agent message, execution event, agent update
 **本机 Agent（Local Agent）**
 `aris agent start` 在连接前告知服务器地址、账号可见范围、本机工具权限及后台持续运行的影响。仅完成注册并保存状态后确认连接，重复启动显示已有实例。`aris agent status` 以守护锁和启动批次判断已停止、注册中或运行中；连接、清单同步、工具扫描与最近任务异常是相互独立的状态。正在重连不等于进程已停止，最近清单同步时间不代表所有工具都已恢复。`aris agent stop` 只请求停止原批次，未运行时也成功，等待超时不报成功。它不同于普通 `aris status` 的客户端检查和服务端 Agent Runtime。
 
+**本机 Agent 开机自启与自愈（Local Agent Autostart）**
+`aris agent start` 会幂等写入 `~/.aris/agent/autostart` 授权标记和安装用户级服务（macOS `~/Library/LaunchAgents/top.lvlvko.aris.agent.plist`、Linux `~/.config/systemd/user/aris-agent.service`），并尽力立即激活；激活不可用时降级为原后台模式并告警。服务以 `ARIS_AGENT_FOREGROUND=1 aris agent start` 前台运行守护进程，服务单元携带经过过滤的绝对 PATH 目录，不含密钥。意外退出、注册网络失败与崩溃由 OS 监督者按节流重启；显式停止、认证失败、配置变更、设备或配置异常以退出码 0 结束，不触发重启循环。`aris agent stop` 删除 `autostart` 标记并写停止标志，跨重启保持停止直到再次 `start`。Linux 未登录时自启需用户自行执行 `loginctl enable-linger "$USER"`。
+
 **本机事件日志（Agent Log）**
 仅持锁守护进程向 `~/.aris/agent/agent.log` 追加 UTC JSONL 事件码、级别、白名单原因、工具及计数，不保存凭据、任务或会话 ID、路径、对话及原始错误。5 MiB 轮转，保留一份 `.1`；本次运行曾丢失日志会在状态中提示，不阻止任务。`aris agent logs` 停机、未配置或离线也可查看；跨两份文件按写入顺序先以 `--level info|warn|error` 过滤，再取 `--tail N` / `-n N`（默认 50，0 到 10000）。`--follow` / `-f` 继续跟随，`-n 0 -f` 只看新增，Ctrl+C 只结束查看。`--json` 按白名单重新编码，每行一个事件，无记录则为空，诊断写 stderr。
 

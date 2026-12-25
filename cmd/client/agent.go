@@ -33,6 +33,7 @@ func startAgent(cmd *cobra.Command, _ []string) error {
 		cwd,
 		version,
 		func(origin string) { ui.PrintLines(out, view.Notice(origin)) },
+		func(message string) { ui.PrintLines(cmd.ErrOrStderr(), message) },
 	)
 	if err != nil {
 		return err
