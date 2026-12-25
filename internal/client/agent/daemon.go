@@ -341,12 +341,19 @@ func notifyFailure(ready readySink, code byte) error {
 func (s startup) serve(ctx context.Context, lock *daemonLock, ready readySink, accepted <-chan struct{}) serveOutcome {
 	events := NewEventLog(lock.file, lock.boot)
 	defer events.Close()
+	startedAt := time.Now()
 	stopped := LogEntry{Level: enum.AgentLogInfo, Event: enum.AgentLogStopped}
-	defer func() { events.Record(stopped) }()
-	events.Record(LogEntry{Level: enum.AgentLogInfo, Event: enum.AgentLogStarted})
+	defer func() {
+		stopped.Duration = time.Since(startedAt)
+		events.Record(stopped)
+	}()
+	events.Record(LogEntry{Level: enum.AgentLogInfo, Event: enum.AgentLogStarted, PID: os.Getpid()})
 	registrationFailed := func(reason string) {
 		if ctx.Err() == nil {
-			events.Record(LogEntry{Level: enum.AgentLogError, Event: enum.AgentLogRegistrationFailed, Reason: reason})
+			events.Record(LogEntry{
+				Level: enum.AgentLogError, Event: enum.AgentLogRegistrationFailed,
+				Reason: reason, Duration: time.Since(startedAt),
+			})
 		}
 	}
 	device, err := loadDevice(ctx, s.paths.Root)
@@ -424,7 +431,9 @@ func (s startup) serve(ctx context.Context, lock *daemonLock, ready readySink, a
 		if ctx.Err() != nil || !lock.valid() || !s.sameDirectory() {
 			return serveOutcome{err: context.Canceled}
 		}
-		events.Record(LogEntry{Level: enum.AgentLogInfo, Event: enum.AgentLogRegistered})
+		events.Record(LogEntry{
+			Level: enum.AgentLogInfo, Event: enum.AgentLogRegistered, Duration: time.Since(startedAt),
+		})
 		err := d.run(ctx, runner)
 		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, ErrConfigChanged) {
 			stopped.Level, stopped.Reason = enum.AgentLogWarn, systemReason(err)

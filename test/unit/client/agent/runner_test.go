@@ -266,6 +266,9 @@ func runnerLog(t *testing.T) {
 		if len(got) != 2 || got[1].Event != want || got[1].Reason != tc.want || got[1].Tool != "codex" {
 			t.Fatalf("终态重复或原因错误: %v", got)
 		}
+		if got[0].Action != "rename" || got[1].Action != "rename" || got[0].Duration != 0 || got[1].Duration <= 0 {
+			t.Fatalf("任务操作或耗时未正确记录: %v", got)
+		}
 	}
 }
 

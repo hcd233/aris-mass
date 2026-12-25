@@ -332,6 +332,9 @@ func TestEventLogRejectsUntrustedInputAndStaleLock(t *testing.T) {
 		{Level: "info", Event: "SECRET"},
 		{Level: "SECRET", Event: "started"},
 		{Level: "error", Event: "task_failed", Tool: "pi", Reason: "SECRET"},
+		{Level: "info", Event: "task_started", Tool: "pi", Action: "SECRET"},
+		{Level: "info", Event: "task_started", Tool: "pi", Duration: time.Second},
+		{Level: "info", Event: "registered", PID: 123},
 		{Level: "info", Event: "tool_ready", Tool: "SECRET"},
 		{Level: "info", Event: "tool_ready", Tool: "pi", Skipped: -1},
 	} {

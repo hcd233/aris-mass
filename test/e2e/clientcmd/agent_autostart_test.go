@@ -171,6 +171,9 @@ func TestAgentAutostart(t *testing.T) {
 		if err == nil {
 			t.Fatalf("registration failure should exit non-zero: %s", out)
 		}
+		if strings.Contains(string(out), "aris agent logs") {
+			t.Fatalf("foreground service printed the interactive startup panel: %s", out)
+		}
 	})
 
 	t.Run("认证失败不触发重启", func(t *testing.T) {

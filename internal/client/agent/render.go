@@ -66,13 +66,42 @@ func plain(value string) string {
 
 // Notice 在后台启动前显示已经过校验的连接地址和本机授权范围。
 func (r Renderer) Notice(origin string) string {
-	target := fmt.Sprintf(i18n.Text(noticeTargetEN, noticeTargetZH), plain(origin))
 	return r.lines(
-		r.tone(target, ui.Prompt),
-		i18n.Text(noticeAccessEN, noticeAccessZH),
-		i18n.Text(noticeContentEN, noticeContentZH),
-		r.tone(i18n.Text(noticePermissionsEN, noticePermissionsZH), ui.Warning),
-		r.action(i18n.Text(stopActionEN, stopActionZH), stopHint),
+		r.tone(panelName, ui.Prompt)+separator+i18n.Text(startingEN, startingZH),
+		emptyField,
+		r.tone(i18n.Text(configStageEN, configStageZH), ui.Prompt),
+		r.columns(noNumericColumns, [][]string{
+			{i18n.Text(noticeTargetEN, noticeTargetZH), plain(origin)},
+			{i18n.Text(modeEN, modeZH), i18n.Text(backgroundEN, backgroundZH)},
+			{i18n.Text(stopActionEN, stopActionZH), stopHint},
+		}),
+		emptyField,
+		r.tone(i18n.Text(accessEN, accessZH), ui.Prompt),
+		r.columns(noNumericColumns, [][]string{
+			{i18n.Text(accountEN, accountZH), i18n.Text(noticeAccessEN, noticeAccessZH)},
+			{i18n.Text(operationsEN, operationsZH), i18n.Text(noticeActionsEN, noticeActionsZH)},
+			{i18n.Text(onlineEN, onlineZH), i18n.Text(noticeContentEN, noticeContentZH)},
+			{i18n.Text(retentionEN, retentionZH), i18n.Text(noticeReplayEN, noticeReplayZH)},
+			{i18n.Text(permissionsEN, permissionsZH), r.tone(i18n.Text(noticePermissionsEN, noticePermissionsZH), ui.Warning)},
+		}),
+		emptyField,
+		r.tone(i18n.Text(connectStageEN, connectStageZH), ui.Prompt),
+		emptyField,
+	)
+}
+
+// StartFailure 只展示 CLI 已脱敏的错误摘要。
+func (r Renderer) StartFailure(message string) string {
+	// 系统服务和后台子进程复用 start，退出错误可能发生在注册成功之后。
+	if os.Getenv(foregroundEnv) == foregroundEnabled || os.Getenv(daemonEnv) == childEnabled {
+		return message
+	}
+	return r.lines(
+		r.tone(panelName, ui.Prompt)+separator+r.tone(i18n.Text(startFailedEN, startFailedZH), ui.Warning),
+		gap+plain(message),
+		emptyField,
+		r.action(i18n.Text(statusActionEN, statusActionZH), statusHint),
+		r.logsHint(true),
 	)
 }
 
@@ -99,11 +128,18 @@ func (r Renderer) Start(s Status) string {
 		summary = fmt.Sprintf(i18n.Text(syncingToolsEN, syncingToolsZH), names)
 	}
 	connected := r.tone(i18n.Text(connectedEN, connectedZH), ui.Success)
-	lines := []string{connected + space + plain(s.Name) + separator + summary}
+	lines := []string{
+		r.tone(panelName, ui.Prompt) + separator + connected,
+		r.columns(noNumericColumns, [][]string{
+			{i18n.Text(deviceEN, deviceZH), plain(s.Name)},
+			{pidLabel, fmt.Sprintf(pidFormat, s.PID, plain(s.Version))},
+			{i18n.Text(toolsEN, toolsZH), summary},
+		}),
+	}
 	if s.LogFailed {
 		lines = append(lines, r.tone(i18n.Text(logNoticeEN, logNoticeZH), ui.Warning))
 	}
-	return r.lines(append(lines, r.action(i18n.Text(statusActionEN, statusActionZH), statusHint))...)
+	return r.lines(append(lines, emptyField, r.action(i18n.Text(statusActionEN, statusActionZH), statusHint))...)
 }
 
 func (r Renderer) Stop(stopped bool) string {
@@ -139,7 +175,7 @@ func (r Renderer) Status(s Status) string {
 	lines := []string{
 		header, emptyField,
 		r.tone(i18n.Text(connectionEN, connectionZH), ui.Prompt), r.connection(s),
-		emptyField, r.tools(s),
+		emptyField, r.tone(i18n.Text(toolsEN, toolsZH), ui.Prompt), r.tools(s),
 	}
 	warnings := statusWarnings(s)
 	if len(warnings) > emptyList {
@@ -228,7 +264,7 @@ func (r Renderer) tools(s Status) string {
 		}
 	}
 	return r.columns(firstToolCount, [][]string{
-		{r.tone(i18n.Text(toolEN, toolZH), ui.Prompt), status, dirs, sessions, skipped},
+		{i18n.Text(nameEN, nameZH), status, dirs, sessions, skipped},
 		row(codexName, s.Codex), row(piName, s.Pi),
 	})
 }
@@ -254,10 +290,12 @@ func (r Renderer) columns(numericFrom int, rows [][]string) string {
 			}
 		}
 		lines[i] = gap + strings.Join(row, gap)
-		if r.narrow() && lipgloss.Width(lines[i]) > r.Width {
-			// 窄屏每行只有一对键值，先整体换行，再折叠过长的路径。
-			value := ansi.Hardwrap(gap+row[len(row)-lastColumnOffset], r.Width, true)
-			lines[i] = gap + strings.TrimRight(row[firstIndex], space) + lineBreak + value
+		if len(row) == pairColumns && r.Width > len(gap+gap) && lipgloss.Width(lines[i]) > r.Width {
+			// 长值单独成行，保持续行缩进，并优先在单词边界折行。
+			indent := gap + gap
+			value := ansi.Wrap(row[len(row)-lastColumnOffset], r.Width-len(indent), emptyField)
+			lines[i] = gap + strings.TrimRight(row[firstIndex], space) + lineBreak + indent +
+				strings.ReplaceAll(value, lineBreak, lineBreak+indent)
 		}
 	}
 	return strings.Join(lines, lineBreak)
@@ -285,4 +323,37 @@ func statusWarnings(s Status) []string {
 		warnings = append(warnings, fmt.Sprintf(i18n.Text(taskNoticeEN, taskNoticeZH), reasonText(s.LastIssue)))
 	}
 	return warnings
+}
+
+func reasonText(reason string) string {
+	switch reason {
+	case enum.AgentLogReasonAuth:
+		return i18n.Text(reasonAuthEN, reasonAuthZH)
+	case enum.AgentLogReasonNetwork:
+		return i18n.Text(reasonNetworkEN, reasonNetworkZH)
+	case enum.AgentLogReasonRejected:
+		return i18n.Text(reasonRejectedEN, reasonRejectedZH)
+	case enum.AgentLogReasonLocal:
+		return i18n.Text(reasonLocalEN, reasonLocalZH)
+	case enum.AgentReasonQueueTimeout:
+		return i18n.Text(reasonQueueEN, reasonQueueZH)
+	case enum.AgentReasonInterrupted:
+		return i18n.Text(reasonInterruptedEN, reasonInterruptedZH)
+	case enum.AgentReasonTargetChanged:
+		return i18n.Text(reasonTargetEN, reasonTargetZH)
+	case enum.AgentReasonBusy:
+		return i18n.Text(reasonBusyEN, reasonBusyZH)
+	case enum.AgentReasonUnsupported:
+		return i18n.Text(reasonUnsupportedEN, reasonUnsupportedZH)
+	case enum.AgentReasonApprovalRequired:
+		return i18n.Text(reasonApprovalEN, reasonApprovalZH)
+	case enum.AgentReasonNativeError:
+		return i18n.Text(reasonNativeEN, reasonNativeZH)
+	case enum.AgentReasonOutputLimit:
+		return i18n.Text(reasonLimitEN, reasonLimitZH)
+	case enum.AgentReasonHistoryChanged:
+		return i18n.Text(reasonHistoryEN, reasonHistoryZH)
+	default:
+		return i18n.Text(unknownReasonEN, unknownReasonZH)
+	}
 }

@@ -78,14 +78,13 @@ func TestAgentLogsCommand(t *testing.T) {
 			}
 		}
 		out, diagnostic = run(t, home, "zh", 0, "--level=warn", "--tail", "2")
-		assertAgentText(t, out, "警告", "重试", "错误", "任务失败", "Pi", "忙")
+		assertAgentText(t, out, "\tWARN\tagent\tdisconnected\t", `"reason": "network"`, "\tERROR\tagent\ttask_failed\t", `"tool": "pi"`, `"reason": "busy"`)
 		if strings.Count(out, "\n") != 2 || diagnostic != "" {
 			t.Fatalf("text: %q %q", out, diagnostic)
 		}
-		out, diagnostic = run(t, home, "en", 0, "-n", "1", "--level=error")
-		assertAgentText(t, out, "Error", "Pi", "busy")
-		if strings.Contains(out, "task_failed") || diagnostic != "" {
-			t.Fatalf("English text: %q %q", out, diagnostic)
+		english, diagnostic := run(t, home, "en", 0, "-n", "2", "--level=warn")
+		if english != out || diagnostic != "" {
+			t.Fatalf("log output depends on locale: %q %q", english, diagnostic)
 		}
 	})
 	t.Run("拒绝非法参数且不回显", func(t *testing.T) {
@@ -114,6 +113,24 @@ func TestAgentLogsCommand(t *testing.T) {
 			}
 		}
 	})
+	t.Run("结构化任务日志只接受安全字段", func(t *testing.T) {
+		t.Parallel()
+		home, path := agentLogHome(t)
+		line := strings.Replace(failureLine, `}`, `,"action":"rename","durationNs":125000000}`, 1)
+		badAction := strings.Replace(line, "rename", "private-prompt", 1)
+		badDuration := strings.Replace(line, "125000000", "-1", 1)
+		badStart := strings.Replace(startLine, `}`, `,"action":"send"}`, 1)
+		writeAgentLog(t, path, line+badAction+badDuration+badStart)
+		out, diagnostic := run(t, home, "zh", 0)
+		assertAgentText(t, out, `"action": "rename"`, `"duration": "125ms"`)
+		if strings.Count(out, "\n") != 1 || diagnostic == "" {
+			t.Fatalf("invalid task fields: %q %q", out, diagnostic)
+		}
+		out, _ = run(t, home, "en", 0, "--json")
+		if out != line {
+			t.Fatalf("task JSONL: %q", out)
+		}
+	})
 	t.Run("白名单重编码与半行", func(t *testing.T) {
 		t.Parallel()
 		home, path := agentLogHome(t)
@@ -129,7 +146,7 @@ func TestAgentLogsCommand(t *testing.T) {
 			previous = diagnostic
 		}
 		out, diagnostic := run(t, home, "zh", 0)
-		assertAgentText(t, out, "启动")
+		assertAgentText(t, out, "\tINFO\tagent\tstarted")
 		assertAgentText(t, diagnostic, "跳过", "日志")
 	})
 	t.Run("拒绝权限异常和符号链接", func(t *testing.T) {
@@ -405,9 +422,9 @@ func agentLogsTerminal(t *testing.T, binary string) {
 	if requests.Swap(0) == 0 {
 		t.Fatal("control command did not reach the test update source")
 	}
-	assertAgentText(t, run("logs"), "警告", "\x1b[")
+	assertAgentText(t, run("logs"), "WARN", "\x1b[")
 	plain := run("logs", "NO_COLOR=", "CLICOLOR_FORCE=1")
-	assertAgentText(t, plain, "警告")
+	assertAgentText(t, plain, "WARN", "disconnected")
 	if strings.Contains(plain, "\x1b") {
 		t.Fatalf("NO_COLOR ignored: %q", plain)
 	}

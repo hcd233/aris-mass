@@ -507,7 +507,16 @@ func agentLifecycle(t *testing.T, c *agentCLI) {
 	assertAgentText(t, c.run(t, "stop", true), "已停止", "aris agent start")
 	assertAgentText(t, c.run(t, "stop", true), "未运行", "aris agent start")
 	assertAgentText(t, c.run(t, "status", true), "已停止", "aris agent logs")
-	assertAgentText(t, c.run(t, "logs", true), "重试", "已恢复", "任务失败", "不支持", "已停止")
+	logs := c.run(t, "logs", true)
+	assertAgentText(t, logs, "disconnected", "reconnected", "task_failed", "unsupported", "stopped", `"pid": `)
+	for line := range strings.SplitSeq(logs, "\n") {
+		if strings.Contains(line, "task_") {
+			assertAgentText(t, line, `"action": "send"`)
+		}
+		if strings.Contains(line, "task_failed") || strings.Contains(line, "registered") {
+			assertAgentText(t, line, `"duration": `)
+		}
+	}
 	if c.offline.Load() != 1 {
 		t.Fatalf("offline calls: %d", c.offline.Load())
 	}
@@ -534,7 +543,7 @@ func agentInvalidDevice(t *testing.T, c *agentCLI) {
 		t.Fatal(err)
 	}
 	out := c.run(t, "start", false)
-	assertAgentText(t, out, "文件权限")
+	assertAgentText(t, out, "Aris Agent · 启动失败", "文件权限", "aris agent status", "aris agent logs")
 	if c.registered.Load() != 0 {
 		t.Error("registered invalid device")
 	}
@@ -557,7 +566,7 @@ func agentDenied(t *testing.T, c *agentCLI) {
 	t.Helper()
 	c.reject.Store(true)
 	out := c.run(t, "start", false)
-	assertAgentText(t, out, c.server.URL, "认证")
+	assertAgentText(t, out, "[1/2]", c.server.URL, "[2/2]", "启动失败", "认证")
 	if strings.Contains(out, "已连接") || c.registered.Load() != 1 {
 		t.Fatal("wrong register result")
 	}

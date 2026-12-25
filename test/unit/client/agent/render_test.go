@@ -31,7 +31,12 @@ func TestAgentRender(t *testing.T) {
 	check(r.Status(state), text("Registering", "正在注册"), "aris agent logs")
 	check(r.Stop(true), text("Stopped", "已停止"), "aris agent start")
 	check(r.Stop(false), text("not running", "未运行"), "aris agent start")
-	check(r.Notice("https://example.invalid"), "https://example.invalid", "Codex", "Pi", "aris agent stop",
+	notice := r.Notice("https://example.invalid")
+	before, after, ok := strings.Cut(notice, "[2/2]")
+	if !ok || !strings.Contains(before, "[1/2]") || !strings.Contains(after, text("connect", "连接")) {
+		t.Fatalf("missing startup stages: %s", notice)
+	}
+	check(before, "Aris Agent", "https://example.invalid", "Codex", "Pi", "aris agent stop",
 		text("permissions", "权限"), text("terminal", "终端"), text("titles", "标题"), text("archive", "归档"),
 		text("models", "模型"), text("visible reasoning", "公开思考"), text("tool inputs and outputs", "工具输入输出"),
 		text("online", "在线"), text("replay", "回放"))
@@ -46,6 +51,7 @@ func TestAgentRender(t *testing.T) {
 	if strings.Contains(out, text("Stopped", "已停止")) || strings.Count(out, text("Not reported", "尚未上报")) != 2 {
 		t.Fatalf("lost live process or unknown times: %s", out)
 	}
+	check(out, "\n\n"+text("Connection", "连接")+"\n  PID", "\n\n"+text("Tools", "工具")+"\n  "+text("Name", "名称"))
 	checkToolColumns(t, out, text("Ready", "可用"), text("Scan error", "扫描异常"))
 	if strings.Contains(out, "[31m") {
 		t.Error("partial escape sequence in directory")
@@ -56,7 +62,7 @@ func TestAgentRender(t *testing.T) {
 	state.LastHeartbeat = time.Date(2026, 12, 25, 14, 32, 6, 0, time.Local)
 	state.LastSync = state.LastHeartbeat.Add(-time.Minute)
 	state.Pi.Status, state.Pi.Skipped = "ready", 0
-	check(r.Start(state), text("Connected", "已连接"), "test-host", "Codex", "Pi")
+	check(r.Start(state), "Aris Agent", text("Connected", "已连接"), "test-host", "PID", "5821", "Codex", "Pi")
 	out = r.Status(state)
 	check(out, text("Connected", "已连接"), "14:32:06", "14:31:06")
 	if strings.Contains(out, text("Reconnecting", "正在重连")) || strings.Contains(out, text("error", "异常")) {
@@ -77,6 +83,12 @@ func TestAgentRender(t *testing.T) {
 			t.Errorf("blank line between field and path at width %d", width)
 		}
 		check(r.Notice(state.Host), "aris agent stop")
+		for line := range strings.SplitSeq(r.Notice(state.Host), "\n") {
+			if line != "" && !strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "Aris Agent") &&
+				!strings.HasPrefix(line, "[") && line != text("Access and permissions", "访问与权限") {
+				t.Errorf("notice continuation lost indentation at %d: %q", width, line)
+			}
+		}
 		check(r.Start(state), "aris agent status")
 		check(r.Stop(false), "aris agent start")
 		for _, rendered := range []string{out, r.Notice(state.Host), r.Start(state), r.Stop(false)} {
@@ -91,28 +103,31 @@ func TestAgentRender(t *testing.T) {
 
 func TestAgentRenderLog(t *testing.T) {
 	t.Parallel()
-	r := agent.Renderer{}
+	r := agent.Renderer{Width: 24}
 	entry := agent.LogEntry{
 		Time:  time.Date(2026, 12, 25, 14, 32, 6, 0, time.Local).UTC(),
 		Level: "warn", Event: "tool_degraded", Tool: "codex", Workspaces: 3, Sessions: 12, Skipped: 2,
 	}
 	out := r.Log(entry)
-	for _, want := range []string{"14:32:06", "Codex", i18n.Text("Scan error", "扫描异常"), "3", "12", i18n.Text("2 skipped", "跳过 2")} {
+	for _, want := range []string{
+		"2026-12-25T14:32:06.000", "\tWARN\tagent\ttool_degraded\t",
+		`"tool": "codex"`, `"workspaces": 3`, `"sessions": 12`, `"skipped": 2`,
+	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in %q", want, out)
 		}
 	}
 	entry.Workspaces, entry.Sessions = 0, 0 // 降级事件只有跳过数，目录和会话未测量。
 	out = r.Log(entry)
-	if !strings.Contains(out, i18n.Text("2 skipped", "跳过 2")) ||
-		strings.Contains(out, i18n.Text("directories", "目录")) || strings.Contains(out, i18n.Text("sessions", "会话")) {
+	if !strings.Contains(out, `"skipped": 2`) || strings.Contains(out, "workspaces") || strings.Contains(out, "sessions") {
 		t.Errorf("invented scan counts: %q", out)
 	}
 	entry = agent.LogEntry{Time: entry.Time, Level: "error", Event: "task_failed", Tool: "pi"}
 	for _, reason := range []string{"queue_timeout", "interrupted", "target_changed", "busy", "unsupported", "approval_required", "native_error", "output_limit", "history_changed"} {
 		entry.Reason = reason
 		out = r.Log(entry)
-		if !strings.Contains(out, "Pi") || strings.Contains(out, i18n.Text("unknown", "未知")) || strings.Contains(out, "_") {
+		if !strings.Contains(out, "\tERROR\tagent\ttask_failed\t") || !strings.Contains(out, `"tool": "pi"`) ||
+			!strings.Contains(out, `"reason": "`+reason+`"`) || strings.ContainsAny(out, "\n\r\x1b") {
 			t.Errorf("%s: %q", reason, out)
 		}
 	}

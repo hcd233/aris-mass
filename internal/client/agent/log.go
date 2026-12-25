@@ -17,16 +17,19 @@ var (
 	ErrLogOptions = ierr.New(ierr.ErrValidation, logOptionsMessage)
 )
 
-// LogEntry 是本地事件的全部可见字段，不携带消息、标识符或底层错误。
+// LogEntry 是本地事件的全部可见字段，不携带正文、任务或会话 ID、底层错误。
 type LogEntry struct {
-	Time       time.Time `json:"time"`
-	Level      string    `json:"level"`
-	Event      string    `json:"event"`
-	Reason     string    `json:"reason,omitempty"`
-	Tool       string    `json:"tool,omitempty"`
-	Workspaces int       `json:"workspaces,omitzero"`
-	Sessions   int       `json:"sessions,omitzero"`
-	Skipped    int       `json:"skipped,omitzero"`
+	Time       time.Time     `json:"time"`
+	Level      string        `json:"level"`
+	Event      string        `json:"event"`
+	Reason     string        `json:"reason,omitempty"`
+	Tool       string        `json:"tool,omitempty"`
+	Workspaces int           `json:"workspaces,omitzero"`
+	Sessions   int           `json:"sessions,omitzero"`
+	Skipped    int           `json:"skipped,omitzero"`
+	Action     string        `json:"action,omitempty"`
+	Duration   time.Duration `json:"durationNs,omitzero"`
+	PID        int           `json:"pid,omitzero"`
 }
 
 func logLevel(level string) int {
@@ -44,6 +47,9 @@ func logLevel(level string) int {
 
 func (e LogEntry) valid() bool {
 	if e.Time.IsZero() || e.Time.Location() != time.UTC || logLevel(e.Level) == logLevelInvalid {
+		return false
+	}
+	if !e.validDetails() {
 		return false
 	}
 	isTool := e.Tool == enum.AgentHarnessCodex || e.Tool == enum.AgentHarnessPi
@@ -71,6 +77,35 @@ func (e LogEntry) valid() bool {
 		return isTool && e.Reason == logEmpty
 	case enum.AgentLogTaskFailed:
 		return isTool && logTaskReason(e.Reason)
+	default:
+		return false
+	}
+}
+
+// 兼容未记录操作、耗时和 PID 的旧日志；非零字段只能出现在对应事件上。
+func (e LogEntry) validDetails() bool {
+	if e.PID != pendingPID && (e.Event != enum.AgentLogStarted || e.PID < pendingPID || e.PID > math.MaxInt32) {
+		return false
+	}
+	if e.Action != logEmpty && !validLogAction(e.Action) {
+		return false
+	}
+	switch e.Event {
+	case enum.AgentLogTaskStarted:
+		return e.Duration == logNoCount
+	case enum.AgentLogTaskSucceeded, enum.AgentLogTaskFailed:
+		return e.Duration >= logNoCount
+	case enum.AgentLogRegistered, enum.AgentLogRegistrationFailed, enum.AgentLogStopped:
+		return e.Action == logEmpty && e.Duration >= logNoCount
+	default:
+		return e.Action == logEmpty && e.Duration == logNoCount
+	}
+}
+
+func validLogAction(action string) bool {
+	switch action {
+	case enum.AgentActionHistory, enum.AgentActionCreate, enum.AgentActionSend, enum.AgentActionRename, enum.AgentActionArchive:
+		return true
 	default:
 		return false
 	}
@@ -147,6 +182,7 @@ func (l *EventLog) Record(entry LogEntry) {
 	entry.Event = strings.Clone(entry.Event)
 	entry.Tool = strings.Clone(entry.Tool)
 	entry.Reason = strings.Clone(entry.Reason)
+	entry.Action = strings.Clone(entry.Action)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if !l.isClosed {

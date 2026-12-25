@@ -462,10 +462,10 @@ _Avoid_: agent message, execution event, agent update
 `aris agent start` 会幂等写入 `~/.aris/agent/autostart` 授权标记和安装用户级服务（macOS `~/Library/LaunchAgents/top.lvlvko.aris.agent.plist`、Linux `~/.config/systemd/user/aris-agent.service`），并尽力立即激活；激活不可用时降级为原后台模式并告警。服务以 `ARIS_AGENT_FOREGROUND=1 aris agent start` 前台运行守护进程，服务单元携带经过过滤的绝对 PATH 目录，不含密钥。意外退出、注册网络失败与崩溃由 OS 监督者按节流重启；显式停止、认证失败、配置变更、设备或配置异常以退出码 0 结束，不触发重启循环。`aris agent stop` 删除 `autostart` 标记并写停止标志，跨重启保持停止直到再次 `start`。Linux 未登录时自启需用户自行执行 `loginctl enable-linger "$USER"`。
 
 **本机事件日志（Agent Log）**
-仅持锁守护进程向 `~/.aris/agent/agent.log` 追加 UTC JSONL 事件码、级别、白名单原因、工具及计数，不保存凭据、任务或会话 ID、路径、对话及原始错误。5 MiB 轮转，保留一份 `.1`；本次运行曾丢失日志会在状态中提示，不阻止任务。`aris agent logs` 停机、未配置或离线也可查看；跨两份文件按写入顺序先以 `--level info|warn|error` 过滤，再取 `--tail N` / `-n N`（默认 50，0 到 10000）。`--follow` / `-f` 继续跟随，`-n 0 -f` 只看新增，Ctrl+C 只结束查看。`--json` 按白名单重新编码，每行一个事件，无记录则为空，诊断写 stderr。
+仅持锁守护进程向 `~/.aris/agent/agent.log` 追加 UTC JSONL 事件。除事件码、级别、白名单原因、工具及计数外，启动记录进程 PID，任务记录操作类型；注册结果、进程停止及已执行任务的终态记录耗时（`durationNs`）。不保存凭据、任务或会话 ID、路径、对话及原始错误。5 MiB 轮转，保留一份 `.1`；本次运行曾丢失日志会在状态中提示，不阻止任务。`aris agent logs` 停机、未配置或离线也可查看；跨两份文件按写入顺序先以 `--level info|warn|error` 过滤，再取 `--tail N` / `-n N`（默认 50，0 到 10000）。`--follow` / `-f` 继续跟随，`-n 0 -f` 只看新增，Ctrl+C 只结束查看。`--json` 按白名单重新编码，每行一个事件，无记录则为空，诊断写 stderr。
 
 **CLI 展示语言（CLI Locale）**
-每个 `aris` 进程启动时依次采用 `ARIS_LANG=zh|en`、macOS 系统首选语言、`LC_ALL` / `LC_MESSAGES` / `LANG` 中首个非空值；中文标签显示简体中文，其余回退英文。日志按查看时的语言呈现；管道和 `NO_COLOR` 不着色。裸版本、`status --json`、日志事件码、配置、模型导出和线上协议不随展示语言改变。
+每个 `aris` 进程启动时依次采用 `ARIS_LANG=zh|en`、macOS 系统首选语言、`LC_ALL` / `LC_MESSAGES` / `LANG` 中首个非空值；中文标签显示简体中文，其余回退英文。`aris agent logs` 默认以 Zap 控制台格式回放本地时间、级别、原始事件码和结构化字段，日志行不翻译、不按终端宽度折行。管道和 `NO_COLOR` 不着色。裸版本、`status --json`、日志事件码、配置、模型导出和线上协议不随展示语言改变。
 
 **原生会话（Native Session）**
 Codex 或 Pi 在本机保存的对话。用户通过 `aris agent start` 启动守护进程，按账号、安装实例、工具、工作目录和会话共同定位目标。原生会话标识仅在该范围内有效。删除将对话移入本机归档。

@@ -208,7 +208,9 @@ func (r *Runner) applyLeases(ctx context.Context, sent time.Time, out wire.PollR
 	if !now.Before(deadline) {
 		r.recent[strings.Clone(in.TaskID)] = now.Add(pollRetention)
 		r.issue = enum.AgentReasonInterrupted
-		r.taskEvent(in.Harness, enum.AgentLogTaskFailed, r.issue)
+		r.taskEvent(LogEntry{
+			Event: enum.AgentLogTaskFailed, Tool: in.Harness, Action: in.Action, Reason: r.issue,
+		})
 		return
 	}
 	task, stop := context.WithCancelCause(ctx)
@@ -244,7 +246,9 @@ func (r *Runner) reserve(l *lease, session string) bool {
 func (r *Runner) execute(ctx context.Context, in wire.TaskInput, l *lease, busy bool) {
 	var refresh bool
 	defer func() { r.release(in.TaskID, l, refresh) }()
-	r.taskEvent(in.Harness, enum.AgentLogTaskStarted, emptyField)
+	startedAt := time.Now()
+	entry := LogEntry{Event: enum.AgentLogTaskStarted, Tool: in.Harness, Action: in.Action}
+	r.taskEvent(entry)
 	out := newOutbox(
 		ctx,
 		r.input.Catalog.input.BootID,
@@ -311,25 +315,30 @@ func (r *Runner) execute(ctx context.Context, in wire.TaskInput, l *lease, busy 
 		r.mu.Lock()
 		r.issue = reason
 		r.mu.Unlock()
-		r.taskEvent(in.Harness, enum.AgentLogTaskFailed, reason)
-		return
+		entry.Event, entry.Reason = enum.AgentLogTaskFailed, reason
+	} else {
+		// 只有发送方已核实终态回执，才把本机完成记为成功。
+		entry.Event = enum.AgentLogTaskSucceeded
 	}
-	// 只有发送方已核实终态回执，才把本机完成记为成功。
-	r.taskEvent(in.Harness, enum.AgentLogTaskSucceeded, emptyField)
+	entry.Duration = time.Since(startedAt)
+	r.taskEvent(entry)
 }
 
-func (r *Runner) taskEvent(tool, event, reason string) {
-	if tool != enum.AgentHarnessCodex && tool != enum.AgentHarnessPi {
+func (r *Runner) taskEvent(entry LogEntry) {
+	if entry.Tool != enum.AgentHarnessCodex && entry.Tool != enum.AgentHarnessPi {
 		return
 	}
-	level := enum.AgentLogInfo
-	if event == enum.AgentLogTaskFailed {
-		level = enum.AgentLogError
-		if !logTaskReason(reason) {
-			reason = enum.AgentReasonNativeError
+	if !validLogAction(entry.Action) {
+		entry.Action = logEmpty
+	}
+	entry.Level = enum.AgentLogInfo
+	if entry.Event == enum.AgentLogTaskFailed {
+		entry.Level = enum.AgentLogError
+		if !logTaskReason(entry.Reason) {
+			entry.Reason = enum.AgentReasonNativeError
 		}
 	}
-	r.input.Events.Record(LogEntry{Level: level, Event: event, Tool: tool, Reason: reason})
+	r.input.Events.Record(entry)
 }
 
 func (r *Runner) runNative(ctx context.Context, target native.Target, in wire.TaskInput, out *Outbox) error {
