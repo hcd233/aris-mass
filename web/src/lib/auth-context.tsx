@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import { AUTH_EXPIRED_EVENT, api } from "./api-client";
 import { clearAgentSelection } from "./agent-selection";
 import { refreshSession } from "./api/core";
@@ -55,13 +56,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [sessionVersion, setSessionVersion] = useState<number | null>(null);
   const confirmedUser = useRef<number | null>(null);
   const fetchUser = useCallback(async () => {
-    const version = session.current;
+    // 仅有 refresh 凭据的冷启失败后，等待手动重试期间可能错过其他标签的换号通知。
+    const version = getSessionVersion();
+    session.current = version;
     const current = () => version === session.current && version === getSessionVersion();
+    setIsLoading(true);
     try {
+      if (!getAccessToken()) {
+        if (!getRefreshToken()) return false;
+        await refreshSession();
+        if (!current()) return false;
+      }
       const { user } = await api.getCurrentUser();
-      if (!current()) return false;
+      if (!current() || !user?.id) return false;
       let modules: DemoModule[] | null = null;
-      if (user?.permission === "demo") {
+      if (user.permission === "demo") {
         try {
           const { config } = await api.getDemoConfig();
           modules = normalizeDemoModules(config?.modules);
@@ -69,55 +78,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           modules = [];
         }
       }
-      if (!current()) return false;
       const token = getAccessToken();
-      if (token && user) {
-        if (confirmedUser.current !== null && confirmedUser.current !== user.id) {
-          clearAgentSelection(confirmedUser.current);
-        }
-        confirmedUser.current = user.id;
+      if (!current() || !token) return false;
+      if (confirmedUser.current !== null && confirmedUser.current !== user.id) {
+        clearAgentSelection(confirmedUser.current);
       }
+      confirmedUser.current = user.id;
       setAccessToken(token);
-      setSessionVersion(token && user ? version : null);
-      setUser(token ? (user ?? null) : null);
-      setDemoModules(token ? modules : null);
-      return !!(user && token);
+      setSessionVersion(version);
+      setUser(user);
+      setDemoModules(modules);
+      return true;
     } catch {
-      if (current()) {
-        setSessionVersion(null);
-        setUser(null);
-        setDemoModules(null);
-      }
+      // 明确失效由 AUTH_EXPIRED_EVENT 清理；暂时失败时保护区保持暂停，允许原地重试。
       return false;
+    } finally {
+      if (current()) setIsLoading(false);
     }
   }, []);
 
-  /* eslint-disable react-hooks/set-state-in-effect -- Auth initialization requires setting state from localStorage on mount */
   useEffect(() => {
     if (initRan.current) return;
     initRan.current = true;
-
-    const version = session.current;
-    const finishInit = () => {
-      if (version === session.current) setIsLoading(false);
-    };
-    const storedAccess = getAccessToken();
-    const storedRefresh = getRefreshToken();
-
-    if (storedAccess) {
-      fetchUser().finally(finishInit);
-    } else if (storedRefresh) {
-      refreshSession()
-        .then(() => version === session.current && fetchUser())
-        .catch(() => {
-          // 临时故障保留 refresh token；只有鉴权层确认失效才清理凭据。
-        })
-        .finally(finishInit);
-    } else {
-      setIsLoading(false);
-    }
+    void fetchUser();
   }, [fetchUser]);
-  /* eslint-enable react-hooks/set-state-in-effect */
 
   const login = useCallback(async (provider: OAuth2Provider): Promise<string | null> => {
     try {
@@ -132,16 +116,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const handleCallback = useCallback(
     async (newAccessToken: string, newRefreshToken: string) => {
       saveTokens({ accessToken: newAccessToken, refreshToken: newRefreshToken });
-      const version = (session.current = getSessionVersion());
       setSessionVersion(null);
       setUser(null);
       setDemoModules(null);
       setAccessToken(newAccessToken);
-      try {
-        return await fetchUser();
-      } finally {
-        if (version === session.current) setIsLoading(false);
-      }
+      return fetchUser();
     },
     [fetchUser],
   );
@@ -164,11 +143,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // api-client 在确认凭据失效时清 storage 并广播；同步清 React 内存态，
   // 否则守卫仍按「已登录」渲染，后续每个请求都会再触发一次 401。
+  const syncStorage = Boolean(accessToken) || isLoading;
   useEffect(() => {
     let recheck: number | undefined;
     const onStorage = (event: StorageEvent) => {
       // 登录页和已退出的标签页不接管其他页面的登录流程。
-      if ((!accessToken && !isLoading) || !isTokenChange(event)) return;
+      if (!syncStorage || !isTokenChange(event)) return;
       const version = getSessionVersion();
       if (version === session.current) return;
       window.clearTimeout(recheck);
@@ -177,13 +157,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
       session.current = version;
-      setSessionVersion(null);
+      flushSync(() => {
+        setSessionVersion(null);
+        setIsLoading(true);
+      });
       // 同一轮登录和续期会分别写入两把令牌，先停用读者，再合并相邻的通知。
       recheck = window.setTimeout(() => {
         if (version !== session.current || version !== getSessionVersion()) return;
-        void fetchUser().finally(() => {
-          if (version === session.current) setIsLoading(false);
-        });
+        void fetchUser();
       });
     };
     window.addEventListener(AUTH_EXPIRED_EVENT, resetSession);
@@ -193,12 +174,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("storage", onStorage);
       window.clearTimeout(recheck);
     };
-  }, [resetSession, fetchUser, accessToken, isLoading]);
+  }, [resetSession, fetchUser, syncStorage]);
 
   // demo 授权是登录时的一次性快照；回到前台时重新拉取，避免管理员关闭模块后
   // 长开标签页仍显示「可进入」而后端已拒绝。
   useEffect(() => {
-    if (user?.permission !== "demo") return;
+    if (sessionVersion === null || user?.permission !== "demo") return;
     const refreshOnVisible = () => {
       if (document.visibilityState !== "visible") return;
       const version = session.current;
@@ -214,7 +195,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     document.addEventListener("visibilitychange", refreshOnVisible);
     return () => document.removeEventListener("visibilitychange", refreshOnVisible);
-  }, [user?.permission]);
+  }, [sessionVersion, user?.permission]);
 
   const isAdmin = useCallback(() => user?.permission === "admin", [user]);
   const isUser = useCallback(

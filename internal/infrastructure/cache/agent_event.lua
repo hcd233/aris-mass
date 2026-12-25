@@ -147,6 +147,7 @@ elseif terminal == 'done' then
             redis.call('HDEL',KEYS[3],'session:'..session,'part:'..session)
         end
         redis.call('HSET',m,h..':catalog',KEYS[3],h..':summary',ARGV[10])
+        redis.call('HDEL',m,h..':content',h..':contentKey')
         redis.call('HINCRBY',m,h..':revision',1)
     end
     state = 'succeeded'

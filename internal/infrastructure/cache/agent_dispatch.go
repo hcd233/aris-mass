@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -15,7 +16,6 @@ import (
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 	"github.com/hcd233/aris-mass/internal/logger"
-	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )
 
@@ -29,8 +29,8 @@ var submitLua string
 var pollLua string
 
 var (
-	submitScript = redis.NewScript(expireLua + submitLua)
-	pollScript   = redis.NewScript(expireLua + pollLua)
+	submitScript = newAgentScript(submitLua)
+	pollScript   = newAgentScript(pollLua)
 )
 
 type taskRecord struct {
@@ -92,6 +92,7 @@ func (s *AgentStore) Poll(ctx context.Context, a port.Actor, in wire.PollInput) 
 	}
 	digest := sha256.Sum256(raw)
 	keys := machineKeys(agentPrefix(a.UserID), a.MachineID)
+	keys = append(keys, fmt.Sprintf(constant.AgentRevokedKeyTemplate, a.UserID, a.APIKeyID))
 	args := []string{agentPoll, a.MachineID, in.BootID, strconv.FormatUint(uint64(a.APIKeyID), agentDecimal),
 		in.PollID, strconv.Itoa(in.Capacity), hex.EncodeToString(digest[:]), agentWait}
 	phase := len(args) - 1

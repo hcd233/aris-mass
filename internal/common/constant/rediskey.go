@@ -69,11 +69,20 @@ const (
 const RedisZRangePositiveInfinity = "+inf"
 
 const (
-	AgentUserKeyTemplate  = "aris:agent:{u:%d}:"
-	AgentMaxParts         = 128
-	AgentMaxPageBytes     = 256 * 1024
-	AgentMaxCatalogBytes  = 16 * 1024 * 1024
-	AgentStageTTL         = 5 * time.Minute
-	AgentOfflineSeconds   = 60
-	AgentHeartbeatSeconds = 15
+	AgentUserKeyTemplate    = "aris:agent:{u:%d}:"
+	AgentMaxMachines        = 64
+	AgentMaxParts           = 128
+	AgentMaxPageBytes       = 256 * 1024
+	AgentMaxCatalogBytes    = 16 * 1024 * 1024
+	AgentStageTTL           = 5 * time.Minute
+	AgentOfflineSeconds     = 60
+	AgentHeartbeatSeconds   = 15
+	AgentMaxRunning         = 2
+	AgentMaxEventCount      = 64
+	AgentMaxHistoryCount    = 50
+	AgentMaxHistoryBytes    = 128 * 1024
+	AgentEventReserve       = 128
+	AgentRevokedKeyTemplate = "aris:agent:{u:%d}:revoked:%d"
+	// 跨过旧鉴权缓存及已获准的在途轮询窗口；标记中不保存密钥内容。
+	AgentRevokedTTL = APIKeyAuthCacheTTL + APIKeyAuthCacheTTLJitter + AgentOfflineSeconds*time.Second
 )

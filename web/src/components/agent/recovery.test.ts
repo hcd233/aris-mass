@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "@/lib/api-client";
 import { clearAgentSelection } from "@/lib/agent-selection";
+import { getSessionVersion } from "@/lib/token-store";
 import type {
   AgentCatalogPage,
   AgentEvent,
@@ -89,7 +90,16 @@ function open(saved?: AgentSelection, userId = 7) {
   return { view: session.getSnapshot, refresh: session.refresh, stop };
 }
 function snapshot() {
-  return JSON.parse(localStorage.getItem(key) ?? "null");
+  const selection = JSON.parse(localStorage.getItem(key) ?? "null");
+  const prefix = "aris.agent.pending.v1.7.";
+  const pendingTaskIds: string[] = [];
+  for (const [name, value] of net.storage) {
+    if (!name.startsWith(prefix)) continue;
+    expect(name).toBe(prefix + value);
+    pendingTaskIds.push(value);
+  }
+  if (selection) expect(selection).not.toHaveProperty("pendingTaskIds");
+  return pendingTaskIds.length ? { ...selection, pendingTaskIds } : selection;
 }
 function rejected(code: number) {
   return new ApiError(200, JSON.stringify({ error: { code, message: "拒绝" } }));
@@ -108,6 +118,10 @@ function setup() {
   const storage = new Map<string, string>();
   vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("localStorage", {
+    get length() {
+      return storage.size;
+    },
+    key: (index: number) => [...storage.keys()][index] ?? null,
     getItem: (key: string) => storage.get(key) ?? null,
     setItem: (key: string, value: string) => storage.set(key, value),
     removeItem: (key: string) => storage.delete(key),
@@ -121,7 +135,7 @@ function setup() {
   const stream = vi.spyOn(api, "streamAgentTask").mockImplementation(async function* (id, after) {
     for (const event of events.slice(after)) yield { ...event, taskId: id };
   });
-  return { list, page, latest, post, get, stream };
+  return { list, page, latest, post, get, stream, storage };
 }
 let net: ReturnType<typeof setup>;
 beforeEach(() => {
@@ -183,6 +197,90 @@ describe("agent recovery", () => {
     expect(view().draft).toBe("草稿");
     stop();
     expect(snapshot()).toEqual({ ...target, taskId: null });
+  });
+
+  it.each(["archive", "rename"] as const)(
+    "另一标签页切换并完成自己的任务后，重开仍按原 ID 核对未决 %s",
+    async (action) => {
+      const first = open({ ...target, taskId: null });
+      const second = open();
+      await tick();
+      net.post.mockRejectedValueOnce(Error("offline"));
+      net.get.mockRejectedValueOnce(Error("offline"));
+      const input =
+        action === "rename"
+          ? { ...target, action, taskId: "op", title: "待核实的新标题" }
+          : { ...target, action, taskId: "op" };
+      await expect(first.view().submit(input)).rejects.toThrow();
+      second.view().select(other);
+      await tick();
+      net.stream.mockImplementationOnce(async function* (taskId) {
+        yield { taskId, type: "done", seq: 1, sessionId: "s2" };
+      });
+      await second.view().submit({ ...other, action: "rename", taskId: "op2", title: "另一个" });
+      first.stop();
+      second.stop();
+      expect(JSON.stringify([...net.storage])).not.toMatch(/新标题|另一个|private/);
+      net.get.mockResolvedValueOnce({ ...task, action, taskId: "op", state: "succeeded" });
+      const reopened = open();
+      await tick();
+      expect(reopened.view().selection).toEqual(other);
+      expect(net.get.mock.calls.map(([id]) => id)).toEqual(["op", "op"]);
+      expect(net.post).toHaveBeenCalledTimes(2);
+      expect([...net.storage.keys()]).toEqual([key]);
+    },
+  );
+
+  it("旧定位的待核实 ID 单独保存，退出清掉本账号的全部任务但不影响别的账号", async () => {
+    const saved = { ...target, taskId: null, pendingTaskIds: ["op", "op", "/path", 42] };
+    net.get.mockRejectedValue(Error("offline"));
+    const first = open(saved);
+    localStorage.setItem(
+      "aris.agent.selection.v1.8",
+      JSON.stringify({ ...saved, pendingTaskIds: ["other"] }),
+    );
+    open(undefined, 8);
+    await tick();
+    expect(net.storage.size).toBe(4);
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ ...target, taskId: null });
+    expect(JSON.stringify([...net.storage])).not.toMatch(/path|42/);
+    clearAgentSelection(7);
+    expect(first.view().selection.machineId).toBeNull();
+    expect(net.storage.size).toBe(2);
+    open();
+    await tick();
+    expect(net.get.mock.calls.map(([id]) => id)).toEqual(["op", "other"]);
+    clearAgentSelection(8);
+    expect(net.storage.size).toBe(0);
+  });
+
+  it("同账号续期不从另一页恢复选择，旧读者停止，当前草稿和未决操作仍可核对", async () => {
+    const local = { ...target, taskId: null };
+    localStorage.setItem(key, JSON.stringify(local));
+    const session = createAgentSession(7);
+    const stop = session.subscribe(() => {}, getSessionVersion());
+    const second = open();
+    await tick();
+    const view = session.getSnapshot;
+    net.post.mockRejectedValueOnce(Error("offline"));
+    net.get.mockRejectedValueOnce(Error("offline"));
+    await expect(view().submit(send)).rejects.toThrow();
+    view().setDraft("下一条");
+    second.view().select(other);
+    await tick();
+    localStorage.setItem("access_token", "renewed");
+    window.dispatchEvent(
+      Object.assign(new Event("storage"), { key: "access_token", newValue: "renewed" }),
+    );
+    expect(net.post.mock.calls[0][1].aborted).toBe(true);
+    stop();
+    stops.push(session.subscribe(() => {}, getSessionVersion()));
+    await tick();
+    expect(view().selection).toEqual(selection);
+    expect(view().draft).toBe("下一条");
+    expect(view().transcript?.assistants[0].text).toBe("回答");
+    expect(net.get.mock.calls.map(([id]) => id)).toEqual(["r1", "r1"]);
+    expect(net.post).toHaveBeenCalledTimes(1);
   });
 
   it("另一浏览器完成的新任务在离线时优先，latest 为空时不回退旧任务", async () => {
@@ -658,6 +756,276 @@ describe("agent recovery", () => {
     expect(net.post).toHaveBeenCalledTimes(1);
   });
 
+  it("首次历史提交中切到另一行，原任务查无结果不能卡住新会话的读取和发送", async () => {
+    net.page.mockResolvedValue(native);
+    const late = Promise.withResolvers<AgentTaskSummary>();
+    net.post.mockReturnValueOnce(late.promise);
+    net.get.mockRejectedValue(rejected(10003));
+    net.stream.mockImplementation(async function* (taskId) {
+      yield { taskId, type: "history", seq: 1, messages: [], before: null };
+      yield { taskId, type: "done", seq: 2, sessionId: "s2" };
+    });
+    const { view, refresh } = open({ ...target, taskId: null });
+    await tick();
+    const [first, signal] = net.post.mock.calls[0];
+    view().select(other);
+    expect(signal.aborted).toBe(true);
+    late.resolve(summary(first));
+    await tick();
+    expect(net.get).toHaveBeenCalledWith(first.taskId, expect.any(AbortSignal));
+    expect(view().selection).toEqual(other);
+    expect(view().busy).toBe(false);
+    expect(view().transcript?.target.sessionId).toBe("s2");
+    expect(canSubmit(view(), { ...send, sessionId: "s2" })).toBe(true);
+    await refresh();
+    expect(view().status).toBe("idle");
+    expect(net.post.mock.calls.map(([input]) => input.action)).toEqual(["history", "history"]);
+    expect(snapshot()).toEqual(other);
+  });
+
+  it("首次历史回执丢失且查无任务，人工核对后保留错误，只在手动刷新时重读", async () => {
+    net.page.mockResolvedValue(native);
+    net.post.mockRejectedValueOnce(Error("offline"));
+    net.get.mockRejectedValueOnce(rejected(10003));
+    net.stream.mockImplementation(async function* (taskId) {
+      yield {
+        taskId,
+        type: "history",
+        seq: 1,
+        before: null,
+        messages: [{ messageId: "saved", role: "user", text: "已保存", createdAt: time }],
+      };
+      yield { taskId, type: "done", seq: 2, sessionId: "s1" };
+    });
+    const { view, refresh } = open({ ...target, taskId: null });
+    await tick();
+    expect(view().status).toBe("inspect");
+    view().acknowledge();
+    await tick();
+    expect(view().status).toBe("error");
+    expect(view().busy).toBe(false);
+    await refresh();
+    expect(view().status).toBe("error");
+    expect(net.post).toHaveBeenCalledTimes(1);
+    await view().refresh();
+    await tick();
+    expect(net.post.mock.calls.map(([input]) => input.action)).toEqual(["history", "history"]);
+    expect(view().transcript?.history[0].text).toBe("已保存");
+  });
+
+  it.each(["history_changed", "target_changed"] as const)(
+    "%s 切走后同版清单仍禁止改名归档，重新核对原生历史后才恢复",
+    async (reason) => {
+      net.page.mockResolvedValue({
+        ...native,
+        sessions: [native.sessions[0], catalog.sessions[1]],
+      });
+      net.stream.mockImplementationOnce(async function* (taskId) {
+        yield { taskId, type: "error", seq: 1, reason };
+      });
+      const { view, refresh } = open({ ...target, taskId: null });
+      await tick();
+      expect(view().reason).toBe(reason);
+      view().select(other);
+      await tick();
+      await refresh();
+      const rename = { ...target, taskId: "rename", action: "rename", title: "新标题" } as const;
+      expect(canSubmit(view(), rename)).toBe(false);
+      await expect(
+        view().submit({ ...target, taskId: "archive", action: "archive" }),
+      ).rejects.toThrow();
+      expect(canSubmit(view(), { ...rename, sessionId: "s2" })).toBe(true);
+      net.stream.mockImplementationOnce(async function* (taskId) {
+        yield { taskId, type: "history", seq: 1, messages: [], before: null };
+        yield { taskId, type: "done", seq: 2, sessionId: "s1" };
+      });
+      view().select({ ...target, taskId: null });
+      await tick();
+      expect(canSubmit(view(), rename)).toBe(true);
+      expect(net.post.mock.calls.map(([input]) => input.action)).toEqual(["history", "history"]);
+    },
+  );
+
+  it("生成返回 target_changed 后切换会话不能绕过禁写，完整清单换版后恢复", async () => {
+    const { view, refresh } = open({ ...target, taskId: null });
+    await tick();
+    net.stream.mockImplementationOnce(async function* (taskId) {
+      yield { taskId, seq: 1, type: "error", reason: "target_changed" };
+    });
+    await expect(view().submit(send)).rejects.toThrow("target_changed");
+    view().select(other);
+    await tick();
+    const archive = { ...target, taskId: "op", action: "archive" } as const;
+    expect(canSubmit(view(), archive)).toBe(false);
+    net.list.mockResolvedValue([
+      { ...machine, harnesses: [{ ...machine.harnesses[0], catalogId: "c2" }] },
+    ]);
+    net.page.mockResolvedValue({ ...catalog, catalogId: "c2" });
+    await refresh();
+    expect(canSubmit(view(), archive)).toBe(true);
+  });
+
+  it("切走后从待核实的发送摘要得知目标失效，同版清单仍禁止改名", async () => {
+    const late = Promise.withResolvers<AgentTaskSummary>();
+    net.post.mockReturnValueOnce(late.promise);
+    net.get.mockResolvedValueOnce({ ...task, state: "failed", reason: "target_changed" });
+    const { view } = open({ ...target, taskId: null });
+    await tick();
+    const aborted = expect(view().submit(send)).rejects.toMatchObject({ name: "AbortError" });
+    view().select(other);
+    late.resolve(task);
+    await aborted;
+    await tick();
+    expect(canSubmit(view(), { ...selection, action: "rename" })).toBe(false);
+    expect(view().busy).toBe(false);
+  });
+
+  it("当前创建的机器摘要先于 bound 到达，草稿仍能编辑到正式绑定时", async () => {
+    const { view, refresh } = open({ ...directory, sessionId: null, taskId: null });
+    await tick();
+    const gate = Promise.withResolvers<void>();
+    net.stream.mockImplementationOnce(async function* (taskId) {
+      await gate.promise;
+      yield { taskId, seq: 1, type: "bound", sessionId: "s1" };
+      yield { taskId, seq: 2, type: "done", sessionId: "s1" };
+    });
+    const created = view().submit({ ...directory, action: "create", taskId: "r1", text: "问题" });
+    await tick();
+    view().setDraft("初稿");
+    const bound = { ...task, action: "create", lastSeq: 0 } as const;
+    net.list.mockResolvedValueOnce([{ ...machine, activeTasks: [bound] }]);
+    net.get.mockResolvedValueOnce(bound);
+    await refresh();
+    view().setDraft("最新草稿");
+    gate.resolve();
+    await created;
+    expect(view().selection).toEqual(selection);
+    expect(view().draft).toBe("最新草稿");
+  });
+
+  it.each(["latest", "active"])(
+    "create 受理后在 bound 前切走，%s 找回正式会话时只迁移这次任务的草稿",
+    async (source) => {
+      const directoryOnly = { ...directory, sessionId: null, taskId: null };
+      const { view } = open(directoryOnly);
+      await tick();
+      const gate = Promise.withResolvers<void>();
+      net.stream.mockImplementationOnce(async function* (taskId) {
+        await gate.promise;
+        yield { taskId, seq: 1, type: "bound", sessionId: "s1" };
+      });
+      view().setDraft("问题");
+      const request = view().submit({ ...directory, action: "create", taskId: "r1", text: "问题" });
+      const aborted = expect(request).rejects.toMatchObject({ name: "AbortError" });
+      await tick();
+      expect(view().draft).toBe("");
+      expect(view().selection.taskId).toBe("r1");
+      view().setDraft("新会话下一条");
+      view().select(other);
+      view().setDraft("另一行");
+      gate.resolve();
+      await aborted;
+      await tick();
+      const bound = { ...task, action: "create" } as const;
+      if (source === "latest") net.latest.mockResolvedValueOnce({ ...bound, state: "succeeded" });
+      else net.list.mockResolvedValueOnce([{ ...machine, activeTasks: [bound] }]);
+      view().select({ ...target, taskId: source === "latest" ? null : "r1" });
+      await tick();
+      expect(view().selection).toEqual(selection);
+      expect(view().draft).toBe("新会话下一条");
+      view().select(other);
+      expect(view().draft).toBe("另一行");
+      view().select(directoryOnly);
+      expect(view().draft).toBe("");
+      expect(net.post).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify([...net.storage])).not.toMatch(/下一条|另一行|问题/);
+    },
+  );
+
+  it.each([undefined, "下一条", "问题"])(
+    "创建回执前切走再选已绑定行，只清已发原稿，保留正式会话的新输入 %s",
+    async (next) => {
+      const post = Promise.withResolvers<AgentTaskSummary>();
+      const lookup = Promise.withResolvers<AgentTaskSummary>();
+      const bound = { ...task, action: "create" } as const;
+      const { view } = open({ ...directory, sessionId: null, taskId: null });
+      await tick();
+      net.post.mockReturnValueOnce(post.promise);
+      net.get.mockReturnValueOnce(lookup.promise).mockReturnValueOnce(lookup.promise);
+      net.list.mockResolvedValue([{ ...machine, activeTasks: [bound] }]);
+      view().setDraft("问题");
+      const created = view().submit({ ...directory, taskId: "r1", action: "create", text: "问题" });
+      const aborted = expect(created).rejects.toMatchObject({ name: "AbortError" });
+      view().select(other);
+      await tick();
+      view().select(selection);
+      if (next !== undefined) view().setDraft(next);
+      lookup.resolve(bound);
+      post.resolve(bound);
+      await aborted;
+      await tick();
+      expect(view().draft).toBe(next ?? "");
+      expect(view().selection).toEqual(selection);
+      expect(snapshot()).toEqual(selection);
+      expect(net.post).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("历史查证超时后切到其他目标重开，只读任务不会变成全局未决写入", async () => {
+    net.page.mockResolvedValue({ ...native, sessions: [native.sessions[0], catalog.sessions[1]] });
+    net.post.mockRejectedValueOnce(Error("offline"));
+    net.get.mockRejectedValue(Error("timeout"));
+    const first = open({ ...target, taskId: null });
+    await tick();
+    expect(first.view().status).toBe("verifying");
+    first.view().select(other);
+    await tick();
+    first.stop();
+    const reopened = open();
+    await tick();
+    expect(reopened.view().selection).toEqual(other);
+    expect(reopened.view().busy).toBe(false);
+    expect(canSubmit(reopened.view(), { ...send, sessionId: "s2" })).toBe(true);
+    expect(net.get).toHaveBeenCalledTimes(2);
+    expect(snapshot()).toEqual(other);
+  });
+
+  it("首次历史查回的流终态报错后保留失败，只允许手动刷新重读", async () => {
+    net.page.mockResolvedValue(native);
+    net.post.mockRejectedValueOnce(Error("timeout"));
+    net.get.mockRejectedValueOnce(Error("timeout")).mockImplementation(async (taskId) => ({
+      ...task,
+      action: "history",
+      taskId,
+      state: "failed",
+      lastSeq: 1,
+      reason: "native_error",
+    }));
+    net.stream
+      .mockImplementationOnce(async function* (taskId) {
+        yield { taskId, type: "error", seq: 1, reason: "native_error" };
+      })
+      .mockImplementationOnce(async function* (taskId) {
+        yield { taskId, type: "history", seq: 1, before: null, messages: [] };
+        yield { taskId, type: "done", seq: 2, sessionId: "s1" };
+      });
+    const { view, refresh } = open({ ...target, taskId: null });
+    await tick();
+    view().reconnect();
+    await tick();
+    expect(view().status).toBe("error");
+    expect(view().busy).toBe(false);
+    await refresh();
+    expect(view().status).toBe("error");
+    expect(net.post).toHaveBeenCalledTimes(1);
+    await view().refresh();
+    await tick();
+    expect(view().transcript?.terminal).toBe(true);
+    expect(view().reason).toBeNull();
+    expect(view().status).toBe("idle");
+    expect(net.post.mock.calls.map(([input]) => input.action)).toEqual(["history", "history"]);
+  });
+
   it("首次无游标历史限流后只允许手动重读，自动刷新保留错误", async () => {
     net.page.mockResolvedValue(native);
     net.post.mockRejectedValueOnce(rejected(10005));
@@ -743,9 +1111,11 @@ describe("agent recovery", () => {
     await view()
       .submit({ ...target, taskId: "page2", action: "history", before: "cursor" })
       .catch(() => {});
-    expect(snapshot()).toEqual({ ...target, taskId: null, pendingTaskIds: ["page2"] });
+    expect(snapshot()).toEqual({ ...target, taskId: null });
+    expect([...net.storage.keys()]).toEqual([key]);
     view().reconnect();
     await tick();
+    expect(net.get.mock.calls.map(([id]) => id)).toEqual(["page2", "page2"]);
     expect(view().transcript?.history.map((m) => m.messageId)).toEqual(["h1", "h2"]);
     expect(net.post).toHaveBeenCalledTimes(2);
   });

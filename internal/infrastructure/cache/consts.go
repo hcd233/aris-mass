@@ -3,6 +3,8 @@ package cache
 import "time"
 
 const (
+	agentLuaLimits = "local leaseMs, maxRunning, stageSeconds, machineLimit = %d, %d, %d, %d\n"
+	agentNoScript  = "NOSCRIPT"
 	agentDecimal   = 10
 	agentIntBits   = 64
 	agentStage     = "stage"
@@ -26,6 +28,7 @@ const (
 	agentWait          = "wait"
 	agentFinal         = "final"
 	agentPollCheck     = 500 * time.Millisecond
+	agentMachineBatch  = 16
 	agentMachineFields = 8
 	agentPollFields    = 7
 	agentEvent         = "event"

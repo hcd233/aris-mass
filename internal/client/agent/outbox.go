@@ -22,7 +22,7 @@ type Outbox struct {
 	input    wire.EventInput
 	event    func(context.Context, wire.EventInput) (wire.EventResult, error)
 	bind     func(string) error
-	pending  chan queuedEvent
+	pending  chan *queuedEvent
 	budget   *semaphore.Weighted
 	seq      int64
 	terminal bool
@@ -42,7 +42,7 @@ func newOutbox(
 	event func(context.Context, wire.EventInput) (wire.EventResult, error),
 ) *Outbox {
 	in := wire.EventInput{BootID: bootID, TaskID: taskID, Events: []wire.Event{}}
-	return &Outbox{ctx: ctx, input: in, event: event, pending: make(chan queuedEvent, batchLimit),
+	return &Outbox{ctx: ctx, input: in, event: event, pending: make(chan *queuedEvent, outboxSlots),
 		budget: semaphore.NewWeighted(outboxLimit - envelopeReserve)}
 }
 
@@ -77,7 +77,7 @@ func (o *Outbox) Emit(event wire.Event) error {
 	// 原生增量可能只是大字符串的一个切片，不能因等待确认而保留完整输入。
 	event.Text = strings.Clone(event.Text)
 	select {
-	case o.pending <- queuedEvent{event: event, size: n, at: time.Now()}:
+	case o.pending <- &queuedEvent{event: event, size: n, at: time.Now()}:
 		o.seq = event.Seq
 		o.terminal = isTerminal(event)
 		return nil
@@ -112,21 +112,22 @@ type eventBatch struct {
 	verify   bool
 }
 
-func (o *Outbox) batch(first queuedEvent) (eventBatch, queuedEvent) {
+func (o *Outbox) batch(first *queuedEvent) (eventBatch, *queuedEvent) {
 	b := eventBatch{input: o.input, sizes: []int{}}
 	size := envelopeReserve
-	if first.size == 0 {
-		if item, ok := <-o.pending; ok {
-			first = item
-		}
+	if first == nil {
+		first = <-o.pending
 	}
-	timer := time.NewTimer(time.Until(first.at.Add(flushDelay)))
+	var delay time.Duration
+	if first != nil {
+		delay = time.Until(first.at.Add(flushDelay))
+	}
+	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	for {
-		if first.size == 0 {
+		if first == nil {
 			// close 只在适配器返回后发生。已有 done 时不会再走到这里。
-			first.event = o.failure
-			first.size = envelopeReserve
+			first = &queuedEvent{event: o.failure, size: envelopeReserve}
 		}
 		if size+first.size > constant.AgentMaxPageBytes {
 			return b, first
@@ -136,19 +137,19 @@ func (o *Outbox) batch(first queuedEvent) (eventBatch, queuedEvent) {
 		b.sizes = append(b.sizes, first.size)
 		b.terminal = isTerminal(first.event)
 		if b.terminal || len(b.input.Events) == batchLimit {
-			return b, queuedEvent{}
+			return b, nil
 		}
 		select {
 		case first = <-o.pending:
 		case <-timer.C:
-			return b, queuedEvent{}
+			return b, nil
 		}
 	}
 }
 
 func (o *Outbox) send(identity context.Context) error {
 	ctx := o.ctx
-	var carry queuedEvent
+	var carry *queuedEvent
 	var drain context.CancelFunc
 	for {
 		b, next := o.batch(carry)

@@ -2,12 +2,14 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"math/rand/v2"
 	"time"
 
 	"github.com/bytedance/sonic"
 	"github.com/hcd233/aris-mass/internal/client/agent/native"
+	"github.com/hcd233/aris-mass/internal/client/agent/pi"
 	"github.com/hcd233/aris-mass/internal/client/api"
 	wire "github.com/hcd233/aris-mass/internal/common/agentwire"
 	"github.com/hcd233/aris-mass/internal/common/constant"
@@ -22,8 +24,10 @@ func (c *Catalog) Run(ctx context.Context) error {
 	for _, tool := range c.tools {
 		group.Go(func() error {
 			tick := time.Tick(time.Minute)
+			var periodic bool
 			for {
-				err := c.refresh(ctx, tool, tick)
+				err := c.refresh(ctx, tool, tick, periodic)
+				periodic = false
 				if errors.Is(err, ierr.ErrUnauthorized) || errors.Is(err, ierr.ErrNoPermission) {
 					return err
 				}
@@ -35,6 +39,7 @@ func (c *Catalog) Run(ctx context.Context) error {
 				case <-ctx.Done():
 					return ctx.Err()
 				case <-tick:
+					periodic = true
 				case <-tool.wake:
 				}
 			}
@@ -43,21 +48,23 @@ func (c *Catalog) Run(ctx context.Context) error {
 	return group.Wait()
 }
 
-func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan time.Time) error {
+func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan time.Time, periodic bool) error {
 	c.mu.Lock()
 	if parent.Err() != nil || tool.waitPoll != 0 {
 		c.mu.Unlock()
 		return parent.Err()
 	}
-	writing := make(map[string]bool, len(tool.active))
+	writing := make(map[string]native.Target, len(tool.active))
 	for id, task := range tool.active {
-		if task.action == enum.AgentActionCreate && id == task.id {
-			tool.pending = true
-			c.mu.Unlock()
-			return nil
-		}
-		if task.action != enum.AgentActionHistory {
-			writing[id] = true
+		if task.action == enum.AgentActionCreate {
+			if id == task.id {
+				tool.pending = true
+				c.mu.Unlock()
+				return nil
+			}
+			writing[id] = native.Target{File: task.file}
+		} else if task.action != enum.AgentActionHistory {
+			writing[id] = tool.targets[id]
 		}
 	}
 	tool.pending = false
@@ -65,6 +72,9 @@ func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan
 	defer cancel()
 	tool.cancel = cancel
 	tool.generation++
+	// 先作废确认。发布失败、回执不确定或写入撤销本轮后，下次必须重传。
+	previous := tool.confirmed
+	tool.confirmed = ""
 	name := tool.summary.Harness
 	header := wire.ReportInput{
 		BootID: c.input.BootID, Harness: name, Generation: tool.generation, BaseRevision: tool.revision,
@@ -83,12 +93,15 @@ func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan
 		}
 	}
 	c.mu.Unlock()
-	err := c.publish(
-		ctx,
-		pages,
-		tick,
-		tool.wake,
-	)
+	var err error
+	if !periodic || idx == nil || idx.digest != previous {
+		err = c.publish(
+			ctx,
+			pages,
+			tick,
+			tool.wake,
+		)
+	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -112,6 +125,7 @@ func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan
 			delete(idx.targets, id)
 		}
 	}
+	tool.confirmed = idx.digest
 	tool.published = header.Generation
 	tool.targets = idx.targets
 	tool.summary = wire.Harness{
@@ -122,14 +136,34 @@ func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan
 	return nil
 }
 
-func (c *Catalog) scan(ctx context.Context, header wire.ReportInput, writing map[string]bool) (*localIndex, []wire.ReportInput, int) {
+type fileScanner interface {
+	ScanFiles(context.Context, string, *pi.Index, map[string]native.Target) (native.Snapshot, error)
+}
+
+func (c *Catalog) scan(
+	ctx context.Context,
+	header wire.ReportInput,
+	writing map[string]native.Target,
+) (*localIndex, []wire.ReportInput, int) {
 	adapter := c.input.Discover(header.Harness)
 	if adapter == nil {
 		header.Status = enum.AgentStatusMissing
 		return nil, []wire.ReportInput{header}, 0
 	}
 	cwd, start := c.startDir()
-	snapshot, err := adapter.Scan(ctx, cwd)
+	var snapshot native.Snapshot
+	var err error
+	if scanner, ok := adapter.(fileScanner); ok {
+		// 每轮都重新发现适配器，文件缓存只随当前工具和启动批次生存。
+		snapshot, err = scanner.ScanFiles(
+			ctx,
+			cwd,
+			&c.tools[header.Harness].files,
+			writing,
+		)
+	} else {
+		snapshot, err = adapter.Scan(ctx, cwd)
+	}
 	if err == nil && snapshot.Status == enum.AgentStatusMissing {
 		header.Status = enum.AgentStatusMissing
 		return nil, []wire.ReportInput{header}, 0
@@ -144,7 +178,7 @@ func (c *Catalog) scan(ctx context.Context, header wire.ReportInput, writing map
 		},
 	}
 	if err == nil && snapshot.Status == enum.AgentStatusReady && idx.build(ctx, snapshot) {
-		if pages := splitCatalog(idx.report); len(pages) > 0 {
+		if pages := idx.splitCatalog(); len(pages) > 0 {
 			return idx, pages, snapshot.Skipped
 		}
 	}
@@ -193,7 +227,8 @@ func (c *Catalog) publish(
 }
 
 // 目录在前，会话在后。按单条实际 JSON 长度计数，避免反复编码持续增长的整页。
-func splitCatalog(in wire.ReportInput) []wire.ReportInput {
+func (idx *localIndex) splitCatalog() []wire.ReportInput {
+	in := idx.report
 	dirs := len(in.Workspaces)
 	count := dirs + len(in.Sessions)
 	page := func(start, end int) wire.ReportInput {
@@ -209,6 +244,14 @@ func splitCatalog(in wire.ReportInput) []wire.ReportInput {
 		return nil
 	}
 	overhead := len(raw)
+	// 复用逐项编码，摘要覆盖 boot、工具、版本、能力和所有行，排除递增代次及分页边界。
+	header.Generation = 0
+	raw, err = sonic.Marshal(header)
+	if err != nil {
+		return nil
+	}
+	digest := sha256.New()
+	digest.Write(raw)
 	pages := []wire.ReportInput{}
 	start, size := 0, overhead
 	for i := range count {
@@ -220,6 +263,7 @@ func splitCatalog(in wire.ReportInput) []wire.ReportInput {
 		if err != nil || overhead+len(raw) > constant.AgentMaxPageBytes {
 			return nil
 		}
+		digest.Write(raw)
 		if i > start && i != dirs {
 			size++
 		}
@@ -242,5 +286,6 @@ func splitCatalog(in wire.ReportInput) []wire.ReportInput {
 			return nil
 		}
 	}
+	idx.digest = string(digest.Sum(nil))
 	return pages
 }

@@ -671,13 +671,22 @@ func codexHiddenOutput(t *testing.T) {
 func codexBlocked(t *testing.T) {
 	t.Helper()
 	f := newCodexCase(t, "send", "thread/list#active thread/resume thread/turns/list#stall")
-	f.task.Text = "x" + strings.Repeat("\x01", 64*1024-1)
+	f.events = runBlocked(t, f.target, f.task)
+	f.check(t, "history user")
+	f.calls(t)
+}
+
+func runBlocked(t *testing.T, target native.Target, task wire.TaskInput) []wire.Event {
+	t.Helper()
+	// 转义后约 240 KiB，能写满管道且不超出 user 事件的编码预算。
+	task.Text = "x" + strings.Repeat("\x01", 40<<10)
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
-	// user 紧挨 turn/start，写管道的计时不应包含子进程冷启动和历史读取。
+	// user 紧挨 turn/start 或 prompt，计时不含子进程冷启动和历史读取。
+	events := []wire.Event{}
 	var timer *time.Timer
-	err := f.target.Adapter.Run(ctx, f.target, f.task, func(e wire.Event) error {
-		f.events = append(f.events, e)
+	err := target.Adapter.Run(ctx, target, task, func(e wire.Event) error {
+		events = append(events, e)
 		if e.Type == "user" && timer == nil {
 			timer = time.AfterFunc(9*time.Second, cancel)
 		}
@@ -689,6 +698,5 @@ func codexBlocked(t *testing.T) {
 	if ctx.Err() != nil || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("写入未在父任务超时前返回 %v", err)
 	}
-	f.check(t, "history user")
-	f.calls(t)
+	return events
 }

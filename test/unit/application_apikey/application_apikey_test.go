@@ -198,6 +198,11 @@ func TestRevokeAPIKeyHandler_InvalidatesAuthCache(t *testing.T) {
 	var invalidated []string
 	handler := command.NewRevokeAPIKeyHandler(repo, func(_ context.Context, secret string) {
 		invalidated = append(invalidated, secret)
+	}, func(_ context.Context, ownerID, keyID uint) error {
+		if ownerID != 101 || keyID != 1 {
+			t.Fatalf("wrong revocation scope: %d/%d", ownerID, keyID)
+		}
+		return nil
 	})
 
 	if err := handler.Handle(context.Background(), port.RevokeAPIKeyCommand{
@@ -224,7 +229,7 @@ func TestRevokeAPIKeyHandler_DeleteErrorSkipsCacheInvalidation(t *testing.T) {
 		},
 	}
 	called := false
-	handler := command.NewRevokeAPIKeyHandler(repo, func(context.Context, string) { called = true })
+	handler := command.NewRevokeAPIKeyHandler(repo, func(context.Context, string) { called = true }, nil)
 
 	if err := handler.Handle(context.Background(), port.RevokeAPIKeyCommand{
 		KeyID:               1,
@@ -601,7 +606,7 @@ func TestRevokeAPIKeyHandler_OwnerSuccess(t *testing.T) {
 		},
 	}
 
-	handler := command.NewRevokeAPIKeyHandler(repo, nil)
+	handler := command.NewRevokeAPIKeyHandler(repo, nil, nil)
 
 	err := handler.Handle(context.Background(), port.RevokeAPIKeyCommand{
 		KeyID:               1,
@@ -626,7 +631,7 @@ func TestRevokeAPIKeyHandler_AdminSuccess(t *testing.T) {
 		},
 	}
 
-	handler := command.NewRevokeAPIKeyHandler(repo, nil)
+	handler := command.NewRevokeAPIKeyHandler(repo, nil, nil)
 
 	err := handler.Handle(context.Background(), port.RevokeAPIKeyCommand{
 		KeyID:               1,
@@ -648,7 +653,7 @@ func TestRevokeAPIKeyHandler_NotFound(t *testing.T) {
 		},
 	}
 
-	handler := command.NewRevokeAPIKeyHandler(repo, nil)
+	handler := command.NewRevokeAPIKeyHandler(repo, nil, nil)
 
 	err := handler.Handle(context.Background(), port.RevokeAPIKeyCommand{
 		KeyID:               999,
@@ -673,7 +678,7 @@ func TestRevokeAPIKeyHandler_NoPermission(t *testing.T) {
 		},
 	}
 
-	handler := command.NewRevokeAPIKeyHandler(repo, nil)
+	handler := command.NewRevokeAPIKeyHandler(repo, nil, nil)
 
 	err := handler.Handle(context.Background(), port.RevokeAPIKeyCommand{
 		KeyID:               1,
@@ -698,7 +703,7 @@ func TestRevokeAPIKeyHandler_LegacyKeyNoPermission(t *testing.T) {
 		},
 	}
 
-	handler := command.NewRevokeAPIKeyHandler(repo, nil)
+	handler := command.NewRevokeAPIKeyHandler(repo, nil, nil)
 
 	err := handler.Handle(context.Background(), port.RevokeAPIKeyCommand{
 		KeyID:               1,
@@ -724,7 +729,7 @@ func TestRevokeAPIKeyHandler_RepoError(t *testing.T) {
 		},
 	}
 
-	handler := command.NewRevokeAPIKeyHandler(repo, nil)
+	handler := command.NewRevokeAPIKeyHandler(repo, nil, nil)
 
 	err := handler.Handle(context.Background(), port.RevokeAPIKeyCommand{
 		KeyID:               1,
@@ -753,7 +758,7 @@ func TestRevokeAPIKeyHandler_DeleteError(t *testing.T) {
 		},
 	}
 
-	handler := command.NewRevokeAPIKeyHandler(repo, nil)
+	handler := command.NewRevokeAPIKeyHandler(repo, nil, nil)
 
 	err := handler.Handle(context.Background(), port.RevokeAPIKeyCommand{
 		KeyID:               1,

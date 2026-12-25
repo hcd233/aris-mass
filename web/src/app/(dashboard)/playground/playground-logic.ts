@@ -206,6 +206,7 @@ export function buildCurl(body: Record<string, unknown>, origin: string): string
   ].join("\n");
 }
 
+// 无用户后缀的旧数据无法确认归属，保留原样，不读取或迁移。
 export const SESSIONS_STORAGE_KEY = "playground.sessions.v1";
 export const PARAMS_STORAGE_KEY = "playground.params.v1";
 /** 会话数量上限，超出淘汰 updatedAt 最旧者 */
@@ -221,18 +222,21 @@ function readJSON<T>(key: string): T | null {
 }
 
 /** 读取本地会话；损坏或版本不符降级为空数组 */
-export function loadSessions(): PlaygroundSession[] {
+export function loadSessions(userId: number): PlaygroundSession[] {
   const parsed = readJSON<{ version?: number; sessions?: PlaygroundSession[] }>(
-    SESSIONS_STORAGE_KEY,
+    `${SESSIONS_STORAGE_KEY}:${userId}`,
   );
   if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.sessions)) return [];
   return parsed.sessions;
 }
 
 /** 写入本地会话；返回 false 表示写入失败（如配额满） */
-export function saveSessions(sessions: PlaygroundSession[]): boolean {
+export function saveSessions(userId: number, sessions: PlaygroundSession[]): boolean {
   try {
-    localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify({ version: 1, sessions }));
+    localStorage.setItem(
+      `${SESSIONS_STORAGE_KEY}:${userId}`,
+      JSON.stringify({ version: 1, sessions }),
+    );
     return true;
   } catch {
     return false;
@@ -257,8 +261,8 @@ export function deriveTitle(messages: PlaygroundMessage[]): string {
 }
 
 /** 读取本地参数；只保留仍受支持的字段（历史版本存过已下线的采样参数） */
-export function loadParams(): PlaygroundParams | null {
-  const raw = readJSON<Partial<PlaygroundParams>>(PARAMS_STORAGE_KEY);
+export function loadParams(userId: number): PlaygroundParams | null {
+  const raw = readJSON<Partial<PlaygroundParams>>(`${PARAMS_STORAGE_KEY}:${userId}`);
   if (!raw) return null;
   return {
     model: typeof raw.model === "string" ? raw.model : "",
@@ -267,9 +271,9 @@ export function loadParams(): PlaygroundParams | null {
   };
 }
 
-export function saveParams(params: PlaygroundParams): void {
+export function saveParams(userId: number, params: PlaygroundParams): void {
   try {
-    localStorage.setItem(PARAMS_STORAGE_KEY, JSON.stringify(params));
+    localStorage.setItem(`${PARAMS_STORAGE_KEY}:${userId}`, JSON.stringify(params));
   } catch {
     // 参数丢失可容忍，不阻断调试
   }

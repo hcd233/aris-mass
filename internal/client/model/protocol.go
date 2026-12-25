@@ -241,11 +241,14 @@ func (c Connection) providerProtocol(p map[string]any) (string, error) {
 	}
 	if c.key == clientModelTargetOpenCode {
 		field = clientModelKeyNPM
-		wrong := openCodePackage
+		wrongAdapter, wrongOptions := openCodePackage, openCodeSettings
 		if c.isModern {
-			field, wrong = wrong, field
+			field, wrongAdapter = wrongAdapter, field
+			wrongOptions = clientModelKeyOptions
 		}
-		if _, mixed := p[wrong]; mixed {
+		_, mixedAdapter := p[wrongAdapter]
+		_, mixedOptions := p[wrongOptions]
+		if mixedAdapter || mixedOptions {
 			return "", ierr.New(ierr.ErrValidation, "mixed OpenCode adapter formats")
 		}
 	}
@@ -356,9 +359,6 @@ func (c Connection) miniMaxConnections(providers map[string]miniMaxProvider) ([]
 		p := providers[id]
 		base := strings.TrimRight(p.Options.BaseURL, "/")
 		if base != c.baseURL(clientModelAPIOpenAI) && base != c.baseURL(apiMessages) {
-			if id == clientModelProviderID {
-				return nil, ierr.New(ierr.ErrValidation, "MiniMax Code provider aris-mass is already in use")
-			}
 			continue
 		}
 		if !slices.Contains(c.protocols(), p.API) || strings.TrimSpace(id) == "" || base != c.baseURL(p.API) {
@@ -377,6 +377,9 @@ func (c Connection) miniMaxConnections(providers map[string]miniMaxProvider) ([]
 		choices = append(choices, match)
 	}
 	if len(choices) == 0 {
+		if _, occupied := providers[c.ID]; occupied {
+			return nil, ierr.New(ierr.ErrValidation, "MiniMax Code provider aris-mass is already in use")
+		}
 		return []Connection{c}, nil
 	}
 	// 兼顾旧配置中的同址自定义 Chat 连接，其他手写协议必须手动选择。

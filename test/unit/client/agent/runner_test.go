@@ -51,6 +51,7 @@ func TestAgentRunner(t *testing.T) {
 		"冲突只核对未确认前缀":    runnerConflict,
 		"认证失败不得继续执行":    runnerAuth,
 		"断网背压中止并记录上限":   runnerPressure,
+		"短增量跨批次等待慢回执":   runnerDelayedAck,
 		"按实际编码限制大小和条数":  runnerBatches,
 		"已绑定的新建会话也互斥":   runnerBound,
 		"服务端提前终结输出":     runnerServerLimit,
@@ -569,6 +570,46 @@ func runnerAuth(t *testing.T) {
 	f.acks <- eventReply{err: ierr.ErrNoPermission}
 	if err := <-f.done; !errors.Is(err, ierr.ErrNoPermission) || len(f.stopped) != 1 || len(f.polls) != 0 || len(f.batches) != 0 {
 		t.Fatal("身份失效后应立即退出且不再发事件")
+	}
+}
+
+func runnerDelayedAck(t *testing.T) {
+	t.Helper()
+	f := newRunnerCase(t)
+	f.run = func(_ context.Context, in wire.TaskInput, emit func(wire.Event) error) error {
+		for range 130 {
+			if err := emit(wire.Event{Type: "delta", MessageID: "response", Text: "x"}); err != nil {
+				return err
+			}
+		}
+		return emit(wire.Event{Type: "done", SessionID: in.SessionID})
+	}
+	f.start(t)
+	in := f.task("pi")
+	<-f.polls
+	f.respond(&in, in.TaskID)
+	<-time.After(3 * time.Second)
+	synctest.Wait()
+	if len(f.stopped) != 1 || len(f.batches) != 1 {
+		t.Fatal("未达字节预算的短增量不应中断、重试或阻塞原生任务")
+	}
+	var seq int64
+	for seq < 131 {
+		batch := <-f.batches
+		if len(batch.Events) == 0 || len(batch.Events) > 64 {
+			t.Fatal("批次数量越界", len(batch.Events))
+		}
+		state := "running"
+		for _, e := range batch.Events {
+			seq++
+			if e.Seq != seq || seq <= 130 && e.Type != "delta" || seq == 131 && e.Type != "done" {
+				t.Fatal("回执延迟时增量丢失或提前终止", e)
+			}
+			if e.Type == "done" {
+				state = "succeeded"
+			}
+		}
+		f.acks <- eventReply{out: wire.EventResult{AckSeq: seq, State: state}}
 	}
 }
 

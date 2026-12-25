@@ -26,7 +26,7 @@ func ValidateRegister(actor port.Actor, in wire.RegisterInput) error {
 	if err := ValidateDevice(actor, in.BootID); err != nil {
 		return err
 	}
-	if in.ProtocolVersion != 1 || strings.TrimSpace(in.Name) == "" || in.OS == "" || in.Arch == "" || in.Version == "" {
+	if in.ProtocolVersion != constant.AgentProtocolVersion || strings.TrimSpace(in.Name) == "" || in.OS == "" || in.Arch == "" || in.Version == "" {
 		return ierr.ErrBadRequest
 	}
 	return nil

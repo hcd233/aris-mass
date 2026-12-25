@@ -29,7 +29,12 @@ vi.mock("@/components/permission-guard", () => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/lib/api-client", () => ({
-  api: { listSessions: vi.fn(), batchDeleteSessions: vi.fn(), deleteSession: vi.fn() },
+  api: {
+    listSessions: vi.fn(),
+    batchDeleteSessions: vi.fn(),
+    deleteSession: vi.fn(),
+    scoreSession: vi.fn(),
+  },
 }));
 vi.mock("@/lib/auth-context", () => ({
   useAuth: () => ({ isDemo: () => false, isAdmin: () => false }),
@@ -171,6 +176,18 @@ describe("session list interactions", () => {
     });
     expect(list.mock.lastCall?.[0].page).toBe(2);
     expect(matches(ListEmptyState)[0].props.message).toBe("sessions.no_sessions");
+  });
+
+  it("删除后的静默刷新保留其他行刚保存的评分", async () => {
+    const refresh = deferred<ListSessionsRsp>();
+    list.mockResolvedValueOnce(response([7, 8])).mockReturnValueOnce(refresh.promise);
+    await mount();
+    await openSingle();
+    await act(() => matches(DeleteConfirmDialog)[0].props.onConfirm());
+    await act(async () => matches(ScoreDots)[1].props.onScore(4));
+    expect(matches(ScoreDots)[1].props.score).toBe(4);
+    await act(() => refresh.resolve(response([8])));
+    expect(matches(ScoreDots).map((el) => el.props.score)).toEqual([4]);
   });
 
   it("keeps same-query rows and offers a retry when a background refresh fails", async () => {

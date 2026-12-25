@@ -1,5 +1,11 @@
 if op == 'register' then
     local b, key = ARGV[3], ARGV[4]
+    if boot == '' then
+        redis.call('ZREMRANGEBYSCORE',machines,'-inf',now-machineTTL*1000)
+        if not redis.call('ZSCORE',machines,id) and redis.call('ZCARD',machines) >= machineLimit then
+            return {'limited'}
+        end
+    end
     if boot == b then
         if get('key') ~= key then return {'denied'} end
         if get('offline') == '1' then return {'conflict'} end
@@ -76,8 +82,19 @@ if op == 'stage' then
         bytes = tonumber(redis.call('HGET',stage,'bytes'))
     end
     if bytes+size > tonumber(ARGV[14]) then return {'invalid'} end
-    redis.call('HSET',stage,'digest:'..part,digest,'page:'..part,page,'next',part+1,'bytes',bytes+size)
-    redis.call('EXPIRE',stage,300)
+    -- 每页定长摘要按顺序拼接；重复页已在上面返回，不重复计入。
+    local content = (redis.call('HGET',stage,'content') or '')..ARGV[15]
+    local catalog = get(h..'catalog')
+    -- 旧副本可能更新了 catalog 却未写摘要；缺页的指纹或异版指针都不可复用。
+    if part+1 == parts and #content == parts * #ARGV[15] and get(h..'status') == 'ready'
+        and get(h..'contentKey') == catalog and content == get(h..'content')
+        and catalog ~= '' and redis.call('EXISTS',catalog) == 1 then
+        redis.call('HSET',m,h..'committed',gen,h..'digest',digest)
+        redis.call('UNLINK',stage)
+        return {'committed'}
+    end
+    redis.call('HSET',stage,'digest:'..part,digest,'page:'..part,page,'next',part+1,'bytes',bytes+size,'content',content)
+    redis.call('EXPIRE',stage,stageSeconds)
     return {'ok',tostring(part+1)}
 end
 
@@ -89,9 +106,10 @@ local status,summary = ARGV[11],ARGV[12]
 if status == 'ready' then
     if redis.call('HLEN',KEYS[4]) ~= tonumber(ARGV[13]) then return {'conflict'} end
     local old = get(h..'catalog')
-    if old ~= '' then redis.call('EXPIRE',old,300) end
+    if old ~= '' then redis.call('EXPIRE',old,stageSeconds) end
     redis.call('PEXPIRE',KEYS[4],redis.call('PTTL',m))
-    redis.call('HSET',m,h..'catalog',KEYS[4],h..'summary',summary)
+    redis.call('HSET',m,h..'catalog',KEYS[4],h..'summary',summary,
+        h..'contentKey',KEYS[4],h..'content',redis.call('HGET',stage,'content') or '')
 elseif get(h..'catalog') == '' then
     redis.call('HSET',m,h..'summary',summary)
 end
