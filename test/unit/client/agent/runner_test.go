@@ -33,29 +33,30 @@ func TestAgentRunner(t *testing.T) {
 			t.Helper()
 			runnerRevoke(t, true)
 		},
-		"空载限速和任务释放唤醒":   runnerThrottle,
-		"上报期间服务端中断":     runnerServerInterrupted,
-		"同会话接续等待旧终态核实":  runnerHandoff,
-		"错误确认不能释放后续队列":  runnerAckBounds,
-		"在途重试保持原有活动列表":  runnerRetrySnapshot,
-		"重新校验目标和原生失败":   runnerFailure,
-		"同次领取丢包与满载心跳":   runnerPoll,
-		"回执丢失时只重传原批次":   runnerReplay,
-		"事件确认不延长租约":     runnerDeadline,
-		"租约迟到或缺失不启动":    runnerInvalidLease,
-		"主配置消失不得回退旧文件":  runnerConfig,
-		"历史实际编码与游标作用域":  runnerHistory,
-		"连续退避时不改变领取参数":  runnerBackoff,
-		"配置变化只按原身份收尾":   runnerConfigDrain,
-		"停止打断轮询和在途事件":   runnerStop,
-		"冲突只核对未确认前缀":    runnerConflict,
-		"认证失败不得继续执行":    runnerAuth,
-		"断网背压中止并记录上限":   runnerPressure,
-		"短增量跨批次等待慢回执":   runnerDelayedAck,
-		"按实际编码限制大小和条数":  runnerBatches,
-		"已绑定的新建会话也互斥":   runnerBound,
-		"服务端提前终结输出":     runnerServerLimit,
-		"终态响应丢失与租约撤销并发": runnerTerminal,
+		"任务日志按确认结果记录并安全降级": runnerLog,
+		"空载限速和任务释放唤醒":      runnerThrottle,
+		"上报期间服务端中断":        runnerServerInterrupted,
+		"同会话接续等待旧终态核实":     runnerHandoff,
+		"错误确认不能释放后续队列":     runnerAckBounds,
+		"在途重试保持原有活动列表":     runnerRetrySnapshot,
+		"重新校验目标和原生失败":      runnerFailure,
+		"同次领取丢包与满载心跳":      runnerPoll,
+		"回执丢失时只重传原批次":      runnerReplay,
+		"事件确认不延长租约":        runnerDeadline,
+		"租约迟到或缺失不启动":       runnerInvalidLease,
+		"主配置消失不得回退旧文件":     runnerConfig,
+		"历史实际编码与游标作用域":     runnerHistory,
+		"连续退避时不改变领取参数":     runnerBackoff,
+		"配置变化只按原身份收尾":      runnerConfigDrain,
+		"停止打断轮询和在途事件":      runnerStop,
+		"冲突只核对未确认前缀":       runnerConflict,
+		"认证失败不得继续执行":       runnerAuth,
+		"断网背压中止并记录上限":      runnerPressure,
+		"按实际编码限制大小和条数":     runnerBatches,
+		"已绑定的新建会话也互斥":      runnerBound,
+		"服务端提前终结输出":        runnerServerLimit,
+		"终态响应丢失与租约撤销并发":    runnerTerminal,
+		"短增量跨批次等待慢回执":      runnerDelayedAck,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -140,7 +141,7 @@ func (f *runnerCase) start(t *testing.T) {
 		},
 	})
 	f.runner = agent.NewRunner(agent.RunnerInput{
-		Paths: f.paths, Config: cfg, Source: source, Catalog: catalog, Poll: f.poll, Event: f.event,
+		Paths: f.paths, Config: cfg, Source: source, Catalog: catalog, Poll: f.poll, Event: f.event, Events: f.events,
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	f.cancel = cancel
@@ -206,6 +207,112 @@ func (f *runnerCase) refresh(t *testing.T) wire.PollInput {
 		t.Fatal("写后心跳未立即恢复正常领取")
 	}
 	return p
+}
+
+func runnerLog(t *testing.T) {
+	t.Helper()
+	for _, tc := range []struct {
+		failure error
+		ack     string
+		want    string
+	}{
+		{nil, "succeeded", ""},
+		{nil, "running", "interrupted"},
+		{native.ErrApprovalRequired, "failed", "approval_required"},
+		{&os.PathError{Op: "open", Path: "private-tool", Err: os.ErrPermission}, "failed", "native_error"},
+	} {
+		f := newRunnerCase(t)
+		read := f.capture(t)
+		f.run = func(_ context.Context, in wire.TaskInput, emit func(wire.Event) error) error {
+			if tc.failure != nil {
+				return tc.failure
+			}
+			return emit(wire.Event{Type: "done", SessionID: in.SessionID, Title: in.Title})
+		}
+		f.start(t)
+		task := f.task("codex")
+		task.Action, task.Title, task.Text = "rename", "private-title", ""
+		<-f.polls
+		f.respond(&task, task.TaskID)
+		<-f.batches
+		if got := read(); len(got) != 1 || got[0].Event != "task_started" || got[0].Tool != "codex" {
+			t.Fatalf("确认前不得记录终态: %v", got)
+		}
+		f.acks <- eventReply{err: ierr.ErrProxySend}
+		<-f.batches
+		f.acks <- eventReply{out: wire.EventResult{AckSeq: 1, State: tc.ack}}
+		synctest.Wait()
+		f.cancel()
+		<-f.done
+		got := read()
+		want := "task_failed"
+		if tc.want == "" {
+			want = "task_succeeded"
+		}
+		if len(got) != 2 || got[1].Event != want || got[1].Reason != tc.want || got[1].Tool != "codex" {
+			t.Fatalf("终态重复或原因错误: %v", got)
+		}
+	}
+}
+
+// 模拟定时器回调尚未运行：调用方的截止时间已过，但 Done 通知迟到。
+type delayedStopDeadline struct {
+	context.Context
+	at time.Time
+}
+
+func (ctx delayedStopDeadline) Deadline() (time.Time, bool) { return ctx.at, true }
+
+func TestAgentStopDeadline(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	root := filepath.Join(home, ".aris")
+	if err := os.MkdirAll(filepath.Join(root, "agent"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lock := holdLogLock(t, root)
+	synctest.Test(t, func(t *testing.T) {
+		parent, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		ctx := delayedStopDeadline{Context: parent, at: time.Now().Add(100 * time.Millisecond)}
+		go func() {
+			<-time.After(150 * time.Millisecond)
+			_ = lock.Close()
+		}()
+		if stopped, err := agent.StopWithResult(ctx); stopped || err == nil {
+			t.Fatalf("原批次在截止后才释放，仍报告成功: %t %v", stopped, err)
+		}
+	})
+}
+
+func TestAgentStopWithResult(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	root := filepath.Join(home, ".aris")
+	if err := os.MkdirAll(filepath.Join(root, "agent"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if stopped, err := agent.StopWithResult(t.Context()); stopped || err != nil {
+		t.Fatalf("未运行不应报告已执行停止: %t %v", stopped, err)
+	}
+	lock := holdLogLock(t, root)
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if stopped, err := agent.StopWithResult(ctx); stopped || err == nil {
+			t.Fatalf("等待超时仍报告成功: %t %v", stopped, err)
+		}
+		if _, err := os.Stat(filepath.Join(root, "agent", "stop-"+testLogBoot)); err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			<-time.After(time.Second)
+			_ = lock.Close()
+		}()
+		if stopped, err := agent.StopWithResult(t.Context()); !stopped || err != nil {
+			t.Fatalf("未确认停止: %t %v", stopped, err)
+		}
+	})
 }
 
 func runnerPoll(t *testing.T) {
@@ -464,6 +571,7 @@ func runnerBackoff(t *testing.T) {
 func runnerConfigDrain(t *testing.T) {
 	t.Helper()
 	f := newRunnerCase(t)
+	read := f.capture(t)
 	f.start(t)
 	old := f.task("codex")
 	<-f.polls
@@ -486,6 +594,11 @@ func runnerConfigDrain(t *testing.T) {
 	f.acks <- eventReply{out: wire.EventResult{AckSeq: 1, State: "interrupted"}}
 	if err := <-f.done; !errors.Is(err, agent.ErrConfigChanged) {
 		t.Fatal(err)
+	}
+	got := read()
+	if len(got) != 3 || got[0].Event != "task_started" || got[1].Event != "config_changed" ||
+		got[2].Event != "task_failed" || got[2].Reason != "interrupted" {
+		t.Fatalf("配置切换误报任务结果：%v", got)
 	}
 }
 

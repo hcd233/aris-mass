@@ -50,7 +50,11 @@ func (c *Catalog) Run(ctx context.Context) error {
 
 func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan time.Time, periodic bool) error {
 	c.mu.Lock()
-	if parent.Err() != nil || tool.waitPoll != 0 {
+	if parent.Err() != nil || tool.waitPoll != noPendingPoll {
+		// 首次扫描前的等待只可能来自注册版本表缺项或非法，写后等新版本本身不是故障。
+		if parent.Err() == nil && tool.generation == initialGeneration {
+			c.updateSync(tool, ierr.ErrProxyResponse)
+		}
 		c.mu.Unlock()
 		return parent.Err()
 	}
@@ -74,11 +78,11 @@ func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan
 	tool.generation++
 	// 先作废确认。发布失败、回执不确定或写入撤销本轮后，下次必须重传。
 	previous := tool.confirmed
-	tool.confirmed = ""
+	tool.confirmed = emptyField
 	name := tool.summary.Harness
 	header := wire.ReportInput{
 		BootID: c.input.BootID, Harness: name, Generation: tool.generation, BaseRevision: tool.revision,
-		Parts: 1, Capabilities: []string{}, Workspaces: []wire.Workspace{}, Sessions: []wire.Session{},
+		Parts: singlePart, Capabilities: []string{}, Workspaces: []wire.Workspace{}, Sessions: []wire.Session{},
 	}
 	c.mu.Unlock()
 
@@ -88,8 +92,10 @@ func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan
 		tool.skipped = skipped
 		if idx == nil {
 			// 工具不可用立即撤销本机执行能力，无需等待网络确认。
-			tool.summary.Status = pages[0].Status
-			tool.summary.Capabilities = []string{}
+			summary := tool.summary
+			summary.Status = pages[firstPart].Status
+			summary.Capabilities = []string{}
+			c.updateSummary(tool, summary)
 		}
 	}
 	c.mu.Unlock()
@@ -99,7 +105,7 @@ func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan
 			ctx,
 			pages,
 			tick,
-			tool.wake,
+			tool,
 		)
 	}
 
@@ -110,8 +116,9 @@ func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan
 		// 写入取消的是本轮清单，不能吞掉同时返回的认证失败。
 		return err
 	}
+	c.updateSync(tool, err)
 	if errors.Is(err, ierr.ErrResourceLocked) {
-		tool.waitPoll = c.poll + 1
+		tool.waitPoll = c.poll + pollStep
 		return err
 	}
 	if err != nil || idx == nil {
@@ -128,12 +135,45 @@ func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan
 	tool.confirmed = idx.digest
 	tool.published = header.Generation
 	tool.targets = idx.targets
-	tool.summary = wire.Harness{
+	c.updateSummary(tool, wire.Harness{
 		Harness: name, Status: enum.AgentStatusReady, Version: idx.report.Version,
 		Capabilities: idx.report.Capabilities, Parts: len(pages),
 		WorkspaceCount: len(idx.report.Workspaces), SessionCount: len(idx.report.Sessions),
-	}
+	})
 	return nil
+}
+
+// 以下状态转换均在 c.mu 内发生。就绪要等完整清单发布，停用则立即生效。
+func (c *Catalog) updateSummary(tool *toolCatalog, summary wire.Harness) {
+	previous := tool.summary.Status
+	tool.summary = summary
+	if previous == summary.Status {
+		return
+	}
+	entry := LogEntry{Level: enum.AgentLogWarn, Tool: summary.Harness}
+	switch summary.Status {
+	case enum.AgentStatusMissing:
+		entry.Event = enum.AgentLogToolMissing
+	case enum.AgentStatusDegraded:
+		entry.Event, entry.Skipped = enum.AgentLogToolDegraded, tool.skipped
+	case enum.AgentStatusReady:
+		entry.Level, entry.Event = enum.AgentLogInfo, enum.AgentLogToolReady
+		entry.Workspaces, entry.Sessions, entry.Skipped = summary.WorkspaceCount, summary.SessionCount, tool.skipped
+	}
+	c.input.Events.Record(entry)
+}
+
+func (c *Catalog) updateSync(tool *toolCatalog, err error) {
+	failed := err != nil
+	if tool.hasSyncFailure == failed {
+		return
+	}
+	tool.hasSyncFailure = failed
+	entry := LogEntry{Level: enum.AgentLogInfo, Event: enum.AgentLogSyncRecovered, Tool: tool.summary.Harness}
+	if failed {
+		entry.Level, entry.Event, entry.Reason = enum.AgentLogWarn, enum.AgentLogSyncFailed, systemReason(err)
+	}
+	c.input.Events.Record(entry)
 }
 
 type fileScanner interface {
@@ -148,7 +188,7 @@ func (c *Catalog) scan(
 	adapter := c.input.Discover(header.Harness)
 	if adapter == nil {
 		header.Status = enum.AgentStatusMissing
-		return nil, []wire.ReportInput{header}, 0
+		return nil, []wire.ReportInput{header}, noSkipped
 	}
 	cwd, start := c.startDir()
 	var snapshot native.Snapshot
@@ -166,7 +206,7 @@ func (c *Catalog) scan(
 	}
 	if err == nil && snapshot.Status == enum.AgentStatusMissing {
 		header.Status = enum.AgentStatusMissing
-		return nil, []wire.ReportInput{header}, 0
+		return nil, []wire.ReportInput{header}, noSkipped
 	}
 	header.Status = enum.AgentStatusReady
 	idx := &localIndex{
@@ -178,7 +218,7 @@ func (c *Catalog) scan(
 		},
 	}
 	if err == nil && snapshot.Status == enum.AgentStatusReady && idx.build(ctx, snapshot) {
-		if pages := idx.splitCatalog(); len(pages) > 0 {
+		if pages := idx.splitCatalog(); len(pages) > emptyList {
 			return idx, pages, snapshot.Skipped
 		}
 	}
@@ -190,24 +230,30 @@ func (c *Catalog) publish(
 	ctx context.Context,
 	pages []wire.ReportInput,
 	tick <-chan time.Time,
-	wake <-chan struct{},
+	tool *toolCatalog,
 ) error {
 	delay := time.Second
-	for i := 0; i < len(pages); {
+	for i := firstPart; i < len(pages); {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		result, err := c.input.Report(ctx, pages[i])
 		if api.IsAgentRetryable(err) {
+			// 本页会原地重试，不能等 publish 返回才记录首次失败。
+			c.mu.Lock()
+			if ctx.Err() == nil {
+				c.updateSync(tool, err)
+			}
+			c.mu.Unlock()
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
 			case <-tick:
 				return err
-			case <-wake:
+			case <-tool.wake:
 				return err
 			case <-time.After(delay - rand.N(delay/retryJitterFactor)): //nolint:gosec // 仅用于网络退避抖动
-				delay = min(delay*2, retryCeiling)
+				delay = min(delay*retryMultiplier, retryCeiling)
 				continue
 			}
 		}
@@ -234,18 +280,18 @@ func (idx *localIndex) splitCatalog() []wire.ReportInput {
 	page := func(start, end int) wire.ReportInput {
 		p := in
 		p.Workspaces = in.Workspaces[min(start, dirs):min(end, dirs)]
-		p.Sessions = in.Sessions[max(0, start-dirs):max(0, end-dirs)]
+		p.Sessions = in.Sessions[max(firstItem, start-dirs):max(firstItem, end-dirs)]
 		return p
 	}
-	header := page(0, 0)
-	header.Part, header.Parts = constant.AgentMaxParts-1, constant.AgentMaxParts
+	header := page(firstItem, firstItem)
+	header.Part, header.Parts = constant.AgentMaxParts-partIndexOffset, constant.AgentMaxParts
 	raw, err := sonic.Marshal(header)
 	if err != nil || len(raw) > constant.AgentMaxPageBytes {
 		return nil
 	}
 	overhead := len(raw)
 	// 复用逐项编码，摘要覆盖 boot、工具、版本、能力和所有行，排除递增代次及分页边界。
-	header.Generation = 0
+	header.Generation = initialGeneration
 	raw, err = sonic.Marshal(header)
 	if err != nil {
 		return nil
@@ -253,7 +299,7 @@ func (idx *localIndex) splitCatalog() []wire.ReportInput {
 	digest := sha256.New()
 	digest.Write(raw)
 	pages := []wire.ReportInput{}
-	start, size := 0, overhead
+	start, size := firstItem, overhead
 	for i := range count {
 		if i < dirs {
 			raw, err = sonic.Marshal(in.Workspaces[i])
@@ -277,7 +323,7 @@ func (idx *localIndex) splitCatalog() []wire.ReportInput {
 		size += len(raw)
 	}
 	pages = append(pages, page(start, count))
-	total := 0
+	var total int
 	for i := range pages {
 		pages[i].Part, pages[i].Parts = i, len(pages)
 		encoded, err := sonic.Marshal(pages[i])

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
 
@@ -14,11 +15,11 @@ import (
 func Path() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return "", ierr.Wrap(ierr.ErrInternal, err, "resolve executable path")
+		return unresolvedPath, ierr.Wrap(ierr.ErrInternal, err, i18n.Text(resolvePathEN, resolvePathZH))
 	}
 	resolved, err := filepath.EvalSymlinks(exe)
 	if err != nil {
-		return "", ierr.Wrap(ierr.ErrInternal, err, "resolve executable symlinks")
+		return unresolvedPath, ierr.Wrap(ierr.ErrInternal, err, i18n.Text(resolveLinksEN, resolveLinksZH))
 	}
 	return resolved, nil
 }

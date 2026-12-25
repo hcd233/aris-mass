@@ -14,12 +14,14 @@ import (
 	"github.com/hcd233/aris-mass/internal/client/agent/pi"
 	wire "github.com/hcd233/aris-mass/internal/common/agentwire"
 	"github.com/hcd233/aris-mass/internal/common/enum"
+	"github.com/hcd233/aris-mass/internal/common/ierr"
 	"github.com/samber/lo"
 )
 
 // CatalogInput 固定本批次身份。Discover 每次从启动时捕获的可信 PATH 探测，未安装时返回 nil。
 type CatalogInput struct {
 	BootID       string
+	Events       *EventLog
 	CWD          string
 	Registration wire.RegisterResult
 	Discover     func(harness string) native.Adapter
@@ -41,19 +43,20 @@ type catalogTask struct {
 }
 
 type toolCatalog struct {
-	files      pi.Index
-	summary    wire.Harness
-	skipped    int
-	targets    map[string]native.Target
-	active     map[string]catalogTask
-	pending    bool
-	revision   int64
-	generation int64
-	published  int64
-	confirmed  string
-	waitPoll   uint64
-	cancel     context.CancelFunc
-	wake       chan struct{}
+	files          pi.Index
+	summary        wire.Harness
+	skipped        int
+	targets        map[string]native.Target
+	active         map[string]catalogTask
+	pending        bool
+	hasSyncFailure bool
+	revision       int64
+	generation     int64
+	published      int64
+	confirmed      string
+	waitPoll       uint64
+	cancel         context.CancelFunc
+	wake           chan struct{}
 }
 
 func NewCatalog(in CatalogInput) *Catalog {
@@ -70,10 +73,10 @@ func NewCatalog(in CatalogInput) *Catalog {
 			summary:  wire.Harness{Harness: name},
 			revision: revision,
 			active:   map[string]catalogTask{},
-			wake:     make(chan struct{}, 1),
+			wake:     make(chan struct{}, wakeBuffer),
 		}
-		if !ok || revision < 0 {
-			tool.waitPoll = 1
+		if !ok || revision < minRevision {
+			tool.waitPoll = pollStep
 		}
 		c.tools[name] = tool
 	}
@@ -85,7 +88,7 @@ func (c *Catalog) startDir() (cwd string, identity os.FileInfo) {
 	path := c.input.CWD
 	info, err := os.Lstat(path)
 	if err != nil || c.start == nil || !info.IsDir() || !os.SameFile(info, c.start) {
-		return "", nil
+		return emptyField, nil
 	}
 	return path, info
 }
@@ -110,7 +113,7 @@ func (c *Catalog) Skipped(name string) int {
 	if tool := c.tools[name]; tool != nil {
 		return tool.skipped
 	}
-	return 0
+	return noSkipped
 }
 
 // Resolve 只在目标仍可执行时占用它。成功后调用方须在终态确认或失去租约时调用 Finish。
@@ -122,7 +125,7 @@ func (c *Catalog) Resolve(in wire.TaskInput) (native.Target, error) {
 		return native.Target{}, native.ErrUnsupported
 	}
 	lock := cmp.Or(in.SessionID, in.TaskID)
-	if tool.active[lock].id != "" {
+	if tool.active[lock].id != emptyField {
 		c.mu.Unlock()
 		return native.Target{}, native.ErrBusy
 	}
@@ -142,7 +145,7 @@ func (c *Catalog) Resolve(in wire.TaskInput) (native.Target, error) {
 	if tool.summary.Status != enum.AgentStatusReady || tool.published != published {
 		return native.Target{}, native.ErrTargetChanged
 	}
-	if tool.active[lock].id != "" {
+	if tool.active[lock].id != emptyField {
 		return native.Target{}, native.ErrBusy
 	}
 	tool.active[lock] = catalogTask{id: in.TaskID, action: in.Action}
@@ -184,7 +187,7 @@ func (c *Catalog) bind(in wire.TaskInput, id string) error {
 	defer c.mu.Unlock()
 	tool := c.tools[in.Harness]
 	task := tool.active[in.TaskID]
-	if task.id != in.TaskID || task.action != enum.AgentActionCreate || tool.active[id].id != "" {
+	if task.id != in.TaskID || task.action != enum.AgentActionCreate || tool.active[id].id != emptyField {
 		return native.ErrBusy
 	}
 	delete(tool.active, in.TaskID)
@@ -199,7 +202,7 @@ func (c *Catalog) Finish(in wire.TaskInput) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	tool := c.tools[in.Harness]
-	if tool == nil || in.TaskID == "" {
+	if tool == nil || in.TaskID == emptyField {
 		return
 	}
 	key := in.SessionID
@@ -212,7 +215,7 @@ func (c *Catalog) Finish(in wire.TaskInput) {
 	delete(tool.active, key)
 	if in.Action != enum.AgentActionHistory {
 		tool.invalidate()
-		tool.waitPoll = c.poll + 1
+		tool.waitPoll = c.poll + pollStep
 		return
 	}
 	tool.requestScan()
@@ -243,21 +246,27 @@ func (c *Catalog) BeginPoll() uint64 {
 func (c *Catalog) ApplyPoll(token uint64, revisions map[string]int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if token == 0 || token != c.poll {
+	if token == noPendingPoll || token != c.poll {
 		return
 	}
 	for name, tool := range c.tools {
-		if rev, ok := revisions[name]; !ok || rev < 0 || rev < tool.revision {
+		if rev, ok := revisions[name]; !ok || rev < minRevision || rev < tool.revision {
+			// 版本表整批拒收，只标记本次回执本应解除等待的工具。
+			for _, waiting := range c.tools {
+				if waiting.waitPoll != noPendingPoll && token >= waiting.waitPoll {
+					c.updateSync(waiting, ierr.ErrProxyResponse)
+				}
+			}
 			return
 		}
 	}
 	for name, tool := range c.tools {
 		rev := revisions[name]
-		if token < tool.waitPoll || tool.waitPoll == 0 && tool.revision == rev {
+		if token < tool.waitPoll || tool.waitPoll == noPendingPoll && tool.revision == rev {
 			continue
 		}
 		tool.revision = rev
-		tool.waitPoll = 0
+		tool.waitPoll = noPendingPoll
 		tool.invalidate()
 		tool.requestScan()
 	}
@@ -276,8 +285,8 @@ func (idx *localIndex) workspace(path string) string {
 	if id, ok := idx.dirs[path]; ok {
 		return id
 	}
-	if !filepath.IsAbs(path) || !utf8.ValidString(path) || strings.IndexByte(path, 0) >= 0 {
-		return ""
+	if !filepath.IsAbs(path) || !utf8.ValidString(path) || strings.IndexByte(path, forbiddenPathByte) >= firstIndex {
+		return emptyField
 	}
 	target := idx.base
 	if path != target.CWD {
@@ -303,11 +312,11 @@ func (idx *localIndex) workspace(path string) string {
 }
 
 func (idx *localIndex) session(s native.Session) bool {
-	if strings.TrimSpace(s.ID) == "" || s.UpdatedAt.IsZero() {
+	if strings.TrimSpace(s.ID) == emptyField || s.UpdatedAt.IsZero() {
 		return false
 	}
 	workspace := idx.workspace(s.CWD)
-	if workspace == "" {
+	if workspace == emptyField {
 		return false
 	}
 	target := idx.targets[workspace]
@@ -356,7 +365,7 @@ func (idx *localIndex) build(ctx context.Context, snapshot native.Snapshot) bool
 		return false
 	}
 	info, err := os.Lstat(binary)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&executableBits == noPermissions {
 		return false
 	}
 	actions := []string{
@@ -371,7 +380,7 @@ func (idx *localIndex) build(ctx context.Context, snapshot native.Snapshot) bool
 	idx.report.Version = snapshot.Version
 	idx.targets = map[string]native.Target{}
 	idx.dirs = map[string]string{}
-	if idx.workspace(idx.base.CWD) == "" {
+	if idx.workspace(idx.base.CWD) == emptyField {
 		return false
 	}
 	for _, s := range snapshot.Sessions {

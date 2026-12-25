@@ -50,13 +50,13 @@ func (i item) visible() (role, text string) {
 	switch i.Type {
 	case agentMessage:
 		if i.hidden() {
-			return "", ""
+			return emptyField, emptyField
 		}
 		return roleAssistant, i.Text
 	case userMessage:
 		var parts []part
 		if sonic.Unmarshal(i.Content, &parts) != nil {
-			return "", ""
+			return emptyField, emptyField
 		}
 		var body strings.Builder
 		for _, part := range parts {
@@ -66,7 +66,7 @@ func (i item) visible() (role, text string) {
 		}
 		return roleUser, body.String()
 	}
-	return "", ""
+	return emptyField, emptyField
 }
 
 func (r *rpc) baseline(ctx context.Context, target native.Target, in wire.TaskInput, emit func(wire.Event) error) error {
@@ -97,14 +97,14 @@ func (r *rpc) turns(ctx context.Context, p parameters) (turns []turn, next strin
 	p.ItemsView, p.SortDirection = full, descending
 	result, err := r.call(ctx, turnsList, p)
 	if err != nil {
-		return nil, "", err
+		return nil, emptyField, err
 	}
 	if sonic.Unmarshal(result.Data, &turns) != nil || turns == nil {
-		return nil, "", native.ErrUnsupported
+		return nil, emptyField, native.ErrUnsupported
 	}
 	for _, t := range turns {
 		if t.ItemsView != full {
-			return nil, "", native.ErrUnsupported
+			return nil, emptyField, native.ErrUnsupported
 		}
 	}
 	return turns, result.Next, nil
@@ -126,11 +126,11 @@ func (r *rpc) history(ctx context.Context, in wire.TaskInput, id string) (wire.E
 		}
 		older, stable := visible(turns)
 		if !stable {
-			branch = ""
+			branch = emptyField
 		}
 		messages := slices.Concat(older, newer)
 		page, err := native.History(in, branch, messages)
-		if next == "" || page.Before != nil || (branch == "" && len(page.Messages) < len(messages)) {
+		if next == emptyField || page.Before != nil || (branch == emptyField && len(page.Messages) < len(messages)) {
 			return page, err
 		}
 		if seen[next] {
@@ -138,7 +138,7 @@ func (r *rpc) history(ctx context.Context, in wire.TaskInput, id string) (wire.E
 		}
 		seen[next] = true
 		p.Cursor = next
-		if errors.Is(err, native.ErrHistoryChanged) && in.Before != "" {
+		if errors.Is(err, native.ErrHistoryChanged) && in.Before != emptyField {
 			newer = nil
 			continue
 		}
@@ -155,7 +155,7 @@ func visible(turns []turn) (messages []wire.Message, stable bool) {
 	for _, t := range slices.Backward(turns) {
 		for _, i := range t.Items {
 			m, ok := t.message(i)
-			if m.Text == "" {
+			if m.Text == emptyField {
 				continue
 			}
 			stable = stable && ok
@@ -167,15 +167,15 @@ func visible(turns []turn) (messages []wire.Message, stable bool) {
 
 func (t turn) message(i item) (wire.Message, bool) {
 	role, text := i.visible()
-	at := time.Unix(t.StartedAt, 0).UTC()
-	if i.StartedAtMS > 0 {
+	at := time.Unix(t.StartedAt, noNanoseconds).UTC()
+	if i.StartedAtMS > unsetTimestamp {
 		at = time.UnixMilli(i.StartedAtMS).UTC()
 	}
-	stable := t.ID != "" && i.ID != "" && !strings.ContainsRune(t.ID, 0)
+	stable := t.ID != emptyField && i.ID != emptyField && !strings.ContainsRune(t.ID, invalidIDRune)
 	// 旧记录缺少原生标识时仅供当前窗口显示，同一时刻的歧义由 History 拒绝。
-	id := t.ID + "\x00" + i.ID
+	id := t.ID + idSeparator + i.ID
 	if !stable {
-		id = role + "\x00" + strconv.FormatInt(at.UnixMilli(), 10)
+		id = role + idSeparator + strconv.FormatInt(at.UnixMilli(), decimalBase)
 	}
 	return wire.Message{MessageID: id, Role: role, Text: text, CreatedAt: at}, stable
 }

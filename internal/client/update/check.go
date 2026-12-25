@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 )
 
@@ -42,11 +43,11 @@ func StartCheck(ctx context.Context, opts CheckOptions) func() {
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, checkTimeout)
 
-	result := make(chan string, 1)
+	result := make(chan string, checkResultBuffer)
 	go func() {
 		latest, err := Latest(checkCtx, base, hc)
 		if err != nil {
-			result <- ""
+			result <- noVersion
 			return
 		}
 		result <- latest
@@ -59,7 +60,12 @@ func StartCheck(ctx context.Context, opts CheckOptions) func() {
 		select {
 		case latest := <-result:
 			if IsNewer(latest, opts.Current) {
-				_, _ = fmt.Fprintf(out, arisClientUpdateAvailableFormat+"\n", latest, opts.Current) //nolint:errcheck // best-effort notice
+				_, _ = fmt.Fprintf( //nolint:errcheck // best-effort notice
+					out,
+					i18n.Text(availableEN, availableZH),
+					latest,
+					opts.Current,
+				)
 			}
 		case <-timer.C:
 		}

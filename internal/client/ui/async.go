@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"golang.org/x/term"
 
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
 
@@ -49,11 +50,11 @@ func RunWithProgress(
 		percent: clientUIProgressUnknown,
 	}
 	program := tea.NewProgram(model, tea.WithInput(in), tea.WithOutput(out))
-	done := make(chan error, 1)
+	done := make(chan error, completionBufferSize)
 	go func() {
 		lastPercent := clientUIProgressUnknown
 		report := func(received, total int64) {
-			if total <= 0 {
+			if total <= unknownTotal {
 				return
 			}
 			percent := int(float64(min(received, total)) * clientUIProgressFull / float64(total))
@@ -71,10 +72,10 @@ func RunWithProgress(
 	cancel()
 	actionErr := <-done
 	if err != nil {
-		return ierr.Wrap(ierr.ErrInternal, err, "run spinner program")
+		return ierr.New(ierr.ErrInternal, i18n.Text(renderFailureEN, renderFailureZH))
 	}
 	if !finalModel.(*spinModel).isDone {
-		return ierr.New(ierr.ErrValidation, "aborted by user")
+		return ierr.New(ierr.ErrValidation, i18n.Text(abortedEN, abortedZH))
 	}
 	return actionErr
 }
@@ -93,8 +94,8 @@ func RunCommit(ctx context.Context, commit func() error) error {
 // runAction 执行 action 并把 panic 转成错误
 func runAction(ctx context.Context, action func(context.Context) error) (err error) {
 	defer func() {
-		if recovered := recover(); recovered != nil {
-			err = ierr.Newf(ierr.ErrInternal, "action panicked: %v", recovered)
+		if recover() != nil {
+			err = ierr.New(ierr.ErrInternal, i18n.Text(actionFailureEN, actionFailureZH))
 		}
 	}()
 	return action(ctx)
@@ -139,11 +140,11 @@ func (m *spinModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *spinModel) View() string {
 	title := lipgloss.NewStyle().Foreground(colorMuted).Render(m.title)
 	if m.percent == clientUIProgressUnknown {
-		return m.spinner.View() + " " + title
+		return m.spinner.View() + rowGap + title
 	}
 	filled := m.percent * clientUIProgressWidth / clientUIProgressFull
-	bar := strings.Repeat("=", filled) + strings.Repeat("-", clientUIProgressWidth-filled)
-	return fmt.Sprintf("[%s] %3d%% %s", bar, m.percent, title)
+	bar := strings.Repeat(progressFilled, filled) + strings.Repeat(progressRemaining, clientUIProgressWidth-filled)
+	return fmt.Sprintf(progressFormat, bar, m.percent, title)
 }
 
 func isTerminal(w io.Writer) bool {

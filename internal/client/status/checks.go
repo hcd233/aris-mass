@@ -26,6 +26,9 @@ type Report struct {
 	AuthErr          string
 	ProvidersFound   []string
 	ProvidersMissing []string
+	// JSON 继续使用 ServerErr、AuthErr 中的稳定诊断，终端另存本地化提示。
+	serverDetail string
+	authDetail   string
 }
 
 // Collect 并发收集本地扫描与网络检查结果；无 config 时跳过网络请求
@@ -33,7 +36,7 @@ func Collect(ctx context.Context, paths clientconfig.Paths, hc *http.Client) *Re
 	report := &Report{}
 	store := clientconfig.NewStore(paths)
 	config, err := store.Load(ctx)
-	if err == nil && config.Host != "" {
+	if err == nil && config.Host != noConfig {
 		report.ConfigFound = true
 	}
 	report.Host = config.Host
@@ -49,14 +52,16 @@ func Collect(ctx context.Context, paths clientconfig.Paths, hc *http.Client) *Re
 			latency, checkErr := client.CheckHealth(ctx)
 			report.ServerLatency = latency
 			if checkErr != nil {
-				report.ServerErr = checkErr.Error()
+				report.ServerErr = api.Diagnostic(checkErr)
+				report.serverDetail = checkErr.Error()
 			} else {
 				report.ServerOK = true
 			}
 		})
 		wg.Go(func() {
 			if checkErr := client.CheckAPIKey(ctx); checkErr != nil {
-				report.AuthErr = checkErr.Error()
+				report.AuthErr = api.Diagnostic(checkErr)
+				report.authDetail = checkErr.Error()
 			} else {
 				report.AuthOK = true
 			}
@@ -87,11 +92,11 @@ func scanProviderConfigs() (found, missing []string) {
 
 // maskAPIKey 脱敏 API Key：仅保留末 4 位
 func maskAPIKey(key string) string {
-	if key == "" {
-		return ""
+	if key == noKey {
+		return noKey
 	}
-	if len(key) <= 4 {
-		return clientUIMaskPrefix
+	if len(key) <= keySuffixLength {
+		return maskPrefix
 	}
-	return clientUIMaskPrefix + key[len(key)-4:]
+	return maskPrefix + key[len(key)-keySuffixLength:]
 }

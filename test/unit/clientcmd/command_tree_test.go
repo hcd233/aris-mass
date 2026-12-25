@@ -75,14 +75,26 @@ func TestClientCommandTree(t *testing.T) {
 
 func TestClientTraceCommandRemoved(t *testing.T) {
 	t.Parallel()
-	cmd := exec.CommandContext(t.Context(), "go", "run", "./cmd/client", "trace", "--help")
-	cmd.Dir = repoRoot(t)
-	out, err := cmd.CombinedOutput()
-	if err == nil {
-		t.Fatalf("aris trace should be removed, got help:\n%s", out)
-	}
-	if !strings.Contains(string(out), `unknown command "trace"`) {
-		t.Fatalf("expected unknown command error, got:\n%s", out)
+	binary := filepath.Join(t.TempDir(), "aris")
+	runGo(t, "build", "-o", binary, "./cmd/client")
+	for _, tc := range []struct{ lang, want string }{
+		{"en", "Unknown command. Run `aris --help`"},
+		{"zh", "未知命令。运行 `aris --help`"},
+	} {
+		for _, args := range [][]string{{"trace", "--help"}, {"bogus", "--version"}, {"unknown", "-v"}} {
+			cmd := exec.CommandContext(t.Context(), binary, args...)
+			cmd.Env = []string{"HOME=" + t.TempDir(), "ARIS_LANG=" + tc.lang, "ARIS_NO_UPDATE_CHECK=1"}
+			var stderr strings.Builder
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
+			if err == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 1 || len(out) != 0 {
+				t.Errorf("%s %v: expected exit 1 and no help or version on stdout, got %v %q", tc.lang, args, err, out)
+				continue
+			}
+			if got := stderr.String(); !strings.HasPrefix(got, tc.want) || strings.Contains(got, args[0]) {
+				t.Errorf("%s %v: expected safe unknown command error, got %q", tc.lang, args, got)
+			}
+		}
 	}
 }
 

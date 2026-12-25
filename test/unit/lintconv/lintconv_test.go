@@ -3,6 +3,7 @@ package lintconv_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/bytedance/sonic"
@@ -43,6 +44,102 @@ func TestRunKeepsPathsRelativeToWorkingDirectory(t *testing.T) { //nolint:parall
 	if hasDiagnostic(result.Diagnostics, constant.RuleDTONaming, enum.SeverityError) {
 		t.Fatalf("internal/dto must not report %s when linting a subdirectory: %#v", constant.RuleDTONaming, result.Diagnostics)
 	}
+}
+
+func TestClientLiterals(t *testing.T) { //nolint:paralleltest // t.Chdir 修改进程工作目录，不能并行
+	root := t.TempDir()
+	writeModule(t, root)
+	const cmd = "cmd/client/main.go"
+	const pkg = "internal/client/config/read_linux.go"
+	const source = `package client
+import log "log/slog"
+import "time"
+import "github.com/hcd233/aris-mass/internal/common/ierr"
+const label = "a" + "b"
+type item struct { Name string ` + "`json:\"name\"`" + ` }
+var empty = ""
+var raw = ` + "`raw`" + `
+var values [32]int
+func run(s string) {
+	const size = 1 << 3
+	_ = 'x'
+	_ = ierr.New(ierr.ErrInternal, "failed")
+	log.Info("[Client] Ready")
+	_ = s + "x" + "tail"
+	_ = values[0]
+	_ = values[1:]
+	_ = -2
+	_ = 0o600
+	_ = 1.5
+	_ = 2i
+	_ = 3 * time.Second
+	_ = "legacy"
+}`
+	want := map[string][]int{}
+	for _, path := range []string{cmd, pkg} {
+		writeFixtureFile(t, root, fixtureFile{Path: path, Content: source})
+		want[path+":magic.string"] = []int{7, 8, 13, 14, 15, 15, 23}
+		want[path+":magic.number"] = []int{9, 16, 17, 18, 19, 20, 21, 22}
+		want[path+":magic.duration"] = []int{22}
+	}
+	for _, path := range []string{
+		"cmd/clientx/x.go", "internal/clientx/x.go", "test/unit/cmd/client/x.go", "cmd/client/x_test.go",
+	} {
+		writeFixtureFile(t, root, fixtureFile{Path: path, Content: "package client\nvar x = 1.5\n"})
+	}
+
+	check := func(args ...string) {
+		t.Helper()
+		got := map[string][]int{}
+		for _, d := range lintconv.Run(args).Diagnostics {
+			switch d.Rule {
+			case "magic.string", "magic.number", "magic.duration":
+				if d.Severity != enum.SeverityError {
+					t.Errorf("expected error: %+v", d)
+				}
+				key := d.Path + ":" + d.Rule
+				got[key] = append(got[key], d.Line)
+			case "source.load", "source.parse":
+				t.Fatal(d)
+			}
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("Run(%v) = %v, want %v", args, got, want)
+		}
+	}
+	check(root)
+	check(filepath.Join(root, filepath.Dir(cmd)), filepath.Join(root, pkg))
+	check(filepath.Join(root, "cmd"), filepath.Join(root, "internal"))
+	t.Chdir(root)
+	check("./...")
+	check("./"+cmd, "./internal/client/...")
+	check(filepath.Join(root, cmd), filepath.Join(root, filepath.Dir(pkg)))
+}
+
+func TestNonClientMagicPaths(t *testing.T) { //nolint:paralleltest // t.Chdir 修改进程工作目录，不能并行
+	root := t.TempDir()
+	writeModule(t, root)
+	const path = "internal/clientx/x.go"
+	writeFixtureFile(t, root, fixtureFile{
+		Path:    path,
+		Content: "package clientx\nfunc f() string { return \"legacy\" }\n",
+	})
+	check := func(arg string, want bool) {
+		t.Helper()
+		result := lintconv.Run([]string{arg})
+		if hasDiagnostic(result.Diagnostics, "magic.string", enum.SeverityError) != want {
+			t.Errorf("Run(%q): unexpected diagnostics: %+v", arg, result.Diagnostics)
+		}
+	}
+	abs := filepath.Join(root, path)
+	check(root, true)
+	check(abs, false)
+	check(filepath.Dir(abs), false)
+	check(filepath.Join(root, "internal"), false)
+	t.Chdir(root)
+	check(path, true)
+	check(abs, false)
+	check(filepath.Dir(abs), true)
 }
 
 func TestRunReportsExpectedDiagnostics(t *testing.T) {

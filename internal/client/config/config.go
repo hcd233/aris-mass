@@ -11,6 +11,7 @@ import (
 	"github.com/bytedance/sonic"
 
 	"github.com/hcd233/aris-mass/internal/client/atomicfile"
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
@@ -24,7 +25,7 @@ type Paths struct {
 func DefaultPaths() (Paths, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return Paths{}, ierr.Wrap(ierr.ErrInternal, err, "resolve user home directory")
+		return Paths{}, ierr.Wrap(ierr.ErrInternal, err, i18n.Text(resolveHomeEN, resolveHomeZH))
 	}
 	return Paths{Root: filepath.Join(home, constant.ArisClientRootDirName)}, nil
 }
@@ -69,11 +70,11 @@ func (s *store) Load(ctx context.Context) (Config, error) {
 // LoadWithSource 同时返回实际读取的文件名，供驻留进程识别配置回退和切换。
 func LoadWithSource(ctx context.Context, paths Paths) (Config, string, error) {
 	if err := ctx.Err(); err != nil {
-		return Config{}, "", err
+		return Config{}, noConfigSource, err
 	}
 
 	primary, primaryErr := os.ReadFile(paths.ConfigFile())
-	if primaryErr == nil && len(bytes.TrimSpace(primary)) > 0 {
+	if primaryErr == nil && len(bytes.TrimSpace(primary)) > emptyConfigBytes {
 		config, err := decodeConfig(primary)
 		if err == nil {
 			return config, paths.ConfigFile(), nil
@@ -83,21 +84,21 @@ func LoadWithSource(ctx context.Context, paths Paths) (Config, string, error) {
 		if legacyErr == nil && legacy != nil {
 			return *legacy, paths.legacyConfigFile(), nil
 		}
-		return Config{}, "", err
+		return Config{}, noConfigSource, err
 	}
 	if primaryErr != nil && !errors.Is(primaryErr, os.ErrNotExist) {
-		return Config{}, "", ierr.Wrap(ierr.ErrInternal, primaryErr, "read aris client config")
+		return Config{}, noConfigSource, ierr.Wrap(ierr.ErrInternal, primaryErr, i18n.Text(readConfigEN, readConfigZH))
 	}
 
 	// 新文件缺失或为空：回退 legacy
 	legacy, err := paths.loadLegacy()
 	if err != nil {
-		return Config{}, "", err
+		return Config{}, noConfigSource, err
 	}
 	if legacy != nil {
 		return *legacy, paths.legacyConfigFile(), nil
 	}
-	return Config{}, "", nil
+	return Config{}, noConfigSource, nil
 }
 
 // loadLegacy 读取旧版 ~/.aris/trace/config.json；不存在返回 (nil, nil)。
@@ -107,7 +108,7 @@ func (p Paths) loadLegacy() (*Config, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, ierr.Wrap(ierr.ErrInternal, err, "read aris client legacy config")
+		return nil, ierr.Wrap(ierr.ErrInternal, err, i18n.Text(readLegacyEN, readLegacyZH))
 	}
 	config, err := decodeConfig(data)
 	if err != nil {
@@ -120,7 +121,7 @@ func (p Paths) loadLegacy() (*Config, error) {
 func decodeConfig(data []byte) (Config, error) {
 	var config Config
 	if err := sonic.Unmarshal(data, &config); err != nil {
-		return Config{}, ierr.Wrap(ierr.ErrDTOUnmarshal, err, "decode aris client config")
+		return Config{}, ierr.New(ierr.ErrDTOUnmarshal, i18n.Text(decodeClientConfigEN, decodeClientConfigZH))
 	}
 	return config, nil
 }
@@ -132,18 +133,18 @@ func (s *store) Save(ctx context.Context, config Config) error {
 	}
 	data, err := sonic.Marshal(config)
 	if err != nil {
-		return ierr.Wrap(ierr.ErrDTOMarshal, err, "encode aris client config")
+		return ierr.New(ierr.ErrDTOMarshal, i18n.Text(encodeConfigEN, encodeConfigZH))
 	}
 	return writePrivateFile(s.paths.ConfigFile(), data)
 }
 
 func writePrivateFile(path string, data []byte) error {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return ierr.Wrap(ierr.ErrInternal, err, "create private directory")
+	if err := os.MkdirAll(dir, privateDirectoryMode); err != nil {
+		return ierr.Wrap(ierr.ErrInternal, err, i18n.Text(createDirectoryEN, createDirectoryZH))
 	}
-	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // directory needs 0700 for execute
-		return ierr.Wrap(ierr.ErrInternal, err, "secure private directory")
+	if err := os.Chmod(dir, privateDirectoryMode); err != nil {
+		return ierr.Wrap(ierr.ErrInternal, err, i18n.Text(secureDirectoryEN, secureDirectoryZH))
 	}
-	return atomicfile.Write(path, data, 0o600)
+	return atomicfile.Write(path, data, privateFileMode)
 }

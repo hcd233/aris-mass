@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/client/setup"
 	"github.com/spf13/cobra"
 )
@@ -8,8 +9,8 @@ import (
 func newInitCommand() *cobra.Command {
 	var host string
 	cmd := &cobra.Command{
-		Use:   "init",
-		Short: "Initialize aris client (host + API key)",
+		Use:   initCommand,
+		Short: i18n.Text(initShortEN, initShortZH),
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return setup.RunInit(cmd.Context(), setup.InitOptions{
@@ -19,6 +20,11 @@ func newInitCommand() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&host, "host", "", "Aris server origin, e.g. https://aris.example.com")
+	cmd.Flags().StringVar(
+		&host,
+		hostFlag,
+		defaultHost,
+		i18n.Text(hostUsageEN, hostUsageZH),
+	)
 	return cmd
 }

@@ -49,18 +49,18 @@ type block struct {
 
 func (m message) text() (string, error) {
 	if m.Role != roleAssistant && m.Role != roleUser {
-		return "", nil
+		return emptyField, nil
 	}
 	var text string
-	if len(m.Content) > 0 && m.Content[0] == '"' {
+	if len(m.Content) > noBytes && m.Content[firstByte] == '"' {
 		if sonic.Unmarshal(m.Content, &text) != nil {
-			return "", native.ErrTargetChanged
+			return emptyField, native.ErrTargetChanged
 		}
 		return text, nil
 	}
 	var blocks []block
 	if sonic.Unmarshal(m.Content, &blocks) != nil || blocks == nil {
-		return "", native.ErrTargetChanged
+		return emptyField, native.ErrTargetChanged
 	}
 	var body strings.Builder
 	for _, b := range blocks {
@@ -89,10 +89,10 @@ type session struct {
 }
 
 func (s *session) add(e entry, readText bool) error {
-	if e.ID == "" || e.Time.IsZero() || e.Type == "" {
+	if e.ID == emptyField || e.Time.IsZero() || e.Type == emptyField {
 		return native.ErrTargetChanged
 	}
-	if s.ID == "" {
+	if s.ID == emptyField {
 		if e.Type != sessionHeader || e.Version != sessionVersion || !filepath.IsAbs(e.CWD) {
 			return native.ErrTargetChanged
 		}
@@ -163,7 +163,7 @@ func (s *session) addMessage(n *node, e entry, readText bool) error {
 
 // 保留无换行的末尾供下次扫描。显式 parentId 必须指向已读条目或为 null。
 func (s *session) split(data []byte, atEOF bool) (advance int, token []byte, err error) {
-	if atEOF && len(data) > 0 && !bytes.ContainsRune(data, '\n') {
+	if atEOF && len(data) > noBytes && !bytes.ContainsRune(data, '\n') {
 		s.Busy = true
 		return len(data), nil, nil
 	}
@@ -172,7 +172,7 @@ func (s *session) split(data []byte, atEOF bool) (advance int, token []byte, err
 
 // 只有本轮所有新增条目都已核实且原有字节不变，才可在重扫前更新文件快照。
 func (s *session) appended(before *session, count int) bool {
-	return len(s.prefix) > 0 && bytes.Equal(s.prefix, before.prefix) && len(s.nodes) == len(before.nodes)+count
+	return len(s.prefix) > noPrefix && bytes.Equal(s.prefix, before.prefix) && len(s.nodes) == len(before.nodes)+count
 }
 
 func readSession(ctx context.Context, file *os.File, readText bool, prefix int64) (*session, error) {
@@ -183,7 +183,7 @@ func readSession(ctx context.Context, file *os.File, readText bool, prefix int64
 	s := &session{nodes: map[string]node{}}
 	var source io.Reader = file
 	var digest hash.Hash
-	if prefix > 0 {
+	if prefix > noPrefix {
 		// 两次读取只对同样长度的原文件计算摘要，避免另开文件或缓存正文。
 		digest = sha256.New()
 		source = io.MultiReader(io.TeeReader(io.LimitReader(file, prefix), digest), file)
@@ -209,7 +209,7 @@ func readSession(ctx context.Context, file *os.File, readText bool, prefix int64
 	if sc.Err() != nil {
 		return nil, native.ErrNative
 	}
-	if s.ID == "" {
+	if s.ID == emptyField {
 		return nil, native.ErrTargetChanged
 	}
 	info, err := file.Stat()
@@ -226,7 +226,7 @@ func readSession(ctx context.Context, file *os.File, readText bool, prefix int64
 
 // 独立终端未必持有文件锁，在有效的用户输入与助手落盘之间也禁止写入。
 func (s *session) waiting() bool {
-	for id := s.leaf; id != ""; {
+	for id := s.leaf; id != emptyField; {
 		n := s.nodes[id]
 		switch n.visible.Role {
 		case roleUser:
@@ -251,11 +251,11 @@ func (s *session) checkWritable() error {
 
 func (s *session) history(in wire.TaskInput) (wire.Event, error) {
 	messages := []wire.Message{}
-	root := ""
-	for id := s.leaf; id != ""; {
+	root := emptyField
+	for id := s.leaf; id != emptyField; {
 		n := s.nodes[id]
 		root, id = id, n.parent
-		if n.visible.Text != "" {
+		if n.visible.Text != emptyField {
 			messages = append(messages, n.visible)
 		}
 	}
@@ -379,7 +379,7 @@ func (a *adapter) metadata(
 	}
 	prior := cached.FileInfo
 	if !os.SameFile(prior, info) || cached.changed != stat.Ctim || prior.Size() != info.Size() || !prior.ModTime().Equal(info.ModTime()) {
-		parsed, err := readSession(ctx, file, false, 0)
+		parsed, err := readSession(ctx, file, false, noPrefix)
 		if err != nil {
 			return native.Session{}, err
 		}

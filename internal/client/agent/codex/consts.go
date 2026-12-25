@@ -3,6 +3,34 @@ package codex
 import "time"
 
 const (
+	emptyField         = ""
+	emptyList          = 0
+	noBytes            = 0
+	fallbackCWD        = "/"
+	versionExpression  = `^[^ /]+/(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(?: |$)`
+	versionCapture     = 1
+	versionSeparator   = "."
+	versionComponents  = 3
+	majorIndex         = 0
+	minorIndex         = 1
+	knownMajor         = "0"
+	epochSeconds       = 0
+	noNanoseconds      = 0
+	unsetTimestamp     = 0
+	latestTurnLimit    = 1
+	firstTurn          = 0
+	uniqueThread       = 1
+	firstFrame         = 0
+	consumedFrame      = 1
+	messagePrefix      = "a"
+	firstMessageNumber = 1
+	invalidIDRune      = 0
+	idSeparator        = "\x00"
+	decimalBase        = 10
+	killTimeout        = 2 * interruptTimeout
+)
+
+const (
 	maxEarlyBytes      = 1 << 20
 	maxOutputBytes     = 8 << 20
 	metadataTimeout    = 20 * time.Second

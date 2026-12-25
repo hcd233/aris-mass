@@ -21,6 +21,9 @@ const (
 	convCheckPathConfig     = "internal/config"
 	convCheckVOSep          = "/vo/"
 
+	convCheckPathCMDClient      = "cmd/client"
+	convCheckPathInternalClient = "internal/client"
+
 	convCheckRecvLogger  = "logger"
 	convCheckRecvContext = "context"
 	convCheckRecvIerr    = "ierr"
@@ -204,6 +207,7 @@ const (
 	convCheckRuleSourceLoad  = "source.load"
 	convCheckRuleSourceParse = "source.parse"
 	convCheckGoExt           = ".go"
+	convCheckGoMod           = "go.mod"
 	convCheckCurrentDir      = "."
 	convCheckRecursiveSuffix = "/..."
 	convCheckRecursiveOnly   = "..."

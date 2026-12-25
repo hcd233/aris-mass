@@ -14,6 +14,7 @@ import (
 
 	"github.com/hcd233/aris-mass/internal/client/update"
 	"github.com/hcd233/aris-mass/internal/common/constant"
+	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
 
 // roundTripFunc 用函数实现 http.RoundTripper：测试里观察请求 ctx 并伪造响应
@@ -190,5 +191,16 @@ func TestRunInstallsBinaryWithOwnerOnlyMode(t *testing.T) {
 	}
 	if perm := info.Mode().Perm(); perm != constant.ArisClientUpdateBinaryMode {
 		t.Fatalf("installed mode = %v, want %v", perm, constant.ArisClientUpdateBinaryMode)
+	}
+}
+
+func TestUpdateHidesUntrustedValidationError(t *testing.T) {
+	t.Parallel()
+	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, ierr.New(ierr.ErrValidation, "private upstream text")
+	})}
+	_, err := update.Latest(t.Context(), "https://mirror.example.invalid", client)
+	if err == nil || strings.Contains(err.Error(), "private") {
+		t.Fatalf("untrusted validation error: %v", err)
 	}
 }

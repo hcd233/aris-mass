@@ -74,7 +74,7 @@ func newReleaseServer(t *testing.T, latest string, archive []byte, checksum stri
 func runClient(t *testing.T, binary, baseURL string, args ...string) (string, error) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), binary, args...)
-	cmd.Env = append(os.Environ(), constant.ArisClientUpdateBaseURLEnv+"="+baseURL)
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "ARIS_LANG=en", constant.ArisClientUpdateBaseURLEnv+"="+baseURL)
 	output, err := cmd.CombinedOutput()
 	return string(output), err
 }
@@ -168,6 +168,8 @@ func TestUpdateCommand_DownloadInTerminal(t *testing.T) {
 			cmd.Env = append(
 				os.Environ(),
 				"SHELL=/bin/sh",
+				"HOME="+t.TempDir(),
+				"ARIS_LANG=en",
 				"TERM=screen-256color", // 伪终端不应答背景色探测，避免等到超时。
 				"ARIS_TEST_PID="+pidFile,
 				"ARIS_TEST_BINARY="+binary,

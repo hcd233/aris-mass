@@ -1,17 +1,33 @@
 package ui
 
 import (
+	"net/url"
 	"testing"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
 
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	clientui "github.com/hcd233/aris-mass/internal/client/ui"
+	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
 
 func init() {
 	// 强制无色彩渲染，保证 golden 输出确定
 	lipgloss.SetColorProfile(termenv.Ascii)
+}
+
+func TestErrorMessage(t *testing.T) {
+	t.Parallel()
+	external := &url.Error{
+		Op: "GET", URL: "https://example.invalid/?key=private", Err: ierr.New(ierr.ErrValidation, "private-response"),
+	}
+	if got := clientui.ErrorMessage(external); got != i18n.Text("Command failed.", "命令执行失败。") {
+		t.Fatalf("unexpected external detail: %q", got)
+	}
+	if got := clientui.ErrorMessage(ierr.Wrap(ierr.ErrInternal, external, "local: hint")); got != "local: hint" {
+		t.Fatalf("expected only trusted context: %q", got)
+	}
 }
 
 func TestStepHeader(t *testing.T) {

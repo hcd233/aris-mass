@@ -68,10 +68,10 @@ func (t Target) Check(in wire.TaskInput) error {
 		return ErrTargetChanged
 	}
 	if in.Action == enum.AgentActionCreate {
-		if t.NativeID != "" || t.File != "" {
+		if t.NativeID != emptyField || t.File != emptyField {
 			return ErrTargetChanged
 		}
-	} else if t.NativeID == "" || in.SessionID != SessionID(t.Harness, in.WorkspaceID, t.NativeID) {
+	} else if t.NativeID == emptyField || in.SessionID != SessionID(t.Harness, in.WorkspaceID, t.NativeID) {
 		return ErrTargetChanged
 	}
 	if t.Busy && in.Action != enum.AgentActionHistory {
@@ -83,7 +83,7 @@ func (t Target) Check(in wire.TaskInput) error {
 	if !t.sameDirectory(in.Action) || !sameFile(t.Binary, t.BinaryInfo, true) {
 		return ErrTargetChanged
 	}
-	if t.Harness == enum.AgentHarnessPi && t.NativeID != "" && !t.CheckFile() {
+	if t.Harness == enum.AgentHarnessPi && t.NativeID != emptyField && !t.CheckFile() {
 		return ErrTargetChanged
 	}
 	return nil
@@ -102,7 +102,7 @@ func (t Target) sameDirectory(action string) bool {
 	if err != nil || !current.IsDir() || !os.SameFile(current, t.DirInfo) {
 		return false
 	}
-	if t.RecordedCWD == "" || t.RecordedCWD == t.CWD {
+	if t.RecordedCWD == emptyField || t.RecordedCWD == t.CWD {
 		return true
 	}
 	// 真实目录仍在时，原生记录里的符号链接也可能已改指其他目录。
@@ -118,7 +118,7 @@ func sameFile(path string, before os.FileInfo, executable bool) bool {
 	if err != nil || !current.Mode().IsRegular() || !os.SameFile(current, before) {
 		return false
 	}
-	if executable && current.Mode().Perm()&0o111 == 0 {
+	if executable && current.Mode().Perm()&executableBits == noPermissions {
 		return false
 	}
 	return current.Size() == before.Size() && current.ModTime().Equal(before.ModTime())

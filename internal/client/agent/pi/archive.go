@@ -23,12 +23,12 @@ func unlock(file *os.File) {
 
 func owned(info os.FileInfo) bool {
 	stat, ok := info.Sys().(*syscall.Stat_t)
-	return ok && int(stat.Uid) == os.Geteuid() && (info.IsDir() || stat.Nlink == 1)
+	return ok && int(stat.Uid) == os.Geteuid() && (info.IsDir() || stat.Nlink == singleLink)
 }
 
 func (a *adapter) accepts(path string) bool {
 	rel, err := filepath.Rel(a.root, path)
-	return filepath.IsAbs(a.root) && a.root != "/" && err == nil && filepath.IsLocal(rel) &&
+	return filepath.IsAbs(a.root) && a.root != filesystemRoot && err == nil && filepath.IsLocal(rel) &&
 		path == filepath.Clean(path) && filepath.Ext(path) == jsonl
 }
 
@@ -51,7 +51,7 @@ func (a *adapter) folder(path string, archive bool) (*os.File, error) {
 		return nil, native.ErrTargetChanged
 	}
 	for i, name := range strings.Split(rel, string(filepath.Separator)) {
-		if archive && i == 0 {
+		if archive && i == archiveRootIndex {
 			name += archiveSuffix
 		}
 		next, err := childDirectory(dir, name, archive)
@@ -66,7 +66,7 @@ func (a *adapter) folder(path string, archive bool) (*os.File, error) {
 
 func childDirectory(dir *os.File, name string, private bool) (*os.File, error) {
 	if private {
-		err := unix.Mkdirat(int(dir.Fd()), name, 0o700)
+		err := unix.Mkdirat(int(dir.Fd()), name, archiveDirMode)
 		if err != nil && !errors.Is(err, unix.EEXIST) {
 			return nil, native.ErrNative
 		}
@@ -75,14 +75,14 @@ func childDirectory(dir *os.File, name string, private bool) (*os.File, error) {
 		int(dir.Fd()),
 		name,
 		unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC,
-		0,
+		ignoredMode,
 	)
 	if err != nil {
 		return nil, native.ErrNative
 	}
 	child := os.NewFile(uintptr(fd), name)
 	info, err := child.Stat()
-	if err != nil || !owned(info) || private && info.Mode().Perm() != 0o700 {
+	if err != nil || !owned(info) || private && info.Mode().Perm() != archiveDirMode {
 		closeRead(child)
 		return nil, native.ErrTargetChanged
 	}
@@ -99,7 +99,7 @@ func (a *adapter) open(path string) (*os.File, error) {
 		int(dir.Fd()),
 		filepath.Base(path),
 		unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW|unix.O_CLOEXEC,
-		0,
+		ignoredMode,
 	)
 	if err != nil {
 		return nil, native.ErrNative
@@ -144,7 +144,8 @@ func (a *adapter) archive(ctx context.Context, target native.Target, in wire.Tas
 		return native.ErrTargetChanged
 	}
 	before, ok := target.FileInfo.Sys().(*syscall.Stat_t)
-	if !ok || source.Dev != before.Dev || source.Ino != before.Ino || source.Uid != before.Uid || source.Nlink != 1 {
+	if !ok || source.Dev != before.Dev || source.Ino != before.Ino ||
+		source.Uid != before.Uid || source.Nlink != singleLink {
 		return native.ErrTargetChanged
 	}
 	if source.Dev != dest.Dev {

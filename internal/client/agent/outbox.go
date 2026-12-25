@@ -51,7 +51,7 @@ func (o *Outbox) Emit(event wire.Event) error {
 	if err := o.ctx.Err(); err != nil {
 		return err
 	}
-	if o.terminal || event.Seq != 0 || event.Type == enum.AgentEventError {
+	if o.terminal || event.Seq != unassignedSequence || event.Type == enum.AgentEventError {
 		return native.ErrNative
 	}
 	if event.Type == enum.AgentEventBound {
@@ -59,13 +59,13 @@ func (o *Outbox) Emit(event wire.Event) error {
 			return err
 		}
 	}
-	event.Seq = o.seq + 1
+	event.Seq = o.seq + sequenceStep
 	raw, err := sonic.Marshal(event)
 	if err != nil {
 		return native.ErrNative
 	}
 	// 每项额外预留一个分隔符，计入等待确认中的批次。
-	n := len(raw) + 1
+	n := len(raw) + eventSeparatorBytes
 	if n+envelopeReserve > constant.AgentMaxPageBytes {
 		return native.ErrOutputLimit
 	}
@@ -100,7 +100,7 @@ func isTerminal(e wire.Event) bool {
 
 func (o *Outbox) finish(reason string) {
 	if !o.terminal {
-		o.failure = wire.Event{Type: enum.AgentEventError, Reason: reason, Seq: o.seq + 1}
+		o.failure = wire.Event{Type: enum.AgentEventError, Reason: reason, Seq: o.seq + sequenceStep}
 	}
 	close(o.pending)
 }
@@ -176,13 +176,13 @@ func canDrain(cause error) bool {
 
 func (o *Outbox) transmit(ctx context.Context, b *eventBatch) error {
 	delay := time.Second
-	for len(b.input.Events) > 0 {
+	for len(b.input.Events) > emptyList {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		in := b.input
 		if b.verify {
-			in.Events = in.Events[:1]
+			in.Events = in.Events[:verifyPrefixLength]
 		}
 		ack, err := o.event(ctx, in)
 		if api.IsAgentRetryable(err) {
@@ -208,11 +208,11 @@ func (o *Outbox) transmit(ctx context.Context, b *eventBatch) error {
 
 func (o *Outbox) confirm(b *eventBatch, ack wire.EventResult) error {
 	items := b.input.Events
-	if ack.AckSeq < items[0].Seq || ack.AckSeq > items[len(items)-1].Seq {
+	if ack.AckSeq < items[firstIndex].Seq || ack.AckSeq > items[len(items)-indexToCount].Seq {
 		return ierr.ErrProxyResponse
 	}
-	n := int(ack.AckSeq-items[0].Seq) + 1
-	last := items[n-1]
+	n := int(ack.AckSeq-items[firstIndex].Seq) + indexToCount
+	last := items[n-indexToCount]
 	switch ack.State {
 	case enum.AgentStateRunning:
 		if isTerminal(last) {
@@ -235,7 +235,7 @@ func (o *Outbox) confirm(b *eventBatch, ack wire.EventResult) error {
 		return ierr.ErrProxyResponse
 	}
 	if b.verify {
-		n = 1
+		n = verifyPrefixLength
 	}
 	for i := range n {
 		if items[i].Type != enum.AgentEventError {

@@ -7,7 +7,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/client/model"
+	"github.com/hcd233/aris-mass/internal/client/ui"
 )
 
 func TestExportPreflight(t *testing.T) {
@@ -68,8 +71,12 @@ func TestExportPreflightRejectsAliasedQoderFiles(t *testing.T) {
 	for _, alias := range aliases {
 		connections[1].Path = alias
 		plan := model.ExportPlan{Connections: connections, Models: fixtureModels}
-		if _, err := plan.Apply("fake"); err == nil {
+		_, err := plan.Apply("fake")
+		if err == nil {
 			t.Fatalf("accepted duplicate destination %s", alias)
+		}
+		if got := ui.ErrorMessage(err); !strings.Contains(got, i18n.Text("one provider per file", "每个文件只能选择一个服务商")) {
+			t.Fatalf("missing localized duplicate destination hint: %s", got)
 		}
 		if readFileString(t, path) != "{}" || readFileString(t, path+".bak") != "previous" {
 			t.Fatalf("modified original or backup before detecting duplicate %s", alias)
@@ -125,6 +132,100 @@ func TestBackupFailure(t *testing.T) {
 	}
 	if readFileString(t, first) != "{}" || readFileString(t, first+".bak") != "previous" {
 		t.Error("changed before all backups checked")
+	}
+}
+
+// 生成暂存名是复核原文件之后、移动旧备份之前的同步点。只在串行测试中替换 UUID 随机源。
+type beforeBackup func()
+
+func (f beforeBackup) Read(p []byte) (int, error) {
+	f()
+	clear(p)
+	return len(p), nil
+}
+
+func TestExportRecoveryDiagnostics(t *testing.T) {
+	for _, failure := range []string{"restore", "cleanup", "no previous backup", "restored"} {
+		t.Run(failure, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			home, err := os.UserHomeDir()
+			if err != nil {
+				t.Fatal(err)
+			}
+			first := filepath.Join(home, ".qoder", "settings.json")
+			second := filepath.Join(home, ".qoder-cn", "settings.json")
+			backup := second + ".bak"
+			putConfig(t, first, "{}")
+			putConfig(t, second, "{}")
+			if failure != "no previous backup" {
+				putConfig(t, backup, "private-previous")
+			}
+			cs, err := model.InspectTarget(model.QoderTarget{}, home, gateway)
+			if err != nil {
+				t.Fatal(err)
+			}
+			uuid.SetRand(beforeBackup(func() {
+				if _, err := os.Stat(first + ".bak"); os.IsNotExist(err) {
+					return
+				}
+				// 非空目录既不能替换已写入的普通备份，也不能被 Remove 清理。
+				if failure != "restored" {
+					if err := os.Remove(backup); err != nil && !os.IsNotExist(err) {
+						t.Fatal(err)
+					}
+					putConfig(t, filepath.Join(backup, "old"), "private-previous")
+				}
+				if failure == "restore" || failure == "restored" {
+					if err := os.Rename(second, second+".original"); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Mkdir(second, 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}))
+			defer uuid.SetRand(nil)
+			plan := model.ExportPlan{Connections: cs, Models: fixtureModels}
+			if _, err = plan.Apply("private-key"); err == nil {
+				t.Fatal("expected backup operation to fail")
+			}
+			got := ui.ErrorMessage(err)
+			saved := filepath.Join(filepath.Dir(second), ".00000000-0000-4000-8000-000000000000")
+			if failure == "restored" {
+				if readFileString(t, backup) != "private-previous" || strings.Contains(got, saved) ||
+					!strings.Contains(got, i18n.Text("write failed: ", "写入失败：")+second) || !strings.Contains(got, first) {
+					t.Errorf("unclear partial failure after successful restore: %s", got)
+				}
+				return
+			}
+			if failure == "no previous backup" {
+				if !strings.Contains(got, backup) || strings.Contains(got, saved) || readFileString(t, second) != "{}" {
+					t.Errorf("incorrect backup location after failed cleanup: %s", got)
+				}
+				return
+			}
+			if readFileString(t, filepath.Join(saved, "old")) != "private-previous" ||
+				readFileString(t, backup) != "{}" || !strings.Contains(readFileString(t, first), "private-key") {
+				t.Fatal("unexpected recovery state")
+			}
+			for _, want := range []string{first, second, backup, saved} {
+				if !strings.Contains(got, want) {
+					t.Errorf("missing %q in %q", want, got)
+				}
+			}
+			if strings.Contains(got, "private-") || strings.Contains(got, "internal_error:") || strings.Contains(got, "not a directory") {
+				t.Errorf("exposed underlying failure: %s", got)
+			}
+			if failure == "restore" {
+				if !strings.Contains(got, i18n.Text("recovery path", "恢复路径")) || !strings.Contains(got, i18n.Text("write failed", "写入失败")) {
+					t.Errorf("missing recovery hint: %s", got)
+				}
+			} else if !strings.Contains(readFileString(t, second), "private-key") ||
+				!strings.Contains(got, i18n.Text("config written", "配置已写入")) ||
+				!strings.Contains(got, i18n.Text("old backup retained", "旧备份保留")) || strings.Contains(got, i18n.Text("failed", "失败")) {
+				t.Errorf("reported committed config as a failed write: %s", got)
+			}
+		})
 	}
 }
 

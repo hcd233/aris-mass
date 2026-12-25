@@ -40,11 +40,11 @@ func (t *turn) receive(f frame) error {
 	switch f.Type {
 	case messageStart:
 		if f.Message.Role == roleAssistant {
-			if t.current != nil || t.userTime == 0 {
+			if t.current != nil || t.userTime == unsetTimestamp {
 				return native.ErrNative
 			}
 			// 已发出的增量不能撤回。失败的消息也要占用独立标识。
-			t.current = &reply{id: t.id + "-" + strconv.Itoa(t.nextID), at: f.Message.Timestamp}
+			t.current = &reply{id: t.id + replySeparator + strconv.Itoa(t.nextID), at: f.Message.Timestamp}
 			t.nextID++
 		}
 	case messageUpdate:
@@ -69,12 +69,12 @@ func (t *turn) receive(f frame) error {
 		if f.Aborted != nil && *f.Aborted {
 			return context.Canceled
 		}
-		if f.Aborted == nil || !t.ended || t.current != nil || t.failed || len(t.replies) == 0 {
+		if f.Aborted == nil || !t.ended || t.current != nil || t.failed || len(t.replies) == emptyList {
 			return native.ErrNative
 		}
 		// 总字节预算含失败尝试，只有成功消息的文本能作为完成依据。
-		hasText := slices.ContainsFunc(t.replies, func(out *reply) bool { return out.text != "" })
-		if !hasText || t.replies[len(t.replies)-1].reason == toolUse {
+		hasText := slices.ContainsFunc(t.replies, func(out *reply) bool { return out.text != emptyField })
+		if !hasText || t.replies[len(t.replies)-lastReplyOffset].reason == toolUse {
 			return native.ErrNative
 		}
 	}
@@ -103,14 +103,14 @@ func (t *turn) finish(m message) error {
 	switch m.Role {
 	case roleUser:
 		text, err := m.text()
-		if err != nil || text != t.text || t.userTime != 0 || m.Timestamp <= 0 {
+		if err != nil || text != t.text || t.userTime != unsetTimestamp || m.Timestamp <= unsetTimestamp {
 			return native.ErrNative
 		}
 		t.userTime = m.Timestamp
 	case roleAssistant:
 		out := t.current
 		t.current = nil
-		if out == nil || out.at <= 0 || out.at != m.Timestamp {
+		if out == nil || out.at <= unsetTimestamp || out.at != m.Timestamp {
 			return native.ErrNative
 		}
 		if !successful(m.Stop) {
@@ -135,12 +135,12 @@ func (t *turn) finish(m message) error {
 func (t *turn) verify(before, after *session) error {
 	added := []node{}
 	for id := after.leaf; id != before.leaf; {
-		if _, old := before.nodes[id]; old || id == "" {
+		if _, old := before.nodes[id]; old || id == emptyField {
 			return native.ErrNative
 		}
 		n := after.nodes[id]
 		id = n.parent
-		if n.visible.Role == roleAssistant && !successful(n.stop) && len(added) == 0 {
+		if n.visible.Role == roleAssistant && !successful(n.stop) && len(added) == emptyList {
 			return native.ErrNative
 		}
 		if n.visible.Role == roleUser || n.visible.Role == roleAssistant && successful(n.stop) {
@@ -148,15 +148,15 @@ func (t *turn) verify(before, after *session) error {
 		}
 	}
 	slices.Reverse(added)
-	if len(added) != len(t.replies)+1 {
+	if len(added) != len(t.replies)+userMessageCount {
 		return native.ErrNative
 	}
-	first := added[0]
+	first := added[userMessageIndex]
 	if first.visible.Role != roleUser || first.visible.Text != t.text || first.at != t.userTime {
 		return native.ErrNative
 	}
 	for i, out := range t.replies {
-		n := added[i+1]
+		n := added[i+userMessageCount]
 		if n.visible.Role != roleAssistant || n.visible.Text != out.text || n.at != out.at || n.stop != out.reason {
 			return native.ErrNative
 		}

@@ -10,6 +10,7 @@ import (
 	"github.com/bytedance/sonic"
 
 	"github.com/hcd233/aris-mass/internal/client/api"
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/client/model"
 )
 
@@ -91,7 +92,7 @@ func TestQoderWrite_MissingSettingsFile(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), ".qoder-cn", "settings.json")
 	err := (model.QoderTarget{}).Write(path, "https://aris.example.com", "sk-test", qoderFixtureModels)
-	if err == nil || !strings.Contains(err.Error(), "launch Qoder") {
+	if err == nil || !strings.Contains(err.Error(), i18n.Text("launch Qoder", "启动 Qoder")) {
 		t.Fatalf("expected missing-settings guidance, got %v", err)
 	}
 }

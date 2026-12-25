@@ -20,12 +20,12 @@ var (
 // History 从正序的原生可见消息取一页。branch 取稳定分支根，无法稳定标识时传空禁用翻页。
 func History(in wire.TaskInput, branch string, messages []wire.Message) (wire.Event, error) {
 	scope := tupleID(in.MachineID, in.Harness, in.WorkspaceID, in.SessionID, branch)
-	if in.Before != "" {
-		if branch == "" {
+	if in.Before != emptyField {
+		if branch == emptyField {
 			return wire.Event{}, ErrHistoryChanged
 		}
 		anchor := slices.IndexFunc(messages, func(m wire.Message) bool { return tupleID(scope, m.MessageID) == in.Before })
-		if anchor < 0 {
+		if anchor < firstMessage {
 			return wire.Event{}, ErrHistoryChanged
 		}
 		messages = messages[:anchor]
@@ -39,10 +39,11 @@ func History(in wire.TaskInput, branch string, messages []wire.Message) (wire.Ev
 	space := maxHistoryBytes - len(header)
 	seen := map[string]bool{}
 	for idx, m := range slices.Backward(messages) {
-		if len(page.Messages) == maxHistoryMessages || space <= 0 {
+		if len(page.Messages) == maxHistoryMessages || space <= noBytes {
 			break
 		}
-		if m.MessageID == "" || seen[m.MessageID] || m.CreatedAt.IsZero() || m.Text == "" || !utf8.ValidString(m.Text) {
+		if m.MessageID == emptyField || seen[m.MessageID] || m.CreatedAt.IsZero() ||
+			m.Text == emptyField || !utf8.ValidString(m.Text) {
 			return wire.Event{}, ErrNative
 		}
 		seen[m.MessageID] = true
@@ -52,14 +53,14 @@ func History(in wire.TaskInput, branch string, messages []wire.Message) (wire.Ev
 			return wire.Event{}, ErrNative
 		}
 		if len(data) > space {
-			if len(page.Messages) > 0 {
+			if len(page.Messages) > emptyPage {
 				break
 			}
 			m.Text = shorten(m, space)
 		}
 		page.Messages = append(page.Messages, m)
-		space -= len(data) + 1
-		if branch != "" && idx > 0 {
+		space -= len(data) + messageSeparatorBytes
+		if branch != emptyField && idx > firstMessage {
 			cursor := tupleID(scope, messages[idx].MessageID)
 			page.Before = &cursor
 		} else {
@@ -77,22 +78,22 @@ func History(in wire.TaskInput, branch string, messages []wire.Message) (wire.Ev
 // 只有一条消息就超过整页时才截断。转义长度由实际 JSON 编码决定。
 func shorten(m wire.Message, space int) string {
 	text := m.Text
-	n := sort.Search(min(len(text), space)+1, func(i int) bool {
+	n := sort.Search(min(len(text), space)+prefixSearchStep, func(i int) bool {
 		m.Text = prefix(text, i) + truncated
 		data, err := sonic.Marshal(m)
 		return err != nil || len(data) > space
 	})
-	return prefix(text, n-1) + truncated
+	return prefix(text, n-prefixSearchStep) + truncated
 }
 
 func prefix(text string, n int) string {
-	if n <= 0 {
-		return ""
+	if n <= noBytes {
+		return emptyField
 	}
 	if len(text) <= n {
 		return text
 	}
-	for n > 0 && !utf8.RuneStart(text[n]) {
+	for n > noBytes && !utf8.RuneStart(text[n]) {
 		n--
 	}
 	return text[:n]
@@ -103,7 +104,7 @@ func EmitDelta(id, text string, emit func(wire.Event) error) error {
 	if !utf8.ValidString(text) {
 		return ErrNative
 	}
-	for text != "" {
+	for text != emptyField {
 		part := prefix(text, maxDeltaBytes)
 		if err := emit(wire.Event{Type: enum.AgentEventDelta, MessageID: id, Text: part}); err != nil {
 			return err

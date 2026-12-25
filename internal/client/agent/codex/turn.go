@@ -43,7 +43,7 @@ func (r *rpc) startTurn(ctx context.Context, id, text string, emit func(wire.Eve
 	if err != nil {
 		return err
 	}
-	if result.Turn.ID == "" || result.Turn.Status != inProgress {
+	if result.Turn.ID == emptyField || result.Turn.Status != inProgress {
 		return native.ErrNative
 	}
 	s := stream{threadID: id, turnID: result.Turn.ID, messages: map[string]*output{}, emit: emit}
@@ -54,16 +54,16 @@ func (r *rpc) startTurn(ctx context.Context, id, text string, emit func(wire.Eve
 		return err
 	}
 	// 完成通知可能只有摘要，必须再从原生持久历史读到同一轮。
-	turns, _, err := r.turns(ctx, parameters{ThreadID: id, Limit: 1})
+	turns, _, err := r.turns(ctx, parameters{ThreadID: id, Limit: latestTurnLimit})
 	if err != nil {
 		return err
 	}
-	if len(turns) == 0 || turns[0].ID != s.turnID || turns[0].Status != completed {
+	if len(turns) == emptyList || turns[firstTurn].ID != s.turnID || turns[firstTurn].Status != completed {
 		return native.ErrNative
 	}
-	for _, saved := range turns[0].Items {
+	for _, saved := range turns[firstTurn].Items {
 		if role, body := saved.visible(); role == roleUser && body == text {
-			return s.finish(turns[0])
+			return s.finish(turns[firstTurn])
 		}
 	}
 	return native.ErrNative
@@ -73,8 +73,8 @@ func (s *stream) follow(ctx context.Context, r *rpc) error {
 	for {
 		var f frame
 		var err error
-		if len(r.early) > 0 {
-			f, r.early = r.early[0], r.early[1:]
+		if len(r.early) > emptyList {
+			f, r.early = r.early[firstFrame], r.early[consumedFrame:]
 		} else {
 			f, err = r.next(ctx)
 		}
@@ -133,7 +133,7 @@ func (s *stream) receive(f frame) (bool, error) {
 	}
 	switch f.Method {
 	case itemStarted:
-		if p.Item.Type == agentMessage && p.Item.ID != "" {
+		if p.Item.Type == agentMessage && p.Item.ID != emptyField {
 			s.track(p.Item.ID)
 		}
 	case agentDelta:
@@ -160,12 +160,12 @@ func (s *stream) checkDisplay(t turn) error {
 
 // 隐藏决定不可逆，已发出的增量也不能撤回。迟到的隐藏标记必须终止本轮。
 func (s *stream) hide(i item) error {
-	if !i.hidden() || i.ID == "" {
+	if !i.hidden() || i.ID == emptyField {
 		return nil
 	}
 	out := s.track(i.ID)
 	out.hidden = true
-	if out.text.Len() > 0 {
+	if out.text.Len() > noBytes {
 		return native.ErrNative
 	}
 	return nil
@@ -178,7 +178,7 @@ func (s *stream) finish(t turn) error {
 	// 先按原生 ID 复核所有已发前缀，避免错误的回读消息被当作新回复追加。
 	saved := map[string]string{}
 	for _, i := range t.Items {
-		if i.Type != agentMessage || strings.TrimSpace(i.ID) == "" || strings.TrimSpace(i.Text) == "" {
+		if i.Type != agentMessage || strings.TrimSpace(i.ID) == emptyField || strings.TrimSpace(i.Text) == emptyField {
 			continue
 		}
 		if out := s.messages[i.ID]; out != nil && out.hidden {
@@ -187,7 +187,7 @@ func (s *stream) finish(t turn) error {
 		saved[i.ID] = i.Text
 	}
 	// 工具执行、空文字或只有提问都不足以确认本轮已回复。
-	if len(saved) == 0 {
+	if len(saved) == emptyList {
 		return native.ErrNative
 	}
 	for id, out := range s.messages {
@@ -206,14 +206,14 @@ func (s *stream) finish(t turn) error {
 func (s *stream) track(id string) *output {
 	out := s.messages[id]
 	if out == nil {
-		out = &output{id: "a" + strconv.Itoa(len(s.messages)+1)}
+		out = &output{id: messagePrefix + strconv.Itoa(len(s.messages)+firstMessageNumber)}
 		s.messages[id] = out
 	}
 	return out
 }
 
 func (s *stream) complete(i item) error {
-	if i.Type != agentMessage || i.ID == "" || i.hidden() {
+	if i.Type != agentMessage || i.ID == emptyField || i.hidden() {
 		return nil
 	}
 	out := s.track(i.ID)
