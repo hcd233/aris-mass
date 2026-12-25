@@ -237,7 +237,13 @@ func StopWithResult(ctx context.Context) (bool, error) {
 		return false, ierr.New(ierr.ErrInternal, i18n.Text(statusReadEN, statusReadZH))
 	}
 	if boot == emptyField {
+		if err := disableAutostart(paths); err != nil {
+			return false, ierr.New(ierr.ErrInternal, i18n.Text(stopFailedEN, stopFailedZH))
+		}
 		return false, nil
+	}
+	if err := disableAutostart(paths); err != nil {
+		return false, ierr.New(ierr.ErrInternal, i18n.Text(stopFailedEN, stopFailedZH))
 	}
 	marker := filepath.Join(paths.Root, agentDirName, stopPrefix+boot)
 	if err := atomicfile.Write(marker, nil, privateFileMode); err != nil {

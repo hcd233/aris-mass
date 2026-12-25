@@ -51,46 +51,57 @@ func startError() error {
 
 // Start 重新执行当前二进制。只有子进程持锁、注册并保存首份状态后才确认接单。
 func Start(ctx context.Context, cwd, version string) (Status, error) {
-	return StartWithNotice(ctx, cwd, version, nil)
+	return StartWithNotice(ctx, cwd, version, nil, nil)
 }
 
-// StartWithNotice 在父进程启动后台实例前通知调用方本次已校验的服务地址。
-func StartWithNotice(ctx context.Context, cwd, version string, notice func(string)) (Status, error) {
+func newStartup(ctx context.Context, cwd, version string) (startup, error) {
+	cwd, err := filepath.EvalSymlinks(cwd)
+	if err != nil || !filepath.IsAbs(cwd) {
+		return startup{}, startError()
+	}
 	// 工作目录由内核持有；仅解析路径无法察觉同名目录已被替换。
-	start, err := os.Stat(currentDirectory)
+	start, err := os.Stat(cwd)
 	if err != nil {
-		return Status{}, startError()
+		return startup{}, startError()
 	}
 	stat, ok := start.Sys().(*syscall.Stat_t)
 	if !ok {
-		return Status{}, startError()
+		return startup{}, startError()
 	}
 	paths, err := config.DefaultPaths()
 	if err != nil {
-		return Status{}, startError()
+		return startup{}, startError()
 	}
 	cfg, source, err := config.LoadWithSource(ctx, paths)
 	if err != nil || source == emptyField || cfg.Host == emptyField || cfg.APIKey == emptyField {
-		return Status{}, ierr.New(ierr.ErrValidation, i18n.Text(initRequiredEN, initRequiredZH))
+		return startup{}, ierr.New(ierr.ErrValidation, i18n.Text(initRequiredEN, initRequiredZH))
 	}
 	origin, err := api.AgentOrigin(cfg.Host, cfg.APIKey)
 	if err != nil {
-		return Status{}, ierr.New(ierr.ErrValidation, i18n.Text(invalidOriginEN, invalidOriginZH))
-	}
-	cwd, err = filepath.EvalSymlinks(cwd)
-	if err != nil || !filepath.IsAbs(cwd) {
-		return Status{}, startError()
+		return startup{}, ierr.New(ierr.ErrValidation, i18n.Text(invalidOriginEN, invalidOriginZH))
 	}
 	name, err := os.Hostname()
 	if err != nil {
-		return Status{}, startError()
+		return startup{}, startError()
 	}
 	in := startup{
 		paths: paths, cfg: cfg, source: source, cwd: cwd, version: version, name: name, origin: origin.String(),
 		start: start, dirID: fmt.Sprintf(directoryIDFormat, stat.Dev, stat.Ino),
 	}
 	if !in.sameDirectory() {
-		return Status{}, startError()
+		return startup{}, startError()
+	}
+	return in, nil
+}
+
+// StartWithNotice 在父进程启动后台实例前通知调用方本次已校验的服务地址，并尝试启用系统监督服务。
+func StartWithNotice(ctx context.Context, cwd, version string, notice, warn func(string)) (Status, error) {
+	if os.Getenv(foregroundEnv) == foregroundEnabled {
+		return Status{}, Run(ctx, version)
+	}
+	in, err := newStartup(ctx, cwd, version)
+	if err != nil {
+		return Status{}, err
 	}
 	if os.Getenv(daemonEnv) == childEnabled {
 		return Status{}, in.child(ctx)
@@ -100,7 +111,41 @@ func StartWithNotice(ctx context.Context, cwd, version string, notice func(strin
 	}
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
+	if prepareService(ctx, in, warn) {
+		status, err := in.waitRegistered(ctx)
+		if err == nil {
+			status.Name, status.Host = in.name, in.origin
+		}
+		return status, err
+	}
 	return in.launch(ctx)
+}
+
+func prepareService(ctx context.Context, in startup, warn func(string)) bool {
+	if err := enableAutostart(in.paths); err != nil {
+		warnService(warn, serviceInstallWarningEN, serviceInstallWarningZH)
+		return false
+	}
+	exe, err := executable.Path()
+	if err != nil {
+		warnService(warn, serviceInstallWarningEN, serviceInstallWarningZH)
+		return false
+	}
+	if err := installService(exe, trustedPathDirs(os.Getenv(pathEnv))); err != nil {
+		warnService(warn, serviceInstallWarningEN, serviceInstallWarningZH)
+		return false
+	}
+	activated, err := activateService(ctx, in.paths)
+	if err != nil {
+		warnService(warn, serviceActivateWarningEN, serviceActivateWarningZH)
+	}
+	return activated
+}
+
+func warnService(warn func(string), en, zh string) {
+	if warn != nil {
+		warn(i18n.Text(en, zh))
+	}
 }
 
 // 控制管道只传配置与启动目录的摘要，以及父进程确认。密钥不经过参数或环境变量。
@@ -284,15 +329,16 @@ func (s startup) child(parent context.Context) error {
 		}
 		close(accepted)
 	}()
-	return s.serve(ctx, lock, ready, accepted)
+	outcome := s.serve(ctx, lock, ready, accepted)
+	return outcome.err
 }
 
-func notifyFailure(ready *os.File, code byte) error {
+func notifyFailure(ready readySink, code byte) error {
 	_, err := ready.Write([]byte{code})
 	return err
 }
 
-func (s startup) serve(ctx context.Context, lock *daemonLock, ready *os.File, accepted <-chan struct{}) error {
+func (s startup) serve(ctx context.Context, lock *daemonLock, ready readySink, accepted <-chan struct{}) serveOutcome {
 	events := NewEventLog(lock.file, lock.boot)
 	defer events.Close()
 	stopped := LogEntry{Level: enum.AgentLogInfo, Event: enum.AgentLogStopped}
@@ -306,22 +352,22 @@ func (s startup) serve(ctx context.Context, lock *daemonLock, ready *os.File, ac
 	device, err := loadDevice(ctx, s.paths.Root)
 	if err != nil {
 		registrationFailed(enum.AgentLogReasonLocal)
-		return err
+		return serveOutcome{code: configChanged, err: err}
 	}
 	client, err := api.NewAgentClient(s.cfg.Host, s.cfg.APIKey, device)
 	if err != nil {
 		events.Record(LogEntry{Level: enum.AgentLogWarn, Event: enum.AgentLogConfigChanged})
-		return notifyFailure(ready, configChanged)
+		return failureOutcome(ready, configChanged, false)
 	}
 	d := &daemon{client: client, lock: lock, events: events}
 	runner := NewRunner(RunnerInput{
 		Paths: s.paths, Config: s.cfg, Source: s.source, Poll: d.poll, Event: client.Event, Events: events,
 	})
 	if err := runner.checkConfig(ctx); err != nil {
-		return notifyFailure(ready, configChanged)
+		return failureOutcome(ready, configChanged, false)
 	}
 	if !lock.valid() || !s.sameDirectory() {
-		return context.Canceled
+		return serveOutcome{code: configChanged, err: context.Canceled}
 	}
 	boot := lock.boot
 	registration, err := client.Register(ctx, wire.RegisterInput{
@@ -332,11 +378,11 @@ func (s startup) serve(ctx context.Context, lock *daemonLock, ready *os.File, ac
 		registrationFailed(systemReason(err))
 		switch {
 		case errors.Is(err, ierr.ErrUnauthorized), errors.Is(err, ierr.ErrNoPermission):
-			return notifyFailure(ready, authFailed)
+			return failureOutcome(ready, authFailed, false)
 		case errors.Is(err, ierr.ErrBadRequest):
-			return notifyFailure(ready, protocolRejected)
+			return failureOutcome(ready, protocolRejected, false)
 		default:
-			return notifyFailure(ready, registerFailed)
+			return failureOutcome(ready, registerFailed, true)
 		}
 	}
 	defer func() {
@@ -346,7 +392,7 @@ func (s startup) serve(ctx context.Context, lock *daemonLock, ready *os.File, ac
 		_, _ = client.Offline(offline, wire.OfflineInput{BootID: boot}) //nolint:errcheck // 无法送达时由服务端心跳期限兜底。
 	}()
 	if err := runner.checkConfig(ctx); err != nil {
-		return notifyFailure(ready, configChanged)
+		return failureOutcome(ready, configChanged, false)
 	}
 	runner.input.Catalog = NewCatalog(CatalogInput{
 		BootID: boot, CWD: s.cwd, Registration: registration, Discover: discover, Report: d.report, Events: events,
@@ -354,7 +400,7 @@ func (s startup) serve(ctx context.Context, lock *daemonLock, ready *os.File, ac
 	catalog := runner.input.Catalog
 	if catalog.input.CWD != s.cwd || !os.SameFile(catalog.start, s.start) || !s.sameDirectory() {
 		registrationFailed(enum.AgentLogReasonLocal)
-		return startError()
+		return serveOutcome{code: configChanged, err: startError()}
 	}
 	d.status = Status{
 		BootID: boot, PID: os.Getpid(), Version: s.version, CWD: s.cwd, Connected: true, LastHeartbeat: time.Now(),
@@ -365,25 +411,25 @@ func (s startup) serve(ctx context.Context, lock *daemonLock, ready *os.File, ac
 		if !errors.Is(err, context.Canceled) {
 			registrationFailed(enum.AgentLogReasonLocal)
 		}
-		return err
+		return serveOutcome{restartable: !errors.Is(err, context.Canceled), err: err}
 	}
 	// 启动命令提前退出时管道断开，绝不在没有父进程确认的情况下开始轮询。
 	if _, err := ready.Write([]byte{started}); err != nil {
-		return err
+		return serveOutcome{err: err}
 	}
 	select {
 	case <-ctx.Done():
-		return ctx.Err()
+		return serveOutcome{err: ctx.Err()}
 	case <-accepted:
 		if ctx.Err() != nil || !lock.valid() || !s.sameDirectory() {
-			return context.Canceled
+			return serveOutcome{err: context.Canceled}
 		}
 		events.Record(LogEntry{Level: enum.AgentLogInfo, Event: enum.AgentLogRegistered})
 		err := d.run(ctx, runner)
 		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, ErrConfigChanged) {
 			stopped.Level, stopped.Reason = enum.AgentLogWarn, systemReason(err)
 		}
-		return err
+		return serveOutcome{restartable: isRestartableRunError(err), err: err}
 	}
 }
 

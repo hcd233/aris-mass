@@ -14,7 +14,6 @@ const (
 )
 
 const (
-	currentDirectory  = "."
 	directoryIDFormat = "%d:%d"
 	daemonLockName    = "daemon.lock"
 	statusFileName    = "status.json"
@@ -368,4 +367,44 @@ const (
 	reasonHistoryZH      = "会话历史已改变"
 	unknownReasonEN      = "unknown reason"
 	unknownReasonZH      = "原因未知"
+)
+
+const (
+	autostartFileName      = "autostart"
+	serviceLabel           = "top.lvlvko.aris.agent"
+	serviceUnitName        = "aris-agent.service"
+	darwinAgentsDir        = "Library/LaunchAgents"
+	systemdUserDir         = ".config/systemd/user"
+	systemdWantsDir        = "default.target.wants"
+	plistFileName          = serviceLabel + ".plist"
+	serviceThrottleSeconds = 10
+	foregroundEnv          = "ARIS_AGENT_FOREGROUND"
+	foregroundEnabled      = "1"
+	foregroundEnvEntry     = "ARIS_AGENT_FOREGROUND=1"
+	launchctlCommand       = "launchctl"
+	systemctlCommand       = "systemctl"
+	launchctlBootstrap     = "bootstrap"
+	launchctlPrint         = "print"
+	launchctlKickstart     = "kickstart"
+	launchctlLoad          = "load"
+	launchctlGUI           = "gui/"
+	launchctlForceFlag     = "-w"
+	launchctlKillFlag      = "-k"
+	systemctlReload        = "daemon-reload"
+	unitQuoteFormat        = "%q"
+	envPathFormat          = "PATH=%s"
+	plistPathSep           = ":"
+	launchctlSep           = "/"
+	unitWantsTarget        = "../" + serviceUnitName
+	systemctlUserFlag      = "--user"
+	unitArgSep             = " "
+	noSymlinkBits          = 0
+)
+
+const (
+	serviceInstallWarningEN  = "Warning: could not install the auto-start service; the Agent will still run in the background."
+	serviceInstallWarningZH  = "警告：无法安装开机自启服务，本次仍在后台运行。"
+	serviceActivateWarningEN = "Warning: could not activate the auto-start service; automatic restart will take effect after the next login."
+	serviceActivateWarningZH = "警告：无法激活开机自启服务，自动重启将在下次登录后生效。"
+	serviceUnitConflictZH    = "无法安装开机自启服务：已存在同名非符号链接文件"
 )
