@@ -28,7 +28,6 @@ func TestClassifyDemoAccess(t *testing.T) {
 		{"pending not audited", enum.PermissionPending, true, "", "", false},
 	}
 	for _, tc := range cases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			action, reason, ok := middleware.ClassifyDemoAccess(tc.permission, tc.open)

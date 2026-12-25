@@ -71,6 +71,7 @@ const eslintConfig = defineConfig([
     files: ["src/**/*.{ts,tsx}"],
     plugins: { mobile },
     rules: {
+      "mobile/require-disable-reason": "error",
       "mobile/no-viewport-vh": "error",
       "mobile/hover-reveal-needs-touch": "error",
       "mobile/input-font-size": "error",

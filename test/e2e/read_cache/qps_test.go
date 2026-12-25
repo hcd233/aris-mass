@@ -6,6 +6,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/bytedance/sonic"
+	"github.com/hcd233/aris-mass/internal/dto"
 )
 
 // QPS 对比压测：同一条端到端链路（RegisterAPIRouter + APIKey/JWT 中间件 + 真实仓储/用例）
@@ -58,8 +61,7 @@ func TestReadCacheQPSBeforeAfter(t *testing.T) { //nolint:paralleltest // 独占
 		rows = append(rows, qpsRow{name: target.name, beforeQPS: beforeQPS, afterQPS: afterQPS, speedup: afterQPS / beforeQPS})
 	}
 
-	beforeLat := measureAvgLatency(t, before, qpsLatencyTarget)
-	afterLat := measureAvgLatency(t, after, qpsLatencyTarget)
+	beforeLat, afterLat := measureAvgLatency(t, qpsLatencyTarget)
 
 	t.Log("==== 高频读接口加缓存前后对比（workers=8, 2s/项, sqlite+miniredis 进程内环境）====")
 	for _, row := range rows {
@@ -114,23 +116,47 @@ func measureQPS(t *testing.T, f *fixture, target qpsTarget) float64 {
 	return qps
 }
 
-// measureAvgLatency 顺序请求取平均延迟（用于受 manage API 限流的接口）
-func measureAvgLatency(t *testing.T, f *fixture, target qpsTarget) time.Duration {
+// 两侧先预热，再交替按 AB/BA 顺序采样，避免连续两批请求处于不同负载窗口。
+// 每轮独立装配以遵守 20 次/分钟的管理端限流。全部样本计入平均，不剔除慢请求。
+func measureAvgLatency(t *testing.T, target qpsTarget) (uncachedMean, cachedMean time.Duration) {
 	t.Helper()
-	f.doJSON(t, http.MethodGet, target.path, target.token(f), "")
-
-	var total time.Duration
-	for range qpsLatSamples {
-		start := time.Now()
-		status, err := f.get(target.path, target.token(f))
-		if err != nil || status != http.StatusOK {
-			t.Fatalf("%s: request failed (status=%d err=%v)", target.name, status, err)
+	const rounds = 4
+	var total [2]time.Duration
+	for range rounds {
+		pair := [2]*fixture{newFixture(t, false, qpsModelCount), newFixture(t, true, qpsModelCount)}
+		for _, f := range pair {
+			measurePage(t, f, target)
 		}
-		total += time.Since(start)
+		beforeQueries, afterQueries := pair[0].queryCount(), pair[1].queryCount()
+		for i := range qpsLatSamples {
+			first, second := i%2, 1-i%2
+			total[first] += measurePage(t, pair[first], target)
+			total[second] += measurePage(t, pair[second], target)
+		}
+		uncached := pair[0].queryCount() - beforeQueries
+		cached := pair[1].queryCount() - afterQueries
+		if cached == 0 || cached >= uncached {
+			t.Fatalf("%s: expected fewer queries with cache, before %d vs after %d", target.name, uncached, cached)
+		}
 	}
-	avg := total / qpsLatSamples
-	t.Logf("[延迟] %-34s %d 次顺序请求平均 %v", target.name, qpsLatSamples, avg)
-	return avg
+	const samples = rounds * qpsLatSamples
+	t.Logf("[延迟] %s: %d 对顺序请求", target.name, samples)
+	return total[0] / samples, total[1] / samples
+}
+
+func measurePage(t *testing.T, f *fixture, target qpsTarget) time.Duration {
+	t.Helper()
+	start := time.Now()
+	status, data := f.do(t, http.MethodGet, target.path, target.token(f), "")
+	elapsed := time.Since(start)
+	var page dto.ListModelsRsp
+	if err := sonic.Unmarshal(data, &page); err != nil || status != http.StatusOK || page.Error != nil {
+		t.Fatalf("%s: status=%d, error=%v, decode=%v", target.name, status, page.Error, err)
+	}
+	if page.PageInfo == nil || page.PageInfo.Total != qpsModelCount || len(page.Items) != 50 {
+		t.Fatalf("%s: invalid model page: %+v, items=%d", target.name, page.PageInfo, len(page.Items))
+	}
+	return elapsed
 }
 
 // token 返回目标接口所需凭据（API Key 或 JWT）

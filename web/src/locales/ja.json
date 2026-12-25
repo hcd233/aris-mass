@@ -1125,7 +1125,7 @@
   "portal.feature.art.chat_user": "このハンドラにユニットテストを足して",
   "portal.feature.art.chat_ai": "完了しました。12 件追加し、すべて成功です。",
   "portal.feature.art.session_saved": "セッションとして保存、38 件のメッセージ",
-  "portal.feature.art.export_done": "5 つのクライアント設定を書き込みました",
+  "portal.feature.art.export_done": "{count} つのクライアント設定を書き込みました",
   "portal.feature.art.tokens": "トークン",
   "portal.feature.art.cost": "推定費用",
   "portal.feature.art.success": "成功率",

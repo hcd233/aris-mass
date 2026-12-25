@@ -92,7 +92,7 @@ func TestSessionSummarySelect_HasNoWindowCount(t *testing.T) {
 // 这一对一致性靠 e2e 测试的 pageInfo.total 数值正确性来兜底。
 func TestSessionSummaryProjection_DoesNotLeakTotalCount(t *testing.T) {
 	t.Parallel()
-	rt := reflect.TypeOf(dbmodel.Session{})
+	rt := reflect.TypeFor[dbmodel.Session]()
 	if _, ok := rt.FieldByName("TotalCount"); ok {
 		t.Errorf("dbmodel.Session must not define TotalCount field; total_count is a windowed alias only on sessionSummaryRow, not a real column")
 	}
@@ -102,7 +102,7 @@ func TestSessionSummaryProjection_DoesNotLeakTotalCount(t *testing.T) {
 // message_count / tool_count 物化列，count 从 message_ids / tool_ids 实时计算。
 func TestSessionModelDoesNotHaveMaterializedCountColumns(t *testing.T) {
 	t.Parallel()
-	rt := reflect.TypeOf(dbmodel.Session{})
+	rt := reflect.TypeFor[dbmodel.Session]()
 
 	checks := []string{"MessageCount", "ToolCount"}
 

@@ -4,9 +4,19 @@
 
 ## 复跑
 
-从仓库根目录执行。需要 Go、SQLite 所需的 CGO 工具链、可执行的临时目录、POSIX sh、Python 3 标准库和 PATH 中的 `redis-server`。浏览器用例还需要 Node.js、已安装依赖的 `web/`、Playwright 和浏览器。
+从仓库根目录执行。需要 Go、SQLite 所需的 CGO 工具链、可执行的临时目录、POSIX sh 和 Python 3 标准库。Go 用例在进程内启动隔离的 miniredis，无需安装或启动 Redis 服务。
 
-若 Node 已能解析 `playwright`，直接使用现有环境。否则可以在独立临时目录安装，避免更改项目依赖。已有系统 Chrome 时可省略最后一行。
+只跑非浏览器用例时，不必构建网页。Go 编译需要可嵌入的 `internal/web/dist`，下面的占位文件仅供缺少构建产物的测试环境使用。
+
+```sh
+if ! rtk proxy test -e internal/web/dist/index.html; then
+  rtk mkdir -p internal/web/dist
+  rtk touch internal/web/dist/index.html
+fi
+rtk proxy go test -count=1 -v -timeout=240s -skip '^TestAgentBrowser(Resume|Models)$' ./test/e2e/agent_connection/
+```
+
+浏览器用例还需要 Node.js、已安装依赖的 `web/`、Playwright 和浏览器。若 Node 已能解析 `playwright`，直接使用现有环境。否则可以在独立临时目录安装，避免更改项目依赖。已有系统 Chrome 时可省略最后一行。
 
 ```sh
 browser_deps="$(rtk proxy mktemp -d)"
@@ -15,29 +25,25 @@ export NODE_PATH="$browser_deps/node_modules"
 rtk proxy "$browser_deps/node_modules/.bin/playwright" install chromium
 ```
 
-导出同源页面。Go 编译需要可嵌入的 `internal/web/dist`，下面的占位文件仅供缺少构建产物的测试环境使用。
+准备好上述 Go 编译环境后，导出同源页面并运行完整验收：
 
 ```sh
 rtk proxy env -u NEXT_PUBLIC_API_BASE_URL npm --prefix web run build -- --webpack
-if ! rtk proxy test -e internal/web/dist/index.html; then
-  rtk mkdir -p internal/web/dist
-  rtk touch internal/web/dist/index.html
-fi
 rtk proxy go test -v -count=1 -timeout=360s ./test/e2e/agent_connection
 rtk proxy node --test test/e2e/agent_connection/web.cjs
 ```
 
-两条验收命令串行执行，检查各目标用例的 `PASS` 和实际执行日志。缺少 Redis 时相关 Go 测试会跳过。缺少连接页导出、Node、Playwright 或浏览器时，`TestAgentBrowserResume` 和 `TestAgentBrowserModels` 会打印原因并跳过。缺少 Python 3、浏览器启动异常或页面断言失败都会报错。独立的 `web.cjs` 直接依赖 Playwright。专项验收必须实跑，包级 `ok` 可能包含跳过的用例。
+两条验收命令串行执行，检查各目标用例的 `PASS` 和实际执行日志。缺少连接页导出、Node、Playwright 或浏览器时，`TestAgentBrowserResume` 和 `TestAgentBrowserModels` 会打印原因并跳过。缺少 Python 3、浏览器启动异常或页面断言失败都会报错。独立的 `web.cjs` 直接依赖 Playwright。专项验收必须实跑，包级 `ok` 可能包含跳过的用例。
 
-PR 的 `go-lint` 会检查 Redis 是否可执行，缺少时从 Ubuntu 系统源安装。它运行本包所有非浏览器用例，逐项核对 HTTP、清单、调度、追加、回放、跨实例恢复和模型往返测试；缺失任一组或跳过任一子用例都会使检查失败。浏览器用例保留为本地专项。
+PR 的 `go-lint` 运行本包所有非浏览器用例，逐项核对 HTTP、清单、调度、追加、回放、跨实例恢复和模型往返测试；缺失任一组或跳过任一子用例都会使检查失败。浏览器用例保留为本地专项。
 
 ## 测试覆盖
 
 | 入口 | 验证方式 |
 | --- | --- |
-| [协议样例](fixtures/requests/resume.json) 与 `TestAgentHTTP` | 合成请求配合真实 Fiber 路由、鉴权和隔离 Redis，核对账号、设备、输入约束、流式响应与 JWT 到期。 |
+| [协议样例](fixtures/requests/resume.json) 与 `TestAgentHTTP` | 合成请求配合真实 Fiber 路由、鉴权和隔离的 miniredis，核对账号、设备、输入约束、流式响应与 JWT 到期。 |
 | [web.cjs](web.cjs) | Playwright 操作导出页面，本机提供受控 API 响应。覆盖六种宽度、三种语言、两套主题、菜单、滚动、跨断点阅读和双标签页下的账号切换及同账号凭据更新。 |
-| [TestAgentResumeAcrossReplicas](resume_test.go) | 两个独立 Fiber 实例各用独立的测试 SQLite，共享一个仅监听回环的 Redis。实际构建并运行 `aris`，由 [native.py](fixtures/native.py) 在隔离 HOME 内模拟 Codex app-server 与 Pi RPC。故意丢弃提交、领取及第 4 条事件的成功回执，分别及组合验证跨实例续读和原生调用次数。另测归档时仍有读者、同名目标、换批次、撤销密钥、下线和存储故障。 |
+| [TestAgentResumeAcrossReplicas](resume_test.go) | 两个独立 Fiber 实例各用独立的测试 SQLite，共享一个仅监听回环的 miniredis。实际构建并运行 `aris`，由 [native.py](fixtures/native.py) 在隔离 HOME 内模拟 Codex app-server 与 Pi RPC。故意丢弃提交、领取及第 4 条事件的成功回执，分别及组合验证跨实例续读和原生调用次数。另测归档时仍有读者、同名目标、换批次、撤销密钥、下线和存储故障。 |
 | [TestAgentBrowserResume](browser_test.go) 与 [browser.cjs](browser.cjs) | 在上面的双实例环境中提供同源 `/web/agent/connections/`。浏览器向 A 提交，向 B 查询和读流。用管道控制 CLI 和受控工具，逐项比对请求、页面、守护进程状态、两种工具的调用记录和文件。 |
 | [TestAgentModelRoundTrip](models_test.go) | 两种工具先明确返回不支持枚举，再切换隔离 HOME 中的模型夹具。新建时同时丢三类成功回执；续聊在两次同名工具开始后断流，比对跨实例续读、完整回放和原生历史。执行进程撤回 high 时返回 `target_changed`，不发起第四次推理。检查 API、日志及 CLI 状态无合成敏感标记。 |
 | [TestAgentBrowserModels](browser_test.go) | 真实导出页选 A/low 新建，切 B/high 续聊；检查实时工具、公开思考、离线本地展开和刷新零内容请求。过回放期后上线只读原生历史，再次发送沿用 B/high。两种工具各三次实际调用，始终落在同一原生会话。 |
@@ -50,9 +56,9 @@ PR 的 `go-lint` 会检查 Redis 是否可执行，缺少时从 Ubuntu 系统源
 ### 断网、关页和停机
 
 1. 工具在第 3 条事件后暂停。关页时守护进程仍在运行，放行后任务完成。重开页没有原来的消息内存，从 `after=0` 回放。同页短断网时保留已应用的前三条，恢复连接后从 `after=3` 补读。两条路径都只提交一次原生提问，完整回答为“重连时跳过了离线期间的消息。”。
-2. 设备明确停机或满 60 秒没有心跳后，页面只查机器状态，冻结现有内容。重开即使记有旧任务 ID，也不读清单、摘要、回放或历史。已知 ID 查询、重复提交和新订阅返回 `10009`；已打开的流停止新增读取。原设备上线且完成目录同步后，才按完整目标恢复另一浏览器的最新生成。生成终态保留 24 小时，历史任务保留 10 分钟。测试删除隔离 Redis 的任务和事件模拟过期，上线后重读本机，不回退到更旧的生成任务。
+2. 设备明确停机或满 60 秒没有心跳后，页面只查机器状态，冻结现有内容。重开即使记有旧任务 ID，也不读清单、摘要、回放或历史。已知 ID 查询、重复提交和新订阅返回 `10009`；已打开的流停止新增读取。原设备上线且完成目录同步后，才按完整目标恢复另一浏览器的最新生成。生成终态保留 24 小时，历史任务保留 10 分钟。测试删除 miniredis 中的任务和事件模拟过期，上线后重读本机，不回退到更旧的生成任务。
 3. 新建成功后，若已绑定的同一会话仍显示空操作权限，页面等待 1 秒再核对一次在线清单，之后由常规 15 秒刷新接管。同一启动批次重扫失败时保留已完整发布的清单并限制写入；新批次首扫失败时不可读取上一批次清单。其他工具仍可用。浏览器只保存当前账号的定位字段，切换账号后忽略旧请求迟到的结果。
-4. 手动停止正在生成的设备，停机重载只显示离线提示；重启后才能核实中断状态并显示核对本机结果的提示。停机重载、重启重载均不重发。测试也核对离线后旧批次轮询收到业务码 `10009`，实际 Redis 故障仍返回 `10000`。
+4. 手动停止正在生成的设备，停机重载只显示离线提示；重启后才能核实中断状态并显示核对本机结果的提示。停机重载、重启重载均不重发。测试也核对离线后旧批次轮询收到业务码 `10009`，关闭共享的 miniredis 后两个副本均返回 `10000`。
 
 ### 并行会话与账号切换
 

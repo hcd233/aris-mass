@@ -16,7 +16,7 @@ import (
 func TestSortParamBindsSortFieldFromQuery(t *testing.T) {
 	t.Parallel()
 
-	field, ok := reflect.TypeOf(model.SortParam{}).FieldByName("SortField")
+	field, ok := reflect.TypeFor[model.SortParam]().FieldByName("SortField")
 	if !ok {
 		t.Fatal("model.SortParam must declare SortField")
 	}
@@ -24,7 +24,7 @@ func TestSortParamBindsSortFieldFromQuery(t *testing.T) {
 		t.Errorf("SortField must carry query:\"sortField\" so huma binds it, got %q", got)
 	}
 
-	sortField, ok := reflect.TypeOf(model.SortParam{}).FieldByName("Sort")
+	sortField, ok := reflect.TypeFor[model.SortParam]().FieldByName("Sort")
 	if !ok {
 		t.Fatal("model.SortParam must declare Sort")
 	}

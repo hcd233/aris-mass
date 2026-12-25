@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 git ls-files -co --exclude-standard -z -- 'script/*.sh' '.githooks/*' | xargs -0 shellcheck
 sh script/test-sync-skills-symlinks.sh
 sh script/test-image-policy.sh
+sh script/test-go-hook.sh
 ruff check --no-cache script/
 hadolint docker/dockerfile
 

@@ -6,10 +6,8 @@
 package cron_trigger
 
 import (
-	"context"
-	"fmt"
-	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -18,6 +16,8 @@ import (
 	"github.com/bytedance/sonic"
 
 	"github.com/hcd233/aris-mass/internal/common/constant"
+	"github.com/hcd233/aris-mass/internal/dto"
+	"github.com/hcd233/aris-mass/test/e2e/e2eguard"
 )
 
 const e2eHTTPTimeout = 30 * time.Second
@@ -29,117 +29,109 @@ func mustE2EEnv(t *testing.T) (baseURL, jwtToken string) {
 	if baseURL == "" || jwtToken == "" {
 		t.Skip("BASE_URL and JWT_TOKEN are required for e2e test")
 	}
+	e2eguard.GuardLiveTarget(t, baseURL)
 	return strings.TrimRight(baseURL, "/"), jwtToken
 }
 
-func newE2EClient() *http.Client {
-	return &http.Client{Timeout: e2eHTTPTimeout}
-}
-
-// doJSON 发出请求并返回状态码、TraceID 与原始响应体。
-func doJSON(t *testing.T, client *http.Client, method, url, jwtToken string) (statusCode int, traceID string, respBody []byte) {
+func doJSON[T any](t *testing.T, method, target, jwtToken string) *T {
 	t.Helper()
-	req, err := http.NewRequestWithContext(context.Background(), method, url, http.NoBody)
+	req, err := http.NewRequestWithContext(t.Context(), method, target, http.NoBody)
 	if err != nil {
 		t.Fatalf("build request failed: %v", err)
 	}
 	req.Header.Set(constant.HTTPHeaderAuthorization, constant.HTTPAuthBearerPrefix+jwtToken)
-	httpResp, err := client.Do(req)
+	client := &http.Client{Timeout: e2eHTTPTimeout}
+	resp, err := client.Do(req)
 	if err != nil {
-		t.Fatalf("send %s %s failed: %v", method, url, err)
+		t.Fatalf("send %s %s failed: %v", method, target, err)
 	}
-	defer func() { _ = httpResp.Body.Close() }()
-	bodyBytes, err := io.ReadAll(httpResp.Body)
-	if err != nil {
-		t.Fatalf("read response body failed: %v", err)
+	defer resp.Body.Close()
+	traceID := resp.Header.Get(constant.HTTPHeaderTraceID)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("%s status=%d traceID=%s", target, resp.StatusCode, traceID)
 	}
-	return httpResp.StatusCode, httpResp.Header.Get(constant.HTTPHeaderTraceID), bodyBytes
-}
-
-type cronJobItem struct {
-	Name string `json:"name"`
-}
-type listCronJobsRsp struct {
-	Jobs []cronJobItem `json:"jobs"`
-}
-type cronAuditItem struct {
-	CronName      string `json:"cronName"`
-	TriggerSource string `json:"triggerSource"`
-	Status        string `json:"status"`
-	CreatedAt     string `json:"createdAt"`
-}
-type listCronAuditsRsp struct {
-	Logs []cronAuditItem `json:"logs"`
+	var result *T
+	if err := sonic.ConfigDefault.NewDecoder(resp.Body).Decode(&result); err != nil || result == nil {
+		t.Fatalf("invalid %s response traceID=%s: %v", target, traceID, err)
+	}
+	return result
 }
 
 func TestE2E_CronManualTrigger_ProducesManualAudit(t *testing.T) {
 	t.Parallel()
 	baseURL, jwtToken := mustE2EEnv(t)
-	client := newE2EClient()
-
-	// 1. 取第一个任务名
-	status, traceID, body := doJSON(t, client, http.MethodGet, baseURL+"/api/web/v1/cron/list?page=1&pageSize=20", jwtToken)
-	if status != http.StatusOK {
-		t.Fatalf("list cron jobs status=%d traceID=%s body=%s", status, traceID, string(body))
+	jobs := doJSON[dto.ListCronJobsRsp](
+		t,
+		http.MethodGet,
+		baseURL+"/api/web/v1/cron/list?page=1&pageSize=20",
+		jwtToken,
+	)
+	if jobs.Error != nil {
+		t.Fatalf("list cron jobs business error: %d", jobs.Error.Code)
 	}
-	var listRsp listCronJobsRsp
-	if err := sonic.Unmarshal(body, &listRsp); err != nil {
-		t.Fatalf("unmarshal list rsp: %v", err)
-	}
-	if len(listRsp.Jobs) == 0 {
+	if len(jobs.Jobs) == 0 || jobs.Jobs[0] == nil {
 		t.Fatal("no cron jobs found")
 	}
-	name := listRsp.Jobs[0].Name
-	t.Logf("triggering cron job: %s", name)
-
-	// 2. 触发
-	status, traceID, body = doJSON(t, client, http.MethodPost, baseURL+"/api/web/v1/cron/trigger?name="+name, jwtToken)
-	if status != http.StatusOK {
-		t.Fatalf("trigger cron job status=%d traceID=%s body=%s", status, traceID, string(body))
+	name := jobs.Jobs[0].Name
+	if name == "" {
+		t.Fatal("missing cron job name")
+	}
+	// 任务使用独立 trace，触发响应不含审计 ID。以触发前的最大 ID 排除同秒旧记录。
+	auditURL := baseURL + "/api/web/v1/audit/cron/log/list?page=1&pageSize=20&sort=desc&sortField=id&query=" + url.QueryEscape(name)
+	listAudits := func() []*dto.CronCallAuditItem {
+		audits := doJSON[dto.ListCronCallAuditsRsp](t, http.MethodGet, auditURL, jwtToken)
+		if audits.Error != nil {
+			t.Fatalf("list cron audits business error: %d", audits.Error.Code)
+		}
+		for _, log := range audits.Logs {
+			if log == nil || log.ID == 0 {
+				t.Fatal("missing cron audit id")
+			}
+		}
+		return audits.Logs
+	}
+	var before uint
+	for _, log := range listAudits() {
+		before = max(before, log.ID)
+	}
+	trigger := doJSON[dto.TriggerCronJobRsp](
+		t,
+		http.MethodPost,
+		baseURL+"/api/web/v1/cron/trigger?name="+url.QueryEscape(name),
+		jwtToken,
+	)
+	if trigger.Error != nil {
+		t.Fatalf("trigger cron job %q business error: %d", name, trigger.Error.Code)
 	}
 
-	// 3. 轮询执行日志，等待出现 triggerSource=manual 的新记录（最长 30s）
-	start := time.Now().Add(-2 * time.Minute).Format("2006-01-02T15:04:05Z")
 	deadline := time.Now().Add(e2eHTTPTimeout)
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
-	for range ticker.C {
-		status, traceID, body = doJSON(t, client, http.MethodGet,
-			fmt.Sprintf("%s/api/web/v1/cron/log/list?page=1&pageSize=20&sort=desc&sortField=created_at&startTime=%s", baseURL, start),
-			jwtToken)
-		if status != http.StatusOK {
-			t.Fatalf("list cron audits status=%d traceID=%s body=%s", status, traceID, string(body))
-		}
-		var auditRsp listCronAuditsRsp
-		if err := sonic.Unmarshal(body, &auditRsp); err != nil {
-			t.Fatalf("unmarshal audit rsp: %v", err)
-		}
-		for _, log := range auditRsp.Logs {
-			if log.CronName == name && log.TriggerSource == "manual" && log.Status == "success" {
+	for time.Now().Before(deadline) {
+		for _, log := range listAudits() {
+			if log.ID <= before || log.CronName != name {
+				continue
+			}
+			if log.TriggerSource == "manual" && log.Status == "success" {
 				t.Logf("found successful manual audit record: %s", log.CreatedAt)
 				return
 			}
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("successful manual trigger audit record not found within timeout")
-		}
+		<-ticker.C
 	}
+	t.Fatalf("successful manual trigger audit for %q not found within timeout", name)
 }
 
 func TestE2E_CronTrigger_NotFound(t *testing.T) {
 	t.Parallel()
 	baseURL, jwtToken := mustE2EEnv(t)
-	client := newE2EClient()
-	status, traceID, body := doJSON(t, client, http.MethodPost, baseURL+"/api/web/v1/cron/trigger?name=non-existent-job", jwtToken)
-	if status != http.StatusOK {
-		t.Fatalf("unified contract: expected 200 for unknown cron job, got status=%d traceID=%s body=%s", status, traceID, string(body))
-	}
-	var rsp struct {
-		Error *struct {
-			Code int `json:"code"`
-		} `json:"error"`
-	}
-	if err := sonic.Unmarshal(body, &rsp); err != nil || rsp.Error == nil || rsp.Error.Code != 10003 {
-		t.Fatalf("expected error code 10003 for unknown cron job, body=%s", string(body))
+	rsp := doJSON[dto.TriggerCronJobRsp](
+		t,
+		http.MethodPost,
+		baseURL+"/api/web/v1/cron/trigger?name=non-existent-job",
+		jwtToken,
+	)
+	if rsp.Error == nil || rsp.Error.Code != 10003 {
+		t.Fatal("expected error code 10003 for unknown cron job")
 	}
 }

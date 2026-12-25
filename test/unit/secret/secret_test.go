@@ -17,7 +17,6 @@ func TestMaskIdentity(t *testing.T) {
 		{name: "空身份返回空", in: "", want: ""},
 	}
 	for _, tc := range cases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			if got := commonutil.MaskIdentity(tc.in); got != tc.want {

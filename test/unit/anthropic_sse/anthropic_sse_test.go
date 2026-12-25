@@ -41,7 +41,6 @@ func loadCases(t *testing.T) []testCase {
 func TestWriteAnthropicMessageStop_Frame(t *testing.T) {
 	t.Parallel()
 	for _, tc := range loadCases(t) {
-		tc := tc
 		t.Run(tc.Name, func(t *testing.T) {
 			t.Parallel()
 			var buf bytes.Buffer

@@ -24,7 +24,7 @@ func TestRedisShareCacheListUserShares_PaginatesAtRedisLevel(t *testing.T) {
 	now := time.Now()
 	userID := uint(7)
 
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		seedRedisShare(t, rdb, userID, fmt.Sprintf("share-%d", i), uint(i+1), now.Add(-time.Duration(i)*time.Hour), true)
 	}
 

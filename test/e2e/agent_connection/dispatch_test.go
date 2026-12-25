@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2/server"
 	"github.com/bytedance/sonic"
 	"github.com/google/uuid"
 	"github.com/hcd233/aris-mass/internal/application/agentconnection/port"
@@ -23,6 +25,7 @@ const dispatchPrefix = "aris:agent:{u:1}:"
 
 type dispatchFixture struct {
 	client        *redis.Client
+	blocked       chan struct{}
 	store         port.Store
 	device, owner port.Actor
 	reg           wire.RegisterInput
@@ -45,7 +48,19 @@ func sendFixture(t *testing.T) wire.TaskInput {
 
 func newDispatch(t *testing.T) *dispatchFixture {
 	t.Helper()
-	f := &dispatchFixture{client: agentRedis(t), owner: port.Actor{UserID: 1}, send: sendFixture(t), catalog: catalogFixture(t)}
+	client, db := startAgentRedis(t)
+	f := &dispatchFixture{
+		client: client, blocked: make(chan struct{}), owner: port.Actor{UserID: 1},
+		send: sendFixture(t), catalog: catalogFixture(t),
+	}
+	// miniredis 的 INFO 不提供 blocked_clients；在服务端观察首条阻塞读，仍由它执行命令。
+	notify := sync.OnceFunc(func() { close(f.blocked) })
+	db.Server().SetPreHook(func(_ *server.Peer, cmd string, args ...string) bool {
+		if cmd == "XREAD" && slices.Contains(args, "block") {
+			notify()
+		}
+		return false
+	})
 	f.store = cache.NewAgentStore(f.client)
 	f.device = port.Actor{UserID: 1, APIKeyID: 2, MachineID: f.send.MachineID}
 	f.reg = wire.RegisterInput{BootID: f.catalog.BootID, Name: "demo", OS: "darwin", Arch: "arm64", Version: "1", ProtocolVersion: 1}

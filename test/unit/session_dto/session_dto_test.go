@@ -257,9 +257,9 @@ func TestSessionQueryReqs_UseIDQueryParameter(t *testing.T) {
 		name   string
 		typeOf reflect.Type
 	}{
-		{name: "session metadata", typeOf: reflect.TypeOf(dto.GetSessionMetadataReq{})},
-		{name: "session messages", typeOf: reflect.TypeOf(dto.ListSessionMessagesReq{})},
-		{name: "session tools", typeOf: reflect.TypeOf(dto.ListSessionToolsReq{})},
+		{name: "session metadata", typeOf: reflect.TypeFor[dto.GetSessionMetadataReq]()},
+		{name: "session messages", typeOf: reflect.TypeFor[dto.ListSessionMessagesReq]()},
+		{name: "session tools", typeOf: reflect.TypeFor[dto.ListSessionToolsReq]()},
 	} {
 		t.Run(req.name, func(t *testing.T) {
 			t.Parallel()

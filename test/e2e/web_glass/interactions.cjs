@@ -824,6 +824,47 @@ test("窄屏排版和键盘操作", async (t) => {
       return { json: { sessions: rows, items: rows, pageInfo } };
   };
 
+  await t.test("手机顶栏与快捷键控制同一侧栏抽屉，选中页面后收起", async (t) => {
+    const { page } = await open(t, browser, "sessions/", { ...phone, respond });
+    const drawer = page.getByRole("dialog", { name: "Sidebar" });
+    assert.equal(await drawer.count(), 0);
+    await page.getByRole("button", { name: "切换侧边栏" }).tap();
+    await drawer.getByRole("link", { name: "会话记录" }).waitFor();
+    await page.keyboard.press("Escape");
+    await drawer.waitFor({ state: "detached" });
+    await page.keyboard.press("Control+b");
+    await drawer.getByRole("link", { name: "仪表盘" }).tap();
+    await page.waitForURL("**/web/dashboard/");
+    await drawer.waitFor({ state: "detached" });
+  });
+
+  await t.test("侧栏行从下方入场后，高亮与当前行仍对齐", async (t) => {
+    const { page } = await open(t, browser, "sessions/", {
+      theme: "anthropic",
+      respond,
+      setup: () => {
+        // 在首次测量前固定入场首帧，避免依赖浏览器绘帧与自动化脚本的相对时序。
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(
+          '[data-theme="anthropic"] .nav-items > * { animation: none !important; transform: translateY(8px) !important; }',
+        );
+        document.adoptedStyleSheets.push(sheet);
+      },
+    });
+    await page.locator("nav .nav-indicator:not([data-hidden])").waitFor();
+    const [shift, top, height] = await page
+      .locator("nav [data-nav-item][data-active]")
+      .evaluate((active) => {
+        const initial = active.getBoundingClientRect().top;
+        active.closest(".nav-items > *").style.setProperty("transform", "none", "important");
+        const row = active.getBoundingClientRect();
+        const marker = active.closest("nav").querySelector(".nav-indicator").getBoundingClientRect();
+        return [initial - row.top, marker.top - row.top, marker.height - row.height];
+      });
+    assert.ok(Math.abs(shift - 8) < 1, `未复现 8px 入场位移：${shift}px`);
+    assert.ok(Math.abs(top) < 1 && Math.abs(height) < 1, `高亮偏差：${top}px / ${height}px`);
+  });
+
   await t.test("会话操作在卡片内，长标题不会挤走分享或删除", async (t) => {
     const { page } = await open(t, browser, "sessions/", { ...phone, respond });
     const row = page
@@ -1198,10 +1239,16 @@ test("Moonshot 局部交互", async (t) => {
   await t.test(
     "平板与手机上输入框保留空间，减弱动态时可选值",
     async (t) => {
+      const query = "示例123456789012345678901234567890";
+      const model = `${query}-v2`;
       const { page: p } = await open(t, browser, "sessions/", {
         touch: true,
         theme: "anthropic",
         reducedMotion: "reduce",
+        respond(key) {
+          if (key === "session/option/list")
+            return { json: { items: ["其他模型", model] } };
+        },
       });
       const input = p.locator('main input[role="combobox"]');
       for (const width of [768, 375, 320]) {
@@ -1212,11 +1259,25 @@ test("Moonshot 局部交互", async (t) => {
         );
       }
       await input.tap();
+      const options = p.waitForRequest(/\/session\/option\/list\?/);
       await p.getByRole("option", { name: "模型" }).tap();
+      assert.equal(new URL((await options).url()).searchParams.get("field"), "model");
       await p.waitForFunction(() => document.activeElement?.value === "model:");
-      await input.fill("示例123456789012345678901234567890");
+      const other = p.getByRole("option", { name: "其他模型", exact: true });
+      await other.waitFor();
+      await input.press("End");
+      await p.keyboard.insertText(query);
+      assert.equal(await input.inputValue(), `model:${query}`);
+      const option = p.getByRole("option", { name: model, exact: true });
+      await other.waitFor({ state: "hidden" });
+      await option.waitFor();
+      assert.equal(await p.getByRole("option").count(), 1);
       assert.equal(await p.locator("[data-glass-popup]").count(), 0);
-      await p.getByRole("option", { name: /示例/ }).tap();
+      const filtered = p.waitForRequest(/\/session\/list\?/);
+      await option.tap();
+      const params = new URL((await filtered).url()).searchParams;
+      assert.deepEqual(params.getAll("filter"), [`model:${model}`]);
+      assert.equal(params.has("keyword"), false);
       const remove = p.getByRole("button", { name: "移除此条件" });
       await remove.waitFor();
       assert.ok(
@@ -1225,7 +1286,9 @@ test("Moonshot 局部交互", async (t) => {
           return box.scrollWidth <= box.clientWidth;
         }),
       );
+      const cleared = p.waitForRequest(/\/session\/list\?/);
       await remove.tap();
+      assert.equal(new URL((await cleared).url()).searchParams.has("filter"), false);
       assert.equal(await remove.count(), 0);
     },
   );

@@ -300,23 +300,23 @@ EOF
         CHANGED_IMPORTS="$CHANGED_IMPORTS ${MODULE}/${d#./}"
     done
 
-    TEST_PKGS=""
-    if DEPS=$($GO_BIN list -f '{{.ImportPath}} {{range .Deps}}{{.}} {{end}}' ./test/... 2>/dev/null); then
-        TEST_PKGS=$(printf '%s\n' "$DEPS" | awk -v want="$CHANGED_IMPORTS" '
-            BEGIN { n = split(want, dep, " ") }
-            {
-                for (i = 1; i <= n; i++) {
-                    if (index(" " $0 " ", " " dep[i] " ")) { print $1; break }
+    # 普通 .Deps 不含 _test.go 的导入。用 .ForTest 合并同包和外部测试变体，
+    # 只传原包路径给 go test，不能传带 [...] 的合成包名。
+    if $GO_BIN list -test -f '{{if .ForTest}}{{.ForTest}} {{join .Deps " "}}{{end}}' ./test/... >"$TMP_DIR/deps"; then
+        TEST_PKGS=$(awk -v want="$CHANGED_IMPORTS" '
+            BEGIN { n = split(want, dep, " "); for (i = 1; i <= n; i++) changed[dep[i]] = 1 }
+            NF && !seen[$1] {
+                for (i = 2; i <= NF; i++) {
+                    if ($i in changed) { print $1; seen[$1] = 1; break }
                 }
-            }')
+            }' "$TMP_DIR/deps") || fail "Failed to select affected Go tests."
     else
         # 依赖图解析失败（例如测试包本身编译不过）时回落全量，避免静默跳过测试
         TEST_PKGS=./test/...
     fi
 
     # shellcheck disable=SC2086  # TEST_PKGS 是以空白分隔的包列表
-    # -vet=off：go test 默认跑的 vet 子集与 golangci 的 govet 重复，跳过可省 ~0.2s
-    $GO_BIN test -count=1 -vet=off "$@" $TEST_PKGS >"$TMP_DIR/test.log" 2>&1 &
+    GO_BIN="$GO_BIN" sh script/test-go.sh "$@" $TEST_PKGS >"$TMP_DIR/test.log" 2>&1 &
     TEST_PID=$!
 
     LINT_STATUS=0

@@ -133,7 +133,7 @@ func TestEndpointPATCH_CapabilityWithoutBaseURL(t *testing.T) {
 
 	epName := fmt.Sprintf("e2e-epcap-%d", time.Now().UnixNano())
 	status, data := doJSON(t, http.MethodPost, baseURL+"/api/web/v1/endpoint", token,
-		[]byte(fmt.Sprintf(`{"name":%q,"apiKey":"sk-e2e","openaiBaseURL":%q,"supportOpenAIChatCompletion":true}`, epName, openaiBaseURL)))
+		fmt.Appendf(nil, `{"name":%q,"apiKey":"sk-e2e","openaiBaseURL":%q,"supportOpenAIChatCompletion":true}`, epName, openaiBaseURL))
 	if status != http.StatusOK {
 		t.Fatalf("create endpoint: status=%d body=%s", status, data)
 	}
@@ -144,7 +144,7 @@ func TestEndpointPATCH_CapabilityWithoutBaseURL(t *testing.T) {
 
 	// 1. 复刻事故请求：只开能力，不带 anthropic baseURL → 必须被拒
 	status, data = doJSON(t, http.MethodPatch, fmt.Sprintf("%s/api/web/v1/endpoint?id=%d", baseURL, epID), token,
-		[]byte(fmt.Sprintf(`{"name":%q,"openaiBaseURL":%q,"supportOpenAIChatCompletion":true,"supportAnthropicMessage":true}`, epName, openaiBaseURL)))
+		fmt.Appendf(nil, `{"name":%q,"openaiBaseURL":%q,"supportOpenAIChatCompletion":true,"supportAnthropicMessage":true}`, epName, openaiBaseURL))
 	var rejected commandRsp
 	if err := sonic.Unmarshal(data, &rejected); err != nil {
 		t.Fatalf("unmarshal patch rsp: %v", err)
@@ -160,7 +160,7 @@ func TestEndpointPATCH_CapabilityWithoutBaseURL(t *testing.T) {
 
 	// 3. 补齐 anthropic baseURL 后同一更新放行
 	status, data = doJSON(t, http.MethodPatch, fmt.Sprintf("%s/api/web/v1/endpoint?id=%d", baseURL, epID), token,
-		[]byte(fmt.Sprintf(`{"anthropicBaseURL":%q,"supportAnthropicMessage":true}`, anthropicBaseURL)))
+		fmt.Appendf(nil, `{"anthropicBaseURL":%q,"supportAnthropicMessage":true}`, anthropicBaseURL))
 	var accepted commandRsp
 	if err := sonic.Unmarshal(data, &accepted); err != nil {
 		t.Fatalf("unmarshal patch rsp: %v", err)

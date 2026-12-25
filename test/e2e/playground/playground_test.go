@@ -9,30 +9,25 @@
 //
 // 进程内的归属/越权守护见 test/e2e/playground_attribution（无需外部环境）。
 //
-// 假上游由测试进程内 httptest 提供，要求被测服务能访问 127.0.0.1。
+// 假上游由本地 httptest 提供；启用 URL 防护的隔离服务需通过 E2E_UPSTREAM_HOST 同端口访问测试入口。
 // 用例会真实创建/删除 endpoint 与 model，经 e2eguard 拒绝误打生产。
 package playground
 
 import (
-	"bytes"
-	"context"
-	"fmt"
-	"io"
+	"crypto/rand"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/bytedance/sonic"
-
 	"github.com/hcd233/aris-mass/internal/common/constant"
+	"github.com/hcd233/aris-mass/internal/dto"
 	"github.com/hcd233/aris-mass/test/e2e/e2eguard"
+	"github.com/hcd233/aris-mass/test/e2e/proxyfixture"
 )
-
-const e2eHTTPTimeout = 30 * time.Second
 
 type env struct {
 	baseURL    string
@@ -61,144 +56,69 @@ func mustE2EEnv(t *testing.T) env {
 	}
 }
 
-func doJSON(t *testing.T, client *http.Client, method, url, token string, body []byte) (statusCode int, respBody []byte) {
-	t.Helper()
-	var reader io.Reader = http.NoBody
-	if body != nil {
-		reader = bytes.NewReader(body)
-	}
-	req, err := http.NewRequestWithContext(context.Background(), method, url, reader)
-	if err != nil {
-		t.Fatalf("build request failed: %v", err)
-	}
-	req.Header.Set(constant.HTTPHeaderAuthorization, constant.HTTPAuthBearerPrefix+token)
-	if body != nil {
-		req.Header.Set(constant.HTTPHeaderContentType, constant.HTTPContentTypeJSON)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("send %s %s failed: %v", method, url, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	respBody, _ = io.ReadAll(resp.Body)
-	return resp.StatusCode, respBody
-}
-
 // TestPlaygroundChat 转发成功 + 审计有记录 + 会话不落地。
 func TestPlaygroundChat(t *testing.T) {
 	t.Parallel()
 	e := mustE2EEnv(t)
-	client := &http.Client{Timeout: e2eHTTPTimeout}
-	startedAt := time.Now().Add(-time.Minute)
+	admin := proxyfixture.Client{BaseURL: e.baseURL, Token: e.adminToken}
+	user := proxyfixture.Client{BaseURL: e.baseURL, Token: e.userToken}
+	var me dto.GetCurUserRsp
+	user.Get(t, "user/current", &me)
+	if me.User == nil || me.User.ID == 0 {
+		t.Fatal("missing playground user id")
+	}
 
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set(constant.HTTPHeaderContentType, constant.HTTPContentTypeJSON)
 		_, _ = w.Write([]byte(`{"id":"chatcmpl-playground","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`))
 	}))
-	defer upstream.Close()
+	t.Cleanup(upstream.Close)
 
-	suffix := strconv.FormatInt(time.Now().UnixNano()%1_000_000, 10)
-	alias := "playground-alias-" + suffix
+	// 管理员默认创建的私有端点对普通用户不可见，代建到调用者名下。
+	alias := "playground-alias-" + strings.ToLower(rand.Text())
+	admin.CreateRoute(t, proxyfixture.Route{Alias: alias, Upstream: upstream, OwnerUserID: &me.User.ID})
+	path := "/api/web/v1/playground/chat?apiKeyID=" + url.QueryEscape(e.userKeyID)
+	user.Chat(t, path, alias, "chatcmpl-playground", 0)
 
-	epID := mustCreateEndpoint(t, client, e.baseURL, e.adminToken, "pg-ep-"+suffix, upstream.URL)
-	defer mustDelete(t, client, e.baseURL, e.adminToken, "/api/web/v1/endpoint", epID)
-	modelID := mustCreateModel(t, client, e.baseURL, e.adminToken, alias, epID)
-	defer mustDelete(t, client, e.baseURL, e.adminToken, "/api/web/v1/model", modelID)
+	filter := "?page=1&pageSize=10&filter=" + url.QueryEscape("model:"+alias)
+	waitForAudit(t, user, alias, filter)
 
-	// 1. playground 调用成功
-	body := []byte(fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"hi"}],"stream":false}`, alias))
-	code, resp := doJSON(t, client, http.MethodPost, e.baseURL+"/api/web/v1/playground/chat?apiKeyID="+e.userKeyID, e.userToken, body)
-	if code != http.StatusOK {
-		t.Fatalf("playground chat failed: %d %s", code, resp)
+	var sessions dto.ListSessionsRsp
+	user.Get(t, "session/list"+filter, &sessions)
+	if sessions.PageInfo == nil || sessions.PageInfo.Page != 1 || sessions.PageInfo.PageSize != 10 {
+		t.Fatal("invalid session pagination")
 	}
-	if !bytes.Contains(resp, []byte("chatcmpl-playground")) {
-		t.Fatalf("unexpected rsp: %s", resp)
-	}
-
-	// 2. 审计有记录（playground 调用可见）
-	auditCode, auditResp := doJSON(t, client, http.MethodGet, e.baseURL+"/api/web/v1/audit/model/log/list?pageSize=10", e.userToken, nil)
-	if auditCode != http.StatusOK {
-		t.Fatalf("audit list failed: %d %s", auditCode, auditResp)
-	}
-	if !bytes.Contains(auditResp, []byte(alias)) {
-		t.Fatalf("审计应包含 playground 调用记录, got: %s", auditResp)
+	if sessions.PageInfo.Total != 0 || len(sessions.Sessions) != 0 {
+		t.Fatal("playground must not persist a session")
 	}
 
-	// 3. 会话不落地（playground 流量不进会话库）
-	sessCode, sessResp := doJSON(t, client, http.MethodGet, e.baseURL+"/api/web/v1/session/list?pageSize=10", e.userToken, nil)
-	if sessCode != http.StatusOK {
-		t.Fatalf("session list failed: %d %s", sessCode, sessResp)
-	}
-	if bytes.Contains(sessResp, []byte(alias)) {
-		t.Fatalf("playground 流量不应落入会话库, got: %s", sessResp)
-	}
-
-	// 4. demo 被拒（权限不足）
 	if e.demoToken != "" {
-		code, _ = doJSON(t, client, http.MethodPost, e.baseURL+"/api/web/v1/playground/chat?apiKeyID="+e.userKeyID, e.demoToken, body)
-		if code != http.StatusForbidden && code != http.StatusUnauthorized {
-			t.Fatalf("demo 应被拒绝, got %d", code)
+		demo := proxyfixture.Client{BaseURL: e.baseURL, Token: e.demoToken}
+		demo.Chat(t, path, alias, "", 10002)
+		// 不传 Key：普通用户进入参数校验，Demo 必须更早被权限中间件拒绝。
+		user.Chat(t, "/api/web/v1/playground/chat", alias, "", 10006)
+		demo.Chat(t, "/api/web/v1/playground/chat", alias, "", 10002)
+	}
+}
+
+func waitForAudit(t *testing.T, user proxyfixture.Client, alias, filter string) {
+	t.Helper()
+	// 审计异步写入；只有暂时无记录才重试，业务错误立即失败。
+	deadline := time.Now().Add(30 * time.Second)
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for time.Now().Before(deadline) {
+		var audit dto.ListAuditLogsRsp
+		user.Get(t, "audit/model/log/list"+filter, &audit)
+		for _, item := range audit.Logs {
+			if item != nil && item.ModelID == alias {
+				if item.IsError {
+					t.Fatal("playground audit recorded a failed request")
+				}
+				return
+			}
 		}
+		<-ticker.C
 	}
-	_ = startedAt
-}
-
-func mustCreateEndpoint(t *testing.T, client *http.Client, baseURL, token, name, upstreamURL string) uint {
-	t.Helper()
-	body := []byte(fmt.Sprintf(
-		`{"name":%q,"openaiBaseURL":%q,"anthropicBaseURL":"","apiKey":"sk-e2e","supportOpenAIChatCompletion":true,"supportOpenAIResponse":false,"supportAnthropicMessage":false}`,
-		name, upstreamURL))
-	code, resp := doJSON(t, client, http.MethodPost, baseURL+"/api/web/v1/endpoint", token, body)
-	if code != http.StatusOK {
-		t.Fatalf("create endpoint %s failed: %d %s", name, code, resp)
-	}
-	var parsed struct {
-		Data struct {
-			EndpointID uint `json:"endpointID"`
-		} `json:"data"`
-	}
-	if err := sonic.Unmarshal(resp, &parsed); err != nil {
-		t.Fatalf("parse endpoint rsp: %v", err)
-	}
-	return parsed.Data.EndpointID
-}
-
-func mustCreateModel(t *testing.T, client *http.Client, baseURL, token, alias string, endpointID uint) uint {
-	t.Helper()
-	body := []byte(fmt.Sprintf(`{"alias":%q,"upstreamModel":"e2e-upstream","endpointID":%d}`, alias, endpointID))
-	code, resp := doJSON(t, client, http.MethodPost, baseURL+"/api/web/v1/model", token, body)
-	if code != http.StatusOK {
-		t.Fatalf("create model failed: %d %s", code, resp)
-	}
-	listCode, listResp := doJSON(t, client, http.MethodGet, baseURL+"/api/web/v1/model/list?pageSize=100", token, nil)
-	if listCode != http.StatusOK {
-		t.Fatalf("list models failed: %d %s", listCode, listResp)
-	}
-	var parsed struct {
-		Items []struct {
-			ID    uint   `json:"id"`
-			Alias string `json:"alias"`
-			Ep    struct {
-				ID uint `json:"id"`
-			} `json:"endpoint"`
-		} `json:"items"`
-	}
-	if err := sonic.Unmarshal(listResp, &parsed); err != nil {
-		t.Fatalf("parse model list: %v", err)
-	}
-	for _, item := range parsed.Items {
-		if item.Alias == alias && item.Ep.ID == endpointID {
-			return item.ID
-		}
-	}
-	t.Fatalf("created model %s not found in list", alias)
-	return 0
-}
-
-func mustDelete(t *testing.T, client *http.Client, baseURL, token, resource string, id uint) {
-	t.Helper()
-	code, resp := doJSON(t, client, http.MethodDelete, fmt.Sprintf("%s%s?id=%d", baseURL, resource, id), token, nil)
-	if code != http.StatusOK {
-		t.Logf("cleanup %s?id=%d failed: %d %s", resource, id, code, resp)
-	}
+	t.Fatal("playground audit not found within timeout")
 }

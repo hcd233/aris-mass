@@ -62,8 +62,7 @@ func TestOpenAIProxy_DrainCancelInterruptsStream(t *testing.T) {
 	srv := hangingUpstream(t, "data: {\"id\":\"1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\n")
 	ep := vo.UpstreamEndpoint{BaseURL: srv.URL, Model: "test-model", APIKey: "test-key"}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	// 模拟 InflightMiddleware 的 Track：Drain 依赖 inflight 计数
 	// 走 soft 窗口并触发广播。
@@ -272,8 +271,7 @@ func TestAnthropicProxy_DrainCancelInterruptsStream(t *testing.T) {
 	srv := hangingUpstream(t, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"test\",\"content\":[]}}\n\n")
 	ep := vo.UpstreamEndpoint{BaseURL: srv.URL, Model: "test-model", APIKey: "test-key"}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	// 模拟 InflightMiddleware 的 Track：Drain 依赖 inflight 计数
 	// 走 soft 窗口并触发广播。

@@ -2,7 +2,7 @@ package session_dedup
 
 import (
 	"os"
-	"sort"
+	"slices"
 	"testing"
 
 	"github.com/bytedance/sonic"
@@ -104,7 +104,7 @@ func TestFindRedundantSessionsIsTenantScoped(t *testing.T) {
 
 			result := repository.FindRedundantSessions(toDBSessions(tc.sessions))
 			got := append([]uint{}, result.RedundantIDs...)
-			sort.Slice(got, func(i, j int) bool { return got[i] < got[j] })
+			slices.Sort(got)
 			if len(got) != len(tc.expected) {
 				t.Fatalf("RedundantIDs = %v, want %v", got, tc.expected)
 			}
@@ -181,7 +181,7 @@ func TestFindRedundantSessionsWithMerge(t *testing.T) {
 				for tid := range toolIDSet {
 					actualToolIDs = append(actualToolIDs, tid)
 				}
-				sort.Slice(actualToolIDs, func(i, j int) bool { return actualToolIDs[i] < actualToolIDs[j] })
+				slices.Sort(actualToolIDs)
 
 				if len(actualToolIDs) != len(expectedToolIDs) {
 					t.Errorf("Session %d: expected %d tool IDs, got %d; got=%v, want=%v",
@@ -236,10 +236,10 @@ func TestFindRedundantSessions(t *testing.T) {
 				len(tc.Sessions), got, tc.ExpectedRedundantIDs)
 
 			// Sort both slices for comparison
-			sort.Slice(got, func(i, j int) bool { return got[i] < got[j] })
+			slices.Sort(got)
 			expected := make([]uint, len(tc.ExpectedRedundantIDs))
 			copy(expected, tc.ExpectedRedundantIDs)
-			sort.Slice(expected, func(i, j int) bool { return expected[i] < expected[j] })
+			slices.Sort(expected)
 
 			if len(got) != len(expected) {
 				t.Fatalf("FindRedundantSessions() returned %d IDs, want %d; got=%v, want=%v",

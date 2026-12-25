@@ -103,14 +103,8 @@ func (r *fakeUserRepo) ListUsers(ctx context.Context, param model.CommonParam, p
 	if pageSize < 1 {
 		pageSize = 20
 	}
-	start := (page - 1) * pageSize
-	if start > len(matches) {
-		start = len(matches)
-	}
-	end := start + pageSize
-	if end > len(matches) {
-		end = len(matches)
-	}
+	start := min((page-1)*pageSize, len(matches))
+	end := min(start+pageSize, len(matches))
 	return matches[start:end], &model.PageInfo{Page: page, PageSize: pageSize, Total: total}, nil
 }
 

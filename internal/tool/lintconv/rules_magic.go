@@ -110,7 +110,6 @@ func isMagicExcludedPath(path string) bool {
 		convCheckPathConstant,
 		convCheckPathCommonEnum,
 		convCheckPathIerr,
-		convCheckPathEnum,
 		convCheckPathConfig,
 		convCheckPathRouter,
 	}

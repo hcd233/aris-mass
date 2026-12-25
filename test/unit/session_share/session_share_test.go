@@ -503,7 +503,7 @@ func TestParseExpiresIn(t *testing.T) {
 // 始终是零值（线上曾因此返回错位 session）。
 func TestCreateShareReq_DTOFollowsHumaBodyConvention(t *testing.T) {
 	t.Parallel()
-	reqType := reflect.TypeOf(dto.CreateShareReq{})
+	reqType := reflect.TypeFor[dto.CreateShareReq]()
 	bodyField, ok := reqType.FieldByName("Body")
 	if !ok {
 		t.Fatal("CreateShareReq must have a Body field for huma JSON body binding")
@@ -520,7 +520,7 @@ func TestCreateShareReq_DTOFollowsHumaBodyConvention(t *testing.T) {
 		t.Error("CreateShareReq must NOT have top-level SessionID field; it belongs in CreateShareReqBody")
 	}
 
-	bodyType := reflect.TypeOf(dto.CreateShareReqBody{})
+	bodyType := reflect.TypeFor[dto.CreateShareReqBody]()
 	sessionIDField, ok := bodyType.FieldByName("SessionID")
 	if !ok {
 		t.Fatal("CreateShareReqBody must have SessionID field")
@@ -681,7 +681,7 @@ func TestRedisShareCache_ListUserSharesPruneDoesNotSkipLaterEntries(t *testing.T
 	now := time.Now()
 
 	// 填满首批扫描窗口（ShareListScanChunkSize=100）的失效记录，活跃记录分数更低排在后面。
-	for i := 0; i < constant.ShareListScanChunkSize; i++ {
+	for i := range constant.ShareListScanChunkSize {
 		seedRedisShare(t, rdb, userID, fmt.Sprintf("stale-%d", i), uint(1000+i), now.Add(-time.Duration(i)*time.Minute), false)
 	}
 	seedRedisShare(t, rdb, userID, "active-tail", 1, now.Add(-2*time.Hour), true)
@@ -788,7 +788,7 @@ func TestRedisShareCache_CreateShareConcurrentSingleWinner(t *testing.T) {
 	const workers = 8
 	errs := make(chan error, workers)
 	ids := make(chan string, workers)
-	for i := 0; i < workers; i++ {
+	for range workers {
 		go func() {
 			id, _, err := shareCache.CreateShare(ctx, 42, 1, constant.ShareTTLDefault)
 			if err != nil {
@@ -801,7 +801,7 @@ func TestRedisShareCache_CreateShareConcurrentSingleWinner(t *testing.T) {
 
 	successes := 0
 	existsErrors := 0
-	for i := 0; i < workers; i++ {
+	for range workers {
 		select {
 		case <-ids:
 			successes++

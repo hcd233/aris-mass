@@ -173,7 +173,6 @@ func TestSessionListFilterMessageCount_NoCrash(t *testing.T) {
 	}
 
 	for _, f := range filters {
-		f := f
 		t.Run(fmt.Sprintf("filter=%q", f), func(t *testing.T) {
 			t.Parallel()
 			status, body := doListSessions(t, client, baseURL, jwtToken, f)
@@ -206,7 +205,6 @@ func TestSessionListFilterMessageCount_InvalidRange(t *testing.T) {
 	}
 
 	for _, f := range filters {
-		f := f
 		t.Run(fmt.Sprintf("filter=%q", f), func(t *testing.T) {
 			t.Parallel()
 			status, body := doListSessions(t, client, baseURL, jwtToken, f)

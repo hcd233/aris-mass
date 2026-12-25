@@ -130,7 +130,6 @@ func TestAuditListFilterUA_NoCrash(t *testing.T) {
 	}
 
 	for _, f := range filters {
-		f := f
 		t.Run(fmt.Sprintf("filter=%q", f), func(t *testing.T) {
 			t.Parallel()
 			status, body := doListAuditLogs(t, client, baseURL, jwtToken, f)

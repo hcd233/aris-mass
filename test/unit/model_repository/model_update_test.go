@@ -2,6 +2,7 @@ package model_repository
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/hcd233/aris-mass/internal/common/constant"
@@ -14,7 +15,7 @@ import (
 // errors (regression: traceID e65fc42f-fb16-4ac0-8ab6-a30dd8a7fe63).
 func TestModelUpdateColumnConstantsMatchGORMTags(t *testing.T) {
 	t.Parallel()
-	modelType := reflect.TypeOf(dbmodel.Model{})
+	modelType := reflect.TypeFor[dbmodel.Model]()
 
 	// Map of Go field names to the constant we expect to match their gorm column tag
 	type fieldCheck struct {
@@ -51,31 +52,11 @@ func TestModelUpdateColumnConstantsMatchGORMTags(t *testing.T) {
 	}
 }
 
-var _ = extractColumnFromGormTag // suppress unused lint
-
 func extractColumnFromGormTag(tag string) string {
-	const prefix = "column:"
-	for _, part := range splitGormTag(tag) {
-		if len(part) > len(prefix) && part[:len(prefix)] == prefix {
-			return part[len(prefix):]
+	for part := range strings.SplitSeq(tag, ";") {
+		if name, ok := strings.CutPrefix(part, "column:"); ok && name != "" {
+			return name
 		}
 	}
 	return ""
-}
-
-func splitGormTag(tag string) []string {
-	var result []string
-	start := 0
-	for i := 0; i < len(tag); i++ {
-		if tag[i] == ';' {
-			if i > start {
-				result = append(result, tag[start:i])
-			}
-			start = i + 1
-		}
-	}
-	if start < len(tag) {
-		result = append(result, tag[start:])
-	}
-	return result
 }

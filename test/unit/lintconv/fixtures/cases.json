@@ -44,6 +44,22 @@
       }
     ],
     "want": [
+      {"rule": "logging.sensitive", "severity": "error"}
+    ],
+    "notWant": [
+      {"rule": "logging.sensitive", "severity": "warning"}
+    ]
+  },
+  {
+    "name": "masked sensitive field is allowed",
+    "files": [
+      {
+        "path": "internal/application/demo/masked.go",
+        "content": "package demo\n\nimport \"go.uber.org/zap\"\nimport \"github.com/hcd233/aris-mass/internal/common/util\"\n\nfunc field(token string) zap.Field { return zap.String(\"token\", util.MaskSecret(token)) }\n"
+      }
+    ],
+    "notWant": [
+      {"rule": "logging.sensitive", "severity": "error"},
       {"rule": "logging.sensitive", "severity": "warning"}
     ]
   },
@@ -133,6 +149,55 @@
     ]
   },
   {
+    "name": "original gomock import is rejected",
+    "files": [
+      {
+        "path": "test/unit/demo/mock_test.go",
+        "content": "package demo\n\nimport _ \"github.com/golang/mock/gomock\"\n"
+      }
+    ],
+    "want": [
+      {"rule": "testing.gomock", "severity": "error"}
+    ]
+  },
+  {
+    "name": "maintained gomock import is rejected even with an alias",
+    "files": [
+      {
+        "path": "test/e2e/demo/mock_test.go",
+        "content": "package demo\n\nimport mock \"go.uber.org/mock/gomock\"\n\nvar _ *mock.Controller\n"
+      }
+    ],
+    "want": [
+      {"rule": "testing.gomock", "severity": "error"}
+    ]
+  },
+  {
+    "name": "lookalike package names are not test frameworks",
+    "files": [
+      {
+        "path": "test/unit/demo/demo_test.go",
+        "content": "package demo\n\nimport _ \"github.com/stretchr/testifyx/require\"\nimport _ \"github.com/golang/mock/gomockx\"\nimport _ \"go.uber.org/mock/gomockx\"\n"
+      }
+    ],
+    "notWant": [
+      {"rule": "testing.testify", "severity": "error"},
+      {"rule": "testing.gomock", "severity": "error"}
+    ]
+  },
+  {
+    "name": "sleep in production is not a test synchronization violation",
+    "files": [
+      {
+        "path": "internal/application/demo/wait.go",
+        "content": "package demo\n\nimport \"time\"\n\nfunc wait() { time.Sleep(time.Second) }\n"
+      }
+    ],
+    "notWant": [
+      {"rule": "testing.sleep", "severity": "error"}
+    ]
+  },
+  {
     "name": "time sleep in test is rejected",
     "files": [
       {
@@ -202,6 +267,55 @@
     ],
     "want": [
       {"rule": "architecture.passthrough", "severity": "warning"}
+    ]
+  },
+  {
+    "name": "method forwarding named parameters unchanged warns",
+    "files": [
+      {
+        "path": "internal/application/demo/wrapper.go",
+        "content": "package demo\n\ntype Service struct{}\nfunc (s *Service) Run(a, b string) string { return s.join(a, b) }\nfunc (s *Service) join(a, b string) string { return a + b }\n"
+      }
+    ],
+    "want": [
+      {"rule": "architecture.passthrough", "severity": "warning"}
+    ]
+  },
+  {
+    "name": "parentheses do not hide forwarding variadic parameters unchanged",
+    "files": [
+      {
+        "path": "internal/application/demo/variadic.go",
+        "content": "package demo\n\ntype Service struct{}\nfunc (s Service) Run(values ...string) int { return s.count((values)...) }\nfunc (s Service) count(values ...string) int { return len(values) }\n"
+      }
+    ],
+    "want": [
+      {"rule": "architecture.passthrough", "severity": "warning"}
+    ]
+  },
+  {
+    "name": "adapting between a slice and variadic arguments is not passthrough",
+    "files": [
+      {
+        "path": "internal/application/demo/variadic.go",
+        "content": "package demo\n\ntype Service struct{}\nfunc (s Service) Expand(v []string) int { return s.count(v...) }\nfunc (s Service) count(v ...string) int { return len(v) }\nfunc (s Service) Collect(v ...string) int { return s.Expand(v) }\n"
+      }
+    ],
+    "notWant": [
+      {"rule": "architecture.passthrough", "severity": "warning"}
+    ]
+  },
+  {
+    "name": "method injecting extra arguments or adapting parameters is not passthrough",
+    "files": [
+      {
+        "path": "internal/application/demo/adapter.go",
+        "content": "package demo\n\ntype Adapter struct{ index int }\nfunc (a *Adapter) Read(x, y string) string { return a.read(x, y, &a.index, nil) }\nfunc (a *Adapter) read(x, y string, index *int, done chan bool) string { return x + y }\nfunc (a *Adapter) Reverse(x, y string) string { return a.Read(y, x) }\nfunc (a *Adapter) Change(x, y string) string { return a.Read(x + y, y) }\n"
+      }
+    ],
+    "notWant": [
+      {"rule": "architecture.passthrough", "severity": "warning"},
+      {"rule": "architecture.passthrough", "severity": "error"}
     ]
   },
   {
@@ -345,6 +459,30 @@
     ]
   },
   {
+    "name": "domain depends on nested dto package",
+    "files": [
+      {
+        "path": "internal/domain/demo/dto.go",
+        "content": "package demo\n\nimport _ \"github.com/hcd233/aris-mass/internal/dto/openai/chat\"\n"
+      }
+    ],
+    "want": [
+      {"rule": "architecture.domain_dependency", "severity": "error"}
+    ]
+  },
+  {
+    "name": "domain dependency matches only the dto package tree",
+    "files": [
+      {
+        "path": "internal/domain/demo/dto.go",
+        "content": "package demo\n\nimport _ \"github.com/hcd233/aris-mass/internal/dtoextra/chat\"\nimport _ \"example.org/internal/dto/openai\"\n"
+      }
+    ],
+    "notWant": [
+      {"rule": "architecture.domain_dependency", "severity": "error"}
+    ]
+  },
+  {
     "name": "domain depends on util",
     "files": [
       {
@@ -365,6 +503,7 @@
       }
     ],
     "notWant": [
+      {"rule": "logging.sensitive", "severity": "error"},
       {"rule": "logging.sensitive", "severity": "warning"}
     ]
   },
@@ -743,6 +882,34 @@
     ]
   },
   {
+    "name": "removed cron path cannot import database model",
+    "files": [
+      {
+        "path": "internal/cron/session_dedup.go",
+        "content": "package cron\n\nimport _ \"github.com/hcd233/aris-mass/internal/infrastructure/database/model\"\n"
+      }
+    ],
+    "want": [
+      {"rule": "architecture.database_model_dependency", "severity": "error"}
+    ]
+  },
+  {
+    "name": "current authentication middleware may still import database model",
+    "files": [
+      {
+        "path": "internal/middleware/apikey.go",
+        "content": "package middleware\n\nimport _ \"github.com/hcd233/aris-mass/internal/infrastructure/database/model\"\n"
+      },
+      {
+        "path": "internal/middleware/jwt.go",
+        "content": "package middleware\n\nimport _ \"github.com/hcd233/aris-mass/internal/infrastructure/database/model\"\n"
+      }
+    ],
+    "notWant": [
+      {"rule": "architecture.database_model_dependency", "severity": "error"}
+    ]
+  },
+  {
     "name": "infrastructure repository may import database model",
     "files": [
       {
@@ -752,6 +919,61 @@
     ],
     "notWant": [
       {"rule": "architecture.database_model_dependency", "severity": "error"}
+    ]
+  },
+  {
+    "name": "dto naming and type aliases are rejected in application packages",
+    "files": [
+      {
+        "path": "internal/application/demo/types.go",
+        "content": "package demo\n\ntype CreateRequest struct{}\ntype ID = int\n"
+      }
+    ],
+    "want": [
+      {"rule": "architecture.dto_naming", "severity": "error"},
+      {"rule": "style.type_alias", "severity": "error"}
+    ]
+  },
+  {
+    "name": "dto naming and type aliases are allowed in dto packages",
+    "files": [
+      {
+        "path": "internal/dto/demo/types.go",
+        "content": "package demo\n\ntype CreateRequest struct{}\ntype ID = int\n"
+      }
+    ],
+    "notWant": [
+      {"rule": "architecture.dto_naming", "severity": "error"},
+      {"rule": "style.type_alias", "severity": "error"}
+    ]
+  },
+  {
+    "name": "obsolete enum path has no exemptions and cannot forward constants",
+    "files": [
+      {
+        "path": "internal/enum/status.go",
+        "content": "package enum\n\ntype Status string\nconst Ready = upstream.Ready\nfunc limit() int { return 42 }\n"
+      }
+    ],
+    "want": [
+      {"rule": "style.local_const", "severity": "error"},
+      {"rule": "style.type_alias", "severity": "error"},
+      {"rule": "magic.number", "severity": "error"},
+      {"rule": "constant.forwarding", "severity": "error"}
+    ]
+  },
+  {
+    "name": "common enum retains its type constant and magic exemptions",
+    "files": [
+      {
+        "path": "internal/common/enum/status.go",
+        "content": "package enum\n\ntype Status string\nconst Ready Status = \"ready\"\nfunc limit() int { return 42 }\n"
+      }
+    ],
+    "notWant": [
+      {"rule": "style.local_const", "severity": "error"},
+      {"rule": "style.type_alias", "severity": "error"},
+      {"rule": "magic.number", "severity": "error"}
     ]
   },
   {

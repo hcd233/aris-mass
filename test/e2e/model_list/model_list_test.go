@@ -266,7 +266,7 @@ func setupFixtures(t *testing.T, baseURL, token string) (epName string, aliases 
 	}
 
 	status, data := doJSON(t, http.MethodPost, baseURL+"/api/web/v1/endpoint", token,
-		[]byte(fmt.Sprintf(`{"name":%q,"apiKey":"sk-e2e","openaiBaseURL":"https://o.example.com/v1","supportOpenAIChatCompletion":true}`, epName)))
+		fmt.Appendf(nil, `{"name":%q,"apiKey":"sk-e2e","openaiBaseURL":"https://o.example.com/v1","supportOpenAIChatCompletion":true}`, epName))
 	if status != http.StatusOK {
 		t.Fatalf("create endpoint: status=%d body=%s", status, data)
 	}
@@ -292,19 +292,19 @@ func setupFixtures(t *testing.T, baseURL, token string) (epName string, aliases 
 
 	// a: text 启用
 	status, data = doJSON(t, http.MethodPost, baseURL+"/api/web/v1/model", token,
-		[]byte(fmt.Sprintf(`{"alias":%q,"upstreamModel":"up-a","endpointID":%d,"capabilities":["text"]}`, aliases[0], epID)))
+		fmt.Appendf(nil, `{"alias":%q,"upstreamModel":"up-a","endpointID":%d,"capabilities":["text"]}`, aliases[0], epID))
 	if status != http.StatusOK {
 		t.Fatalf("create model a: status=%d body=%s", status, data)
 	}
 	// b: text+image 启用
 	status, data = doJSON(t, http.MethodPost, baseURL+"/api/web/v1/model", token,
-		[]byte(fmt.Sprintf(`{"alias":%q,"upstreamModel":"up-b","endpointID":%d,"capabilities":["text","image"]}`, aliases[1], epID)))
+		fmt.Appendf(nil, `{"alias":%q,"upstreamModel":"up-b","endpointID":%d,"capabilities":["text","image"]}`, aliases[1], epID))
 	if status != http.StatusOK {
 		t.Fatalf("create model b: status=%d body=%s", status, data)
 	}
 	// c: text 启用后停用
 	status, data = doJSON(t, http.MethodPost, baseURL+"/api/web/v1/model", token,
-		[]byte(fmt.Sprintf(`{"alias":%q,"upstreamModel":"up-c","endpointID":%d,"capabilities":["text"]}`, aliases[2], epID)))
+		fmt.Appendf(nil, `{"alias":%q,"upstreamModel":"up-c","endpointID":%d,"capabilities":["text"]}`, aliases[2], epID))
 	if status != http.StatusOK {
 		t.Fatalf("create model c: status=%d body=%s", status, data)
 	}

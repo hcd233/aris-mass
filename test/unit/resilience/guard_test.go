@@ -79,7 +79,7 @@ func TestGuard_OpenRejectsWithCircuitOpenError(t *testing.T) {
 	t.Parallel()
 	m := &recordingMetrics{}
 	g := resilience.NewGuard(guardCfg(), m)
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		release, err := g.Allow(context.Background(), "k")
 		if err != nil {
 			t.Fatalf("Allow #%d: %v", i, err)
@@ -125,7 +125,7 @@ func TestGuard_CircuitDisabledAlwaysAllows(t *testing.T) {
 	cfg := guardCfg()
 	cfg.CircuitEnabled = false
 	g := resilience.NewGuard(cfg, nil)
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		release, err := g.Allow(context.Background(), "k")
 		if err != nil {
 			t.Fatalf("Allow #%d with circuit disabled: %v", i, err)
@@ -154,7 +154,7 @@ func TestGuard_RegistryBoundedAndFunctionalAfterRebuild(t *testing.T) { //nolint
 	g := resilience.NewGuard(cfg, nil)
 
 	// 灌满注册表并全部释放槽位（bulkhead MaxConcurrent=1）
-	for i := 0; i < constant.ResilienceRegistryMaxKeys+16; i++ {
+	for i := range constant.ResilienceRegistryMaxKeys + 16 {
 		release, err := g.Allow(context.Background(), fmt.Sprintf("k%d", i))
 		if err != nil {
 			t.Fatalf("allow k%d: %v", i, err)
@@ -163,7 +163,7 @@ func TestGuard_RegistryBoundedAndFunctionalAfterRebuild(t *testing.T) { //nolint
 	}
 
 	// 重建后新 key 的熔断链路完整：3 次失败（MinRequests=3, Threshold=0.5）后打开
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		g.Report("post-rebuild", false)
 	}
 	if _, err := g.Allow(context.Background(), "post-rebuild"); err == nil {

@@ -95,7 +95,6 @@ func TestInitiateLogin(t *testing.T) {
 	handler := command.NewInitiateLoginHandler(platforms, stateManager)
 
 	for _, tc := range loadCases(t) {
-		tc := tc
 		t.Run(tc.Name, func(t *testing.T) {
 			t.Parallel()
 			result, err := handler.Handle(ctx, port.InitiateLoginCommand{Platform: tc.Platform})

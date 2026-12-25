@@ -86,7 +86,7 @@ func TestGuardIntegration_OpenThenRecover(t *testing.T) { //nolint:paralleltest 
 	ctx := context.Background()
 
 	// 3 次失败（MinRequests=3）→ 熔断打开
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		_, err := proxy.ForwardChatCompletion(ctx, ep, []byte(`{"messages":[]}`))
 		if err == nil {
 			t.Fatalf("request #%d should fail", i)
@@ -175,7 +175,7 @@ func TestGuardIntegration_StreamBreakCountsAsFailure(t *testing.T) { //nolint:pa
 	ep := vo.UpstreamEndpoint{Model: "m", APIKey: "k", BaseURL: mock.URL}
 	ctx := context.Background()
 
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		stream, err := proxy.OpenChatCompletionStream(ctx, ep, []byte(`{"messages":[]}`))
 		if err != nil {
 			t.Fatalf("stream #%d should get response headers: %v", i, err)

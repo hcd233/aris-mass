@@ -313,8 +313,45 @@ const minTouchTarget = {
   },
 };
 
+const requireDisableReason = {
+  meta: meta(
+    "invalidDisable",
+    "Require a reason for a single-line mobile rule exception.",
+    "移动端规则仅允许用 `eslint-disable-next-line mobile/<rule> -- <具体理由>` 豁免下一行。",
+  ),
+  create(context) {
+    return {
+      Program() {
+        // /* eslint ... */ 修改规则级别，不属于 eslint-disable 指令。
+        for (const { config, loc } of context.sourceCode.applyInlineConfig().configs) {
+          for (const [rule, setting] of Object.entries(config.rules ?? {})) {
+            if (!rule.startsWith("mobile/")) continue;
+            const level = Array.isArray(setting) ? setting[0] : setting;
+            if (level !== 2 && level !== "error") {
+              context.report({ loc, messageId: "invalidDisable" });
+            }
+          }
+        }
+        const { directives } = context.sourceCode.getDisableDirectives();
+        for (const { type, node, value, justification } of directives) {
+          if (type === "enable" || (value && !/(?:^|,)\s*["']?mobile\//.test(value))) continue;
+          if (
+            !value ||
+            type !== "disable-next-line" ||
+            !/\p{L}/u.test(justification) ||
+            /^(?:todo|fixme|n\/a|无|理由|<理由>)$/i.test(justification)
+          ) {
+            context.report({ node, messageId: "invalidDisable" });
+          }
+        }
+      },
+    };
+  },
+};
+
 const mobilePlugin = {
   rules: {
+    "require-disable-reason": requireDisableReason,
     "no-viewport-vh": noViewportVh,
     "hover-reveal-needs-touch": hoverRevealNeedsTouch,
     "input-font-size": inputFontSize,

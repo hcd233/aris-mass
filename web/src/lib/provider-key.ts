@@ -9,6 +9,7 @@ export const PROVIDER_KEYS = [
   "claude",
   "codex",
   "opencode",
+  "qoder",
   "pi",
   "deepseek",
   "google",

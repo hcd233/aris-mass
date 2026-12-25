@@ -110,7 +110,11 @@ function ExportCliArt() {
       <Terminal>
         <span className="text-[var(--chart-3)]">$</span> aris model export
         <br />
-        <span className="text-[var(--chart-3)]">✓</span> {t("portal.feature.art.export_done")}
+        <span className="text-[var(--chart-3)]">✓</span>{" "}
+        {t("portal.feature.art.export_done").replace(
+          "{count}",
+          formatInteger(PORTAL_CLIENTS.length),
+        )}
       </Terminal>
       <div className="flex flex-wrap justify-center gap-1.5">
         {PORTAL_CLIENTS.slice(0, 3).map((c) => (

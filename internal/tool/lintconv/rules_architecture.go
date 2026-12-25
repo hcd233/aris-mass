@@ -49,7 +49,7 @@ func (c *checker) checkArchDomainImports(file SourceFile, imp *ast.ImportSpec, p
 	if strings.HasPrefix(path, convCheckImportInfra) {
 		c.report(file, imp, enum.SeverityError, ruleDomainDependency, convCheckMsgDomainInfra)
 	}
-	if path == convCheckImportDTO {
+	if isPackageOrSubpackage(path, convCheckImportDTO) {
 		c.report(file, imp, enum.SeverityError, ruleDomainDependency, convCheckMsgDomainDTO)
 	}
 	if path == convCheckImportUtil {
@@ -61,7 +61,7 @@ func (c *checker) checkArchApplicationImports(file SourceFile, imp *ast.ImportSp
 	if !isUnder(file.Path, convCheckPathApp) {
 		return
 	}
-	if isInfrastructureCacheImport(path) {
+	if isPackageOrSubpackage(path, convCheckImportInfraCache) {
 		c.report(file, imp, enum.SeverityError, ruleApplicationDependency, convCheckMsgAppInfraCache)
 	}
 	if isDeprecatedApplicationImport(path) {
@@ -117,7 +117,7 @@ func (c *checker) checkPassthroughWrappers(file SourceFile) {
 			continue
 		}
 		call, ok := ret.Results[0].(*ast.CallExpr)
-		if !ok {
+		if !ok || !forwardsParams(fn.Type.Params, call) {
 			continue
 		}
 		receiverName := receiverIdentName(fn)
@@ -217,6 +217,12 @@ func (s typeScope) forwardedCallee(fn *ast.FuncDecl) (string, bool) {
 }
 
 func forwardsParams(params *ast.FieldList, call *ast.CallExpr) bool {
+	if n := len(params.List); n > 0 {
+		_, variadic := params.List[n-1].Type.(*ast.Ellipsis)
+		if variadic != call.Ellipsis.IsValid() {
+			return false
+		}
+	}
 	var names []string
 	for _, field := range params.List {
 		if len(field.Names) == 0 {
@@ -230,7 +236,7 @@ func forwardsParams(params *ast.FieldList, call *ast.CallExpr) bool {
 		return false
 	}
 	for i, arg := range call.Args {
-		ident, ok := arg.(*ast.Ident)
+		ident, ok := ast.Unparen(arg).(*ast.Ident)
 		if !ok || ident.Name != names[i] || ident.Name == convCheckBlankIdent {
 			return false
 		}
@@ -319,7 +325,6 @@ func isDatabaseModelAllowedPath(path string) bool {
 		return true
 	}
 	legacyPaths := []string{
-		convCheckLegacyCronSessionDedup,
 		convCheckLegacyMiddlewareAPIKey,
 		convCheckLegacyMiddlewareJWT,
 	}
@@ -338,8 +343,8 @@ func hasRootContextArg(call *ast.CallExpr) bool {
 	return ok && receiver == convCheckRecvContext && (method == convCheckMethodBackground || method == convCheckMethodTODO)
 }
 
-func isInfrastructureCacheImport(path string) bool {
-	return path == convCheckImportInfraCache || strings.HasPrefix(path, convCheckImportInfraCache+"/")
+func isPackageOrSubpackage(path, root string) bool {
+	return path == root || strings.HasPrefix(path, root+convCheckSeparatorSlash)
 }
 
 func isDeprecatedApplicationImport(path string) bool {
@@ -358,7 +363,7 @@ func isDeprecatedApplicationImport(path string) bool {
 			}
 			continue
 		}
-		if path == item || strings.HasPrefix(path, item+"/") {
+		if isPackageOrSubpackage(path, item) {
 			return true
 		}
 	}

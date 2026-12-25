@@ -131,13 +131,18 @@ clean-all: clean
 GO_TEST_PACKAGES := ./cmd/... ./internal/... ./test/...
 
 test:
-	go test -count=1 $(GO_TEST_PACKAGES)
+	sh script/test-go.sh $(GO_TEST_PACKAGES)
 
-## test-cover: 带覆盖率的测试
-test-cover:
-	go test -count=1 -coverprofile=coverage.out ./test/unit/... ./test/e2e/...
-	go tool cover -html=coverage.out -o coverage.html
-	@echo "Coverage report: coverage.html"
+## test-cover: 统计生产包覆盖率；可用 test-cover-unit / test-cover-e2e 分开生成报告
+.PHONY: test-cover-unit test-cover-e2e
+test-cover: COVER_TESTS := ./test/unit/... ./test/e2e/...
+test-cover-unit: COVER_TESTS := ./test/unit/...
+test-cover-e2e: COVER_TESTS := ./test/e2e/...
+test-cover test-cover-unit test-cover-e2e: REPORT = $(@:test-cover%=coverage%)
+test-cover test-cover-unit test-cover-e2e:
+	go test -count=1 -coverpkg=./cmd/...,./internal/... -coverprofile=$(REPORT).out ./cmd/... ./internal/... $(COVER_TESTS)
+	go tool cover -html=$(REPORT).out -o $(REPORT).html
+	@echo "Coverage report: $(REPORT).html"
 
 ## lint: 运行全部 lint（conv + static 并发执行，底层使用 go run ./cmd/lint）
 lint:

@@ -100,7 +100,7 @@ func TestAuditLogItem_JSONTags(t *testing.T) {
 // 遗漏 ua 导致 UA 筛选项始终为空）。
 func TestAuditOptionListReq_FieldEnumIncludesUA(t *testing.T) {
 	t.Parallel()
-	reqType := reflect.TypeOf(dto.AuditOptionListReq{})
+	reqType := reflect.TypeFor[dto.AuditOptionListReq]()
 	field, ok := reqType.FieldByName("Field")
 	if !ok {
 		t.Fatal("AuditOptionListReq must have Field field")

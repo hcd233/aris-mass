@@ -129,14 +129,12 @@ func TestTracker_ConcurrentTrackUntrack(t *testing.T) {
 	tracker := inflight.NewTracker()
 
 	var wg sync.WaitGroup
-	for i := 0; i < 100; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 100 {
+		wg.Go(func() {
 			if tracker.Track() {
 				tracker.Untrack()
 			}
-		}()
+		})
 	}
 	wg.Wait()
 

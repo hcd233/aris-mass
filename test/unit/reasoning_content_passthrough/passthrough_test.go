@@ -56,7 +56,6 @@ func loadCases(_ *testing.T) []testCase {
 func TestReasoningContentPreservedInSerializedBody(t *testing.T) {
 	t.Parallel()
 	for _, tc := range loadCases(t) {
-		tc := tc
 		t.Run(tc.Name, func(t *testing.T) {
 			t.Parallel()
 			reqBody := buildReqBody(t, tc.Messages)

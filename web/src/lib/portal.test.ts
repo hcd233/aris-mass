@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import en from "../locales/en.json";
 import zh from "../locales/zh.json";
 import ja from "../locales/ja.json";
+import { findProviderKey } from "./provider-key";
 import {
   GITHUB_REPO_URL,
   PORTAL_AUDIT_ROWS,
@@ -46,14 +47,26 @@ describe("portal demo data", () => {
     expect(GITHUB_REPO_URL).toBe("https://github.com/hcd233/aris-mass");
   });
 
-  it("lists the five export targets as clients", () =>
+  it("lists all CLI export targets as clients with matching brand icons", () => {
     expect(PORTAL_CLIENTS.map((c) => c.label)).toEqual([
       "Claude Code",
       "Codex",
       "OpenCode",
       "Pi",
       "DeepSeek Harness",
-    ]));
+      "Qoder",
+      "MiniMax Code",
+    ]);
+    expect(PORTAL_CLIENTS.map((c) => findProviderKey(c.icon))).toEqual([
+      "claudecode",
+      "codex",
+      "opencode",
+      "pi",
+      "deepseek",
+      "qoder",
+      "minimax",
+    ]);
+  });
 
   it("uses deepseek icon for DeepSeek Harness", () =>
     expect(PORTAL_CLIENTS.find((c) => c.id === "deepseek-harness")?.icon).toBe("deepseek"));
@@ -86,6 +99,25 @@ describe("portal demo data", () => {
     expect(PORTAL_ROUTE.tiers.map((t) => t.endpoints.map((e) => e.weight))).toEqual([
       [70, 30],
       [100, 100],
+    ]);
+  });
+
+  it("offers every harness in CLI order after the interactive export command", () => {
+    const index = PORTAL_TTY_LINES.findIndex(
+      (line) => line.kind === "cmd" && line.text === "aris model export",
+    );
+    expect(index).toBeGreaterThanOrEqual(0);
+    const targets = PORTAL_TTY_LINES[index + 1];
+    expect(targets.kind).toBe("ask");
+    expect(targets.text.split(/\s+[◉○]\s+/)).toEqual([
+      "Targets",
+      "OpenCode",
+      "Pi",
+      "Codex",
+      "Claude Code",
+      "DSH",
+      "Qoder",
+      "MiniMax Code",
     ]);
   });
 

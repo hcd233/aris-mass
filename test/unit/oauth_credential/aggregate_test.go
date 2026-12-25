@@ -32,7 +32,6 @@ func TestCreateOAuthCredentialRejectsMissingFields(t *testing.T) {
 		{name: "valid", endpoint: 1, access: "at", refresh: "rt", wantError: false},
 	}
 	for _, tc := range cases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, err := aggregate.CreateOAuthCredential(tc.endpoint, enum.OAuthProviderAnthropic, tc.access, tc.refresh, exp, "org-1", "a@b.c", "max")
