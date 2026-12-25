@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/client/model"
 )
 
@@ -22,6 +23,10 @@ func TestRejectInconsistentProfiles(t *testing.T) {
   manual: {api: future, options: {baseURL: https://aris.example/api/anthropic}}`},
 		{"mixed modern", model.OpenCodeTarget{}, `{"providers":{"aris-mass":{"npm":"unknown"}}}`},
 		{"mixed legacy", model.OpenCodeTarget{}, `{"provider":{"aris-mass":{"package":"unknown"}}}`},
+		{"modern with options", model.OpenCodeTarget{}, `{"providers":{"aris-mass":{` +
+			`"package":"@opencode/ai/providers/openai-compatible","options":{"baseURL":"https://old.example","apiKey":"old"}}}}`},
+		{"legacy with settings", model.OpenCodeTarget{}, `{"provider":{"aris-mass":{` +
+			`"npm":"@ai-sdk/openai-compatible","settings":{"baseURL":"https://old.example","apiKey":"old"}}}}`},
 		{"model overrides", model.MiniMaxCodeTarget{}, `custom_provider:
   aris-mass:
     api: openai-responses
@@ -35,8 +40,15 @@ func TestRejectInconsistentProfiles(t *testing.T) {
 	} {
 		path := test.target.ConfigPaths(home)[0]
 		putConfig(t, path, test.text)
+		putConfig(t, path+".bak", "previous")
 		if _, err := model.InspectTarget(test.target, home, gateway); err == nil {
 			t.Errorf("accepted %s", test.name)
+		}
+		if err := test.target.Write(path, gateway, "fake", fixtureModels); err == nil {
+			t.Errorf("exported %s", test.name)
+		}
+		if readFileString(t, path) != test.text || readFileString(t, path+".bak") != "previous" {
+			t.Errorf("changed config or backup for %s", test.name)
 		}
 	}
 }
@@ -114,7 +126,7 @@ func TestWizardShortScreenAndNewID(t *testing.T) {
 	w := model.NewWizard(home, gateway, fixtureModels)
 	w.Update(tea.WindowSizeMsg{Width: 45, Height: 5})
 	keys(w, "space")
-	if !strings.Contains(w.View(), "1 selected") || !strings.Contains(w.View(), "gpt-4o") {
+	if !strings.Contains(w.View(), i18n.Text("1 selected", "已选 1 个")) || !strings.Contains(w.View(), "gpt-4o") {
 		t.Errorf("lost count or cursor: %s", w.View())
 	}
 	keys(w, "enter", "down", "down", "down", "down", "down", "enter")

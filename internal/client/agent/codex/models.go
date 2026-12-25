@@ -27,7 +27,7 @@ type modelEntry struct {
 }
 
 func (e modelEntry) binding(provider string) (native.Model, bool) {
-	foreign := e.Provider != "" && e.Provider != provider
+	foreign := e.Provider != emptyField && e.Provider != provider
 	if e.Hidden || foreign || e.Modalities != nil && !slices.Contains(e.Modalities, textType) {
 		return native.Model{}, false
 	}
@@ -60,7 +60,7 @@ func (r *rpc) models(ctx context.Context) ([]native.Model, error) {
 		if err != nil {
 			return nil, err
 		}
-		if result.Provider != "" && result.Provider != r.provider {
+		if result.Provider != emptyField && result.Provider != r.provider {
 			return nil, native.ErrTargetChanged
 		}
 		total += len(result.Data) + len(result.Next)
@@ -82,7 +82,7 @@ func (r *rpc) models(ctx context.Context) ([]native.Model, error) {
 			keys[m.Option.Key] = true
 			models = append(models, m)
 		}
-		if result.Next == "" {
+		if result.Next == emptyField {
 			return models, nil
 		}
 		if cursors[result.Next] {
@@ -95,12 +95,12 @@ func (r *rpc) models(ctx context.Context) ([]native.Model, error) {
 }
 
 func (s *stream) reroute(id string) {
-	if id == "" {
+	if id == emptyField {
 		return
 	}
-	if i := slices.IndexFunc(s.models, func(m native.Model) bool { return m.ID == id }); i >= 0 {
+	if i := slices.IndexFunc(s.models, func(m native.Model) bool { return m.ID == id }); i >= firstIndex {
 		s.record(s.models[i].Option.Name)
-	} else if name := native.SafeModelName(id); name != "" && wire.ValidSelection(id, "", false) {
+	} else if name := native.SafeModelName(id); name != emptyField && wire.ValidSelection(id, emptyField, false) {
 		s.record(name)
 	}
 }

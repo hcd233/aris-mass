@@ -75,17 +75,26 @@ func TestAgentProtocolRejected(t *testing.T) {
 	if err := config.NewStore(config.Paths{Root: filepath.Join(home, ".aris")}).Save(t.Context(), cfg); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), binary, "agent", "start") //nolint:gosec // 仅执行本次构建的临时客户端。
-	cmd.Dir = home
-	cmd.Env = []string{"HOME=" + home, "PATH=" + home, "ARIS_NO_UPDATE_CHECK=1"}
-	out, err := cmd.CombinedOutput()
-	text := string(out)
-	if err == nil || attempts.Load() != 1 || strings.Contains(text, "PRIVATE_CANARY") {
-		t.Fatal("旧版服务端拒绝注册时必须安全停止且不重试")
-	}
-	for _, want := range []string{"在线", "工具", "思考", "短期回放", "升级", "服务端", "v2"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("启动授权或版本提示缺少 %s", want)
+	for _, tc := range []struct {
+		lang string
+		want []string
+	}{
+		{"zh", []string{"在线", "工具输入输出", "公开思考", "短期回放", "升级", "服务端", "v2"}},
+		{"en", []string{"online", "tool inputs and outputs", "visible reasoning", "replay", "upgrade", "server", "v2"}},
+	} {
+		attempts.Store(0)
+		cmd := exec.CommandContext(t.Context(), binary, "agent", "start") //nolint:gosec // 仅执行本次构建的临时客户端。
+		cmd.Dir = home
+		cmd.Env = []string{"HOME=" + home, "PATH=" + home, "ARIS_NO_UPDATE_CHECK=1", "ARIS_LANG=" + tc.lang}
+		out, err := cmd.CombinedOutput()
+		text := string(out)
+		if err == nil || attempts.Load() != 1 || strings.Contains(text, "PRIVATE_CANARY") {
+			t.Fatal("旧版服务端拒绝注册时必须安全停止且不重试")
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(text, want) {
+				t.Errorf("启动授权或版本提示缺少 %s", want)
+			}
 		}
 	}
 }

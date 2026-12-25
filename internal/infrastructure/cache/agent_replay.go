@@ -23,7 +23,7 @@ import (
 //go:embed agent_replay.lua
 var replayLua string
 
-var replayScript = redis.NewScript(expireLua + replayLua)
+var replayScript = newAgentScript(replayLua)
 
 func (s *AgentStore) Task(ctx context.Context, a port.Actor, id string) (wire.TaskSummary, error) {
 	keys, args, err := s.replayArgs(ctx, a, wire.StreamQuery{ID: id})

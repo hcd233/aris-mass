@@ -27,7 +27,7 @@ func (m message) blocks() ([]block, error) {
 	if m.Hidden || m.Redacted {
 		return nil, nil
 	}
-	if len(m.Content) > 0 && m.Content[0] == '"' {
+	if len(m.Content) > noBytes && m.Content[firstByte] == '"' {
 		var text string
 		if sonic.Unmarshal(m.Content, &text) != nil {
 			return nil, native.ErrTargetChanged
@@ -44,7 +44,7 @@ func (m message) blocks() ([]block, error) {
 func (m message) text() (string, error) {
 	blocks, err := m.blocks()
 	if err != nil {
-		return "", err
+		return emptyField, err
 	}
 	var body strings.Builder
 	for _, b := range blocks {
@@ -69,12 +69,12 @@ func (b block) part(index int) (wire.Part, bool) {
 	case textKind:
 		p.Type, p.Text = enum.AgentPartText, b.Text
 	case thinkingKind:
-		if b.Thinking == "" || privateText(b.Thinking, 0) {
+		if b.Thinking == emptyField || privateText(b.Thinking, argumentRoot) {
 			return p, false
 		}
 		p.Type, p.Text = enum.AgentPartReasoning, b.Thinking
 	case callKind:
-		if strings.TrimSpace(b.ID) == "" {
+		if strings.TrimSpace(b.ID) == emptyField {
 			return p, false
 		}
 		p.Type, p.Phase, p.Name = enum.AgentPartTool, started, b.Name
@@ -84,7 +84,7 @@ func (b block) part(index int) (wire.Part, bool) {
 		return p, false
 	}
 	safe, err := native.SafePart(p)
-	if p.Type == enum.AgentPartReasoning && safe.Text != p.Text && privateText(safe.Text, 0) {
+	if p.Type == enum.AgentPartReasoning && safe.Text != p.Text && privateText(safe.Text, argumentRoot) {
 		return p, false
 	}
 	return safe, err == nil
@@ -93,7 +93,7 @@ func (b block) part(index int) (wire.Part, bool) {
 // 跨块才可识别的凭据不能通过多个单独的安全投影拼回来。
 func (c *contents) checkThoughts(thoughts []string) {
 	if _, hidden, _ := native.SafeDetailBlocks(thoughts); !hidden && !slices.ContainsFunc(thoughts, fragment) &&
-		!argumentEcho.MatchString(strings.Join(thoughts, "")) {
+		!argumentEcho.MatchString(strings.Join(thoughts, emptyField)) {
 		return
 	}
 	for i, p := range c.parts {
@@ -110,7 +110,7 @@ func (c *contents) add(part wire.Part, call string) {
 			c.explicit = map[int]bool{}
 		}
 		if _, duplicate := c.calls[call]; duplicate {
-			c.calls[call] = -1
+			c.calls[call] = missingPart
 			return
 		}
 		c.calls[call] = len(c.parts)
@@ -136,7 +136,7 @@ func (m message) project() (*contents, error) {
 		if b.Hidden || b.Redacted || b.Type == thinkingKind && hiddenThought {
 			continue
 		}
-		if b.Type == thinkingKind && b.Thinking != "" {
+		if b.Type == thinkingKind && b.Thinking != emptyField {
 			thoughts = append(thoughts, b.Thinking)
 		}
 		safe, ok := b.part(i)
@@ -145,23 +145,23 @@ func (m message) project() (*contents, error) {
 		}
 		body.add(safe, b.ID)
 	}
-	if len(thoughts) > 1 {
+	if len(thoughts) > singlePart {
 		body.checkThoughts(thoughts)
 	}
-	if len(body.parts) > 1 && body.plain() {
+	if len(body.parts) > singlePart && body.plain() {
 		var text strings.Builder
 		for _, p := range body.parts {
 			text.WriteString(p.Text)
 		}
-		body.parts = body.parts[:1]
-		body.parts[0].Text = text.String()
+		body.parts = body.parts[:singlePart]
+		body.parts[firstPart].Text = text.String()
 	}
 	return body, nil
 }
 
 func (c *contents) visible(scope string, i int) wire.Part {
 	p := c.parts[i]
-	if i == 0 && p.Type == enum.AgentPartText {
+	if i == firstPart && p.Type == enum.AgentPartText {
 		p.ID = scope // 旧 delta 在消费端等价于 messageId 同名的首块。
 	} else {
 		p.ID = native.VisibleID(scope, p.ID, p.Type)
@@ -177,8 +177,8 @@ func (c *contents) plain() bool {
 }
 
 func (c *contents) history(m *wire.Message, scope string) {
-	if len(c.parts) == 1 && c.parts[0].Type == enum.AgentPartText {
-		m.Text = c.parts[0].Text
+	if len(c.parts) == singlePart && c.parts[firstPart].Type == enum.AgentPartText {
+		m.Text = c.parts[firstPart].Text
 		return
 	}
 	m.Parts = make([]wire.Part, len(c.parts))
@@ -198,7 +198,7 @@ type resultBlock struct {
 func (b resultBlock) valid() bool {
 	if b.Type == imageKind {
 		// 只验证 data 是非空字符串，不解码或传递图片。
-		return len(b.Data) > 2 && b.Data[0] == '"'
+		return len(b.Data) > emptyJSONStringBytes && b.Data[firstByte] == '"'
 	}
 	return b.Type == textKind && b.Text != nil
 }
@@ -212,7 +212,7 @@ type outcome struct {
 }
 
 func (m message) outcome() *outcome {
-	if m.CallID == "" {
+	if m.CallID == emptyField {
 		return nil
 	}
 	out := &outcome{call: m.CallID, name: m.ToolName, phase: finished}
@@ -224,7 +224,7 @@ func (m message) outcome() *outcome {
 		out.phase = failed
 	}
 	out.redacted = m.Hidden || m.Redacted
-	if len(m.Content) == 0 {
+	if len(m.Content) == noBytes {
 		out.hasContent = out.redacted
 		return out
 	}
@@ -249,19 +249,19 @@ func (m message) outcome() *outcome {
 		}
 	}
 	out.hasContent = true
-	if len(blocks) == 0 && !out.redacted {
+	if len(blocks) == emptyList && !out.redacted {
 		out.output = new(string)
-	} else if len(texts) != 0 {
+	} else if len(texts) != emptyList {
 		out.setOutput(texts)
 	}
 	return out
 }
 
 // Pi 校验失败会在错误正文中重新序列化原始参数，不能只清洗 toolCall.arguments。
-var argumentEcho = regexp.MustCompile(`(?i)received\s*arguments\s*:|(?:validation failed|invalid arguments) for tool\b`)
+var argumentEcho = regexp.MustCompile(argumentEchoExpression)
 
 func (out *outcome) setOutput(texts []string) {
-	flat := strings.Join(texts, "")
+	flat := strings.Join(texts, emptyField)
 	if argumentEcho.MatchString(flat) || slices.ContainsFunc(texts, fragment) {
 		out.redacted = true
 		return
@@ -270,19 +270,19 @@ func (out *outcome) setOutput(texts []string) {
 	if native.HasBinaryDetail(flat) {
 		out.redacted = true
 		i := slices.IndexFunc(texts, native.HasBinaryDetail)
-		if i <= 0 {
+		if i <= firstPart {
 			return
 		}
 		texts = texts[:i]
 	}
-	if slices.ContainsFunc(texts, func(text string) bool { return privateText(text, 0) }) {
+	if slices.ContainsFunc(texts, func(text string) bool { return privateText(text, argumentRoot) }) {
 		out.redacted = true
 		return
 	}
 	text, hidden, cut := native.SafeDetailBlocks(texts)
 	out.redacted, out.cut = out.redacted || hidden, cut
 	// 规范化可能去掉插在回显标记或 JSON 之前的 ANSI 和控制符，按实际发布值再判一次。
-	if hidden && cut || privateText(text, 0) {
+	if hidden && cut || privateText(text, argumentRoot) {
 		out.redacted = true
 		return
 	}
@@ -291,11 +291,11 @@ func (out *outcome) setOutput(texts []string) {
 
 // 隐藏、重号或无法安全关联的调用不构成完整工具批次。
 func (c *contents) completeTools() bool {
-	if c == nil || c.toolCount == 0 || c.toolCount != len(c.calls) {
+	if c == nil || c.toolCount == emptyList || c.toolCount != len(c.calls) {
 		return false
 	}
 	for _, i := range c.calls {
-		if i < 0 || !c.explicit[i] {
+		if i < firstPart || !c.explicit[i] {
 			return false
 		}
 	}
@@ -304,8 +304,8 @@ func (c *contents) completeTools() bool {
 
 func (c *contents) index(call, name string) int {
 	i, ok := c.calls[call]
-	if !ok || i < 0 || name != "" && c.parts[i].Name != name {
-		return -1
+	if !ok || i < firstPart || name != emptyField && c.parts[i].Name != name {
+		return missingPart
 	}
 	return i
 }
@@ -317,16 +317,16 @@ func sameDetail(a, b *string) bool {
 // 只有字段省略才保留已有值；显式空数组、隐藏内容均替换同一调用上的旧快照。
 func (c *contents) apply(result *outcome) int {
 	if result == nil {
-		return -1
+		return missingPart
 	}
 	i := c.index(result.call, result.name)
-	if i < 0 {
-		return -1
+	if i < firstPart {
+		return missingPart
 	}
 	p := &c.parts[i]
 	if result.malformed {
 		// 损坏并非缺省：关闭调用关联以阻止重放和终止证明，但仍要 put 清除旧展示。
-		c.calls[result.call] = -1
+		c.calls[result.call] = missingPart
 		c.explicit[i] = true
 		p.Phase, p.Output, p.Redacted = started, nil, true
 		return i
@@ -334,7 +334,7 @@ func (c *contents) apply(result *outcome) int {
 	if c.explicit[i] && p.Output == nil && p.Redacted {
 		// 遮蔽只锁定正文，仍按最新有效结果更新状态。
 		if p.Phase == result.phase {
-			return -1
+			return missingPart
 		}
 		p.Phase = result.phase
 		return i
@@ -344,7 +344,7 @@ func (c *contents) apply(result *outcome) int {
 	}
 	unchanged := !result.hasContent || sameDetail(p.Output, result.output)
 	if p.Phase == result.phase && unchanged && (!result.redacted || p.Redacted) && (!result.cut || p.Truncated) {
-		return -1
+		return missingPart
 	}
 	p.Phase = result.phase
 	if result.hasContent {
@@ -355,13 +355,11 @@ func (c *contents) apply(result *outcome) int {
 	return i
 }
 
-var internalField = regexp.MustCompile(`(?i)^(?:_?meta(?:data)?|internal|details|env(?:ironment)?|config(?:uration)?|` +
-	`headers?|image(?:[_-]?url)?|data|blob|binary|base64|.*signature|encrypted[_-]?content|raw[_-]?reasoning|` +
-	`moderation|hidden|redacted)$`)
+var internalField = regexp.MustCompile(internalFieldExpression)
 
 // 仅投影完整参数对象，含内部对象的参数整体省略。认证信息由 SafePart 统一处理。
 func arguments(raw sonic.NoCopyRawMessage) (*string, bool) {
-	if len(raw) == 0 || string(raw) == nullParent {
+	if len(raw) == noBytes || string(raw) == nullParent {
 		return nil, false
 	}
 	var fields map[string]sonic.NoCopyRawMessage
@@ -373,7 +371,7 @@ func arguments(raw sonic.NoCopyRawMessage) (*string, bool) {
 		if strings.EqualFold(key, hiddenField) || strings.EqualFold(key, redactedField) {
 			return nil, true
 		}
-		if internalField.MatchString(key) || native.HasBinaryDetail(key) || privateValue(value, 0) {
+		if internalField.MatchString(key) || native.HasBinaryDetail(key) || privateValue(value, argumentRoot) {
 			delete(fields, key)
 			hidden = true
 		}
@@ -389,7 +387,7 @@ func arguments(raw sonic.NoCopyRawMessage) (*string, bool) {
 // 不能只删去一个未闭合对象，否则后续块可能只剩敏感值。
 func fragment(text string) bool {
 	text = strings.TrimSpace(text)
-	if strings.HasPrefix(text, "{") || strings.HasPrefix(text, `[{`) || strings.HasPrefix(text, `["`) {
+	if strings.HasPrefix(text, jsonObjectStart) || strings.HasPrefix(text, objectsPrefix) || strings.HasPrefix(text, stringsPrefix) {
 		return !sonic.Valid([]byte(text))
 	}
 	return false
@@ -400,37 +398,37 @@ func privateText(text string, depth int) bool {
 		return true
 	}
 	text = strings.TrimSpace(text)
-	if strings.HasPrefix(text, "{") || strings.HasPrefix(text, "[") && strings.HasSuffix(text, "]") {
-		return privateValue(sonic.NoCopyRawMessage(text), depth+1)
+	if strings.HasPrefix(text, jsonObjectStart) || strings.HasPrefix(text, jsonArrayStart) && strings.HasSuffix(text, jsonArrayEnd) {
+		return privateValue(sonic.NoCopyRawMessage(text), depth+depthStep)
 	}
 	return false
 }
 
 func privateValue(raw sonic.NoCopyRawMessage, depth int) bool {
-	if len(raw) == 0 || depth > maxArgDepth {
+	if len(raw) == noBytes || depth > maxArgDepth {
 		return true
 	}
-	switch raw[0] {
+	switch raw[firstByte] {
 	case '{':
 		var fields map[string]sonic.NoCopyRawMessage
 		if sonic.Unmarshal(raw, &fields) != nil {
 			return true
 		}
 		for key, value := range fields {
-			if internalField.MatchString(key) || native.HasBinaryDetail(key) || privateValue(value, depth+1) {
+			if internalField.MatchString(key) || native.HasBinaryDetail(key) || privateValue(value, depth+depthStep) {
 				return true
 			}
 		}
 	case '[':
 		var argv []string
-		if sonic.Unmarshal(raw, &argv) == nil && len(argv) > 1 {
+		if sonic.Unmarshal(raw, &argv) == nil && len(argv) > singleArgument {
 			if _, hidden, _ := native.SafeDetailBlocks(argv); hidden {
 				return true
 			}
 		}
 		var values []sonic.NoCopyRawMessage
 		return sonic.Unmarshal(raw, &values) != nil || slices.ContainsFunc(values, func(value sonic.NoCopyRawMessage) bool {
-			return privateValue(value, depth+1)
+			return privateValue(value, depth+depthStep)
 		})
 	case '"':
 		var text string

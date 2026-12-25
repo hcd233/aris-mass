@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -21,7 +22,19 @@ import (
 //go:embed agent_catalog.lua
 var catalogLua string
 
-var catalogScript = redis.NewScript(expireLua + catalogLua)
+var catalogScript = newAgentScript(catalogLua)
+
+// 只在装载脚本时注入编译期数字，所有入口与客户端沿用同一组协议边界。
+func newAgentScript(body string) *redis.Script {
+	limits := fmt.Sprintf(
+		agentLuaLimits,
+		(constant.AgentOfflineSeconds * time.Second).Milliseconds(),
+		constant.AgentMaxRunning,
+		constant.AgentStageTTL/time.Second,
+		constant.AgentMaxMachines,
+	)
+	return redis.NewScript(limits + expireLua + body)
+}
 
 type AgentStore struct {
 	client  *redis.Client
@@ -45,7 +58,11 @@ func machineKeys(prefix, id string) []string {
 }
 
 func (s *AgentStore) agentRun(ctx context.Context, script *redis.Script, keys, args []string) ([]string, error) {
-	out, err := script.Run(ctx, s.client, keys, args).StringSlice()
+	return agentResult(script.Run(ctx, s.client, keys, args))
+}
+
+func agentResult(cmd *redis.Cmd) ([]string, error) {
+	out, err := cmd.StringSlice()
 	if err != nil {
 		return nil, ierr.Wrap(ierr.ErrInternal, err, "agent store")
 	}
@@ -123,22 +140,58 @@ func (s *AgentStore) Machines(ctx context.Context, a port.Actor) (wire.MachineLi
 		return list, ierr.ErrUnauthorized
 	}
 	prefix := agentPrefix(a.UserID)
-	ids, err := s.client.ZRevRange(ctx, prefix+"machines", 0, -1).Result()
+	ids, err := s.client.ZRevRange(ctx, prefix+"machines", 0, constant.AgentMaxMachines-1).Result()
 	if err != nil {
 		return list, ierr.Wrap(ierr.ErrInternal, err, "agent machines")
 	}
-	for _, id := range ids {
-		out, err := s.agentRun(ctx, catalogScript, machineKeys(prefix, id), []string{agentMachine, id})
+	for batch := range slices.Chunk(ids, agentMachineBatch) {
+		cmds, err := s.machineBatch(ctx, prefix, batch)
+		if err != nil {
+			return wire.MachineList{}, err
+		}
+		if err := appendMachines(&list, cmds); err != nil {
+			return wire.MachineList{}, err
+		}
+	}
+	return list, nil
+}
+
+// 每台设备仍在一条脚本内结算到期任务，但每批只需一次 Redis 往返。
+func (s *AgentStore) machineBatch(ctx context.Context, prefix string, ids []string) ([]*redis.Cmd, error) {
+	pipe := s.client.Pipeline()
+	cmds := make([]*redis.Cmd, len(ids))
+	for attempt := range 2 {
+		for i, id := range ids {
+			cmds[i] = catalogScript.EvalSha(ctx, pipe, machineKeys(prefix, id), agentMachine, id)
+		}
+		_, err := pipe.Exec(ctx)
+		if err == nil {
+			break
+		}
+		// Pipeline 只排队，Script.Run 无法在入队时检测 NOSCRIPT。
+		if attempt > 0 || !redis.HasErrorPrefix(err, agentNoScript) {
+			return nil, ierr.Wrap(ierr.ErrInternal, err, "read agent machines")
+		}
+		if err := catalogScript.Load(ctx, s.client).Err(); err != nil {
+			return nil, ierr.Wrap(ierr.ErrInternal, err, "load agent catalog script")
+		}
+	}
+	return cmds, nil
+}
+
+func appendMachines(list *wire.MachineList, cmds []*redis.Cmd) error {
+	for _, cmd := range cmds {
+		out, err := agentResult(cmd)
 		if err == ierr.ErrDataNotExists {
 			continue
 		}
 		if err != nil {
-			return list, err
+			return err
 		}
 		var m wire.Machine
 		seen, err := strconv.ParseInt(out[2], agentDecimal, agentIntBits)
 		if err != nil || sonic.UnmarshalString(out[1], &m) != nil {
-			return list, ierr.ErrInternal
+			return ierr.ErrInternal
 		}
 		m.LastSeenAt = time.UnixMilli(seen).UTC()
 		m.Online = out[3] == agentTrue
@@ -148,7 +201,7 @@ func (s *AgentStore) Machines(ctx context.Context, a port.Actor) (wire.MachineLi
 			}
 			var h wire.Harness
 			if sonic.UnmarshalString(out[i], &h) != nil {
-				return list, ierr.ErrInternal
+				return ierr.ErrInternal
 			}
 			h.Status = out[i+1]
 			m.Harnesses = append(m.Harnesses, h)
@@ -156,13 +209,13 @@ func (s *AgentStore) Machines(ctx context.Context, a port.Actor) (wire.MachineLi
 		for _, data := range out[agentMachineFields:] {
 			task, err := taskSummary(data)
 			if err != nil {
-				return list, err
+				return err
 			}
 			m.ActiveTasks = append(m.ActiveTasks, task)
 		}
 		list.Machines = append(list.Machines, m)
 	}
-	return list, nil
+	return nil
 }
 
 func (s *AgentStore) Catalog(ctx context.Context, a port.Actor, in wire.CatalogQuery) (wire.CatalogPage, error) {

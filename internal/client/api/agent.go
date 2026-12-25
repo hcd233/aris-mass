@@ -15,8 +15,8 @@ func (c *AgentClient) Register(ctx context.Context, in wire.RegisterInput) (wire
 		constant.ArisClientAgentRegisterPath,
 		in,
 	)
-	hasIdentity := out.MachineID != "" && !out.ServerTime.IsZero()
-	hasIntervals := out.HeartbeatSeconds > 0 && out.OfflineSeconds > 0
+	hasIdentity := out.MachineID != emptyField && !out.ServerTime.IsZero()
+	hasIntervals := out.HeartbeatSeconds >= minIntervalSeconds && out.OfflineSeconds >= minIntervalSeconds
 	if err == nil && (!hasIdentity || !hasIntervals || out.CatalogRevisions == nil) {
 		return wire.RegisterResult{}, ierr.ErrProxyResponse
 	}
@@ -50,8 +50,8 @@ func (c *AgentClient) Poll(ctx context.Context, in wire.PollInput) (wire.PollRes
 		return wire.PollResult{}, ierr.ErrProxyResponse
 	}
 	if task := out.Task; task != nil {
-		hasTarget := task.MachineID != "" && task.Harness != "" && task.WorkspaceID != ""
-		if !hasTarget || task.TaskID == "" || task.Action == "" {
+		hasTarget := task.MachineID != emptyField && task.Harness != emptyField && task.WorkspaceID != emptyField
+		if !hasTarget || task.TaskID == emptyField || task.Action == emptyField {
 			return wire.PollResult{}, ierr.ErrProxyResponse
 		}
 	}
@@ -65,7 +65,7 @@ func (c *AgentClient) Event(ctx context.Context, in wire.EventInput) (wire.Event
 		constant.ArisClientAgentEventPath,
 		in,
 	)
-	if err == nil && (out.AckSeq <= 0 || out.State == "") {
+	if err == nil && (out.AckSeq < firstAckSeq || out.State == emptyField) {
 		return wire.EventResult{}, ierr.ErrProxyResponse
 	}
 	return out, err

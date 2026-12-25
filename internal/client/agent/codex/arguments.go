@@ -7,12 +7,11 @@ import (
 	"github.com/hcd233/aris-mass/internal/client/agent/native"
 )
 
-var internalField = regexp.MustCompile(`(?i)^(?:_?meta|details|env(?:ironment)?|config(?:uration)?|headers?|` +
-	`image(?:url)?|data|blob|binary|base64|signature|encrypted[_-]?content|raw[_-]?reasoning|moderation|hidden|redacted)$`)
+var internalField = regexp.MustCompile(internalFieldExpression)
 
 // 只接受完整的对象参数。包含内部记录的字段整体省略，保留独立的安全参数，再交由 SafePart 清洗凭据。
 func arguments(raw sonic.NoCopyRawMessage) (*string, bool) {
-	if len(raw) == 0 || string(raw) == jsonNull {
+	if len(raw) == noBytes || string(raw) == jsonNull {
 		return nil, false
 	}
 	var fields map[string]sonic.NoCopyRawMessage
@@ -21,7 +20,7 @@ func arguments(raw sonic.NoCopyRawMessage) (*string, bool) {
 	}
 	var redacted bool
 	for key, value := range fields {
-		if internalField.MatchString(key) || native.HasBinaryDetail(key) || internalValue(value, 0) {
+		if internalField.MatchString(key) || native.HasBinaryDetail(key) || internalValue(value, argumentRoot) {
 			delete(fields, key)
 			redacted = true
 		}
@@ -34,17 +33,17 @@ func arguments(raw sonic.NoCopyRawMessage) (*string, bool) {
 }
 
 func internalValue(raw sonic.NoCopyRawMessage, depth int) bool {
-	if len(raw) == 0 || depth > maxArgumentDepth {
+	if len(raw) == noBytes || depth > maxArgumentDepth {
 		return true
 	}
-	switch raw[0] {
+	switch raw[firstByte] {
 	case '{':
 		var fields map[string]sonic.NoCopyRawMessage
 		if sonic.Unmarshal(raw, &fields) != nil {
 			return true
 		}
 		for key, value := range fields {
-			if internalField.MatchString(key) || native.HasBinaryDetail(key) || internalValue(value, depth+1) {
+			if internalField.MatchString(key) || native.HasBinaryDetail(key) || internalValue(value, depth+depthStep) {
 				return true
 			}
 		}
@@ -63,12 +62,12 @@ func internalArray(raw sonic.NoCopyRawMessage, depth int) bool {
 	if sonic.Unmarshal(raw, &values) != nil {
 		return true
 	}
-	argv := make([]string, 0, len(values))
+	argv := make([]string, emptyList, len(values))
 	for _, value := range values {
-		if internalValue(value, depth+1) {
+		if internalValue(value, depth+depthStep) {
 			return true
 		}
-		if value[0] != '"' {
+		if value[firstByte] != '"' {
 			continue
 		}
 		var text string
@@ -77,7 +76,7 @@ func internalArray(raw sonic.NoCopyRawMessage, depth int) bool {
 		}
 		argv = append(argv, text)
 	}
-	if len(argv) < 2 {
+	if len(argv) < minJoinedArgs {
 		return false
 	}
 	_, hidden, _ := native.SafeDetailBlocks(argv)

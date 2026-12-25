@@ -8,6 +8,7 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/hcd233/aris-mass/internal/client/api"
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
@@ -58,7 +59,7 @@ func (QoderTarget) ConfigPaths(home string) []string {
 		_, err := os.Stat(path)
 		return err == nil
 	})
-	if len(existing) == 0 {
+	if len(existing) == emptyLength {
 		return []string{domestic}
 	}
 	return existing
@@ -74,9 +75,9 @@ func (b *batch) prepareQoder() error {
 	path, apiKey, models := b.conn.Path, b.apiKey, b.models
 	if _, err := os.Stat(path); err != nil {
 		if os.IsNotExist(err) {
-			return ierr.New(ierr.ErrValidation, clientModelQoderSettingsMissingMessage)
+			return ierr.New(ierr.ErrValidation, i18n.Text(qoderSettingsMissingEN, qoderSettingsMissingZH))
 		}
-		return ierr.Wrap(ierr.ErrInternal, err, "stat Qoder settings")
+		return ierr.Wrap(ierr.ErrInternal, err, i18n.Text(statQoderSettingsEN, statQoderSettingsZH))
 	}
 	cfg, err := readJSONObject(path)
 	if err != nil {
@@ -111,10 +112,11 @@ func (b *batch) prepareQoder() error {
 			rawModels[i] = entry
 			continue
 		}
+		index[m.Alias] = len(rawModels)
 		rawModels = append(rawModels, entry)
 	}
 	provider[clientModelKeyModels] = rawModels
-	provider[clientModelKeyModel] = qoderDefaultModel(provider, rawModels, models)
+	provider[clientModelKeyModel] = qoderDefaultModel(provider, index, models)
 
 	data, err := sonicMarshal(cfg)
 	if err != nil {
@@ -143,7 +145,7 @@ func toQoderThinking(efforts []string) *qoderThinking {
 	levels := lo.Filter(efforts, func(effort string, _ int) bool {
 		return slices.Contains(clientModelQoderEffortLevels, effort)
 	})
-	if len(levels) == 0 {
+	if len(levels) == emptyLength {
 		return nil
 	}
 	return &qoderThinking{
@@ -154,17 +156,13 @@ func toQoderThinking(efforts []string) *qoderThinking {
 }
 
 // qoderDefaultModel 顶层默认模型：既有值仍在最终列表内则保留，否则回落第一个选中别名。
-func qoderDefaultModel(provider map[string]any, rawModels []any, models []api.ClientModel) string {
+func qoderDefaultModel(provider map[string]any, index map[string]int, models []api.ClientModel) string {
 	existing, _ := provider[clientModelKeyModel].(string)
-	stillPresent := slices.ContainsFunc(rawModels, func(raw any) bool {
-		obj, ok := raw.(map[string]any)
-		return ok && obj[clientModelKeyModel] == existing
-	})
-	if existing != "" && stillPresent {
+	if _, found := index[existing]; existing != emptyText && found {
 		return existing
 	}
-	if len(models) > 0 {
-		return models[0].Alias
+	if len(models) > emptyLength {
+		return models[firstIndex].Alias
 	}
 	return existing
 }

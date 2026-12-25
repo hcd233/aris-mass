@@ -14,6 +14,7 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/hcd233/aris-mass/internal/client/api"
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
@@ -45,10 +46,10 @@ func readSnapshot(path string) ([]byte, fileStamp, error) {
 		return nil, fileStamp{}, nil
 	}
 	if err != nil {
-		return nil, fileStamp{}, ierr.Wrap(ierr.ErrInternal, err, "read export file")
+		return nil, fileStamp{}, ierr.Wrap(ierr.ErrInternal, err, i18n.Text(readExportFileEN, readExportFileZH))
 	}
 	stamp := fileStamp{exists: true, sum: sha256.Sum256(data)}
-	backup := path + ".bak"
+	backup := path + backupSuffix
 	stamp.hadBackup, err = backupExists(backup)
 	if err != nil {
 		return nil, fileStamp{}, err
@@ -56,7 +57,7 @@ func readSnapshot(path string) ([]byte, fileStamp, error) {
 	if stamp.hadBackup {
 		previous, readErr := os.ReadFile(filepath.Clean(backup))
 		if readErr != nil {
-			return nil, fileStamp{}, ierr.Wrap(ierr.ErrInternal, readErr, "read previous backup")
+			return nil, fileStamp{}, ierr.Wrap(ierr.ErrInternal, readErr, i18n.Text(readPreviousBackupEN, readPreviousBackupZH))
 		}
 		stamp.backupSum = sha256.Sum256(previous)
 	}
@@ -71,11 +72,11 @@ type Change struct {
 	switched bool
 }
 
-func (ch Change) NeedsReview() bool { return ch.switched || len(ch.Removed) > 0 }
+func (ch Change) NeedsReview() bool { return ch.switched || len(ch.Removed) > emptyLength }
 
 func (c Connection) Changes(selected []api.ClientModel, requested string) Change {
 	protocol := cmp.Or(requested, c.Current, clientModelAPIOpenAI)
-	ch := Change{Protocol: protocol, switched: c.Current != "" && protocol != c.Current}
+	ch := Change{Protocol: protocol, switched: c.Current != unsetProtocol && protocol != c.Current}
 	chosen := lo.KeyBy(selected, func(m api.ClientModel) string { return m.Alias })
 	for _, id := range c.models {
 		if _, ok := chosen[id]; ok {
@@ -129,14 +130,20 @@ func inspectPath(key, path, host string) ([]Connection, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := Connection{Path: path, ID: clientModelProviderID, key: key, host: strings.TrimRight(host, "/"), config: stamp}
+	c := Connection{
+		Path:   path,
+		ID:     clientModelProviderID,
+		key:    key,
+		host:   strings.TrimRight(host, urlPathSeparator),
+		config: stamp,
+	}
 	switch key {
 	case clientModelTargetCodex, clientModelTargetClaudeCode:
-		c.Current = c.protocols()[0]
+		c.Current = c.protocols()[firstIndex]
 		return []Connection{c}, nil
 	case clientModelTargetDSH:
 		if _, err := os.Stat(filepath.Dir(path)); err != nil {
-			return nil, ierr.New(ierr.ErrValidation, clientModelExportDSHProfileMissing)
+			return nil, ierr.New(ierr.ErrValidation, i18n.Text(dshProfileMissingEN, dshProfileMissingZH))
 		}
 		c.ID = clientModelDSHProviderID
 		_, c.credentials, err = readSnapshot(dshCredentialsPath(path))
@@ -145,7 +152,7 @@ func inspectPath(key, path, host string) ([]Connection, error) {
 		}
 		entry, _, err := parseDSHEntry(string(data))
 		if err != nil {
-			return nil, ierr.New(ierr.ErrValidation, "invalid dsh patch")
+			return nil, ierr.New(ierr.ErrValidation, i18n.Text(invalidDSHPatchEN, invalidDSHPatchZH))
 		}
 		return c.identify(entry.Config)
 	case clientModelTargetMiniMaxCode:
@@ -155,17 +162,17 @@ func inspectPath(key, path, host string) ([]Connection, error) {
 		}
 		var cfg miniMaxConfig
 		if err := root.Decode(&cfg); err != nil {
-			return nil, ierr.New(ierr.ErrValidation, "invalid MiniMax Code provider configuration")
+			return nil, ierr.New(ierr.ErrValidation, i18n.Text(invalidMiniMaxProviderEN, invalidMiniMaxProviderZH))
 		}
 		return c.miniMaxConnections(cfg.Providers)
 	case clientModelTargetQoder:
 		if !stamp.exists {
-			return nil, ierr.New(ierr.ErrValidation, clientModelQoderSettingsMissingMessage)
+			return nil, ierr.New(ierr.ErrValidation, i18n.Text(qoderSettingsMissingEN, qoderSettingsMissingZH))
 		}
 	}
 	cfg := map[string]any{}
-	if len(data) > 0 && sonicUnmarshal(data, &cfg) != nil {
-		return nil, ierr.New(ierr.ErrValidation, "invalid JSON configuration")
+	if len(data) > emptyLength && sonicUnmarshal(data, &cfg) != nil {
+		return nil, ierr.New(ierr.ErrValidation, i18n.Text(invalidJSONEN, invalidJSONZH))
 	}
 	return c.identify(cfg)
 }
@@ -176,7 +183,7 @@ func (c Connection) identify(cfg map[string]any) ([]Connection, error) {
 		_, modern := cfg[clientModelKeyProviders]
 		_, legacy := cfg[clientModelKeyProvider]
 		if modern && legacy {
-			return nil, ierr.New(ierr.ErrValidation, "conflicting OpenCode provider formats")
+			return nil, ierr.New(ierr.ErrValidation, i18n.Text(conflictingOpenCodeFormatsEN, conflictingOpenCodeFormatsZH))
 		}
 		c.isModern = modern
 		if !modern {
@@ -185,7 +192,7 @@ func (c Connection) identify(cfg map[string]any) ([]Connection, error) {
 	}
 	providers, ok := cfg[key].(map[string]any)
 	if !ok && cfg[key] != nil {
-		return nil, ierr.New(ierr.ErrValidation, "invalid providers block")
+		return nil, ierr.New(ierr.ErrValidation, i18n.Text(invalidProvidersEN, invalidProvidersZH))
 	}
 	if c.key == clientModelTargetQoder {
 		return c.qoderConnections(providers)
@@ -202,7 +209,7 @@ func (c Connection) identify(cfg map[string]any) ([]Connection, error) {
 	}
 	provider, ok := value.(map[string]any)
 	if !ok {
-		return nil, ierr.New(ierr.ErrValidation, "invalid provider configuration")
+		return nil, ierr.New(ierr.ErrValidation, i18n.Text(invalidProviderEN, invalidProviderZH))
 	}
 	protocol, err := c.providerProtocol(provider)
 	if err != nil {
@@ -222,13 +229,13 @@ func checkLegacy(providers map[string]any, c Connection) error {
 	}
 	legacy, ok := old.(map[string]any)
 	if !ok {
-		return ierr.New(ierr.ErrValidation, "invalid legacy provider")
+		return ierr.New(ierr.ErrValidation, i18n.Text(invalidLegacyProviderEN, invalidLegacyProviderZH))
 	}
 	if current, ok := providers[c.ID].(map[string]any); ok {
 		before, err := c.providerProtocol(legacy)
 		after, currentErr := c.providerProtocol(current)
 		if err != nil || currentErr != nil || before != after {
-			return ierr.New(ierr.ErrValidation, "conflicting legacy provider protocols")
+			return ierr.New(ierr.ErrValidation, i18n.Text(conflictingLegacyProtocolsEN, conflictingLegacyProtocolsZH))
 		}
 	}
 	return c.collectModels(legacy[clientModelKeyModels])
@@ -241,12 +248,15 @@ func (c Connection) providerProtocol(p map[string]any) (string, error) {
 	}
 	if c.key == clientModelTargetOpenCode {
 		field = clientModelKeyNPM
-		wrong := openCodePackage
+		wrongAdapter, wrongOptions := openCodePackage, openCodeSettings
 		if c.isModern {
-			field, wrong = wrong, field
+			field, wrongAdapter = wrongAdapter, field
+			wrongOptions = clientModelKeyOptions
 		}
-		if _, mixed := p[wrong]; mixed {
-			return "", ierr.New(ierr.ErrValidation, "mixed OpenCode adapter formats")
+		_, mixedAdapter := p[wrongAdapter]
+		_, mixedOptions := p[wrongOptions]
+		if mixedAdapter || mixedOptions {
+			return unsetProtocol, ierr.New(ierr.ErrValidation, i18n.Text(mixedAdaptersEN, mixedAdaptersZH))
 		}
 	}
 	raw, present := p[field]
@@ -258,7 +268,7 @@ func (c Connection) providerProtocol(p map[string]any) (string, error) {
 			return protocol, nil
 		}
 	}
-	return "", ierr.New(ierr.ErrValidation, "unknown provider protocol; check the existing configuration")
+	return unsetProtocol, ierr.New(ierr.ErrValidation, i18n.Text(unknownProtocolEN, unknownProtocolZH))
 }
 
 func (c Connection) adapter(protocol string) string {
@@ -297,15 +307,15 @@ func (c Connection) adapter(protocol string) string {
 
 func validateModelEntry(id string, entry any) error {
 	m, ok := entry.(map[string]any)
-	if !ok || strings.TrimSpace(id) == "" {
-		return ierr.New(ierr.ErrValidation, "invalid provider model")
+	if !ok || strings.TrimSpace(id) == emptyText {
+		return ierr.New(ierr.ErrValidation, i18n.Text(invalidProviderModelEN, invalidProviderModelZH))
 	}
 	for _, key := range []string{
 		clientModelKeyAPI, clientModelKeyBaseUrl, clientModelKeyBaseURL,
 		clientModelKeyProvider, openCodePackage, clientModelKeyProtocol,
 	} {
 		if _, found := m[key]; found {
-			return ierr.New(ierr.ErrValidation, "model protocol or address override; resolve it before exporting")
+			return ierr.New(ierr.ErrValidation, i18n.Text(modelOverrideEN, modelOverrideZH))
 		}
 	}
 	return nil
@@ -320,7 +330,7 @@ func (c *Connection) collectModels(raw any) error {
 	case clientModelTargetOpenCode:
 		entries, ok := raw.(map[string]any)
 		if !ok {
-			return ierr.New(ierr.ErrValidation, "invalid OpenCode models")
+			return ierr.New(ierr.ErrValidation, i18n.Text(invalidOpenCodeModelsEN, invalidOpenCodeModelsZH))
 		}
 		for id, m := range entries {
 			if err := validateModelEntry(id, m); err != nil {
@@ -331,7 +341,7 @@ func (c *Connection) collectModels(raw any) error {
 	default:
 		entries, ok := raw.([]any)
 		if !ok {
-			return ierr.New(ierr.ErrValidation, "invalid provider models")
+			return ierr.New(ierr.ErrValidation, i18n.Text(invalidProviderModelsEN, invalidProviderModelsZH))
 		}
 		field := clientModelKeyID
 		if c.key == clientModelTargetQoder {
@@ -354,15 +364,12 @@ func (c Connection) miniMaxConnections(providers map[string]miniMaxProvider) ([]
 	choices := []Connection{}
 	for _, id := range slices.Sorted(maps.Keys(providers)) {
 		p := providers[id]
-		base := strings.TrimRight(p.Options.BaseURL, "/")
+		base := strings.TrimRight(p.Options.BaseURL, urlPathSeparator)
 		if base != c.baseURL(clientModelAPIOpenAI) && base != c.baseURL(apiMessages) {
-			if id == clientModelProviderID {
-				return nil, ierr.New(ierr.ErrValidation, "MiniMax Code provider aris-mass is already in use")
-			}
 			continue
 		}
-		if !slices.Contains(c.protocols(), p.API) || strings.TrimSpace(id) == "" || base != c.baseURL(p.API) {
-			return nil, ierr.New(ierr.ErrValidation, "invalid MiniMax Code provider protocol or id")
+		if !slices.Contains(c.protocols(), p.API) || strings.TrimSpace(id) == emptyText || base != c.baseURL(p.API) {
+			return nil, ierr.New(ierr.ErrValidation, i18n.Text(invalidMiniMaxProtocolEN, invalidMiniMaxProtocolZH))
 		}
 		match := c
 		match.requiresChoice = id != clientModelProviderID && p.API != clientModelAPIOpenAI
@@ -376,7 +383,10 @@ func (c Connection) miniMaxConnections(providers map[string]miniMaxProvider) ([]
 		match.models = slices.Sorted(maps.Keys(p.Models))
 		choices = append(choices, match)
 	}
-	if len(choices) == 0 {
+	if len(choices) == emptyLength {
+		if _, occupied := providers[c.ID]; occupied {
+			return nil, ierr.New(ierr.ErrValidation, i18n.Text(miniMaxIDTakenEN, miniMaxIDTakenZH))
+		}
 		return []Connection{c}, nil
 	}
 	// 兼顾旧配置中的同址自定义 Chat 连接，其他手写协议必须手动选择。
@@ -388,16 +398,16 @@ func (c Connection) qoderConnections(providers map[string]any) ([]Connection, er
 	for _, id := range slices.Sorted(maps.Keys(providers)) {
 		p, _ := providers[id].(map[string]any)
 		base, _ := p[clientModelKeyBaseUrl].(string)
-		base = strings.TrimRight(base, "/")
+		base = strings.TrimRight(base, urlPathSeparator)
 		if base != c.baseURL(clientModelAPIOpenAI) && base != c.baseURL(apiMessages) {
 			continue
 		}
 		if !strings.HasPrefix(id, clientModelQoderProviderPrefix) {
-			return nil, ierr.New(ierr.ErrValidation, "unrecognized Qoder provider id")
+			return nil, ierr.New(ierr.ErrValidation, i18n.Text(unknownQoderIDEN, unknownQoderIDZH))
 		}
 		protocol, err := c.providerProtocol(p)
 		if err != nil || base != c.baseURL(protocol) {
-			return nil, ierr.New(ierr.ErrValidation, "unknown or inconsistent Qoder protocol")
+			return nil, ierr.New(ierr.ErrValidation, i18n.Text(invalidQoderProtocolEN, invalidQoderProtocolZH))
 		}
 		match := c
 		match.ID = id
@@ -407,7 +417,7 @@ func (c Connection) qoderConnections(providers map[string]any) ([]Connection, er
 		}
 		choices = append(choices, match)
 	}
-	if len(choices) == 0 {
+	if len(choices) == emptyLength {
 		c.ID = clientModelQoderProviderPrefix + uuid.NewString()
 		return []Connection{c}, nil
 	}

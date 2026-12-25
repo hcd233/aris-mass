@@ -39,6 +39,7 @@ func (s *AgentStore) Report(ctx context.Context, a port.Actor, in wire.ReportInp
 		strconv.FormatInt(in.BaseRevision, 10), strconv.FormatInt(in.Generation, 10),
 		strconv.Itoa(in.Part), strconv.Itoa(in.Parts), hex.EncodeToString(digest[:])}
 	meta := in
+	// 暂存头与旧副本保持一致，同一代次可以跨版本继续上报。
 	meta.Part, meta.Sessions, meta.Workspaces, meta.Models = 0, nil, nil, nil
 	header, err := sonic.MarshalString(meta)
 	if err != nil {
@@ -55,11 +56,25 @@ func (s *AgentStore) Report(ctx context.Context, a port.Actor, in wire.ReportInp
 	if err != nil {
 		return result, ierr.ErrBadRequest
 	}
+	// 代次用于防重放，不是可见内容。首段包含全局元信息，其余段已校验暂存头。
+	stable := ""
+	if in.Part == 0 {
+		meta.Generation = 0
+		stable, err = sonic.MarshalString(meta)
+		if err != nil {
+			return result, ierr.ErrBadRequest
+		}
+	}
+	content := sha256.Sum256([]byte(stable + body))
 	out, err := s.agentRun(
 		ctx,
 		catalogScript,
 		keys,
-		append(args, header, body, strconv.Itoa(len(raw)), strconv.Itoa(constant.AgentMaxCatalogBytes), strconv.FormatBool(requiresV2)),
+		append(
+			args,
+			header, body, strconv.Itoa(len(raw)), strconv.Itoa(constant.AgentMaxCatalogBytes),
+			string(content[:]), strconv.FormatBool(requiresV2),
+		),
 	)
 	if err != nil {
 		return result, err

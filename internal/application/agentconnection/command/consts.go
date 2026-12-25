@@ -1,10 +1,12 @@
 package command
 
+import "github.com/hcd233/aris-mass/internal/common/constant"
+
 const (
-	maxRunningTasks  = 2
-	maxEventCount    = 64
-	maxHistoryCount  = 50
-	maxHistoryBytes  = 128 * 1024
+	maxRunningTasks  = constant.AgentMaxRunning
+	maxEventCount    = constant.AgentMaxEventCount
+	maxHistoryCount  = constant.AgentMaxHistoryCount
+	maxHistoryBytes  = constant.AgentMaxHistoryBytes
 	maxDetailBytes   = 16 * 1024
 	maxToolNameBytes = 128
 	roleUser         = "user"

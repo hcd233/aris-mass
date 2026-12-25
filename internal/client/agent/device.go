@@ -33,29 +33,30 @@ func loadDevice(ctx context.Context, root string) ([deviceBytes]byte, error) {
 	}
 	path := filepath.Join(dir.Name(), deviceFileName)
 	// 禁止跟随链接，若文件被换成 FIFO 也不会在检查类型前阻塞。
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0) //nolint:gosec // 私有目录下的固定文件名
+	flags := os.O_RDONLY | syscall.O_NOFOLLOW | syscall.O_NONBLOCK
+	f, err := os.OpenFile(path, flags, ignoredMode) //nolint:gosec // 私有目录下的固定文件名
 	if errors.Is(err, os.ErrNotExist) {
 		if _, err := rand.Read(device[:]); err != nil {
-			return device, ierr.Wrap(ierr.ErrInternal, err, "generate device identity")
+			return device, ierr.Wrap(ierr.ErrInternal, err, generateDeviceMessage)
 		}
-		if err := atomicfile.Write(path, device[:], 0o600); err != nil {
+		if err := atomicfile.Write(path, device[:], privateFileMode); err != nil {
 			return [deviceBytes]byte{}, err
 		}
 		return device, nil
 	}
 	if err != nil {
-		return device, ierr.Wrap(ierr.ErrInternal, err, "open device identity")
+		return device, ierr.Wrap(ierr.ErrInternal, err, openDeviceMessage)
 	}
 	defer func() { _ = f.Close() }() //nolint:errcheck // 只读文件
 	info, err := f.Stat()
 	if err != nil {
-		return device, ierr.Wrap(ierr.ErrInternal, err, "inspect device identity")
+		return device, ierr.Wrap(ierr.ErrInternal, err, inspectDeviceMessage)
 	}
-	if !ownerMatches(info) || info.Mode() != 0o600 || info.Size() != deviceBytes {
-		return device, ierr.New(ierr.ErrValidation, "invalid device identity")
+	if !ownerMatches(info) || info.Mode() != privateFileMode || info.Size() != deviceBytes {
+		return device, ierr.New(ierr.ErrValidation, invalidDeviceMessage)
 	}
 	if _, err := io.ReadFull(f, device[:]); err != nil {
-		return [deviceBytes]byte{}, ierr.Wrap(ierr.ErrInternal, err, "read device identity")
+		return [deviceBytes]byte{}, ierr.Wrap(ierr.ErrInternal, err, readDeviceMessage)
 	}
 	return device, nil
 }
@@ -72,7 +73,7 @@ func lockAgentDir(ctx context.Context, dir *os.File) error {
 			return nil
 		}
 		if !errors.Is(err, syscall.EWOULDBLOCK) {
-			return ierr.Wrap(ierr.ErrInternal, err, "lock agent directory")
+			return ierr.Wrap(ierr.ErrInternal, err, lockDirectoryMessage)
 		}
 		select {
 		case <-ctx.Done():
@@ -85,28 +86,28 @@ func lockAgentDir(ctx context.Context, dir *os.File) error {
 // openAgentDir 复用现有配置目录，不更改其权限，也不跟随配置根或私有目录的符号链接。
 func openAgentDir(root string) (*os.File, error) {
 	if !filepath.IsAbs(root) {
-		return nil, ierr.New(ierr.ErrValidation, "invalid client directory")
+		return nil, ierr.New(ierr.ErrValidation, invalidClientDirMessage)
 	}
 	root = filepath.Clean(root)
-	if err := os.Mkdir(root, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-		return nil, ierr.Wrap(ierr.ErrInternal, err, "create client directory")
+	if err := os.Mkdir(root, privateDirMode); err != nil && !errors.Is(err, os.ErrExist) {
+		return nil, ierr.Wrap(ierr.ErrInternal, err, createClientDirMessage)
 	}
 	info, err := os.Lstat(root)
-	if err != nil || !info.IsDir() || !ownerMatches(info) || info.Mode()&groupOrOtherWrite != 0 {
-		return nil, ierr.New(ierr.ErrValidation, "unsafe client directory")
+	if err != nil || !info.IsDir() || !ownerMatches(info) || info.Mode()&groupOrOtherWrite != noPermissions {
+		return nil, ierr.New(ierr.ErrValidation, unsafeClientDirMessage)
 	}
 	path := filepath.Join(root, agentDirName)
-	if err := os.Mkdir(path, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-		return nil, ierr.Wrap(ierr.ErrInternal, err, "create agent directory")
+	if err := os.Mkdir(path, privateDirMode); err != nil && !errors.Is(err, os.ErrExist) {
+		return nil, ierr.Wrap(ierr.ErrInternal, err, createAgentDirMessage)
 	}
-	dir, err := os.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+	dir, err := os.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, ignoredMode)
 	if err != nil {
-		return nil, ierr.Wrap(ierr.ErrInternal, err, "open agent directory")
+		return nil, ierr.Wrap(ierr.ErrInternal, err, openAgentDirMessage)
 	}
 	info, err = dir.Stat()
-	if err != nil || !ownerMatches(info) || info.Mode() != os.ModeDir|0o700 {
+	if err != nil || !ownerMatches(info) || info.Mode() != os.ModeDir|privateDirMode {
 		_ = dir.Close() //nolint:errcheck // 校验失败，丢弃只读句柄
-		return nil, ierr.New(ierr.ErrValidation, "unsafe agent directory")
+		return nil, ierr.New(ierr.ErrValidation, unsafeAgentDirMessage)
 	}
 	return dir, nil
 }
@@ -116,5 +117,5 @@ func ownerMatches(info os.FileInfo) bool {
 	if !ok || int(stat.Uid) != os.Geteuid() {
 		return false
 	}
-	return info.IsDir() || stat.Nlink == 1
+	return info.IsDir() || stat.Nlink == singleLink
 }

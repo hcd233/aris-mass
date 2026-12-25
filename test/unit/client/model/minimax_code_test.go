@@ -257,6 +257,39 @@ custom_provider:
 	}
 }
 
+func TestMiniMaxCodeTarget_RefreshesChatWithOccupiedID(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MINIMAX_DATA_DIR", home)
+	target := miniMaxCodeTarget(t)
+	path := target.ConfigPaths(home)[0]
+	putConfig(t, path, `custom_provider:
+  aris-mass: {api: openai-responses, options: {baseURL: https://other.example/api/openai/v1, apiKey: other}}
+  local: {api: openai-completions, options: {baseURL: https://aris.example/api/openai/v1, apiKey: old}}`)
+	choices, err := model.InspectTarget(target, home, gateway)
+	if err != nil || len(choices) != 1 || choices[0].ID != "local" {
+		t.Fatalf("expected only the local chat connection: %v", err)
+	}
+	for range 2 {
+		if err := target.Write(path, gateway, "new", fixtureModels); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var cfg map[string]any
+	if err := yaml.Unmarshal([]byte(readFileString(t, path)), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	providers := cfg["custom_provider"].(map[string]any)
+	foreign := providers["aris-mass"].(map[string]any)
+	opts := foreign["options"].(map[string]any)
+	if opts["apiKey"] != "other" || opts["baseURL"] != "https://other.example/api/openai/v1" || foreign["models"] != nil {
+		t.Fatal("overwrote another gateway")
+	}
+	local := providers["local"].(map[string]any)
+	if len(providers) != 2 || local["options"].(map[string]any)["apiKey"] != "new" || local["models"] == nil {
+		t.Fatal("local provider was not refreshed in place")
+	}
+}
+
 func TestMiniMaxCodeTarget_RejectsUnsafeProfile(t *testing.T) {
 	t.Parallel()
 	const gateway = "{api: openai-completions, options: {baseURL: https://aris.example/api/openai/v1}}"

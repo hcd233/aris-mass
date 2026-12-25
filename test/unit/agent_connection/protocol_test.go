@@ -54,6 +54,13 @@ func TestAgentProtocol(t *testing.T) {
 	check(in, false)
 	in.Text = "\xff"
 	check(in, false)
+	// 原文可提交但经 JSON 转义后超过单事件上限，不能留给已接单的守护进程拒绝。
+	in.Text = strings.Repeat("\x01", 64<<10)
+	check(in, false)
+	in.Action, in.SessionID = "create", ""
+	check(in, false)
+	in.Text = strings.Repeat("\x01", 40<<10)
+	check(in, true)
 	in = send
 	in.TaskID = "eb798ed8-1697-1e2a-a055-c71031c34992"
 	check(in, false)

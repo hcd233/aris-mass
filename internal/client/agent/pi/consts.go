@@ -3,6 +3,33 @@ package pi
 import "time"
 
 const (
+	emptyField             = ""
+	emptyList              = 0
+	noBytes                = 0
+	firstByte              = 0
+	filesystemRoot         = "/"
+	versionExpression      = `^\d+\.\d+\.\d+$`
+	knownVersionExpression = `^1\.6\.[1-9]\d*$`
+	killTimeout            = 2 * abortTimeout
+	noPending              = 0
+	commandIndex           = 0
+	commandPrefix          = "/"
+)
+
+const (
+	singleLink       = 1
+	archiveRootIndex = 0
+	archiveDirMode   = 0o700
+	ignoredMode      = 0
+	noPrefix         = 0
+	unsetTimestamp   = 0
+	lastReplyOffset  = 1
+	userMessageIndex = 0
+	userMessageCount = 1
+	titleEntryCount  = 1
+)
+
+const (
 	sessionRootVar  = "PI_CODING_AGENT_SESSION_DIR"
 	agentDirVar     = "PI_CODING_AGENT_DIR"
 	sessionsDir     = "sessions"
@@ -90,4 +117,27 @@ const (
 	custom          = "custom"
 	customMessage   = "custom_message"
 	label           = "label"
+)
+
+const (
+	firstPart            = 0
+	missingPart          = -1
+	singlePart           = 1
+	emptyJSONStringBytes = 2
+	argumentRoot         = 0
+	depthStep            = 1
+	changeStep           = 1
+	singleArgument       = 1
+	jsonObjectStart      = "{"
+	jsonArrayStart       = "["
+	jsonArrayEnd         = "]"
+	objectsPrefix        = `[{`
+	stringsPrefix        = `["`
+)
+
+const (
+	argumentEchoExpression  = `(?i)received\s*arguments\s*:|(?:validation failed|invalid arguments) for tool\b`
+	internalFieldExpression = `(?i)^(?:_?meta(?:data)?|internal|details|env(?:ironment)?|config(?:uration)?|` +
+		`headers?|image(?:[_-]?url)?|data|blob|binary|base64|.*signature|encrypted[_-]?content|raw[_-]?reasoning|` +
+		`moderation|hidden|redacted)$`
 )

@@ -1,5 +1,11 @@
 if op == 'register' then
     local b, key = ARGV[3], ARGV[4]
+    if boot == '' then
+        redis.call('ZREMRANGEBYSCORE',machines,'-inf',now-machineTTL*1000)
+        if not redis.call('ZSCORE',machines,id) and redis.call('ZCARD',machines) >= machineLimit then
+            return {'limited'}
+        end
+    end
     if boot == b then
         if get('key') ~= key then return {'denied'} end
         if get('offline') == '1' or protocol ~= ARGV[6] then return {'conflict'} end
@@ -61,7 +67,7 @@ if get(h..'committed') == gen then
 end
 
 if op == 'stage' then
-    if protocol ~= '2' and ARGV[15] == 'true' then return {'invalid'} end
+    if protocol ~= '2' and ARGV[16] == 'true' then return {'invalid'} end
     local preferences = protocol == '2' and m or ''
     local meta, page, size = ARGV[11], ARGV[12], tonumber(ARGV[13])
     local bytes = 0
@@ -81,8 +87,20 @@ if op == 'stage' then
         bytes = tonumber(redis.call('HGET',stage,'bytes'))
     end
     if bytes+size > tonumber(ARGV[14]) then return {'invalid'} end
-    redis.call('HSET',stage,'digest:'..part,digest,'page:'..part,page,'next',part+1,'bytes',bytes+size)
-    redis.call('EXPIRE',stage,300)
+    -- 每页定长摘要按顺序拼接；重复页已在上面返回，不重复计入。
+    local content = (redis.call('HGET',stage,'content') or '')..ARGV[15]
+    local catalog = get(h..'catalog')
+    -- 旧副本可能缺少摘要，或已写新指纹却未清除上一批次的过期标记。
+    if part+1 == parts and #content == parts * #ARGV[15] and get(h..'status') == 'ready'
+        and get(h..'stale') ~= '1'
+        and get(h..'contentKey') == catalog and content == get(h..'content')
+        and catalog ~= '' and redis.call('EXISTS',catalog) == 1 then
+        redis.call('HSET',m,h..'committed',gen,h..'digest',digest)
+        redis.call('UNLINK',stage)
+        return {'committed'}
+    end
+    redis.call('HSET',stage,'digest:'..part,digest,'page:'..part,page,'next',part+1,'bytes',bytes+size,'content',content)
+    redis.call('EXPIRE',stage,stageSeconds)
     return {'ok',tostring(part+1),preferences}
 end
 
@@ -94,9 +112,10 @@ local status,summary = ARGV[11],ARGV[12]
 if status == 'ready' then
     if redis.call('HLEN',KEYS[4]) ~= tonumber(ARGV[13]) then return {'conflict'} end
     local old = get(h..'catalog')
-    if old ~= '' then redis.call('EXPIRE',old,300) end
+    if old ~= '' then redis.call('EXPIRE',old,stageSeconds) end
     redis.call('PEXPIRE',KEYS[4],redis.call('PTTL',m))
-    redis.call('HSET',m,h..'catalog',KEYS[4],h..'summary',summary)
+    redis.call('HSET',m,h..'catalog',KEYS[4],h..'summary',summary,
+        h..'contentKey',KEYS[4],h..'content',redis.call('HGET',stage,'content') or '')
     redis.call('HDEL',m,h..'stale')
 elseif get(h..'catalog') == '' then
     redis.call('HSET',m,h..'summary',summary)

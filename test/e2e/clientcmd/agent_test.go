@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -19,11 +20,15 @@ import (
 	"time"
 
 	"github.com/bytedance/sonic"
+	"github.com/hcd233/aris-mass/internal/client/agent"
 	"github.com/hcd233/aris-mass/internal/client/config"
 	wire "github.com/hcd233/aris-mass/internal/common/agentwire"
 )
 
-const daemonTestKey = "test-only-aris-key"
+const (
+	daemonTestKey  = "test-only-aris-key"
+	daemonTestTask = "31b7636a-69f1-481e-a303-31585231a63b"
+)
 
 type agentCLI struct {
 	binary, home, dir string
@@ -33,18 +38,23 @@ type agentCLI struct {
 	offline           atomic.Int32
 	reject            atomic.Bool
 	disconnect        atomic.Bool
+	failPiReport      atomic.Bool
+	offerTask         atomic.Bool
 	blockPoll         atomic.Bool
 	registerGate      chan struct{}
 }
 
 type localStatus struct {
-	PID       int       `json:"pid"`
-	BootID    string    `json:"bootId"`
-	CWD       string    `json:"cwd"`
-	Connected bool      `json:"connected"`
-	Heartbeat time.Time `json:"lastHeartbeat"`
-	Sync      time.Time `json:"lastSync"`
-	Pi        struct {
+	PID        int       `json:"pid"`
+	BootID     string    `json:"bootId"`
+	CWD        string    `json:"cwd"`
+	Connected  bool      `json:"connected"`
+	LogFailed  bool      `json:"logFailed"`
+	SyncFailed bool      `json:"syncFailed"`
+	LastIssue  string    `json:"lastIssue"`
+	Heartbeat  time.Time `json:"lastHeartbeat"`
+	Sync       time.Time `json:"lastSync"`
+	Pi         struct {
 		Skipped int `json:"skipped"`
 	} `json:"pi"`
 }
@@ -53,27 +63,33 @@ func TestAgentDaemon(t *testing.T) {
 	t.Parallel()
 	binary := buildClient(t, projectRoot(t), "-X main.version=v1.2.3")
 	for name, check := range map[string]func(*testing.T, *agentCLI){
-		"设备文件损坏及时退出":   agentInvalidDevice,
-		"不合法地址不显示凭据":   agentInvalidURL,
-		"父进程退出打断设备锁等待": agentParentBlocked,
-		"停止打断设备锁等待":    agentStopBlocked,
-		"设备锁释放前已请求停止":  agentStopBeforeRegister,
-		"停止打断注册":       agentStopRegister,
-		"停止打断父进程确认等待":  agentStopConfirm,
-		"锁文件被替换后下线":    agentLockReplaced,
-		"锁内批次被改写后下线":   agentLockOverwritten,
-		"启动过程中配置切换":    agentConfigRace,
-		"损坏的陈旧锁可以重建":   agentStaleLock,
-		"停止长轮询时回收扫描进程": agentCancelScan,
-		"显式启动和原有状态":    agentInit,
-		"终端退出后重连与重复启停": agentLifecycle,
-		"注册失败与脱敏":      agentDenied,
-		"启动超时回收子进程":    agentTimeout,
-		"父进程退出不接单":     agentParentExit,
-		"并发启动只注册一次":    agentConcurrentStart,
-		"停止标志只针对当前批次":  agentStale,
-		"配置切换不转发到新地址":  agentConfigChange,
-		"拒绝不安全的锁文件":    agentLockSymlink,
+		"单个工具同步异常后恢复":     agentSyncFailure,
+		"日志无法写入仍可同步并报告故障": agentLogUnavailable,
+		"旧日志轮转后权限不变":      agentLogRotate,
+		"设备文件损坏及时退出":      agentInvalidDevice,
+		"不合法地址不显示凭据":      agentInvalidURL,
+		"父进程退出打断设备锁等待":    agentParentBlocked,
+		"停止打断设备锁等待":       agentStopBlocked,
+		"设备锁释放前已请求停止":     agentStopBeforeRegister,
+		"停止打断注册":          agentStopRegister,
+		"停止打断父进程确认等待":     agentStopConfirm,
+		"锁文件被替换后下线":       agentLockReplaced,
+		"锁内批次被改写后下线":      agentLockOverwritten,
+		"启动过程中配置切换":       agentConfigRace,
+		"损坏的陈旧锁可以重建":      agentStaleLock,
+		"停止长轮询时回收扫描进程":    agentCancelScan,
+		"显式启动和原有状态":       agentInit,
+		"终端退出后重连与重复启停":    agentLifecycle,
+		"注册失败与脱敏":         agentDenied,
+		"启动超时回收子进程":       agentTimeout,
+		"父进程退出不接单":        agentParentExit,
+		"并发启动只注册一次":       agentConcurrentStart,
+		"停止标志只针对当前批次":     agentStale,
+		"配置切换不转发到新地址":     agentConfigChange,
+		"拒绝不安全的锁文件":       agentLockSymlink,
+		"注册期间启动目录被替换":     agentStartDirRace,
+		"旧账号持锁不能确认新启动":    agentOldConfig,
+		"停止标志阻止重复启动":      agentStopping,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -144,20 +160,23 @@ func (c *agentCLI) handler(t *testing.T, want wire.RegisterInput) http.Handler {
 			reply = wire.RegisterResult{MachineID: strings.Repeat("a", 64), ServerTime: time.Now(),
 				HeartbeatSeconds: 15, OfflineSeconds: 60, CatalogRevisions: revisions}
 		case "/api/cli/v1/agent/poll":
-			c.polls.Add(1)
-			if c.disconnect.Load() {
-				http.Error(w, "private-error", http.StatusServiceUnavailable)
+			out := c.pollResult(t, w, r, body)
+			if out == nil {
 				return
 			}
-			if c.blockPoll.Load() {
-				<-r.Context().Done()
-				return
-			}
-			reply = wire.PollResult{ServerTime: time.Now(), Leases: []wire.Lease{}, CatalogRevisions: revisions}
+			out.CatalogRevisions = revisions
+			reply = out
+		case "/api/cli/v1/agent/event":
+			checkTaskEvent(t, body)
+			reply = wire.EventResult{AckSeq: 1, State: "failed"}
 		case "/api/cli/v1/agent/report":
 			var in wire.ReportInput
 			if err := sonic.Unmarshal(body, &in); err != nil {
 				t.Error(err)
+			}
+			if in.Harness == "pi" && c.failPiReport.Load() {
+				http.Error(w, "private-sync-error", http.StatusServiceUnavailable)
+				return
 			}
 			reply = wire.ReportResult{Generation: in.Generation, NextPart: in.Part + 1, Committed: in.Part+1 == in.Parts}
 		case "/api/cli/v1/agent/offline":
@@ -174,6 +193,41 @@ func (c *agentCLI) handler(t *testing.T, want wire.RegisterInput) http.Handler {
 		}
 		_, _ = w.Write(data)
 	})
+}
+
+func (c *agentCLI) pollResult(t *testing.T, w http.ResponseWriter, r *http.Request, body []byte) *wire.PollResult {
+	t.Helper()
+	c.polls.Add(1)
+	if c.disconnect.Load() {
+		http.Error(w, "private-error", http.StatusServiceUnavailable)
+		return nil
+	}
+	if c.blockPoll.Load() {
+		<-r.Context().Done()
+		return nil
+	}
+	var in wire.PollInput
+	if err := sonic.Unmarshal(body, &in); err != nil {
+		t.Error(err)
+	}
+	out := wire.PollResult{ServerTime: time.Now(), Leases: []wire.Lease{}}
+	if c.offerTask.Swap(false) {
+		out.Task = &wire.TaskInput{TaskID: daemonTestTask, MachineID: strings.Repeat("a", 64), Harness: "codex",
+			Action: "send", WorkspaceID: strings.Repeat("b", 64), SessionID: strings.Repeat("c", 64), Text: "private-prompt"}
+	}
+	if out.Task != nil || slices.Contains(in.ActiveTaskIDs, daemonTestTask) {
+		out.Leases = append(out.Leases, wire.Lease{TaskID: daemonTestTask, RemainingMs: 60000})
+	}
+	return &out
+}
+
+func checkTaskEvent(t *testing.T, body []byte) {
+	t.Helper()
+	var in wire.EventInput
+	if err := sonic.Unmarshal(body, &in); err != nil || in.TaskID != daemonTestTask ||
+		len(in.Events) != 1 || in.Events[0].Reason != "unsupported" {
+		t.Error("missing tool should produce one unsupported result")
+	}
 }
 
 func checkAgentRequest(t *testing.T, r *http.Request) []byte {
@@ -226,7 +280,9 @@ func (c *agentCLI) save(t *testing.T, host, key string) {
 func (c *agentCLI) command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, c.binary, args...)
 	cmd.Dir = filepath.Join(c.home, "work")
-	cmd.Env = []string{"HOME=" + c.home, "PATH=.:" + filepath.Join(c.home, "bin"), "ARIS_NO_UPDATE_CHECK=1"}
+	cmd.Env = []string{
+		"HOME=" + c.home, "PATH=.:" + filepath.Join(c.home, "bin"), "ARIS_NO_UPDATE_CHECK=1", "ARIS_LANG=zh",
+	}
 	cmd.WaitDelay = time.Second
 	return cmd
 }
@@ -282,6 +338,109 @@ func assertAgentText(t *testing.T, out string, want ...string) {
 	}
 }
 
+// 停机后通过只读接口检查事件，另查原始文件，防止只在读取时过滤了敏感数据。
+func (c *agentCLI) events(t *testing.T) []string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(c.dir, "agent.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertAgentText(t, string(raw))
+	device, _ := os.ReadFile(filepath.Join(c.dir, "device"))
+	for _, bait := range []string{
+		c.home, c.server.URL, c.read().BootID, base64.RawURLEncoding.EncodeToString(device),
+		daemonTestTask, strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64),
+	} {
+		if bait != "" && strings.Contains(string(raw), bait) {
+			t.Fatal("sensitive agent log")
+		}
+	}
+	got := []string{}
+	err = agent.ReadLogs(
+		t.Context(),
+		filepath.Dir(c.dir),
+		agent.LogOptions{Tail: 100},
+		func(e agent.LogEntry) error {
+			code := e.Event
+			if e.Tool != "" {
+				code += ":" + e.Tool
+			}
+			if e.Reason != "" {
+				code += ":" + e.Reason
+			}
+			got = append(got, code)
+			return nil
+		},
+		func() { t.Error("invalid daemon log") },
+	)
+	if err != nil || len(got) < 2 || got[0] != "started" || got[len(got)-1] != "stopped" {
+		t.Fatalf("daemon log: %v %v", got, err)
+	}
+	return got
+}
+
+func agentSyncFailure(t *testing.T, c *agentCLI) {
+	t.Helper()
+	c.failPiReport.Store(true)
+	c.start(t)
+	waitAgent(t, func() bool {
+		state := c.read()
+		return state.Connected && state.SyncFailed && !state.Sync.IsZero() && !state.LogFailed
+	})
+	assertAgentText(t, c.run(t, "status", true), "已连接", "同步异常", "aris agent logs")
+	c.failPiReport.Store(false)
+	waitAgent(t, func() bool {
+		state := c.read()
+		return !state.SyncFailed && state.Connected
+	})
+	c.run(t, "stop", true)
+	got := c.events(t)
+	failed, recovered := slices.Index(got, "sync_failed:pi:network"), slices.Index(got, "sync_recovered:pi")
+	if failed < 0 || recovered <= failed || len(got) != 7 {
+		t.Fatalf("single-tool sync failure: %v", got)
+	}
+}
+
+func agentLogUnavailable(t *testing.T, c *agentCLI) {
+	t.Helper()
+	path := filepath.Join(c.dir, "agent.log")
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c.offerTask.Store(true)
+	assertAgentText(t, c.start(t), "已连接")
+	waitAgent(t, func() bool {
+		state := c.read()
+		return state.LogFailed && state.Connected && !state.Sync.IsZero() &&
+			c.polls.Load() > 1 && state.LastIssue == "unsupported"
+	})
+	assertAgentText(t, c.run(t, "status", true), "已连接", "日志写入失败", "任务异常", "不支持", "aris agent logs")
+	c.run(t, "stop", true)
+	if info, err := os.Stat(path); err != nil || !info.IsDir() || c.offline.Load() != 1 {
+		t.Fatal("log error interfered with the agent or replaced a directory")
+	}
+}
+
+func agentLogRotate(t *testing.T, c *agentCLI) {
+	t.Helper()
+	if err := os.Mkdir(c.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const limit = 5 << 20
+	path := filepath.Join(c.dir, "agent.log")
+	if err := os.WriteFile(path, []byte(strings.Repeat("\n", limit)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.start(t)
+	c.run(t, "stop", true)
+	for _, name := range []string{path, path + ".1"} {
+		info, err := os.Lstat(name)
+		if err != nil || info.Mode() != 0o600 || (info.Size() == limit) != (name != path) {
+			t.Fatalf("rotation or mode: %v %v", info, err)
+		}
+	}
+}
+
 func agentInit(t *testing.T, c *agentCLI) {
 	t.Helper()
 	if err := os.Remove(filepath.Join(c.home, ".aris", "config.json")); err != nil {
@@ -312,20 +471,23 @@ func agentLifecycle(t *testing.T, c *agentCLI) {
 	c.registerGate <- struct{}{}
 	out := c.terminal(t, false)
 	assertAgentText(t, out, c.server.URL, "已连接", "权限", "aris agent stop", "未发现")
-	waitAgent(t, func() bool { return c.polls.Load() > 0 && !c.read().Connected && !c.read().Sync.IsZero() })
+	waitAgent(t, func() bool { return c.polls.Load() >= 2 && !c.read().Connected && !c.read().Sync.IsZero() })
 	first := c.read()
 	group, err := syscall.Getpgid(first.PID)
 	if first.PID <= 0 || group != first.PID || err != nil || !wire.ValidTaskID(first.BootID) || first.CWD != filepath.Join(c.home, "work") {
 		t.Fatalf("daemon was not detached: %+v %v", first, err)
 	}
 	assertAgentText(t, c.run(t, "status", true), "运行中", "重连", first.CWD, "心跳", "活动任务", "Codex", "Pi")
-	assertAgentText(t, c.run(t, "start", true), "运行中")
+	assertAgentText(t, c.run(t, "start", true), "运行中", "已有实例", "重连")
 	if c.registered.Load() != 1 || c.read().BootID != first.BootID {
 		t.Fatal("duplicate daemon")
 	}
+	c.offerTask.Store(true)
 	c.disconnect.Store(false)
 	waitAgent(t, func() bool {
-		return c.polls.Load() > 1 && c.read().Heartbeat.After(first.Heartbeat) && c.read().Connected
+		state := c.read()
+		return c.polls.Load() >= 4 && state.Heartbeat.After(first.Heartbeat) &&
+			state.Connected && state.LastIssue == "unsupported"
 	})
 	if _, err := os.Stat(filepath.Join(first.CWD, "ran")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("ran untrusted tool")
@@ -342,11 +504,24 @@ func agentLifecycle(t *testing.T, c *agentCLI) {
 		t.Fatal("unsafe status")
 	}
 	assertAgentText(t, string(raw), first.BootID)
-	c.run(t, "stop", true)
-	c.run(t, "stop", true)
-	assertAgentText(t, c.run(t, "status", true), "已停止")
+	assertAgentText(t, c.run(t, "stop", true), "已停止", "aris agent start")
+	assertAgentText(t, c.run(t, "stop", true), "未运行", "aris agent start")
+	assertAgentText(t, c.run(t, "status", true), "已停止", "aris agent logs")
+	assertAgentText(t, c.run(t, "logs", true), "重试", "已恢复", "任务失败", "不支持", "已停止")
 	if c.offline.Load() != 1 {
 		t.Fatalf("offline calls: %d", c.offline.Load())
+	}
+	got := c.events(t)
+	if slices.Index(got, "disconnected:network") >= slices.Index(got, "reconnected") {
+		t.Fatalf("unexpected reconnect order: %v", got)
+	}
+	slices.Sort(got)
+	want := []string{
+		"disconnected:network", "reconnected", "registered", "started", "stopped",
+		"task_failed:codex:unsupported", "task_started:codex", "tool_missing:codex", "tool_missing:pi",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("repeated start, failure or heartbeat: %v", got)
 	}
 }
 
@@ -362,6 +537,9 @@ func agentInvalidDevice(t *testing.T, c *agentCLI) {
 	assertAgentText(t, out, "文件权限")
 	if c.registered.Load() != 0 {
 		t.Error("registered invalid device")
+	}
+	if got := c.events(t); !slices.Equal(got, []string{"started", "registration_failed:local", "stopped"}) {
+		t.Fatal(got)
 	}
 }
 
@@ -384,6 +562,24 @@ func agentDenied(t *testing.T, c *agentCLI) {
 		t.Fatal("wrong register result")
 	}
 	assertAgentText(t, c.run(t, "status", true), "已停止")
+	if got := c.events(t); !slices.Equal(got, []string{"started", "registration_failed:auth", "stopped"}) {
+		t.Fatal(got)
+	}
+	c.assertStartRejectedEN(t, "authentication", "aris init")
+	if got := c.events(t); len(got) != 6 || got[4] != "registration_failed:auth" {
+		t.Fatal(got)
+	}
+}
+
+func (c *agentCLI) assertStartRejectedEN(t *testing.T, want ...string) {
+	t.Helper()
+	cmd := c.command(t.Context(), "agent", "start")
+	cmd.Env = append(cmd.Env, "ARIS_LANG=en")
+	english, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatal("unexpected successful start")
+	}
+	assertAgentText(t, string(english), want...)
 }
 
 func holdAgentDir(t *testing.T, c *agentCLI) *os.File {
@@ -477,6 +673,9 @@ func agentStopRegister(t *testing.T, c *agentCLI) {
 	cmd, _ := startWhileBlocked(t, c)
 	waitAgent(t, func() bool { return c.registered.Load() == 1 })
 	stopDuringStart(t, c, cmd)
+	if got := c.events(t); !slices.Equal(got, []string{"started", "stopped"}) {
+		t.Fatalf("cancellation recorded as registration error: %v", got)
+	}
 }
 
 func agentStopConfirm(t *testing.T, c *agentCLI) {
@@ -687,6 +886,11 @@ func agentConfigChange(t *testing.T, c *agentCLI) {
 	if data, err := os.ReadFile(path); err != nil || string(data) != "private-content\n" {
 		t.Fatal("native file was modified")
 	}
+	got := c.events(t)
+	if !slices.Contains(got, "tool_degraded:pi") || got[len(got)-2] != "config_changed" ||
+		slices.Index(got, "config_changed") != len(got)-2 {
+		t.Fatal(got)
+	}
 }
 
 // 使用独立伪终端。script 退出后终端关闭，后续心跳只能由独立会话发出。
@@ -749,6 +953,63 @@ func agentConfigRace(t *testing.T, c *agentCLI) {
 		t.Fatalf("polls %d, offline %d", c.polls.Load(), c.offline.Load())
 	}
 	assertAgentText(t, string(notice), c.server.URL, "权限", "aris agent stop")
+	if got := c.events(t); !slices.Equal(got, []string{"started", "config_changed", "stopped"}) {
+		t.Fatalf("registration should not be announced after a configuration change: %v", got)
+	}
+}
+
+func agentStartDirRace(t *testing.T, c *agentCLI) {
+	t.Helper()
+	cmd, _ := startWhileBlocked(t, c)
+	waitAgent(t, func() bool { return c.registered.Load() == 1 })
+	if err := os.Rename(cmd.Dir, cmd.Dir+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(cmd.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c.registerGate <- struct{}{}
+	if err := cmd.Wait(); err == nil || c.polls.Load() != 0 || c.offline.Load() != 1 {
+		t.Fatalf("启动目录已替换，start %v，poll %d，offline %d", err, c.polls.Load(), c.offline.Load())
+	}
+	assertAgentText(t, c.run(t, "status", true), "已停止")
+	if got := c.events(t); !slices.Equal(got, []string{"started", "registration_failed:local", "stopped"}) {
+		t.Fatalf("目录被替换应记录本机启动失败：%v", got)
+	}
+}
+
+// 暂停测试自己启动的守护进程，固定配置变化到原批次释放锁之间的窗口。
+func holdRunningAgent(t *testing.T, c *agentCLI) localStatus {
+	t.Helper()
+	c.start(t)
+	waitAgent(t, func() bool { return c.polls.Load() > 0 })
+	old := c.read()
+	if old.PID <= 1 || syscall.Kill(old.PID, syscall.SIGSTOP) != nil {
+		t.Fatal("无法暂停测试进程")
+	}
+	t.Cleanup(func() { _ = syscall.Kill(old.PID, syscall.SIGCONT) })
+	return old
+}
+
+func agentOldConfig(t *testing.T, c *agentCLI) {
+	t.Helper()
+	holdRunningAgent(t, c)
+	c.save(t, c.server.URL, "private-different-key")
+	assertAgentText(t, c.run(t, "start", false), "重试")
+	c.assertStartRejectedEN(t, "configuration changed", "try again")
+	if c.registered.Load() != 1 {
+		t.Fatal("旧进程未退出前不能重复注册")
+	}
+}
+
+func agentStopping(t *testing.T, c *agentCLI) {
+	t.Helper()
+	old := holdRunningAgent(t, c)
+	if err := os.WriteFile(filepath.Join(c.dir, "stop-"+old.BootID), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	assertAgentText(t, c.run(t, "start", false), "重试")
+	c.assertStartRejectedEN(t, "stopping", "try again")
 }
 
 func agentStaleLock(t *testing.T, c *agentCLI) {
@@ -785,6 +1046,11 @@ func agentCancelScan(t *testing.T, c *agentCLI) {
 	if !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) || c.offline.Load() != 1 {
 		t.Fatal("tool still alive or did not go offline")
 	}
+	for _, code := range c.events(t) {
+		if strings.HasPrefix(code, "disconnected") || strings.HasPrefix(code, "sync_failed") || code == "tool_degraded:pi" {
+			t.Fatalf("cancellation recorded as a failure: %s", code)
+		}
+	}
 }
 
 func agentLockSymlink(t *testing.T, c *agentCLI) {
@@ -799,5 +1065,8 @@ func agentLockSymlink(t *testing.T, c *agentCLI) {
 	c.run(t, "start", false)
 	if raw, err := os.ReadFile(target); err != nil || !strings.Contains(string(raw), daemonTestKey) || c.registered.Load() != 0 {
 		t.Fatal("followed unsafe lock file")
+	}
+	if _, err := os.Lstat(filepath.Join(c.dir, "agent.log")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("log created without daemon lock")
 	}
 }

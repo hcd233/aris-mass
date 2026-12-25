@@ -62,7 +62,7 @@ func (s *stream) startTurn(ctx context.Context, r *rpc, target native.Target, in
 	if err != nil {
 		return err
 	}
-	if result.Turn.ID == "" || result.Turn.Status != inProgress {
+	if result.Turn.ID == emptyField || result.Turn.Status != inProgress {
 		return native.ErrNative
 	}
 	s.turnID = result.Turn.ID
@@ -76,16 +76,16 @@ func (s *stream) startTurn(ctx context.Context, r *rpc, target native.Target, in
 		return err
 	}
 	// 完成通知可能只有摘要，必须再从原生持久历史读到同一轮。
-	turns, _, err := r.turns(ctx, parameters{ThreadID: id, Limit: 1})
+	turns, _, err := r.turns(ctx, parameters{ThreadID: id, Limit: latestTurnLimit})
 	if err != nil {
 		return err
 	}
-	if len(turns) == 0 || turns[0].ID != s.turnID || turns[0].Status != completed {
+	if len(turns) == emptyList || turns[firstTurn].ID != s.turnID || turns[firstTurn].Status != completed {
 		return native.ErrNative
 	}
-	for _, saved := range turns[0].Items {
+	for _, saved := range turns[firstTurn].Items {
 		if role, body := saved.visible(); role == roleUser && body == text {
-			return s.finish(turns[0])
+			return s.finish(turns[firstTurn])
 		}
 	}
 	return native.ErrNative
@@ -95,8 +95,8 @@ func (s *stream) follow(ctx context.Context, r *rpc) error {
 	for {
 		var f frame
 		var err error
-		if len(r.early) > 0 {
-			f, r.early = r.early[0], r.early[1:]
+		if len(r.early) > emptyList {
+			f, r.early = r.early[firstFrame], r.early[consumedFrame:]
 		} else {
 			f, err = r.next(ctx)
 		}
@@ -153,7 +153,7 @@ func (s *stream) receive(f frame) (bool, error) {
 		return false, nil
 	}
 	if f.Method == itemStarted || f.Method == itemCompleted {
-		if p.ItemID != "" && p.Item.ID != p.ItemID || strings.TrimSpace(p.Item.ID) == "" {
+		if p.ItemID != emptyField && p.Item.ID != p.ItemID || strings.TrimSpace(p.Item.ID) == emptyField {
 			return false, nil
 		}
 		p.ItemID = p.Item.ID
@@ -175,13 +175,13 @@ func (s *stream) receive(f frame) (bool, error) {
 }
 
 func (s *stream) delta(method string, p progress, out *output) error {
-	if p.Delta == "" {
+	if p.Delta == emptyField {
 		return nil
 	}
 	switch {
 	case method == agentDelta && out.kind == agentMessage:
 		return s.append(p.ItemID, out, p.Delta)
-	case method == summaryDelta && out.kind == reasoning && p.SummaryIndex >= 0:
+	case method == summaryDelta && out.kind == reasoning && p.SummaryIndex >= firstIndex:
 		if out.summaries == nil {
 			out.summaries = map[int]*strings.Builder{}
 		}
@@ -210,6 +210,9 @@ func (s *stream) checkDisplay(t turn) error {
 
 // 隐藏决定不可逆，已发出的增量也不能撤回。迟到的隐藏标记必须终止本轮。
 func (s *stream) hide(id string) error {
+	if id == emptyField {
+		return nil
+	}
 	if out := s.messages[id]; out != nil && out.emitted {
 		return native.ErrNative
 	}
@@ -227,12 +230,12 @@ func (s *stream) begin(i item) error {
 		return nil
 	}
 	parts := i.parts(s.messageID, s.cwd, true)
-	if len(parts) == 0 {
+	if len(parts) == emptyList {
 		return nil
 	}
 	// 未完成时只发送名称和状态。保留已确认输入，以便完成帧省略该字段时补回。
-	out.tool = &parts[0]
-	start := parts[0]
+	out.tool = &parts[firstPart]
+	start := parts[firstPart]
 	start.Input, start.Redacted, start.Truncated = nil, false, false
 	return s.put(out, start)
 }
@@ -245,7 +248,7 @@ func (s *stream) finish(t turn) error {
 	saved := map[string]*item{}
 	for n := range t.Items {
 		i := &t.Items[n]
-		if i.Type != userMessage && strings.TrimSpace(i.ID) != "" {
+		if i.Type != userMessage && strings.TrimSpace(i.ID) != emptyField {
 			saved[i.ID] = i
 		}
 	}
@@ -267,7 +270,7 @@ func (s *stream) finish(t turn) error {
 			return err
 		}
 		if out := s.messages[i.ID]; out != nil && out.kind == i.Type && out.emitted {
-			visible = visible || i.Type != agentMessage || strings.TrimSpace(i.Text) != ""
+			visible = visible || i.Type != agentMessage || strings.TrimSpace(i.Text) != emptyField
 		}
 	}
 	if !visible {
@@ -293,7 +296,7 @@ func (s *stream) complete(i item, persisted bool) error {
 		return nil
 	}
 	out.closed = true
-	if i.Type == reasoning && len(i.Summary) == 0 {
+	if i.Type == reasoning && len(i.Summary) == emptyList {
 		for _, index := range slices.Sorted(maps.Keys(out.summaries)) {
 			i.Summary = append(i.Summary, out.summaries[index].String())
 		}
@@ -341,7 +344,7 @@ func (s *stream) completeText(i item, out *output) error {
 		return native.ErrNative
 	}
 	out.closed = true
-	if strings.TrimSpace(i.Text) == "" || extra == "" {
+	if strings.TrimSpace(i.Text) == emptyField || extra == emptyField {
 		return nil
 	}
 	return s.append(i.ID, out, extra)
@@ -380,7 +383,7 @@ func (s *stream) append(id string, out *output, text string) error {
 	out.emitted = true
 	// 默认纯文本保留 delta。它对应的首个正文块以 messageId 为块 ID；转入 part 后仍按该 ID 追加。
 	if !s.structured {
-		if s.legacyItemID == "" {
+		if s.legacyItemID == emptyField {
 			s.legacyItemID = id
 		}
 		if id == s.legacyItemID {

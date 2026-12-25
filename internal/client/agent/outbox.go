@@ -22,7 +22,7 @@ type Outbox struct {
 	input       wire.EventInput
 	event       func(context.Context, wire.EventInput) (wire.EventResult, error)
 	bind        func(string) error
-	pending     chan queuedEvent
+	pending     chan *queuedEvent
 	budget      *semaphore.Weighted
 	seq         int64
 	replayBytes int
@@ -45,7 +45,7 @@ func newOutbox(
 	event func(context.Context, wire.EventInput) (wire.EventResult, error),
 ) *Outbox {
 	in := wire.EventInput{BootID: bootID, TaskID: taskID, Events: []wire.Event{}}
-	return &Outbox{ctx: ctx, input: in, event: event, pending: make(chan queuedEvent, batchLimit),
+	return &Outbox{ctx: ctx, input: in, event: event, pending: make(chan *queuedEvent, outboxSlots),
 		budget: semaphore.NewWeighted(outboxLimit - envelopeReserve)}
 }
 
@@ -54,7 +54,7 @@ func (o *Outbox) Emit(event wire.Event) error {
 	if err := o.ctx.Err(); err != nil {
 		return err
 	}
-	if o.terminal || event.Seq != 0 || event.Type == enum.AgentEventError {
+	if o.terminal || event.Seq != unassignedSequence || event.Type == enum.AgentEventError {
 		return native.ErrNative
 	}
 	if event.Type == enum.AgentEventPart {
@@ -74,18 +74,18 @@ func (o *Outbox) Emit(event wire.Event) error {
 		}
 	}
 	if o.allowRoute && event.Type == enum.AgentEventDone {
-		if event.RoutedModel != "" {
+		if event.RoutedModel != emptyField {
 			o.routedModel = native.SafeModelName(event.RoutedModel)
 		}
 		event.RoutedModel = o.routedModel
 	} else {
-		event.RoutedModel = ""
+		event.RoutedModel = emptyField
 	}
 	return o.enqueue(event)
 }
 
 func (o *Outbox) enqueue(event wire.Event) error {
-	event.Seq = o.seq + 1
+	event.Seq = o.seq + sequenceStep
 	remaining := maxTaskBytes - o.replayBytes
 	if !isTerminal(event) {
 		if event.Seq >= maxTaskRecords {
@@ -94,7 +94,7 @@ func (o *Outbox) enqueue(event wire.Event) error {
 		remaining -= terminalReserve
 	}
 	// 回放按包含 taskId 的帧计量。批次使用同一保守上界，额外预留一个分隔符。
-	limit := min(remaining, constant.AgentMaxPageBytes-envelopeReserve-1)
+	limit := min(remaining, constant.AgentMaxPageBytes-envelopeReserve-eventSeparatorBytes)
 	encode := func() ([]byte, error) {
 		return sonic.Marshal(wire.StreamEvent{TaskID: o.input.TaskID, Event: event})
 	}
@@ -112,7 +112,7 @@ func (o *Outbox) enqueue(event wire.Event) error {
 	if len(raw) > limit {
 		return native.ErrOutputLimit
 	}
-	n := len(raw) + 1
+	n := len(raw) + eventSeparatorBytes
 	ctx, cancel := context.WithTimeout(o.ctx, backpressure)
 	defer cancel()
 	if err := o.budget.Acquire(ctx, int64(n)); err != nil {
@@ -121,7 +121,7 @@ func (o *Outbox) enqueue(event wire.Event) error {
 	// 原生增量可能只是大字符串的一个切片，不能因等待确认而保留完整输入。
 	event.Text = strings.Clone(event.Text)
 	select {
-	case o.pending <- queuedEvent{event: event, size: n, at: time.Now()}:
+	case o.pending <- &queuedEvent{event: event, size: n, at: time.Now()}:
 		o.seq = event.Seq
 		o.replayBytes += len(raw)
 		o.terminal = isTerminal(event)
@@ -145,7 +145,7 @@ func isTerminal(e wire.Event) bool {
 
 func (o *Outbox) finish(reason string) {
 	if !o.terminal {
-		o.failure = wire.Event{Type: enum.AgentEventError, Reason: reason, Seq: o.seq + 1, RoutedModel: o.routedModel}
+		o.failure = wire.Event{Type: enum.AgentEventError, Reason: reason, Seq: o.seq + sequenceStep, RoutedModel: o.routedModel}
 	}
 	close(o.pending)
 }
@@ -157,21 +157,22 @@ type eventBatch struct {
 	verify   bool
 }
 
-func (o *Outbox) batch(first queuedEvent) (eventBatch, queuedEvent) {
+func (o *Outbox) batch(first *queuedEvent) (eventBatch, *queuedEvent) {
 	b := eventBatch{input: o.input, sizes: []int{}}
 	size := envelopeReserve
-	if first.size == 0 {
-		if item, ok := <-o.pending; ok {
-			first = item
-		}
+	if first == nil {
+		first = <-o.pending
 	}
-	timer := time.NewTimer(time.Until(first.at.Add(flushDelay)))
+	var delay time.Duration
+	if first != nil {
+		delay = time.Until(first.at.Add(flushDelay))
+	}
+	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	for {
-		if first.size == 0 {
+		if first == nil {
 			// close 只在适配器返回后发生。已有 done 时不会再走到这里。
-			first.event = o.failure
-			first.size = terminalReserve
+			first = &queuedEvent{event: o.failure, size: terminalReserve}
 		}
 		if size+first.size > constant.AgentMaxPageBytes {
 			return b, first
@@ -181,19 +182,19 @@ func (o *Outbox) batch(first queuedEvent) (eventBatch, queuedEvent) {
 		b.sizes = append(b.sizes, first.size)
 		b.terminal = isTerminal(first.event)
 		if b.terminal || len(b.input.Events) == batchLimit {
-			return b, queuedEvent{}
+			return b, nil
 		}
 		select {
 		case first = <-o.pending:
 		case <-timer.C:
-			return b, queuedEvent{}
+			return b, nil
 		}
 	}
 }
 
 func (o *Outbox) send(identity context.Context) error {
 	ctx := o.ctx
-	var carry queuedEvent
+	var carry *queuedEvent
 	var drain context.CancelFunc
 	for {
 		b, next := o.batch(carry)
@@ -220,13 +221,13 @@ func canDrain(cause error) bool {
 
 func (o *Outbox) transmit(ctx context.Context, b *eventBatch) error {
 	delay := time.Second
-	for len(b.input.Events) > 0 {
+	for len(b.input.Events) > emptyList {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		in := b.input
 		if b.verify {
-			in.Events = in.Events[:1]
+			in.Events = in.Events[:verifyPrefixLength]
 		}
 		ack, err := o.event(ctx, in)
 		if api.IsAgentRetryable(err) {
@@ -252,11 +253,11 @@ func (o *Outbox) transmit(ctx context.Context, b *eventBatch) error {
 
 func (o *Outbox) confirm(b *eventBatch, ack wire.EventResult) error {
 	items := b.input.Events
-	if ack.AckSeq < items[0].Seq || ack.AckSeq > items[len(items)-1].Seq {
+	if ack.AckSeq < items[firstIndex].Seq || ack.AckSeq > items[len(items)-indexToCount].Seq {
 		return ierr.ErrProxyResponse
 	}
-	n := int(ack.AckSeq-items[0].Seq) + 1
-	last := items[n-1]
+	n := int(ack.AckSeq-items[firstIndex].Seq) + indexToCount
+	last := items[n-indexToCount]
 	switch ack.State {
 	case enum.AgentStateRunning:
 		if isTerminal(last) {
@@ -279,7 +280,7 @@ func (o *Outbox) confirm(b *eventBatch, ack wire.EventResult) error {
 		return ierr.ErrProxyResponse
 	}
 	if b.verify {
-		n = 1
+		n = verifyPrefixLength
 	}
 	for i := range n {
 		if items[i].Type != enum.AgentEventError {

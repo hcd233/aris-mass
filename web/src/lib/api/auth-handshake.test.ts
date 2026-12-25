@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearTokens, getAccessToken, getRefreshToken, saveTokens } from "../token-store";
 import { AUTH_EXPIRED_EVENT, request, refreshSession } from "./core";
+import { authApi } from "./auth";
 import { datasetApi } from "./dataset";
 import { playgroundApi } from "./playground";
 
@@ -27,6 +28,58 @@ beforeEach(() => {
   saveTokens({ accessToken: "old-access", refreshToken: "old-refresh" });
 });
 afterEach(() => vi.unstubAllGlobals());
+
+it.each([false, true])(
+  "取消后立即重新授权，迟到响应不能覆写本轮 Cookie（跨标签：%s）",
+  async (crossTab) => {
+    let nextTab = authApi;
+    if (crossTab) {
+      // 两份独立模块没有共享的 Promise 队列，浏览器只按锁名串行。
+      vi.resetModules();
+      nextTab = (await import("./auth")).authApi;
+      const locks = new Map<string, Promise<unknown>>();
+      vi.stubGlobal("navigator", {
+        locks: {
+          request(name: string, run: () => Promise<unknown>) {
+            const task = (locks.get(name) ?? Promise.resolve()).then(run);
+            locks.set(name, task);
+            return task;
+          },
+        },
+      });
+    }
+    const first = Promise.withResolvers<Response>();
+    let cookie = "";
+    fetchMock
+      .mockImplementationOnce(async () => {
+        const reply = await first.promise;
+        cookie = "github";
+        return reply;
+      })
+      .mockImplementationOnce(async () => {
+        cookie = "google";
+        return Response.json({ redirectURL: "https://example.com/?state=google" });
+      });
+    const cancelled = authApi.oauth2Login("github");
+    const current = nextTab.oauth2Login("google");
+    await Promise.resolve();
+    first.resolve(Response.json({ redirectURL: "https://example.com/?state=github" }));
+    await cancelled;
+    const result = await current;
+    expect(new URL(result.redirectURL!).searchParams.get("state")).toBe(cookie);
+    expect(cookie).toBe("google");
+  },
+);
+
+it("前一轮授权失败不阻塞下一轮发起", async () => {
+  fetchMock
+    .mockRejectedValueOnce(new TypeError("offline"))
+    .mockResolvedValueOnce(Response.json({ redirectURL: "https://example.com/?state=next" }));
+  const first = authApi.oauth2Login("github");
+  const second = authApi.oauth2Login("google");
+  await expect(first).rejects.toThrow("offline");
+  await expect(second).resolves.toHaveProperty("redirectURL", "https://example.com/?state=next");
+});
 
 describe("stream handshake", () => {
   it("只为确实已提示登录过期的失败设置通知标记", async () => {

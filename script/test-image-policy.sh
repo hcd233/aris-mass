@@ -48,6 +48,25 @@ for image in '![预览](https://example.org/preview)' '![图][ref]' '[预览](sc
     reject docs/plan.md
 done
 
+# LFS 的暂存内容是指针。工作区被替换后，仍须按索引指向的原对象检查。
+if command -v git-lfs >/dev/null 2>&1; then
+    git lfs install --local --skip-smudge >/dev/null
+    printf '%s\n' 'docs/*.html filter=lfs diff=lfs merge=lfs -text' >.gitattributes
+    printf '%s\n' '<svg></svg>' >docs/chart.html
+    git add docs/chart.html
+    printf '%s\n' '<p>safe</p>' >docs/chart.html
+    reject docs/chart.html
+    git add docs/chart.html
+    printf '%s\n' '<img src="other.png">' >docs/chart.html
+    check
+    git rm -qf --cached -- docs/chart.html
+fi
+# 缺失的对象不能通过，且不应尝试联网下载。
+printf '%s\n' 'version https://git-lfs.github.com/spec/v1' \
+    'oid sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' 'size 19' >docs/missing.md
+git add docs/missing.md
+reject docs/missing.md
+
 for file in 'docs/示例 A.PnG' 'README.webp' 'assets.svg' 'preview.gif'; do
     : >"$file"
     git add -f -- "$file"

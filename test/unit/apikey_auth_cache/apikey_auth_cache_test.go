@@ -10,6 +10,7 @@
 package apikey_auth_cache
 
 import (
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -175,6 +176,26 @@ func TestResolveAPIKeyAuthUnknownToken(t *testing.T) {
 	}
 }
 
+func TestRevokeRequiresAgentFence(t *testing.T) {
+	t.Parallel()
+	db, client, _ := newFixture(t, "test-revoke-guard")
+	repo := repository.NewAPIKeyRepository(db)
+	var key model.ProxyAPIKey
+	if err := db.First(&key).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cmd := apikeyport.RevokeAPIKeyCommand{KeyID: key.ID, RequesterID: key.UserID, RequesterPermission: enum.PermissionUser}
+	if err := modules.NewRevokeAPIKeyHandler(repo, client).Handle(t.Context(), cmd); err == nil {
+		t.Fatal("撤权保护写入失败不能报告成功")
+	}
+	if saved, err := repo.FindByID(t.Context(), key.ID); err != nil || saved == nil {
+		t.Fatal("保护写入失败应保留重试入口", err)
+	}
+}
+
 // TestRevokeAPIKeyInvalidatesAuthCache 吊销后立即清理 auth:apikey:<sha256>，后续请求不再命中缓存。
 func TestRevokeAPIKeyInvalidatesAuthCache(t *testing.T) {
 	t.Parallel()
@@ -200,8 +221,9 @@ func TestRevokeAPIKeyInvalidatesAuthCache(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("revoke api key: %v", err)
 	}
-	if keys := mr.Keys(); len(keys) != 0 {
-		t.Fatalf("auth cache not invalidated after revoke, remaining keys=%v", keys)
+	marker := fmt.Sprintf(constant.AgentRevokedKeyTemplate, key.UserID, key.ID)
+	if keys := mr.Keys(); len(keys) != 1 || keys[0] != marker || mr.TTL(marker) <= 0 {
+		t.Fatalf("expected only the short-lived revocation marker, keys=%v", keys)
 	}
 	if _, err := middleware.ResolveAPIKeyAuth(t.Context(), db, rdb, token); err == nil {
 		t.Fatal("revoked api key must not authenticate anymore")

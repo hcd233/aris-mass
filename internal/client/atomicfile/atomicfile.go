@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
 
@@ -15,30 +16,30 @@ import (
 // 部分 darwin 卷不支持目录 fsync，失败不影响结果。
 func Write(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
+	tmp, err := os.CreateTemp(dir, hiddenPrefix+filepath.Base(path)+temporaryPattern)
 	if err != nil {
-		return ierr.Wrap(ierr.ErrInternal, err, "create temporary file")
+		return ierr.Wrap(ierr.ErrInternal, err, i18n.Text(createTempEN, createTempZH))
 	}
 	tmpPath := tmp.Name()
 	defer func() { _ = os.Remove(tmpPath) }() //nolint:errcheck // best-effort cleanup
 
 	if err := tmp.Chmod(perm); err != nil {
 		_ = tmp.Close() //nolint:errcheck // already in error path
-		return ierr.Wrap(ierr.ErrInternal, err, "secure temporary file")
+		return ierr.Wrap(ierr.ErrInternal, err, i18n.Text(secureTempEN, secureTempZH))
 	}
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close() //nolint:errcheck // already in error path
-		return ierr.Wrap(ierr.ErrInternal, err, "write temporary file")
+		return ierr.Wrap(ierr.ErrInternal, err, i18n.Text(writeTempEN, writeTempZH))
 	}
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close() //nolint:errcheck // already in error path
-		return ierr.Wrap(ierr.ErrInternal, err, "sync temporary file")
+		return ierr.Wrap(ierr.ErrInternal, err, i18n.Text(syncTempEN, syncTempZH))
 	}
 	if err := tmp.Close(); err != nil {
-		return ierr.Wrap(ierr.ErrInternal, err, "close temporary file")
+		return ierr.Wrap(ierr.ErrInternal, err, i18n.Text(closeTempEN, closeTempZH))
 	}
 	if err := os.Rename(tmpPath, path); err != nil {
-		return ierr.Wrap(ierr.ErrInternal, err, "replace file")
+		return ierr.Wrap(ierr.ErrInternal, err, i18n.Text(replaceTargetEN, replaceTargetZH))
 	}
 	if handle, openErr := os.Open(dir); openErr == nil { //nolint:gosec // dir 是目标文件所在目录
 		_ = handle.Sync()  //nolint:errcheck // best-effort durability

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/hcd233/aris-mass/internal/client/agent/native"
 	wire "github.com/hcd233/aris-mass/internal/common/agentwire"
 	"github.com/hcd233/aris-mass/internal/common/enum"
+	"golang.org/x/sys/unix"
 )
 
 type entry struct {
@@ -72,10 +74,10 @@ type session struct {
 }
 
 func (s *session) add(e entry, readText bool) error {
-	if e.ID == "" || e.Time.IsZero() || e.Type == "" {
+	if e.ID == emptyField || e.Time.IsZero() || e.Type == emptyField {
 		return native.ErrTargetChanged
 	}
-	if s.ID == "" {
+	if s.ID == emptyField {
 		if e.Type != sessionHeader || e.Version != sessionVersion || !filepath.IsAbs(e.CWD) {
 			return native.ErrTargetChanged
 		}
@@ -105,7 +107,7 @@ func (s *session) add(e entry, readText bool) error {
 			return err
 		}
 	case modelChange:
-		if e.Provider != "" && e.ModelID != "" {
+		if e.Provider != emptyField && e.ModelID != emptyField {
 			n.modelKey = native.ModelKey(enum.AgentHarnessPi, e.Provider, e.ModelID)
 		}
 	case thinkingChange:
@@ -160,7 +162,7 @@ func (s *session) addMessage(n *node, e entry, readText bool) error {
 
 // 保留无换行的末尾供下次扫描。显式 parentId 必须指向已读条目或为 null。
 func (s *session) split(data []byte, atEOF bool) (advance int, token []byte, err error) {
-	if atEOF && len(data) > 0 && !bytes.ContainsRune(data, '\n') {
+	if atEOF && len(data) > noBytes && !bytes.ContainsRune(data, '\n') {
 		s.Busy = true
 		return len(data), nil, nil
 	}
@@ -169,7 +171,7 @@ func (s *session) split(data []byte, atEOF bool) (advance int, token []byte, err
 
 // 只有本轮所有新增条目都已核实且原有字节不变，才可在重扫前更新文件快照。
 func (s *session) appended(before *session, count int) bool {
-	return len(s.prefix) > 0 && bytes.Equal(s.prefix, before.digest) && len(s.nodes) == len(before.nodes)+count
+	return len(s.prefix) > noPrefix && bytes.Equal(s.prefix, before.digest) && len(s.nodes) == len(before.nodes)+count
 }
 
 func readSession(ctx context.Context, file *os.File, readText bool, prefix int64) (*session, error) {
@@ -180,7 +182,7 @@ func readSession(ctx context.Context, file *os.File, readText bool, prefix int64
 	s := &session{nodes: map[string]node{}}
 	var source io.Reader = file
 	var digest, full hash.Hash
-	if prefix > 0 {
+	if prefix > noPrefix {
 		// 两次读取只对同样长度的原文件计算摘要，避免另开文件或缓存正文。
 		digest = sha256.New()
 		source = io.MultiReader(io.TeeReader(io.LimitReader(file, prefix), digest), file)
@@ -211,7 +213,7 @@ func readSession(ctx context.Context, file *os.File, readText bool, prefix int64
 	if sc.Err() != nil {
 		return nil, native.ErrNative
 	}
-	if s.ID == "" {
+	if s.ID == emptyField {
 		return nil, native.ErrTargetChanged
 	}
 	info, err := file.Stat()
@@ -234,14 +236,14 @@ func readSession(ctx context.Context, file *os.File, readText bool, prefix int64
 
 // 独立终端未必持有文件锁，在有效的用户输入与助手落盘之间也禁止写入。
 func (s *session) waiting(terminatedAt int64) bool {
-	for id := s.leaf; id != ""; {
+	for id := s.leaf; id != emptyField; {
 		n := s.nodes[id]
 		switch n.visible.Role {
 		case roleUser:
 			return true
 		case roleAssistant:
 			if n.stop == toolUse {
-				return terminatedAt == 0 || n.at != terminatedAt || !n.body.completeTools()
+				return terminatedAt == unsetTimestamp || n.at != terminatedAt || !n.body.completeTools()
 			}
 			return n.stop == pending || n.stop == deferred
 		}
@@ -263,7 +265,7 @@ func (s *session) checkWritable() error {
 // 结果只归属同一分支上最近的助手轮，遇到新的用户/助手就不能再回填旧调用。
 func (s *session) linkResults() {
 	pending := []*outcome{}
-	for id := s.leaf; id != ""; {
+	for id := s.leaf; id != emptyField; {
 		n := s.nodes[id]
 		if n.result != nil {
 			pending = append(pending, n.result)
@@ -274,7 +276,7 @@ func (s *session) linkResults() {
 			}
 		}
 		if n.visible.Role == roleUser || n.visible.Role == roleAssistant {
-			pending = pending[:0]
+			pending = pending[:emptyList]
 		}
 		id = n.parent
 	}
@@ -282,14 +284,14 @@ func (s *session) linkResults() {
 
 func (s *session) history(in wire.TaskInput) (wire.Event, error) {
 	messages := []wire.Message{}
-	root := ""
-	for id := s.leaf; id != ""; {
+	root := emptyField
+	for id := s.leaf; id != emptyField; {
 		n := s.nodes[id]
 		root, id = id, n.parent
 		if n.body != nil {
 			n.body.history(&n.visible, native.VisibleID(s.ID, n.visible.MessageID))
 		}
-		if n.visible.Text != "" || len(n.visible.Parts) != 0 {
+		if n.visible.Text != emptyField || len(n.visible.Parts) != emptyList {
 			messages = append(messages, n.visible)
 		}
 	}
@@ -297,20 +299,51 @@ func (s *session) history(in wire.TaskInput) (wire.Event, error) {
 	return native.History(in, root, messages)
 }
 
-func (a *adapter) scan(ctx context.Context, out *native.Snapshot) error {
+// Index 只保存最近一次完整扫描的本机元信息和文件身份，不保留正文、父链或文件锁状态。
+type Index struct {
+	mu    sync.Mutex
+	files map[string]fileMetadata
+}
+
+type fileMetadata struct {
+	native.Session
+	changed  unix.Timespec
+	readOnly bool
+}
+
+// 原生进程可能正追加半条记录，只沿用已确认的句柄和同一文件的标题，不授予新能力。
+func (m fileMetadata) busySession(target native.Target) native.Session {
+	s := native.Session{
+		ID: target.NativeID, CWD: target.RecordedCWD, File: target.File, FileInfo: target.FileInfo,
+		UpdatedAt: target.FileInfo.ModTime(), Busy: true,
+	}
+	if m.ID == s.ID && os.SameFile(m.FileInfo, target.FileInfo) {
+		s.Title = m.Title
+	}
+	return s
+}
+
+func (a *adapter) scan(
+	ctx context.Context,
+	out *native.Snapshot,
+	index *Index,
+	writing map[string]native.Target,
+) error {
+	index.mu.Lock()
+	defer index.mu.Unlock()
 	info, err := os.Lstat(a.root)
 	if errors.Is(err, os.ErrNotExist) {
+		index.files = nil
 		return nil
 	}
 	if err != nil || !info.IsDir() || !owned(info) {
 		return native.ErrTargetChanged
 	}
-	fixed := map[string]string{}
-	for _, model := range out.Models {
-		if model.FixedEffort != "" {
-			fixed[model.Option.Key] = model.FixedEffort
-		}
+	byFile := make(map[string]native.Target, len(writing))
+	for _, target := range writing {
+		byFile[target.File] = target
 	}
+	next := map[string]fileMetadata{}
 	seen := map[string]bool{}
 	err = filepath.WalkDir(a.root, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -322,7 +355,23 @@ func (a *adapter) scan(ctx context.Context, out *native.Snapshot) error {
 		if !d.Type().IsRegular() || filepath.Ext(path) != jsonl {
 			return nil
 		}
-		s, err := a.metadata(ctx, path, out.Capabilities)
+		cached := index.files[path]
+		var s native.Session
+		var err error
+		if target, ok := byFile[path]; ok {
+			if target.FileInfo == nil {
+				// 新建尚无可信旧句柄，等任务结束再扫描首次落盘结果。
+				return nil
+			}
+			s = cached.busySession(target)
+		} else {
+			s, err = a.metadata(
+				ctx,
+				path,
+				out.Capabilities,
+				&cached,
+			)
+		}
 		if errors.Is(err, native.ErrTargetChanged) {
 			out.Skipped++
 			return nil
@@ -334,19 +383,20 @@ func (a *adapter) scan(ctx context.Context, out *native.Snapshot) error {
 			return native.ErrTargetChanged
 		}
 		seen[s.ID] = true
-		if s.Effort != "" && s.Effort == fixed[s.ModelKey] {
-			s.Effort = ""
-		}
+		next[path] = cached
 		out.Sessions = append(out.Sessions, s)
 		return nil
 	})
+	if err == nil {
+		index.files = next
+	}
 	return err
 }
 
 // 仅恢复活动分支上的明确选择，不把进程默认值或某次实际响应模型当成偏好。
 func (s *session) selection() {
 	var haveLevel, haveModel bool
-	for id := s.leaf; id != "" && (!haveLevel || !haveModel); {
+	for id := s.leaf; id != emptyField && (!haveLevel || !haveModel); {
 		n := s.nodes[id]
 		if n.kind == modelChange && !haveModel {
 			s.ModelKey, haveModel = n.modelKey, true
@@ -356,26 +406,46 @@ func (s *session) selection() {
 		}
 		id = n.parent
 	}
-	if s.ModelKey == "" {
-		s.Effort = ""
+	if s.ModelKey == emptyField {
+		s.Effort = emptyField
 	}
 }
 
-func (a *adapter) metadata(ctx context.Context, path string, actions []string) (native.Session, error) {
+func (a *adapter) metadata(
+	ctx context.Context,
+	path string,
+	actions []string,
+	cached *fileMetadata,
+) (native.Session, error) {
 	file, err := a.open(path)
 	if err != nil {
 		return native.Session{}, err
 	}
 	defer closeRead(file)
-	s, err := readSession(ctx, file, false, 0)
+	info, err := file.Stat()
 	if err != nil {
-		return native.Session{}, err
+		return native.Session{}, native.ErrNative
 	}
-	s.selection()
-	// JSONL 不保存工具 terminate 或 agent_settled，独立扫描不能据此授权写操作。
-	s.Busy = s.Busy || s.waiting(0)
+	// 编辑器可能原地等长改写并恢复 mtime；校验已打开文件的 ctime，不能复用旧会话身份。
+	var stat unix.Stat_t
+	if err := unix.Fstat(int(file.Fd()), &stat); err != nil {
+		return native.Session{}, native.ErrNative
+	}
+	prior := cached.FileInfo
+	if !os.SameFile(prior, info) || cached.changed != stat.Ctim || prior.Size() != info.Size() || !prior.ModTime().Equal(info.ModTime()) {
+		parsed, err := readSession(ctx, file, false, noPrefix)
+		if err != nil {
+			return native.Session{}, err
+		}
+		parsed.selection()
+		// JSONL 不保存工具 terminate 或 agent_settled，独立扫描不能据此授权写操作。
+		parsed.Busy = parsed.Busy || parsed.waiting(unsetTimestamp)
+		*cached = fileMetadata{Session: parsed.Session, changed: stat.Ctim, readOnly: parsed.readOnly}
+	}
+	// 锁和工具版本可能独立于文件变化；只修改本轮副本的能力。
+	s := cached.Session
 	s.Capabilities = []string{enum.AgentActionHistory}
-	if s.checkWritable() == nil && slices.Contains(actions, enum.AgentActionArchive) {
+	if !cached.readOnly && !s.Busy && slices.Contains(actions, enum.AgentActionArchive) {
 		if err := lock(file); err == nil {
 			unlock(file)
 			s.Capabilities = slices.DeleteFunc(slices.Clone(actions), func(action string) bool { return action == enum.AgentActionCreate })
@@ -383,5 +453,5 @@ func (a *adapter) metadata(ctx context.Context, path string, actions []string) (
 			s.Busy = errors.Is(err, native.ErrBusy)
 		}
 	}
-	return s.Session, nil
+	return s, nil
 }

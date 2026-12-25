@@ -81,13 +81,13 @@ func (i visibility) hidden() bool {
 }
 
 func (i item) parts(scope, cwd string, starting bool) []wire.Part {
-	if i.hidden() || strings.TrimSpace(i.ID) == "" {
+	if i.hidden() || strings.TrimSpace(i.ID) == emptyField {
 		return nil
 	}
 	id := native.VisibleID(scope, i.ID)
 	switch i.Type {
 	case agentMessage:
-		if strings.TrimSpace(i.Text) == "" {
+		if strings.TrimSpace(i.Text) == emptyField {
 			return nil
 		}
 		return []wire.Part{{Type: enum.AgentPartText, ID: id, Text: i.Text}}
@@ -98,7 +98,7 @@ func (i item) parts(scope, cwd string, starting bool) []wire.Part {
 	p.Phase = i.phase(starting)
 	switch i.Type {
 	case commandExecution:
-		if i.Command == "" && i.Status == "" && i.Output == nil {
+		if i.Command == emptyField && i.Status == emptyField && i.Output == nil {
 			return nil
 		}
 		p.Input, p.Output = nonEmpty(i.Command), i.Output
@@ -113,14 +113,14 @@ func (i item) parts(scope, cwd string, starting bool) []wire.Part {
 	case webSearch:
 		p.Input = i.searchInput()
 		var text string
-		if len(i.Result) != 0 && i.Result[0] == '"' && sonic.Unmarshal(i.Result, &text) == nil {
+		if len(i.Result) != noBytes && i.Result[firstByte] == '"' && sonic.Unmarshal(i.Result, &text) == nil {
 			p.Output = &text
 		}
 	case collabToolCall:
 		p.Name = i.Tool
 	case imageView:
-		name := filepath.Base(strings.ReplaceAll(i.Path, `\`, "/"))
-		if filepath.IsLocal(name) && name != "." && !native.HasBinaryDetail(i.Path) {
+		name := filepath.Base(strings.ReplaceAll(i.Path, windowsSeparator, pathSeparator))
+		if filepath.IsLocal(name) && name != currentDirectory && !native.HasBinaryDetail(i.Path) {
 			p.Input = &name
 		}
 	default:
@@ -144,14 +144,14 @@ func (i item) parts(scope, cwd string, starting bool) []wire.Part {
 
 func summaryParts(id string, sections []string) []wire.Part {
 	// 分段边界可能位于凭据中间。仅在合并后识别到敏感内容时，使用整体清洗后的摘要。
-	if len(sections) > 1 {
+	if len(sections) > singlePart {
 		if text, hidden, cut := native.SafeDetailBlocks(sections); hidden {
 			return []wire.Part{{ID: id, Type: enum.AgentPartReasoning, Text: text, Summary: true, Truncated: cut}}
 		}
 	}
 	parts := []wire.Part{}
 	for n, summary := range sections {
-		if strings.TrimSpace(summary) != "" {
+		if strings.TrimSpace(summary) != emptyField {
 			parts = append(parts, wire.Part{
 				Type: enum.AgentPartReasoning, ID: native.VisibleID(id, strconv.Itoa(n)), Text: summary, Summary: true,
 			})
@@ -172,12 +172,12 @@ func (i item) phase(starting bool) string {
 	if starting || i.Status == inProgress {
 		return toolStarted
 	}
-	failure := i.Success != nil && !*i.Success || i.ExitCode != nil && *i.ExitCode != 0
-	if failure || len(i.Error) > 0 && string(i.Error) != jsonNull {
+	failure := i.Success != nil && !*i.Success || i.ExitCode != nil && *i.ExitCode != exitSuccess
+	if failure || len(i.Error) > noBytes && string(i.Error) != jsonNull {
 		return toolFailed
 	}
 	switch i.Status {
-	case completed, succeeded, "":
+	case completed, succeeded, emptyField:
 		return toolFinished
 	case toolFailed, interrupted, declined, canceled:
 		return toolFailed
@@ -187,7 +187,7 @@ func (i item) phase(starting bool) string {
 }
 
 func nonEmpty(value string) *string {
-	if value == "" {
+	if value == emptyField {
 		return nil
 	}
 	return &value
@@ -215,7 +215,7 @@ func (i item) setToolOutput(p *wire.Part) {
 		}
 		texts = append(texts, block.Text)
 	}
-	if len(texts) == 0 {
+	if len(texts) == emptyList {
 		return
 	}
 	value, hidden, cut := native.SafeDetailBlocks(texts)
@@ -238,7 +238,7 @@ func (i item) fileDetails(cwd string) (input, output *string) {
 			}
 			path = rel
 		}
-		if !filepath.IsLocal(path) || filepath.Clean(path) == "." {
+		if !filepath.IsLocal(path) || filepath.Clean(path) == currentDirectory {
 			continue
 		}
 		var kind changeKind
@@ -247,13 +247,13 @@ func (i item) fileDetails(cwd string) (input, output *string) {
 		}
 		switch kind.Type {
 		case changeAdd, changeDelete, changeUpdate:
-			paths = append(paths, kind.Type+" "+filepath.Clean(path))
-			if change.Diff != "" && !native.HasBinaryDetail(change.Diff) {
-				diffs = append(diffs, strings.ReplaceAll(change.Diff, cwd+"/", ""))
+			paths = append(paths, kind.Type+changeSeparator+filepath.Clean(path))
+			if change.Diff != emptyField && !native.HasBinaryDetail(change.Diff) {
+				diffs = append(diffs, strings.ReplaceAll(change.Diff, cwd+pathSeparator, emptyField))
 			}
 		}
 	}
-	return nonEmpty(strings.Join(paths, "\n")), nonEmpty(strings.Join(diffs, "\n"))
+	return nonEmpty(strings.Join(paths, detailSeparator)), nonEmpty(strings.Join(diffs, detailSeparator))
 }
 
 func (i item) searchInput() *string {
@@ -262,20 +262,20 @@ func (i item) searchInput() *string {
 	case search, openPage, findInPage:
 		parts = append(parts, i.Action.Type)
 	}
-	if i.Query != "" {
+	if i.Query != emptyField {
 		parts = append(parts, i.Query)
-	} else if i.Action.Query != "" {
+	} else if i.Action.Query != emptyField {
 		parts = append(parts, i.Action.Query)
 	} else {
 		parts = append(parts, i.Action.Queries...)
 	}
 	if i.Action.Type == openPage || i.Action.Type == findInPage {
-		if u, err := url.Parse(i.Action.URL); err == nil && u.Host != "" && (u.Scheme == schemeHTTP || u.Scheme == schemeHTTPS) {
+		if u, err := url.Parse(i.Action.URL); err == nil && u.Host != emptyField && (u.Scheme == schemeHTTP || u.Scheme == schemeHTTPS) {
 			parts = append(parts, u.Host+u.EscapedPath())
 		}
 	}
-	if i.Action.Pattern != "" {
+	if i.Action.Pattern != emptyField {
 		parts = append(parts, i.Action.Pattern)
 	}
-	return nonEmpty(strings.Join(parts, "\n"))
+	return nonEmpty(strings.Join(parts, detailSeparator))
 }

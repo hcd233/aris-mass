@@ -9,7 +9,7 @@ import (
 	"github.com/hcd233/aris-mass/internal/common/enum"
 )
 
-var partToken = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,128}$`)
+var partToken = regexp.MustCompile(partIdentifierExpression)
 
 func validPartToken(value string) bool {
 	return partToken.MatchString(value) && !secretText.MatchString(value)
@@ -28,13 +28,13 @@ func SafePart(p wire.Part) (wire.Part, error) {
 	out := wire.Part{ID: p.ID, Type: p.Type}
 	switch p.Type {
 	case enum.AgentPartText:
-		if p.Text == "" || !utf8.ValidString(p.Text) {
+		if p.Text == emptyField || !utf8.ValidString(p.Text) {
 			return wire.Part{}, ErrNative
 		}
 		out.Text = p.Text
 	case enum.AgentPartReasoning:
 		text, _, cut := SafeDetail(p.Text)
-		if text == "" {
+		if text == emptyField {
 			return wire.Part{}, ErrNative
 		}
 		out.Text, out.Summary, out.Truncated = text, p.Summary, cut || p.Truncated

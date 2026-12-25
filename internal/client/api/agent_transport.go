@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"io"
 	"net"
 	"net/http"
@@ -61,17 +62,17 @@ func AgentOrigin(host, key string) (*url.URL, error) {
 	host = strings.TrimSpace(host)
 	u, err := url.Parse(host)
 	if err != nil || strings.ContainsAny(host, agentURLSuffixes) || !validAgentHost(u) {
-		return nil, ierr.New(ierr.ErrValidation, "agent requires https or loopback http")
+		return nil, ierr.New(ierr.ErrValidation, i18n.Text(invalidAgentOriginEN, invalidAgentOriginZH))
 	}
-	if strings.TrimSpace(key) == "" || strings.IndexFunc(key, unicode.IsControl) >= 0 {
-		return nil, ierr.New(ierr.ErrValidation, "invalid agent api key")
+	if strings.TrimSpace(key) == emptyField || strings.IndexFunc(key, unicode.IsControl) >= firstByteIndex {
+		return nil, ierr.New(ierr.ErrValidation, i18n.Text(invalidAgentKeyEN, invalidAgentKeyZH))
 	}
 
 	return &url.URL{Scheme: u.Scheme, Host: u.Host}, nil
 }
 
 func validAgentHost(u *url.URL) bool {
-	if u.Hostname() == "" || u.User != nil {
+	if u.Hostname() == emptyField || u.User != nil {
 		return false
 	}
 	if u.Scheme == constant.HTTPSchemeHTTPS {
@@ -163,7 +164,7 @@ func (c *AgentClient) post(ctx context.Context, path string, data []byte) ([]byt
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return nil, agentHTTPError(resp.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, agentMaxResponseBytes+1))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, agentMaxResponseBytes+overflowProbeBytes))
 	if err != nil {
 		return nil, agentTransportError(ctx)
 	}
@@ -195,7 +196,7 @@ func agentHTTPError(status int) error {
 	if status >= http.StatusInternalServerError {
 		return ierr.ErrProxySend
 	}
-	return ierr.Newf(ierr.ErrBadRequest, "agent request rejected with status %d", status)
+	return ierr.Newf(ierr.ErrBadRequest, i18n.Text(agentRejectedEN, agentRejectedZH), status)
 }
 
 func agentBusinessError(code int) error {

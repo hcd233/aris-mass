@@ -10,6 +10,7 @@ import (
 	"github.com/bytedance/sonic"
 
 	"github.com/hcd233/aris-mass/internal/client/api"
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/client/model"
 )
 
@@ -91,7 +92,7 @@ func TestQoderWrite_MissingSettingsFile(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), ".qoder-cn", "settings.json")
 	err := (model.QoderTarget{}).Write(path, "https://aris.example.com", "sk-test", qoderFixtureModels)
-	if err == nil || !strings.Contains(err.Error(), "launch Qoder") {
+	if err == nil || !strings.Contains(err.Error(), i18n.Text("launch Qoder", "启动 Qoder")) {
 		t.Fatalf("expected missing-settings guidance, got %v", err)
 	}
 }
@@ -251,6 +252,27 @@ func TestQoderWrite_ReusesProviderByBaseURL(t *testing.T) {
 	}
 	if _, ok := byName["sonnet"]; !ok {
 		t.Fatalf("newly selected model must be appended: %v", byName)
+	}
+}
+
+func TestQoderWrite_KeepsSelectedAnthropicDefault(t *testing.T) {
+	t.Parallel()
+	target := model.QoderTarget{}
+	path := target.ConfigPaths(t.TempDir())[0]
+	putConfig(t, path, `{"providers":{"qoder-custom-chat":{"baseUrl":"https://aris.example/api/anthropic",`+
+		`"protocol":"anthropic","model":"sonnet","models":[{"model":"gpt-4o"},{"model":"sonnet"}]}}}`)
+	for range 2 {
+		if err := target.Write(path, gateway, "refreshed", fixtureModels); err != nil {
+			t.Fatal(err)
+		}
+		providers := readQoderSettings(t, path)["providers"].(map[string]any)
+		p := providers["qoder-custom-chat"].(map[string]any)
+		if p["model"] != "sonnet" || p["protocol"] != "anthropic" || p["authType"] != "api-key" {
+			t.Fatalf("unexpected default %v or protocol after refresh", p["model"])
+		}
+		if len(providers) != 1 || len(p["models"].([]any)) != 2 || p["apiKey"] != "refreshed" {
+			t.Fatal("expected the existing connection and models to be refreshed in place")
+		}
 	}
 }
 

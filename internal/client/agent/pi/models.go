@@ -49,11 +49,11 @@ func (r *rpc) models(ctx context.Context) ([]native.Model, error) {
 	if data.Models == nil {
 		return nil, native.ErrNative
 	}
-	out := make([]native.Model, 0, len(data.Models))
+	out := make([]native.Model, emptyList, len(data.Models))
 	seen := make(map[string]bool, len(data.Models))
 	for _, m := range data.Models {
 		key := native.ModelKey(enum.AgentHarnessPi, m.Provider, m.ID)
-		if strings.TrimSpace(m.Provider) == "" || strings.TrimSpace(m.ID) == "" || seen[key] {
+		if strings.TrimSpace(m.Provider) == emptyField || strings.TrimSpace(m.ID) == emptyField || seen[key] {
 			return nil, native.ErrNative
 		}
 		seen[key] = true
@@ -72,6 +72,22 @@ func (r *rpc) models(ctx context.Context) ([]native.Model, error) {
 	return out, nil
 }
 
+// 固定档位取决于本轮模型表，只修改本轮上报副本，保留增量索引里的原生设置。
+func omitFixedEfforts(out *native.Snapshot) {
+	fixed := map[string]string{}
+	for _, model := range out.Models {
+		if model.FixedEffort != emptyField {
+			fixed[model.Option.Key] = model.FixedEffort
+		}
+	}
+	for i := range out.Sessions {
+		s := &out.Sessions[i]
+		if s.Effort != emptyField && s.Effort == fixed[s.ModelKey] {
+			s.Effort = emptyField
+		}
+	}
+}
+
 // 扫描不切换模型，仅用当前进程的实际档位收窄已声明的映射。
 func (r *rpc) checkCurrent(ctx context.Context, current *model, models []native.Model) []native.Model {
 	if current == nil {
@@ -82,7 +98,7 @@ func (r *rpc) checkCurrent(ctx context.Context, current *model, models []native.
 			continue
 		}
 		data, err := r.call(ctx, command{Type: getLevels}, nil)
-		if err != nil || len(data.Levels) == 0 {
+		if err != nil || len(data.Levels) == emptyList {
 			return nil
 		}
 		option := &models[i].Option
@@ -115,11 +131,11 @@ func (op *operation) selectModel(ctx context.Context, r *rpc) error {
 	}
 	data, err := r.call(ctx, command{Type: getLevels}, nil)
 	level := op.target.Effort
-	if err != nil || len(data.Levels) == 0 || level != "" && !slices.Contains(data.Levels, level) {
+	if err != nil || len(data.Levels) == emptyList || level != emptyField && !slices.Contains(data.Levels, level) {
 		return selectionError(err)
 	}
 	// 换模型可能自动钳制档位，此时旧档位不再能证明当前设置。
-	setting := level != "" && (switching || level != op.state.Level)
+	setting := level != emptyField && (switching || level != op.state.Level)
 	if setting {
 		if _, err := r.call(ctx, command{Type: setLevel, Level: level}, nil); err != nil {
 			return selectionError(err)
@@ -137,17 +153,17 @@ func (op *operation) confirmModel(ctx context.Context, r *rpc, switching bool, l
 		return native.ErrTargetChanged
 	}
 	level := op.target.Effort
-	if !slices.Contains(levels, state.Level) || level != "" && level != state.Level {
+	if !slices.Contains(levels, state.Level) || level != emptyField && level != state.Level {
 		return native.ErrTargetChanged
 	}
-	setting := level != "" && level != op.state.Level
+	setting := level != emptyField && level != op.state.Level
 	op.state = state
 	if switching || setting {
 		op.switching, op.levels = switching, levels
 	}
 	if op.levels != nil && op.before.FileInfo != nil && !op.target.CheckFile() {
 		saved, err := op.persisted(ctx)
-		if err != nil || !op.confirmedAppend(saved, saved.leaf, 0) {
+		if err != nil || !op.confirmedAppend(saved, saved.leaf, emptyList) {
 			return native.ErrTargetChanged
 		}
 		op.target.FileInfo, op.before = saved.FileInfo, saved
@@ -175,10 +191,10 @@ func (op *operation) checkWrittenSettings(saved *session) error {
 	base := op.before.leaf
 	if op.input.Action == enum.AgentActionCreate {
 		// 二次回读不能只看新标题之后的记录，先前落盘的本轮设置也必须仍然一致。
-		base = ""
+		base = emptyField
 	}
 	var beforeUser, haveModel, haveLevel bool
-	for id := saved.leaf; id != base && id != ""; {
+	for id := saved.leaf; id != base && id != emptyField; {
 		n := saved.nodes[id]
 		if n.visible.Role == roleUser {
 			beforeUser = true
@@ -204,7 +220,7 @@ func (op *operation) checkWrittenSettings(saved *session) error {
 // 其余新增条目（包括旁支）或前缀改写都不能成为 prompt 的新基线。
 func (op *operation) confirmedAppend(saved *session, leaf string, messages int) bool {
 	if leaf == op.before.leaf {
-		return messages > 0 && saved.appended(op.before, messages)
+		return messages > emptyList && saved.appended(op.before, messages)
 	}
 	// 设置可能单独落盘，也可能紧邻用户消息一起落盘；同一操作只能确认一次。
 	if op.levels == nil {
@@ -215,10 +231,10 @@ func (op *operation) confirmedAppend(saved *session, leaf string, messages int) 
 		if n.level != op.state.Level {
 			return false
 		}
-		leaf, changes = n.parent, changes+1
-		if auto := saved.nodes[leaf]; op.switching && op.target.Effort != "" && leaf != op.before.leaf &&
+		leaf, changes = n.parent, changes+changeStep
+		if auto := saved.nodes[leaf]; op.switching && op.target.Effort != emptyField && leaf != op.before.leaf &&
 			auto.kind == thinkingChange && slices.Contains(op.levels, auto.level) && auto.level != n.level {
-			leaf, changes = auto.parent, changes+1
+			leaf, changes = auto.parent, changes+changeStep
 		}
 	}
 	if op.switching {
@@ -226,7 +242,7 @@ func (op *operation) confirmedAppend(saved *session, leaf string, messages int) 
 		if n.kind != modelChange || n.modelKey != op.input.ModelKey {
 			return false
 		}
-		leaf, changes = n.parent, changes+1
+		leaf, changes = n.parent, changes+changeStep
 	}
-	return changes > 0 && leaf == op.before.leaf && saved.appended(op.before, messages+changes)
+	return changes > emptyList && leaf == op.before.leaf && saved.appended(op.before, messages+changes)
 }

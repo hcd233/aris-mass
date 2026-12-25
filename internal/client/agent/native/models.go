@@ -22,24 +22,24 @@ func ModelKey(harness, provider, id string) string {
 }
 
 func (m Model) Valid(harness string) bool {
-	if strings.TrimSpace(m.ID) == "" || !m.Option.Valid() || m.Option.Key != ModelKey(harness, m.Provider, m.ID) {
+	if strings.TrimSpace(m.ID) == emptyField || !m.Option.Valid() || m.Option.Key != ModelKey(harness, m.Provider, m.ID) {
 		return false
 	}
 	if slices.ContainsFunc(m.Option.Efforts, secretText.MatchString) {
 		return false
 	}
 	for _, value := range []string{m.ID, m.Provider} {
-		if !utf8.ValidString(value) || strings.IndexFunc(value, unicode.IsControl) >= 0 {
+		if !utf8.ValidString(value) || strings.IndexFunc(value, unicode.IsControl) >= firstByte {
 			return false
 		}
 	}
-	return SafeModelName(m.Option.Name) != "" && (m.Option.Provider == "" || SafeModelName(m.Option.Provider) != "")
+	return SafeModelName(m.Option.Name) != emptyField && (m.Option.Provider == emptyField || SafeModelName(m.Option.Provider) != emptyField)
 }
 
 // Selection 仅投影已确认的会话设置。即使模型已下架，也不能擅自改成默认值。
 func (s Session) Selection() (key, effort string) {
 	if !wire.ValidID(s.ModelKey) || !wire.ValidSelection(s.ModelKey, s.Effort, false) || secretText.MatchString(s.Effort) {
-		return "", ""
+		return emptyField, emptyField
 	}
 	return s.ModelKey, s.Effort
 }
@@ -47,21 +47,21 @@ func (s Session) Selection() (key, effort string) {
 // SafeModelName 拒绝不安全的目录和改派展示名，不把改派原因写进终态。
 func SafeModelName(name string) string {
 	if !wire.ValidModelName(name) {
-		return ""
+		return emptyField
 	}
 	if text, redacted, _ := SafeDetail(name); redacted || text != name {
-		return ""
+		return emptyField
 	}
 	return name
 }
 
 func (t Target) matchesSelection(in wire.TaskInput) bool {
 	if t.Model == nil {
-		return in.ModelKey == "" && t.Effort == ""
+		return in.ModelKey == emptyField && t.Effort == emptyField
 	}
 	m := t.Model
 	return m.Valid(t.Harness) && m.Option.Key == in.ModelKey && t.Effort == in.Effort &&
-		(t.Effort == "" || slices.Contains(m.Option.Efforts, t.Effort))
+		(t.Effort == emptyField || slices.Contains(m.Option.Efforts, t.Effort))
 }
 
 // CheckModel 在目标进程内重验已选绑定和档位。枚举失败传 nil；不覆盖本机时不用枚举。
@@ -77,7 +77,7 @@ func (t Target) CheckModel(models []Model) error {
 		if found || m.ID != t.Model.ID || m.Provider != t.Model.Provider || !m.Valid(t.Harness) {
 			return ErrTargetChanged
 		}
-		if t.Effort != "" && !slices.Contains(m.Option.Efforts, t.Effort) {
+		if t.Effort != emptyField && !slices.Contains(m.Option.Efforts, t.Effort) {
 			return ErrTargetChanged
 		}
 		found = true

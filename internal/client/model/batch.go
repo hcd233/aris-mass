@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/hcd233/aris-mass/internal/client/api"
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
@@ -45,8 +46,8 @@ func writeDefault(target Target, path, host, apiKey string, models []api.ClientM
 	if target.Key() == clientModelTargetMiniMaxCode {
 		choices = slices.DeleteFunc(choices, func(c Connection) bool { return c.requiresChoice })
 	}
-	if len(choices) != 1 {
-		return ierr.New(ierr.ErrValidation, "select a provider before exporting")
+	if len(choices) != singleChoice {
+		return ierr.New(ierr.ErrValidation, i18n.Text(chooseProviderEN, chooseProviderZH))
 	}
 	plan := ExportPlan{Connections: choices, Models: models}
 	_, err = plan.Apply(apiKey)
@@ -54,21 +55,19 @@ func writeDefault(target Target, path, host, apiKey string, models []api.ClientM
 }
 
 func (plan ExportPlan) Apply(apiKey string) ([]string, error) {
-	if len(plan.Connections) == 0 {
-		return nil, ierr.New(ierr.ErrValidation, "missing export connection")
+	if len(plan.Connections) == emptyLength {
+		return nil, ierr.New(ierr.ErrValidation, i18n.Text(missingExportConnectionEN, missingExportConnectionZH))
+	}
+	if err := checkDuplicateDestinations(plan.Connections); err != nil {
+		return nil, err
 	}
 	b := batch{models: plan.Models, apiKey: apiKey}
 	backups := []string{}
-	paths := map[string]bool{}
 	for _, c := range plan.Connections {
-		if paths[c.Path] {
-			return nil, ierr.New(ierr.ErrValidation, "select one provider per file")
-		}
-		paths[c.Path] = true
 		b.conn = c
 		b.protocol = c.Changes(plan.Models, plan.Protocol).Protocol
 		if !slices.Contains(c.protocols(), b.protocol) {
-			return nil, ierr.New(ierr.ErrValidation, "unsupported export protocol")
+			return nil, ierr.New(ierr.ErrValidation, i18n.Text(unsupportedProtocolEN, unsupportedProtocolZH))
 		}
 		if err := b.prepare(); err != nil {
 			return nil, err
@@ -76,7 +75,7 @@ func (plan ExportPlan) Apply(apiKey string) ([]string, error) {
 	}
 	for _, file := range b.files {
 		if file.before.exists {
-			backups = append(backups, file.path+".bak")
+			backups = append(backups, file.path+backupSuffix)
 		}
 	}
 	if err := commitFiles(b.files); err != nil {
@@ -102,7 +101,7 @@ func (b *batch) prepare() error {
 	case clientModelTargetClaudeCode:
 		return b.prepareClaudeCode()
 	default:
-		return ierr.New(ierr.ErrValidation, "unknown export target")
+		return ierr.New(ierr.ErrValidation, i18n.Text(unknownTargetEN, unknownTargetZH))
 	}
 }
 
@@ -127,7 +126,7 @@ func (b *batch) configureOpenCode(provider map[string]any) {
 	}
 	if b.conn.isModern || b.protocol != clientModelAPIOpenAI {
 		options[clientModelKeyAPIKey] = b.apiKey
-		if len(headers) == 0 {
+		if len(headers) == emptyLength {
 			delete(owner, clientModelKeyHeaders)
 		}
 	} else {

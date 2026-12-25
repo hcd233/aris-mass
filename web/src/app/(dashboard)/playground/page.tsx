@@ -44,16 +44,15 @@ const DEFAULT_PARAMS: PlaygroundParams = {
   reasoningEffort: "",
 };
 
-function PlaygroundPage() {
+function PlaygroundPage({ userId, ownerName }: { userId: number; ownerName?: string }) {
   const t = useT();
-  const { user, isAdmin } = useAuth();
-  const userId = user?.id;
-  // 解析按用户租户隔离：管理员的模型列表含全部用户，只列本人名下的别名才能调通
-  const ownerName = isAdmin() ? user?.name : undefined;
-
-  const [sessions, setSessions] = useState<PlaygroundSession[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [preferences, setParams] = useState<PlaygroundParams>(DEFAULT_PARAMS);
+  // Activity 恢复时会重跑 effect，初始化只能发生在账号首次挂载时。
+  const [sessions, setSessions] = useState(() => {
+    const loaded = loadSessions(userId);
+    return loaded.length ? loaded : [newSession()];
+  });
+  const [activeId, setActiveId] = useState(sessions[0].id);
+  const [preferences, setParams] = useState(() => loadParams(userId) ?? DEFAULT_PARAMS);
   const [models, setModels] = useState<PlaygroundModelOption[]>([]);
   const [keyList, setKeyList] = useState<{ userId: number; items: APIKeyItem[] } | null>(null);
   // 换帐号或首次加载时，列表验证前不能用存储中的 Key 发起请求。
@@ -71,20 +70,8 @@ function PlaygroundPage() {
     [models],
   );
 
-  // 本地会话/参数初始化（一次）
-  /* eslint-disable react-hooks/set-state-in-effect -- Reading localStorage requires setting state in effect on mount */
-  useEffect(() => {
-    const loaded = loadSessions();
-    const next = loaded.length > 0 ? loaded : [newSession()];
-    setSessions(next);
-    setActiveId(next[0].id);
-    setParams({ ...DEFAULT_PARAMS, ...(loadParams() ?? {}) });
-  }, []);
-  /* eslint-enable react-hooks/set-state-in-effect */
-
   // 模型与 Key 拉取（分页拉全量 + 租户隔离）
   useEffect(() => {
-    if (userId === undefined) return;
     let cancelled = false;
     (async () => {
       try {
@@ -117,7 +104,7 @@ function PlaygroundPage() {
         setKeyList({ userId, items: keyItems });
         setParams((prev) => {
           const next = { ...prev, apiKeyID: selectPersonalKeyID(keyItems, prev.apiKeyID) };
-          saveParams(next);
+          saveParams(userId, next);
           return next;
         });
       } catch (err) {
@@ -138,9 +125,9 @@ function PlaygroundPage() {
 
   const persist = useCallback(
     (next: PlaygroundSession[]) => {
-      if (!saveSessions(next)) toast.error(t("playground.session.save_failed"));
+      if (!saveSessions(userId, next)) toast.error(t("playground.session.save_failed"));
     },
-    [t],
+    [t, userId],
   );
 
   const patchActive = useCallback(
@@ -150,13 +137,16 @@ function PlaygroundPage() {
     [activeId],
   );
 
-  const patchParams = useCallback((patch: Partial<PlaygroundParams>) => {
-    setParams((prev) => {
-      const next = { ...prev, ...patch };
-      saveParams(next);
-      return next;
-    });
-  }, []);
+  const patchParams = useCallback(
+    (patch: Partial<PlaygroundParams>) => {
+      setParams((prev) => {
+        const next = { ...prev, ...patch };
+        saveParams(userId, next);
+        return next;
+      });
+    },
+    [userId],
+  );
 
   /** 以给定上下文发起一次生成；终态统一写 meta 并持久化 */
   const runGenerate = useCallback(
@@ -452,9 +442,11 @@ function PlaygroundPage() {
 }
 
 export default function PlaygroundPageGuarded() {
+  const { user, isAdmin } = useAuth();
+  // 管理员的模型列表含全部租户，调试时只列本人名下的别名。
   return (
     <PermissionGuard>
-      <PlaygroundPage />
+      {user && <PlaygroundPage userId={user.id} ownerName={isAdmin() ? user.name : undefined} />}
     </PermissionGuard>
   );
 }

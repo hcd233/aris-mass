@@ -45,6 +45,8 @@ function propsOf<P>(tree: ReactNode, component: ComponentType<P>, occurrence = 0
   return props;
 }
 
+const deletingModel = { ...model, id: model.id + 1, alias: "deleted" };
+
 beforeEach(() => {
   vi.clearAllMocks();
   const pageInfo = { page: 1, pageSize: 10, total: 1 };
@@ -52,7 +54,7 @@ beforeEach(() => {
   vi.mocked(api.listUpstream).mockResolvedValue({
     error: null,
     pageInfo,
-    modelTotal: 1,
+    modelTotal: 2,
     groups: [
       {
         endpoint: {
@@ -72,8 +74,8 @@ beforeEach(() => {
           createdAt: "",
           updatedAt: "",
         },
-        models: [model],
-        modelCount: 1,
+        models: [model, deletingModel],
+        modelCount: 2,
       },
     ],
   });
@@ -126,6 +128,71 @@ it.each([
     expect(api.listUpstream).toHaveBeenCalledTimes(to === "grouped" ? 2 : 1);
     expect(api.listModelsPage).toHaveBeenCalledTimes(to === "flat" ? 2 : 1);
   }
+});
+
+it("删除模型后切换同组另一模型，迟到的列表不覆盖已成功的启停", async () => {
+  stubLocalStorage();
+  const page = await renderHook(UpstreamPage);
+  const old = propsOf(page.current, GroupedView).groups[0];
+  const reloading = Promise.withResolvers<Awaited<ReturnType<typeof api.listUpstream>>>();
+  vi.mocked(api.listUpstream).mockReturnValueOnce(reloading.promise);
+  vi.mocked(api.deleteModel).mockResolvedValueOnce(undefined);
+  vi.mocked(api.updateModel).mockResolvedValueOnce({
+    auditCount: 0,
+    sessionCount: 0,
+    messageCount: 0,
+  });
+  await act(async () => propsOf(page.current, GroupedView).onDeleteModel(deletingModel));
+  await act(async () => {
+    await propsOf(page.current, DeleteConfirmDialog, 1).onConfirm();
+  });
+  await act(async () => propsOf(page.current, GroupedView).onToggleEnabled(model));
+  await act(async () =>
+    reloading.resolve({
+      error: null,
+      pageInfo: { page: 1, pageSize: 10, total: 1 },
+      modelTotal: 1,
+      groups: [{ ...old, models: [model], modelCount: 1 }],
+    }),
+  );
+  expect(propsOf(page.current, GroupedView).groups[0].models).toEqual([
+    { ...model, enabled: false },
+  ]);
+});
+
+it("启停在删除之后才完成，补刷也不卸载模型表格", async () => {
+  stubLocalStorage();
+  const page = await renderHook(UpstreamPage);
+  const write = Promise.withResolvers<Awaited<ReturnType<typeof api.updateModel>>>();
+  const refresh = Promise.withResolvers<Awaited<ReturnType<typeof api.listUpstream>>>();
+  vi.mocked(api.updateModel).mockReturnValueOnce(write.promise);
+  const old = propsOf(page.current, GroupedView).groups[0];
+  vi.mocked(api.listUpstream)
+    .mockResolvedValueOnce({
+      error: null,
+      pageInfo: { page: 1, pageSize: 10, total: 1 },
+      modelTotal: 1,
+      groups: [{ ...old, models: [model], modelCount: 1 }],
+    })
+    .mockReturnValue(refresh.promise);
+  await act(async () => propsOf(page.current, GroupedView).onToggleEnabled(model));
+  await act(async () => propsOf(page.current, GroupedView).onDeleteModel(deletingModel));
+  await act(async () => {
+    await propsOf(page.current, DeleteConfirmDialog, 1).onConfirm();
+  });
+  expect(propsOf(page.current, GroupedView).groups[0].models).toEqual([
+    { ...model, enabled: false },
+  ]);
+  await act(async () => write.resolve({ auditCount: 0, sessionCount: 0, messageCount: 0 }));
+  expect(propsOf(page.current, GroupedView).groups[0].models[0].enabled).toBe(false);
+  await act(async () =>
+    refresh.resolve({
+      error: null,
+      pageInfo: { page: 1, pageSize: 10, total: 0 },
+      modelTotal: 0,
+      groups: [],
+    }),
+  );
 });
 
 it("删除模型后静默刷新，刷新在途时列表不被骨架屏替换", async () => {

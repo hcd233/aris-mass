@@ -11,6 +11,7 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/hcd233/aris-mass/internal/client/api"
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
@@ -40,7 +41,7 @@ type opencodeVariant struct {
 // toOpenCodeVariants 推理强度档位 → OpenCode 变体：每档一个变体，
 // 内置变体中不受模型支持的显式禁用（否则 OpenCode 会提供模型不认的档位）；未配置返回 nil。
 func toOpenCodeVariants(efforts []string) map[string]opencodeVariant {
-	if len(efforts) == 0 {
+	if len(efforts) == emptyLength {
 		return nil
 	}
 	variants := lo.SliceToMap(efforts, func(e string) (string, opencodeVariant) {
@@ -154,7 +155,7 @@ func mergeModelSlice(currentModels []any, legacy map[string]any) []any {
 func modelID(model any) (string, bool) {
 	obj, ok := model.(map[string]any)
 	if !ok {
-		return "", false
+		return emptyText, false
 	}
 	id, ok := obj[clientModelKeyID].(string)
 	return id, ok
@@ -191,13 +192,13 @@ func (b *batch) prepareOpenCode() error {
 	entries := childMap(provider, clientModelKeyModels)
 	for _, m := range models {
 		caps := m.Capabilities
-		if len(caps) == 0 {
+		if len(caps) == emptyLength {
 			caps = defaultCapabilities()
 		}
 		entry := opencodeModel{
 			Name:       upperFirst(m.Alias),
 			Modalities: &modalitiesSpec{Input: caps, Output: []string{enum.InputModalityText}},
-			Reasoning:  len(m.ReasoningEfforts) > 0,
+			Reasoning:  len(m.ReasoningEfforts) > emptyLength,
 			Variants:   toOpenCodeVariants(m.ReasoningEfforts),
 			Cost:       toOpenCodeCost(m.Cost),
 			Limit: limitSpec{
@@ -336,7 +337,7 @@ func piInputModalities(capabilities []string) []string {
 	modalities := lo.Filter(capabilities, func(capability string, _ int) bool {
 		return slices.Contains(constant.ClientModelPiInputModalities, capability)
 	})
-	if len(modalities) == 0 {
+	if len(modalities) == emptyLength {
 		return defaultCapabilities()
 	}
 	return modalities
@@ -345,7 +346,7 @@ func piInputModalities(capabilities []string) []string {
 // toPiThinkingLevelMap 推理强度档位 → Pi thinkingLevelMap：支持的档位同名透传、其余置 null 隐藏；
 // off 仅在模型支持 none 时映射为 none，否则省略（沿用 Pi 默认：不传推理参数）。未配置返回 nil。
 func toPiThinkingLevelMap(efforts []string) map[string]*string {
-	if len(efforts) == 0 {
+	if len(efforts) == emptyLength {
 		return nil
 	}
 	levels := make(map[string]*string, len(enum.ReasoningEfforts))
@@ -370,7 +371,7 @@ func toPiThinkingLevelMap(efforts []string) map[string]*string {
 // upperFirst 首字符大写、其余原样；空串与多字节首字符都安全
 func upperFirst(s string) string {
 	first, size := utf8.DecodeRuneInString(s)
-	if size == 0 {
+	if size == emptyLength {
 		return s
 	}
 	return string(unicode.ToUpper(first)) + s[size:]
@@ -380,12 +381,12 @@ func upperFirst(s string) string {
 func secureDefaultDir(path string) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return ierr.Wrap(ierr.ErrInternal, err, "resolve home directory")
+		return ierr.Wrap(ierr.ErrInternal, err, i18n.Text(resolveHomeEN, resolveHomeZH))
 	}
 	dir := filepath.Dir(path)
 	if withinHome(dir, home) && dir != home {
-		if chmodErr := os.Chmod(dir, 0o700); chmodErr != nil { //nolint:gosec // directory needs 0700 for execute
-			return ierr.Wrap(ierr.ErrInternal, chmodErr, "secure config directory")
+		if chmodErr := os.Chmod(dir, privateDirMode); chmodErr != nil {
+			return ierr.Wrap(ierr.ErrInternal, chmodErr, i18n.Text(secureConfigDirEN, secureConfigDirZH))
 		}
 	}
 	return nil

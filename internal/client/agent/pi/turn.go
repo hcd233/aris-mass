@@ -46,7 +46,7 @@ func (t *turn) receive(f frame) error {
 	switch f.Type {
 	case messageStart:
 		if f.Message.Role == roleAssistant {
-			if t.current != nil || t.userTime == 0 {
+			if t.current != nil || t.userTime == unsetTimestamp {
 				return native.ErrNative
 			}
 			// 已发出的增量不能撤回。失败的消息也要占用独立标识。
@@ -87,11 +87,11 @@ func (t *turn) settle(aborted *bool) error {
 	if aborted != nil && *aborted {
 		return context.Canceled
 	}
-	if aborted == nil || !t.ended || t.current != nil || t.failed || len(t.replies) == 0 {
+	if aborted == nil || !t.ended || t.current != nil || t.failed || len(t.replies) == emptyList {
 		return native.ErrNative
 	}
-	visible := slices.ContainsFunc(t.replies, func(out *reply) bool { return len(out.body.parts) > 0 })
-	last := t.replies[len(t.replies)-1]
+	visible := slices.ContainsFunc(t.replies, func(out *reply) bool { return len(out.body.parts) > emptyList })
+	last := t.replies[len(t.replies)-lastReplyOffset]
 	if !visible || last.reason == toolUse && !last.allTerminated() {
 		return native.ErrNative
 	}
@@ -101,7 +101,7 @@ func (t *turn) settle(aborted *bool) error {
 // 扩展可在 message_end 替换结果；提前的执行帧只提供终止证据，不发布内容。
 func (t *turn) recordTermination(f frame) {
 	out := t.active()
-	if out == nil || out.reason != toolUse || f.IsError == nil || out.body.index(f.CallID, f.ToolName) < 0 {
+	if out == nil || out.reason != toolUse || f.IsError == nil || out.body.index(f.CallID, f.ToolName) < firstPart {
 		return
 	}
 	if out.terminated == nil {
@@ -130,7 +130,7 @@ func successful(reason string) bool {
 // 其余块等 message_end 按内容索引一次定位，避免后面的正文抢在思考或工具之前。
 func (t *turn) delta(u update) error {
 	out := t.current
-	if out == nil || u.Index < 0 {
+	if out == nil || u.Index < firstPart {
 		return native.ErrNative
 	}
 	t.bytes += len(u.Delta)
@@ -138,7 +138,7 @@ func (t *turn) delta(u update) error {
 		return native.ErrOutputLimit
 	}
 	out.streamed += len(u.Delta)
-	if out.hidden || u.Index != 0 || u.Delta == "" {
+	if out.hidden || u.Index != firstPart || u.Delta == emptyField {
 		return nil
 	}
 	out.stream.WriteString(u.Delta)
@@ -160,18 +160,18 @@ func (t *turn) publish(out *reply) error {
 			size += len(p.Text)
 		}
 	}
-	t.bytes += max(0, size-out.streamed)
+	t.bytes += max(noBytes, size-out.streamed)
 	if t.bytes > maxOutput {
 		return native.ErrOutputLimit
 	}
 	prefix := out.stream.String()
-	if prefix != "" && (len(out.body.parts) == 0 || out.body.parts[0].Type != enum.AgentPartText) {
+	if prefix != emptyField && (len(out.body.parts) == emptyList || out.body.parts[firstPart].Type != enum.AgentPartText) {
 		return native.ErrNative
 	}
 	for i := range out.body.parts {
 		part := out.body.visible(out.id, i)
-		if i == 0 && part.Type == enum.AgentPartText && strings.HasPrefix(part.Text, prefix) {
-			if suffix := part.Text[len(prefix):]; suffix != "" {
+		if i == firstPart && part.Type == enum.AgentPartText && strings.HasPrefix(part.Text, prefix) {
+			if suffix := part.Text[len(prefix):]; suffix != emptyField {
 				if err := t.appendText(out.id, suffix); err != nil {
 					return err
 				}
@@ -187,10 +187,10 @@ func (t *turn) publish(out *reply) error {
 }
 
 func (t *turn) active() *reply {
-	if t.current != nil || len(t.replies) == 0 || t.failed || t.ended {
+	if t.current != nil || len(t.replies) == emptyList || t.failed || t.ended {
 		return nil
 	}
-	return t.replies[len(t.replies)-1]
+	return t.replies[len(t.replies)-lastReplyOffset]
 }
 
 func (t *turn) startTool(f frame) error {
@@ -199,7 +199,7 @@ func (t *turn) startTool(f frame) error {
 		return nil
 	}
 	i := out.body.index(f.CallID, f.ToolName)
-	if i < 0 || len(f.Args) == 0 {
+	if i < firstPart || len(f.Args) == noBytes {
 		return nil
 	}
 	p := out.body.parts[i]
@@ -222,7 +222,7 @@ func (t *turn) completeTool(m message) error {
 		return nil
 	}
 	i := out.body.apply(m.outcome())
-	if i < 0 {
+	if i < firstPart {
 		return nil
 	}
 	return native.EmitPart(out.id, enum.AgentOpPut, out.body.visible(out.id, i), t.emit)
@@ -232,7 +232,7 @@ func (t *turn) finish(m message) error {
 	switch m.Role {
 	case roleUser:
 		text, err := m.text()
-		if err != nil || text != t.text || t.userTime != 0 || m.Timestamp <= 0 {
+		if err != nil || text != t.text || t.userTime != unsetTimestamp || m.Timestamp <= unsetTimestamp {
 			return native.ErrNative
 		}
 		t.userTime = m.Timestamp
@@ -241,7 +241,7 @@ func (t *turn) finish(m message) error {
 	case roleAssistant:
 		out := t.current
 		t.current = nil
-		if out == nil || out.at <= 0 || out.at != m.Timestamp {
+		if out == nil || out.at <= unsetTimestamp || out.at != m.Timestamp {
 			return native.ErrNative
 		}
 		if !successful(m.Stop) {
@@ -264,12 +264,12 @@ func (t *turn) finish(m message) error {
 func (t *turn) verify(before, after *session) ([]node, error) {
 	added := []node{}
 	for id := after.leaf; id != before.leaf; {
-		if _, old := before.nodes[id]; old || id == "" {
+		if _, old := before.nodes[id]; old || id == emptyField {
 			return nil, native.ErrNative
 		}
 		n := after.nodes[id]
 		id = n.parent
-		if n.visible.Role == roleAssistant && !successful(n.stop) && len(added) == 0 {
+		if n.visible.Role == roleAssistant && !successful(n.stop) && len(added) == emptyList {
 			return nil, native.ErrNative
 		}
 		if n.visible.Role == roleUser || n.visible.Role == roleAssistant && successful(n.stop) {
@@ -277,20 +277,20 @@ func (t *turn) verify(before, after *session) ([]node, error) {
 		}
 	}
 	slices.Reverse(added)
-	if len(added) != len(t.replies)+1 {
+	if len(added) != len(t.replies)+userMessageCount {
 		return nil, native.ErrNative
 	}
-	first := added[0]
+	first := added[userMessageIndex]
 	if first.visible.Role != roleUser || first.visible.Text != t.text || first.at != t.userTime {
 		return nil, native.ErrNative
 	}
 	t.userParent = first.parent
-	replies := added[1:]
+	replies := added[userMessageCount:]
 	// 先撤销所有能对齐的旧输出，不让前一处冲突阻止后续清除。
 	var mismatch bool
 	for i, out := range t.replies {
 		n := replies[i]
-		if n.body == nil || n.at != out.at || n.stop != out.reason {
+		if n.visible.Role != roleAssistant || n.body == nil || n.at != out.at || n.stop != out.reason {
 			mismatch = true
 			continue
 		}

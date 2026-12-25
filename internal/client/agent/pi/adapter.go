@@ -18,18 +18,19 @@ import (
 )
 
 type adapter struct {
+	index  Index
 	binary string
 	root   string
 }
 
 // New 使用已锁定的程序路径。留空的 sessionRoot 按 Pi 的目录优先级解析。
 func New(binary, sessionRoot string) native.Adapter {
-	if sessionRoot == "" {
+	if sessionRoot == emptyField {
 		sessionRoot = os.Getenv(sessionRootVar)
 	}
-	if sessionRoot == "" {
+	if sessionRoot == emptyField {
 		agent := os.Getenv(agentDirVar)
-		if agent == "" {
+		if agent == emptyField {
 			home, err := os.UserHomeDir()
 			if err != nil {
 				return &adapter{binary: binary}
@@ -41,31 +42,45 @@ func New(binary, sessionRoot string) native.Adapter {
 	return &adapter{binary: binary, root: filepath.Clean(sessionRoot)}
 }
 
-var versionNumber = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+var versionNumber = regexp.MustCompile(versionExpression)
 
 // 已实测 Pi 1.6.1 的 agent_settled 和 prompt disposition。
-var knownVersion = regexp.MustCompile(`^1\.6\.[1-9]\d*$`)
+var knownVersion = regexp.MustCompile(knownVersionExpression)
 
 func (a *adapter) version(ctx context.Context, cwd string) (string, error) {
 	cmd, stdin, stdout, err := native.Start(ctx, a.binary, cwd, []string{versionArg})
 	if err != nil {
-		return "", err
+		return emptyField, err
 	}
 	defer native.Close(cmd, stdin, stdout)
 	raw, err := io.ReadAll(io.LimitReader(stdout, maxVersion))
 	version := strings.TrimSpace(string(raw))
 	if err != nil || len(raw) >= maxVersion || !versionNumber.MatchString(version) {
-		return "", native.ErrUnsupported
+		return emptyField, native.ErrUnsupported
 	}
 	return version, nil
 }
 
 func (a *adapter) Scan(ctx context.Context, cwd string) (native.Snapshot, error) {
-	if !filepath.IsAbs(a.root) || a.root == "/" {
+	return a.ScanFiles(
+		ctx,
+		cwd,
+		&a.index,
+		nil,
+	)
+}
+
+func (a *adapter) ScanFiles(
+	ctx context.Context,
+	cwd string,
+	index *Index,
+	writing map[string]native.Target,
+) (native.Snapshot, error) {
+	if !filepath.IsAbs(a.root) || a.root == filesystemRoot {
 		return native.Snapshot{}, native.ErrUnsupported
 	}
-	if cwd == "" {
-		cwd = "/"
+	if cwd == emptyField {
+		cwd = filesystemRoot
 	}
 	ctx, cancel := context.WithTimeout(ctx, responseTimeout)
 	defer cancel()
@@ -80,14 +95,21 @@ func (a *adapter) Scan(ctx context.Context, cwd string) (native.Snapshot, error)
 			return native.Snapshot{}, err
 		}
 	}
-	if err := a.scan(ctx, &out); err != nil || out.Skipped > 0 && len(out.Sessions) == 0 {
+	err = a.scan(
+		ctx,
+		&out,
+		index,
+		writing,
+	)
+	if err != nil || out.Skipped > emptyList && len(out.Sessions) == emptyList {
 		return native.Snapshot{Status: enum.AgentStatusDegraded, Skipped: out.Skipped}, err
 	}
+	omitFixedEfforts(&out)
 	return out, nil
 }
 
 func (a *adapter) probe(ctx context.Context, cwd string, out *native.Snapshot) error {
-	r, err := connect(ctx, a.binary, cwd, "")
+	r, err := connect(ctx, a.binary, cwd, emptyField)
 	if err != nil {
 		return err
 	}
@@ -102,10 +124,10 @@ func (a *adapter) probe(ctx context.Context, cwd string, out *native.Snapshot) e
 	if err == nil {
 		out.Models = r.checkCurrent(ctx, state.Model, models)
 	}
-	if out.ModelSelection && len(out.Models) == 0 {
+	if out.ModelSelection && len(out.Models) == emptyList {
 		return nil
 	}
-	if state.Model != nil && state.Model.ID != "" && state.Model.Provider != "" {
+	if state.Model != nil && state.Model.ID != emptyField && state.Model.Provider != emptyField {
 		out.Capabilities = append(out.Capabilities, enum.AgentActionSend)
 		if a.accepts(state.File) {
 			out.Capabilities = append(out.Capabilities, enum.AgentActionCreate)
@@ -128,7 +150,7 @@ func (a *adapter) Run(ctx context.Context, target native.Target, in wire.TaskInp
 		return err
 	}
 	op := operation{adapter: a, target: target, input: in, emit: emit, before: &session{}}
-	if target.File != "" {
+	if target.File != emptyField {
 		file, err := a.open(target.File)
 		if err != nil {
 			return err
@@ -235,7 +257,7 @@ func (op *operation) write(ctx context.Context, done *wire.Event) error {
 			return err
 		}
 	}
-	if op.input.Title != "" {
+	if op.input.Title != emptyField {
 		if err := op.target.Check(op.input); err != nil {
 			return err
 		}
@@ -253,7 +275,7 @@ func (op *operation) verifyState() error {
 		return native.ErrTargetChanged
 	}
 	if op.input.Action == enum.AgentActionCreate {
-		if _, err := os.Lstat(s.File); !errors.Is(err, os.ErrNotExist) || *s.Count != 0 {
+		if _, err := os.Lstat(s.File); !errors.Is(err, os.ErrNotExist) || *s.Count != emptyList {
 			return native.ErrTargetChanged
 		}
 		dir, err := op.folder(s.File, false)
@@ -264,7 +286,8 @@ func (op *operation) verifyState() error {
 	} else if s.File != op.target.File || s.ID != op.target.NativeID {
 		return native.ErrTargetChanged
 	}
-	if op.input.Action != enum.AgentActionRename && (s.Model == nil || s.Model.ID == "" || s.Model.Provider == "") {
+	if op.input.Action != enum.AgentActionRename &&
+		(s.Model == nil || s.Model.ID == emptyField || s.Model.Provider == emptyField) {
 		return native.ErrUnsupported
 	}
 	return nil
@@ -294,6 +317,9 @@ func (op *operation) generate(ctx context.Context, r *rpc, done *wire.Event) err
 		return err
 	}
 	if in.Action == enum.AgentActionCreate {
+		if op.target.RecordCreate != nil {
+			op.target.RecordCreate(op.state.File)
+		}
 		done.SessionID = native.SessionID(in.Harness, in.WorkspaceID, op.state.ID)
 		if err := op.emit(wire.Event{Type: enum.AgentEventBound, SessionID: done.SessionID}); err != nil {
 			return err
@@ -321,7 +347,7 @@ func (op *operation) generate(ctx context.Context, r *rpc, done *wire.Event) err
 	if err := r.generate(ctx, t); err != nil {
 		return err
 	}
-	if last := t.replies[len(t.replies)-1]; last.reason == toolUse {
+	if last := t.replies[len(t.replies)-lastReplyOffset]; last.reason == toolUse {
 		op.terminatedAt = last.at // 只有已核实的 agent_settled 才能走到这里。
 	}
 	saved, err := op.persisted(ctx)
@@ -339,7 +365,7 @@ func (op *operation) generate(ctx context.Context, r *rpc, done *wire.Event) err
 		return err
 	}
 	// 旁支或其他未核实的记录必须等重扫，不影响已核实的本轮回复。
-	op.confirmed = op.confirmedAppend(saved, t.userParent, 1+len(t.replies)+t.results)
+	op.confirmed = op.confirmedAppend(saved, t.userParent, userMessageCount+len(t.replies)+t.results)
 	op.before = saved
 	return nil
 }
@@ -391,7 +417,8 @@ func (op *operation) rename(ctx context.Context, r *rpc) error {
 	if state.Name != op.input.Title || saved.Title != op.input.Title {
 		return native.ErrNative
 	}
-	op.confirmed = saved.appended(op.before, 1) && saved.titleID == saved.leaf && saved.nodes[saved.leaf].parent == op.before.leaf
+	op.confirmed = saved.appended(op.before, titleEntryCount) && saved.titleID == saved.leaf &&
+		saved.nodes[saved.leaf].parent == op.before.leaf
 	op.before = saved
 	return nil
 }

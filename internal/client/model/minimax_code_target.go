@@ -13,6 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/hcd233/aris-mass/internal/client/api"
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
@@ -75,7 +76,7 @@ func (b *batch) prepareMiniMaxCode() error {
 	}
 	var cfg miniMaxConfig
 	if err := root.Decode(&cfg); err != nil {
-		return ierr.New(ierr.ErrValidation, "invalid MiniMax Code provider configuration")
+		return ierr.New(ierr.ErrValidation, i18n.Text(invalidMiniMaxProviderEN, invalidMiniMaxProviderZH))
 	}
 	baseURL := b.conn.baseURL(b.protocol)
 	id := b.conn.ID
@@ -94,19 +95,19 @@ func (b *batch) prepareMiniMaxCode() error {
 	}
 	var patch yaml.Node
 	if err := patch.Encode(miniMaxConfig{Providers: map[string]miniMaxProvider{id: provider}}); err != nil {
-		return ierr.Wrap(ierr.ErrInternal, err, "encode MiniMax Code provider")
+		return ierr.New(ierr.ErrInternal, i18n.Text(encodeMiniMaxProviderEN, encodeMiniMaxProviderZH))
 	}
 	if err := mergeMiniMaxFields(root, &patch); err != nil {
 		return err
 	}
 	var buf bytes.Buffer
 	encoder := yaml.NewEncoder(&buf)
-	encoder.SetIndent(2)
+	encoder.SetIndent(len(clientModelYAMLIndent))
 	if err := encoder.Encode(root); err != nil {
-		return ierr.Wrap(ierr.ErrInternal, err, "encode MiniMax Code config")
+		return ierr.New(ierr.ErrInternal, i18n.Text(encodeMiniMaxConfigEN, encodeMiniMaxConfigZH))
 	}
 	if err := encoder.Close(); err != nil {
-		return ierr.Wrap(ierr.ErrInternal, err, "close MiniMax Code encoder")
+		return ierr.New(ierr.ErrInternal, i18n.Text(closeMiniMaxEncoderEN, closeMiniMaxEncoderZH))
 	}
 	return b.add(buf.Bytes())
 }
@@ -114,7 +115,7 @@ func (b *batch) prepareMiniMaxCode() error {
 func readMiniMaxConfig(path string) (*yaml.Node, error) {
 	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, ierr.Wrap(ierr.ErrInternal, err, "read MiniMax Code config")
+		return nil, ierr.Wrap(ierr.ErrInternal, err, i18n.Text(readMiniMaxConfigEN, readMiniMaxConfigZH))
 	}
 	var doc yaml.Node
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
@@ -123,14 +124,14 @@ func readMiniMaxConfig(path string) (*yaml.Node, error) {
 		return &yaml.Node{Kind: yaml.MappingNode}, nil
 	}
 	if err != nil || !errors.Is(decoder.Decode(&yaml.Node{}), io.EOF) {
-		return nil, ierr.New(ierr.ErrValidation, "expected a single MiniMax Code YAML document")
+		return nil, ierr.New(ierr.ErrValidation, i18n.Text(singleMiniMaxDocumentEN, singleMiniMaxDocumentZH))
 	}
-	return doc.Content[0], nil
+	return doc.Content[firstIndex], nil
 }
 
 func newMiniMaxModel(m api.ClientModel, name string) miniMaxModel {
 	caps := m.Capabilities
-	if len(caps) == 0 {
+	if len(caps) == emptyLength {
 		caps = defaultCapabilities()
 	}
 	entry := miniMaxModel{
@@ -143,7 +144,7 @@ func newMiniMaxModel(m api.ClientModel, name string) miniMaxModel {
 		Modalities: modalitiesSpec{Input: caps, Output: defaultCapabilities()},
 		Attachment: slices.ContainsFunc(caps, func(c string) bool { return c != enum.InputModalityText }),
 		Source:     clientModelMiniMaxManual,
-		Reasoning:  len(m.ReasoningEfforts) > 0,
+		Reasoning:  len(m.ReasoningEfforts) > emptyLength,
 	}
 	entry.Thinking.EffortOptions = m.ReasoningEfforts
 	return entry
@@ -152,30 +153,30 @@ func newMiniMaxModel(m api.ClientModel, name string) miniMaxModel {
 // 只覆盖补丁中出现的叶子，保留其他设置、模型、字段顺序和注释。
 func mergeMiniMaxFields(dst, patch *yaml.Node) error {
 	if dst.Kind != yaml.MappingNode {
-		return ierr.New(ierr.ErrValidation, "expected a mapping in MiniMax Code config")
+		return ierr.New(ierr.ErrValidation, i18n.Text(miniMaxMappingEN, miniMaxMappingZH))
 	}
-	fields := make(map[string]*yaml.Node, len(dst.Content)/2)
-	for i := 0; i < len(dst.Content); i += 2 {
+	fields := make(map[string]*yaml.Node, len(dst.Content)/yamlPairSize)
+	for i := firstIndex; i < len(dst.Content); i += yamlPairSize {
 		key := dst.Content[i]
 		// 别名键的 Value 是锚点名，不是解码后的键，可能把补丁写到另一个供应商。
 		if key.Kind != yaml.ScalarNode {
-			return ierr.New(ierr.ErrValidation, "expected scalar keys in MiniMax Code config")
+			return ierr.New(ierr.ErrValidation, i18n.Text(miniMaxScalarKeysEN, miniMaxScalarKeysZH))
 		}
 		if key.ShortTag() == clientModelYAMLMergeTag {
-			return ierr.New(ierr.ErrValidation, "cannot update inherited YAML fields in MiniMax Code config")
+			return ierr.New(ierr.ErrValidation, i18n.Text(miniMaxInheritedEN, miniMaxInheritedZH))
 		}
-		fields[key.Value] = dst.Content[i+1]
+		fields[key.Value] = dst.Content[i+yamlValueOffset]
 	}
-	for i := 0; i < len(patch.Content); i += 2 {
-		key, value := patch.Content[i], patch.Content[i+1]
+	for i := firstIndex; i < len(patch.Content); i += yamlPairSize {
+		key, value := patch.Content[i], patch.Content[i+yamlValueOffset]
 		current := fields[key.Value]
 		if current == nil {
 			dst.Content = append(dst.Content, key, value)
 			continue
 		}
 		// 修改被其他配置引用的锚点会把新凭据同步到无关供应商。
-		if current.Anchor != "" || current.Kind == yaml.AliasNode {
-			return ierr.New(ierr.ErrValidation, "cannot update shared YAML values in MiniMax Code config")
+		if current.Anchor != emptyText || current.Kind == yaml.AliasNode {
+			return ierr.New(ierr.ErrValidation, i18n.Text(miniMaxSharedEN, miniMaxSharedZH))
 		}
 		if value.Kind == yaml.MappingNode {
 			if err := mergeMiniMaxFields(current, value); err != nil {
@@ -184,7 +185,7 @@ func mergeMiniMaxFields(dst, patch *yaml.Node) error {
 			continue
 		}
 		if slices.ContainsFunc(current.Content, hasYAMLAnchor) {
-			return ierr.New(ierr.ErrValidation, "cannot replace anchored YAML values in MiniMax Code config")
+			return ierr.New(ierr.ErrValidation, i18n.Text(miniMaxAnchoredEN, miniMaxAnchoredZH))
 		}
 		value.HeadComment = current.HeadComment
 		value.LineComment = current.LineComment
@@ -196,5 +197,5 @@ func mergeMiniMaxFields(dst, patch *yaml.Node) error {
 
 // 整个列表替换时，元素上的锚点也可能被未选中的模型引用。
 func hasYAMLAnchor(node *yaml.Node) bool {
-	return node.Anchor != "" || slices.ContainsFunc(node.Content, hasYAMLAnchor)
+	return node.Anchor != emptyText || slices.ContainsFunc(node.Content, hasYAMLAnchor)
 }

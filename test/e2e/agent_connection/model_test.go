@@ -122,6 +122,29 @@ func (f *dispatchFixture) rejectSelection(t *testing.T, task wire.TaskInput) {
 	}
 }
 
+func TestAgentModelSnapshotReuse(t *testing.T) {
+	t.Parallel()
+	f := modelDispatch(t)
+	previous := f.machine(t).Harnesses[0].CatalogID
+	f.publish(t)
+	if f.machine(t).Harnesses[0].CatalogID != previous {
+		t.Fatal("相同模型清单不应因上报代次变化而换版")
+	}
+
+	f.catalog.Models[1].Efforts = []string{"low"}
+	f.publish(t)
+	current := f.machine(t).Harnesses[0].CatalogID
+	models := f.visible(t).Models
+	if current == previous || len(models) != 2 || !slices.Equal(models[1].Efforts, []string{"low"}) {
+		t.Fatal("仅模型档位变化时仍复用了旧清单")
+	}
+	f.rejectSelection(t, f.send)
+	f.publish(t)
+	if f.machine(t).Harnesses[0].CatalogID != current {
+		t.Fatal("已发布的档位变化不应重复换版")
+	}
+}
+
 func TestAgentModelExactCatalogSize(t *testing.T) {
 	t.Parallel()
 	f := modelDevice(t)

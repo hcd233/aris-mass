@@ -29,7 +29,7 @@ rtk proxy node --test test/e2e/agent_connection/web.cjs
 
 两条验收命令串行执行，检查各目标用例的 `PASS` 和实际执行日志。缺少 Redis 时相关 Go 测试会跳过。缺少连接页导出、Node、Playwright 或浏览器时，`TestAgentBrowserResume` 和 `TestAgentBrowserModels` 会打印原因并跳过。缺少 Python 3、浏览器启动异常或页面断言失败都会报错。独立的 `web.cjs` 直接依赖 Playwright。专项验收必须实跑，包级 `ok` 可能包含跳过的用例。
 
-PR 的 `go-lint` 会检查 Redis 是否可执行，缺少时从 Ubuntu 系统源安装。它单独运行 `TestAgentResumeAcrossReplicas`，未命中目标测试或跳过任一子用例都会使检查失败。浏览器用例保留为本地专项。
+PR 的 `go-lint` 会检查 Redis 是否可执行，缺少时从 Ubuntu 系统源安装。它运行本包所有非浏览器用例，逐项核对 HTTP、清单、调度、追加、回放、跨实例恢复和模型往返测试；缺失任一组或跳过任一子用例都会使检查失败。浏览器用例保留为本地专项。
 
 ## 测试覆盖
 

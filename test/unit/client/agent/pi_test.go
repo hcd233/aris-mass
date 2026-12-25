@@ -20,6 +20,7 @@ import (
 	"github.com/hcd233/aris-mass/internal/client/agent/native"
 	"github.com/hcd233/aris-mass/internal/client/agent/pi"
 	wire "github.com/hcd233/aris-mass/internal/common/agentwire"
+	"golang.org/x/sys/unix"
 )
 
 func TestPiNativeSession(t *testing.T) { //nolint:paralleltest // 根目录优先级测试通过 t.Setenv 固定隔离 HOME。
@@ -32,10 +33,14 @@ func TestPiNativeSession(t *testing.T) { //nolint:paralleltest // 根目录优�
 		"扫描和当前分支":    piBranch,
 		"半行和链接":      piPartial,
 		"历史游标换支":     piCursor,
+		"历史时间回拨不发送":  piHistoryClockRollback,
 		"损坏和重复标识":    piInvalid,
 		"发送和自动重试":    piSend,
 		"自身写入与外部修改":  piContinueAfterWrite,
 		"写入期间外部追加":   piConcurrentWrite,
+		"并行写入期间独立重扫": piRescanDuringWrite,
+		"重扫复用元数据与锁":  piRescanCache,
+		"新建首次落盘期间重扫": piRescanDuringCreate,
 		"已有输出后自动重试":  piPartialRetry,
 		"不明确的消息只读":   piReadOnly,
 		"损坏记录计数与降级":  piDamaged,
@@ -94,7 +99,7 @@ func piConcurrentWrite(t *testing.T) {
 // 完成一次已确认的操作，下一轮 poll 之前立即尝试归档，排除定时重扫的影响。
 func (f *piCase) writeBeforeArchive(t *testing.T) (*agent.Catalog, wire.TaskInput) {
 	t.Helper()
-	c := piReadyCatalog(t, f)
+	c := piReadyCatalog(t, f, nil)
 	target, err := c.Resolve(f.task)
 	if err != nil {
 		t.Fatal(err)
@@ -112,17 +117,33 @@ func (f *piCase) writeBeforeArchive(t *testing.T) (*agent.Catalog, wire.TaskInpu
 	return c, next
 }
 
-func piReadyCatalog(t *testing.T, f *piCase) *agent.Catalog {
-	t.Helper()
-	adapter := f.target.Adapter
-	c := agent.NewCatalog(agent.CatalogInput{
+func piCatalog(f *piCase, reports chan<- wire.ReportInput) *agent.Catalog {
+	binary, root := f.target.Binary, f.root
+	return agent.NewCatalog(agent.CatalogInput{
 		CWD: f.target.CWD, BootID: uuid.NewString(),
 		Registration: wire.RegisterResult{MachineID: f.task.MachineID, CatalogRevisions: map[string]int64{"pi": 0}},
-		Discover:     func(string) native.Adapter { return adapter },
-		Report: func(_ context.Context, in wire.ReportInput) (wire.ReportResult, error) {
+		Discover: func(name string) native.Adapter {
+			if name != "pi" {
+				return nil
+			}
+			return pi.New(binary, root)
+		},
+		Report: func(ctx context.Context, in wire.ReportInput) (wire.ReportResult, error) {
+			if reports != nil && in.Harness == "pi" {
+				select {
+				case reports <- in:
+				case <-ctx.Done():
+					return wire.ReportResult{}, ctx.Err()
+				}
+			}
 			return wire.ReportResult{Generation: in.Generation, NextPart: in.Parts, Committed: true}, nil
 		},
 	})
+}
+
+func piReadyCatalog(t *testing.T, f *piCase, reports chan<- wire.ReportInput) *agent.Catalog {
+	t.Helper()
+	c := piCatalog(f, reports)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- c.Run(ctx) }()
@@ -132,6 +153,12 @@ func piReadyCatalog(t *testing.T, f *piCase) *agent.Catalog {
 			t.Error(err)
 		}
 	})
+	waitPiCatalog(t, c)
+	return c
+}
+
+func waitPiCatalog(t *testing.T, c *agent.Catalog) {
+	t.Helper()
 	deadline := time.After(30 * time.Second)
 	tick := time.Tick(10 * time.Millisecond)
 	for c.Status("pi").Status != "ready" {
@@ -141,7 +168,6 @@ func piReadyCatalog(t *testing.T, f *piCase) *agent.Catalog {
 		case <-tick:
 		}
 	}
-	return c
 }
 
 type piCase struct {
@@ -460,6 +486,9 @@ func (s *piStub) response(t *testing.T, req map[string]string) []string {
 		}
 		lines := s.frames["generate"]
 		switch s.mode {
+		case "blockedPrompt":
+			// 重扫仍需响应模型探测，只让新建任务等待首次落盘。
+			return nil
 		case "approval":
 			return s.frames["approval"]
 		case "accepted":
@@ -587,6 +616,152 @@ func piRoots(t *testing.T) {
 	}
 }
 
+func piRescanDuringWrite(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "send", "")
+	other := filepath.Join(f.root, "other.jsonl")
+	body := strings.Join(f.lines["session"], "\n") + "\n"
+	if err := os.WriteFile(other, []byte(strings.Replace(body, `"local"`, `"other"`, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reports := make(chan wire.ReportInput, 2)
+	c := piReadyCatalog(t, f, reports)
+	<-reports
+	target, err := c.Resolve(f.task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := f.task
+	second.TaskID = uuid.NewString()
+	second.SessionID = native.SessionID("pi", second.WorkspaceID, "other")
+	if _, err := c.Resolve(second); err != nil {
+		t.Fatal(err)
+	}
+	// A 的 JSONL 正在追加，不能用中间内容替换已验证的标题或撤销 B 的能力。
+	piAppend(t, f.path, "{")
+	c.Finish(second)
+	c.ApplyPoll(c.BeginPoll(), map[string]int64{"codex": 0, "pi": 1})
+	select {
+	case report := <-reports:
+		if report.Status != "ready" || len(report.Sessions) != 2 || c.Skipped("pi") != 0 {
+			t.Fatal("重扫将自己的写入当作损坏文件", report)
+		}
+		for _, row := range report.Sessions {
+			if row.SessionID == f.task.SessionID {
+				if !row.Busy || row.Title != "原名" || len(row.Capabilities) != 0 {
+					t.Fatal("写入中须保留原标题并标忙", row)
+				}
+			} else if row.SessionID != second.SessionID || !slices.Contains(row.Capabilities, "send") {
+				t.Fatal("另一会话必须可用", row)
+			}
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("另一会话完成后未重扫")
+	}
+	f.replace(t, body+strings.ReplaceAll(f.lines["title"][0], "@parent", "g")+"\n")
+	target.RecordWrite(f.target.FileInfo)
+	c.Finish(f.task)
+	f.task.TaskID = uuid.NewString()
+	if _, err := c.Resolve(f.task); err != nil {
+		t.Fatal("丢失原先句柄或核验后的回写", err)
+	}
+	c.Finish(f.task)
+}
+
+func piRescanDuringCreate(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "create", "blockedPrompt")
+	reports := make(chan wire.ReportInput, 2)
+	c := piCatalog(f, reports)
+	r := newRunnerCase(t)
+	runner := agent.NewRunner(agent.RunnerInput{
+		Catalog: c, Paths: r.paths, Config: r.cfg, Source: r.paths.ConfigFile(), Poll: r.poll, Event: r.event,
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() { r.done <- runner.Run(ctx) }()
+	defer func() { cancel(); <-r.done }()
+	waitPiCatalog(t, c)
+	<-reports
+	<-r.polls
+	revisions := map[string]int64{"codex": 0, "pi": 0}
+	r.replies <- pollReply{out: wire.PollResult{
+		Task: &f.task, ServerTime: time.Now(), CatalogRevisions: revisions,
+		Leases: []wire.Lease{{TaskID: f.task.TaskID, RemainingMs: 60000}},
+	}}
+	select {
+	case batch := <-r.batches:
+		if batch.Events[0].Type != "bound" {
+			t.Fatal("新建未绑定", batch.Events)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("未收到绑定事件")
+	}
+	// 首次落盘时还没有任何已验证的旧句柄，不能把半成品发布为可操作会话。
+	f.replace(t, "{\n")
+	c.ApplyPoll(c.BeginPoll(), map[string]int64{"codex": 0, "pi": 1})
+	select {
+	case report := <-reports:
+		if report.Status != "ready" || len(report.Sessions) != 0 || c.Skipped("pi") != 0 {
+			t.Fatal("解析了正在首次落盘的文件", report)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("已绑定的创建不应阻塞其他会话的重扫")
+	}
+}
+
+func piRescanCache(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "history", "")
+	original := f.scan(t).Sessions[0]
+	file, err := os.Open(f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	// 记录访问时间而不手动修改文件属性；Chtimes 本身也会更新 ctime。
+	var before unix.Stat_t
+	if err := unix.Stat(f.path, &before); err != nil {
+		t.Fatal(err)
+	}
+	if row := f.scan(t).Sessions[0]; !row.Busy || !slices.Equal(row.Capabilities, []string{"history"}) {
+		t.Fatal("缓存命中时忽略了新锁", row)
+	}
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	if row := f.scan(t).Sessions[0]; row.Busy || !slices.Contains(row.Capabilities, "send") {
+		t.Fatal("解锁后仍复用旧能力", row)
+	}
+	var stat unix.Stat_t
+	if err := unix.Stat(f.path, &stat); err != nil || stat.Atim != before.Atim {
+		t.Error("重扫读取了未变化的 JSONL 正文", err)
+	}
+	old := time.Unix(946684800, 0)
+	body := strings.Replace(strings.Join(f.lines["session"], "\n"), "原名", "改名", 1) + "\n"
+	if err := os.WriteFile(f.path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(f.path, old, original.FileInfo.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if row := f.scan(t).Sessions[0]; row.Title != "改名" || !os.SameFile(row.FileInfo, original.FileInfo) {
+		t.Fatal("原地等长改写并恢复 mtime 后仍在使用旧元数据")
+	}
+	if err := os.Rename(f.path, f.path+".old"); err != nil {
+		t.Fatal(err)
+	}
+	f.replace(t, body)
+	if err := os.Chtimes(f.path, old, original.FileInfo.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if row := f.scan(t).Sessions[0]; row.Title != "改名" || os.SameFile(row.FileInfo, original.FileInfo) {
+		t.Fatal("同长同修改时间的替换文件不能命中缓存", row)
+	}
+}
+
 func piBranch(t *testing.T) {
 	t.Helper()
 	f := newPiCase(t, "history", "")
@@ -694,6 +869,16 @@ func piInvalid(t *testing.T) {
 	f = newPiCase(t, "history", "old")
 	if s := f.scan(t); !slices.Equal(s.Capabilities, []string{"history"}) {
 		t.Fatal(s.Capabilities)
+	}
+}
+
+func piHistoryClockRollback(t *testing.T) {
+	t.Helper()
+	f := newPiCase(t, "send", "")
+	body := strings.Join(f.lines["session"], "\n") + "\n"
+	f.replace(t, strings.Replace(body, "T00:00:03Z", "T00:00:00Z", 1))
+	if err := f.run(t, false); err == nil || strings.Contains(f.calls(t), "prompt") || len(f.events) != 0 {
+		t.Fatal("历史页时间倒序时不应发送事件或运行 prompt", err, f.calls(t))
 	}
 }
 
@@ -910,11 +1095,8 @@ func piArchiveFail(t *testing.T) {
 func piBlocked(t *testing.T) {
 	t.Helper()
 	f := newPiCase(t, "send", "blocked")
-	f.task.Text = strings.Repeat("\x01", 65536)
-	start := time.Now()
-	if err := f.run(t, false); err == nil || time.Since(start) >= 7*time.Second {
-		t.Fatal("阻塞写入未被终止", err)
-	}
+	f.events = runBlocked(t, f.target, f.task)
+	f.check(t, "history,user")
 }
 func piMutated(t *testing.T) {
 	t.Helper()
