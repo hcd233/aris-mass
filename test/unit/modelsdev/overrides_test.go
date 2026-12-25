@@ -39,3 +39,21 @@ func TestCatalogMergeTiers(t *testing.T) {
 		t.Fatalf("asymmetric: %+v", s)
 	}
 }
+
+func TestCatalogAmbiguousPrice(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		id, issue string
+		count     int
+	}{
+		{"inherited", "unsupported_condition", 0}, {"overridden", "", 2}, {"duplicate", "unsupported_cache", 0}, {"explicit", "unsupported_cache", 0}, {"underflow", "invalid_price", 0}, {"zero", "", 1},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			t.Parallel()
+			s := describe(t, "ambiguous_prices", tc.id)
+			if string(s.PricingIssue) != tc.issue || len(s.Quote.Tiers) != tc.count {
+				t.Fatalf("got issue=%q count=%d; want %q/%d", s.PricingIssue, len(s.Quote.Tiers), tc.issue, tc.count)
+			}
+		})
+	}
+}

@@ -1,6 +1,8 @@
 package modelsdev
 
 const (
+	exponentMarkers  = "eE"
+	nonZeroDigits    = "123456789"
 	decimalBase      = 10
 	cache5m          = "5m"
 	cache1h          = "1h"

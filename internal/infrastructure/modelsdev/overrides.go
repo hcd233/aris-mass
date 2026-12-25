@@ -130,6 +130,10 @@ func parseOverrides(side textPrice, base cachePrice) ([]priceOverride, enum.Pref
 		if excluded {
 			continue
 		}
+		// 覆盖档未声明推理价时，仍须与基础档的独立推理价比较。
+		if len(v.Reasoning) == 0 {
+			v.Reasoning = side.Reasoning
+		}
 		o, issue := parseOverride(start, v, base)
 		if issue != "" {
 			return nil, issue

@@ -34,6 +34,16 @@ func readPrice(raw sonic.NoCopyRawMessage) (float64, enum.PrefillPricingIssue) {
 		return 0, enum.PrefillMissingPrice
 	}
 	value, err := strconv.ParseFloat(string(raw), constant.PricingParseBitSize)
+	// ParseFloat 对 1e-400 等输入可能无错返回 0，不能把它当作明确免费。
+	if value == 0 {
+		mantissa := raw
+		if i := bytes.IndexAny(raw, exponentMarkers); i >= 0 {
+			mantissa = raw[:i]
+		}
+		if bytes.ContainsAny(mantissa, nonZeroDigits) {
+			return 0, enum.PrefillInvalidPrice
+		}
+	}
 	invalid := err != nil || value < 0 || math.IsNaN(value) || value > float64(constant.PricingMaxPriceMicro)/1e6
 	if invalid || (value > 0 && math.Round(value*1e6) == 0) {
 		return 0, enum.PrefillInvalidPrice

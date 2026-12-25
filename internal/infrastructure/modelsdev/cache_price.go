@@ -42,16 +42,38 @@ func (c cachePrice) apply(t *port.PricingTier) {
 	}
 }
 
+// 结构体解码会覆盖同名键，必须先检查 cache 及其 explicit 子对象。
+func uniqueCacheKeys(raw sonic.NoCopyRawMessage) bool {
+	node := ast.NewRaw(string(raw))
+	it, err := node.Properties()
+	if err != nil {
+		return false
+	}
+	seen := make(map[string]bool)
+	var field ast.Pair
+	for it.Next(&field) {
+		if seen[field.Key] {
+			return false
+		}
+		seen[field.Key] = true
+	}
+	return true
+}
+
 func parseCache(raw sonic.NoCopyRawMessage) (cachePrice, enum.PrefillPricingIssue) {
 	if len(raw) == 0 {
 		return cachePrice{}, ""
 	}
 	var wire cacheWithExplicit
-	if raw[0] != '{' || sonic.Unmarshal(raw, &wire) != nil {
+	if !uniqueCacheKeys(raw) || sonic.Unmarshal(raw, &wire) != nil {
+		return cachePrice{}, enum.PrefillUnsupportedCache
+	}
+	var explicit cacheFields
+	if len(wire.Explicit) > 0 && (!uniqueCacheKeys(wire.Explicit) || sonic.Unmarshal(wire.Explicit, &explicit) != nil) {
 		return cachePrice{}, enum.PrefillUnsupportedCache
 	}
 	var result cachePrice
-	for _, fields := range []cacheFields{wire.cacheFields, wire.Explicit} {
+	for _, fields := range []cacheFields{wire.cacheFields, explicit} {
 		if len(fields.Read) > 0 {
 			read, issue := readPrice(fields.Read)
 			if issue != "" || result.read.OrElse(read) != read {
@@ -118,5 +140,5 @@ func parseWrite(raw sonic.NoCopyRawMessage) (writePrice, enum.PrefillPricingIssu
 
 type cacheWithExplicit struct {
 	cacheFields
-	Explicit cacheFields `json:"explicit"`
+	Explicit sonic.NoCopyRawMessage `json:"explicit"`
 }

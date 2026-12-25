@@ -1,0 +1,8 @@
+{"openai":{"models":{
+  "inherited":{"type":"chat","recommended_api":"responses","limit":{"context":100},"cost":{"text":{"input":{"price":8},"output":{"price":40,"reasoning":40,"overrides":[{"when":{"context":{"gt":10}},"price":60}]}}}},
+  "overridden":{"cost":{"text":{"input":{"price":8},"output":{"price":40,"reasoning":40,"overrides":[{"when":{"context":{"gt":10}},"price":60,"reasoning":60}]}}}},
+  "duplicate":{"cost":{"text":{"input":{"price":3,"cache":{"write":{"5m":2,"1h":3},"write":{"5m":4}}},"output":{"price":5}}}},
+  "explicit":{"cost":{"text":{"input":{"price":3,"cache":{"explicit":{"read":2,"read":1}}},"output":{"price":5}}}},
+  "underflow":{"cost":{"text":{"input":{"price":1e-400},"output":{"price":5}}}},
+  "zero":{"cost":{"text":{"input":{"price":0.000e-400},"output":{"price":0}}}}
+}}}
