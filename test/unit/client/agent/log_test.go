@@ -259,6 +259,47 @@ func TestFollowLogs(t *testing.T) {
 	})
 }
 
+func TestFollowLogsReusedFileIdentity(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		root, path := logPath(t)
+		writeLog(t, path+".1", logFailure)
+		writeLog(t, path, logStart)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		got := []string{}
+		err := agent.ReadLogs(
+			ctx,
+			root,
+			agent.LogOptions{Tail: 1, Follow: true},
+			func(e agent.LogEntry) error {
+				got = append(got, e.Event)
+				// 用改名固定相同的文件身份和前缀，不依赖文件系统恰好复用 inode。
+				switch len(got) {
+				case 1:
+					appendLog(t, path, logWarn)
+					if err := os.Rename(path, path+".old"); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Rename(path+".1", path); err != nil {
+						t.Fatal(err)
+					}
+				case 3:
+					if err := os.Rename(path+".old", path); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return nil
+			},
+			nil,
+		)
+		want := []string{"started", "disconnected", "task_failed", "started", "disconnected"}
+		if !errors.Is(err, context.DeadlineExceeded) || !slices.Equal(got, want) {
+			t.Fatalf("新日志继承了旧备份或已补读文件的游标：%v，期望 %v，错误 %v", got, want, err)
+		}
+	})
+}
+
 func TestFollowLogsRewrittenPrefix(t *testing.T) {
 	t.Parallel()
 	for _, tail := range []int{0, 1} {

@@ -65,7 +65,10 @@ func ReadLogs(
 		return ErrLogOptions
 	}
 	r := logReader{level: level, onInvalid: onInvalid, follow: opts.Follow}
-	defer func() { r.current.close() }()
+	defer func() {
+		r.current.close()
+		r.backup.close()
+	}()
 	tail := make([]LogEntry, opts.Tail)
 	var count int
 	if opts.Tail > logMinTail {
@@ -110,6 +113,7 @@ type logReader struct {
 	onInvalid func()
 	cursors   []logCursor
 	current   logNode
+	backup    logNode
 }
 
 func (n logNode) same(other logNode) bool {
@@ -144,18 +148,21 @@ func (r *logReader) read(ctx context.Context, root string) error {
 	if err != nil {
 		return err
 	}
-	previous := r.current
-	defer previous.close()
-	r.current = current
 	backup, err := openLogNode(fd, logBackupName, os.O_RDONLY)
 	if err != nil {
+		current.close()
 		return err
 	}
-	defer backup.close()
-	moved := previous.moved(current, backup)
 	if current.same(backup) {
+		current.close()
 		current = logNode{}
 	}
+	// 保持两个游标对应的文件打开，避免轮转后 inode 被复用。
+	previous := r.current
+	defer previous.close()
+	defer r.backup.close()
+	r.current, r.backup = current, backup
+	moved := previous.moved(current, backup)
 	next := []logCursor{}
 	for _, node := range []logNode{moved, backup, current} {
 		if node.file == nil {
@@ -168,7 +175,9 @@ func (r *logReader) read(ctx context.Context, root string) error {
 		if err := cursor.scan(ctx, node, r); err != nil {
 			return err
 		}
-		next = append(next, cursor)
+		if node.file != moved.file {
+			next = append(next, cursor)
+		}
 	}
 	r.cursors = next
 	return nil
@@ -216,6 +225,10 @@ func (r *logReader) cursor(ctx context.Context, n logNode) (logCursor, error) {
 	}
 	for _, old := range r.cursors {
 		if !os.SameFile(old.info, n.info) || old.offset > n.info.Size() {
+			continue
+		}
+		// 轮转只允许当前文件变成备份，新当前文件不能继承旧备份的偏移。
+		if old.info.Name() == logBackupName && n.info.Name() == logFileName {
 			continue
 		}
 		same, err := old.samePrefix(ctx, n, ctime)
