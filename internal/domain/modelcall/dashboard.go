@@ -140,6 +140,23 @@ type DashboardEndpointRow struct {
 	CostMicro             int64    `gorm:"column:cost_micro"`
 }
 
+// DashboardHarnessRow 按会话首轮来源统计工具行为和批次配对质量，分位数包含未调用工具的输入段。
+type DashboardHarnessRow struct {
+	Name                 string
+	Sessions             int64
+	Segments             int64
+	ToolSessions         int64
+	ToolSegments         int64
+	ToolCalls            int64
+	Batches              int64
+	MultiCallBatches     int64
+	P50                  int64
+	P90                  int64
+	ConsecutiveRepeats   int64
+	CountMismatchBatches int64
+	IDMismatchBatches    int64
+}
+
 // DashboardGroupRow 按维度分组的用量（Key 为分组键的文本形式；流式两列仅流式成功调用，比值由调用方计算）
 type DashboardGroupRow struct {
 	Key                string `gorm:"column:group_key"`
@@ -177,6 +194,8 @@ type DashboardCacheSavingsRow struct {
 // 范围语义统一：apiKeyIDs 为 nil 表示不过滤（admin/demo）；非 nil 空切片表示名下无 Key，
 // 必须短路返回空结果，不得退化为全量查询。
 type DashboardRepository interface {
+	// QueryHarnessEvaluation 只汇总时间窗内的会话结构，规则指纹参与缓存隔离。
+	QueryHarnessEvaluation(ctx context.Context, apiKeyIDs []uint, start, end time.Time, rulesFingerprint string) ([]*DashboardHarnessRow, error)
 	// QueryStats 时间窗总量统计（恒返回非 nil）
 	QueryStats(ctx context.Context, apiKeyIDs []uint, start, end time.Time) (*DashboardStats, error)
 	// QueryStatsSeries 按时间桶统计（仅返回有数据的桶，补桶由应用层完成）

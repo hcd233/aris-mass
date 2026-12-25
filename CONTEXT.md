@@ -204,6 +204,9 @@ _Avoid_: model level, model size, model class
 一次完整的 LLM 交互聚合：由 Proxy Capture 沉淀，包含多个 Message（消息）和 Tool（工具调用）。归属于某个 API Key Owner。支持人工评分（`SessionScore`，范围 1-5）。可被分享（`SessionShare`）给未登录用户查看；软删除会话时同步失效会话元信息缓存并清理其全部分享链接（避免删除后仍可经缓存/分享读取）。会话列表支持按消息数区间筛选：固定边界桶（0-10 / 11-50 / 51-100 / 101-200 / 201-500）+ 当前时间范围最大消息数为动态上限的末桶。
 _Avoid_: conversation（"Conversation" 用于其他语境不可混用）, chat, thread
 
+**Agent 工具评测**：
+只统计在选定时间窗内创建、截止前最后更新且消息完整的活跃会话，按首轮 AgentHarness 归组。相邻的用户提问合成一个输入段，工具结果不是提问；每段调用数分位数包含零调用段，但不纳入没有助手回复的输入段。一条助手消息发起的全部工具调用为一批。忽略中间工具回传、但不跨输入段，连续引用相同工具请求消息记为重复。回传按批核对数量；等量时再比编号（无序、保留重数）。仅衡量结构完整性，不表示执行成功与否。
+
 **AgentHarness（来源 Agent Harness）**:
 会话与调用流量的来源客户端类别（DSH / ZCode / Pi / Codex / Claude Code / OpenCode / Other）。**不是持久化字段**：由会话创建时固化的原始 User-Agent（`sessions.client_ua`）与 **HarnessRule** 表现算得出，因此改规则后历史数据自动重标、无需回填。会话的 harness 取**首轮**语义（合并同组会话时 `client_ua` 不前滚），归因稳定不随最近一次请求漂移。命中不到任何规则（含空 UA、SDK 直连、curl）一律归 `Other`。仅用于展示与统计，永不参与鉴权、计费或路由（UA 可伪造）。
 _Avoid_: client type, agent name, source tag

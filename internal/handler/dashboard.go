@@ -80,6 +80,24 @@ func (h *auditHandler) HandleDashboardTop(ctx context.Context, req *dto.Dashboar
 	return response.WrapHTTPResponse(&dto.DashboardTopListRsp{Data: auditport.ToDashboardTopDTO(top)}, nil)
 }
 
+// HandleDashboardHarness 按需汇总当前时间窗内各 Agent 的工具使用和回传完整性。
+func (h *auditHandler) HandleDashboardHarness(
+	ctx context.Context,
+	req *dto.DashboardHarnessReq,
+) (*dto.HTTPResponse[*dto.DashboardHarnessRsp], error) {
+	rows, err := h.dashboard.HarnessEvaluation(
+		ctx,
+		dashboardScope(ctx),
+		req.StartTime,
+		req.EndTime,
+	)
+	if err != nil {
+		logger.WithCtx(ctx).Error("[AuditHandler] Dashboard harness evaluation failed", zap.Error(err))
+		return nil, response.NewHumaBizError(ctx, err, ierr.ErrInternal.BizError())
+	}
+	return response.WrapHTTPResponse(&dto.DashboardHarnessRsp{Data: auditport.ToDashboardHarnessDTO(rows)}, nil)
+}
+
 // HandleDashboardHeatmap dashboard 活跃时段热力图
 func (h *auditHandler) HandleDashboardHeatmap(ctx context.Context, req *dto.DashboardHeatmapReq) (*dto.HTTPResponse[*dto.DashboardHeatmapRsp], error) {
 	cells, err := h.dashboard.Heatmap(ctx, dashboardScope(ctx), req.StartTime, req.EndTime, req.TZ)

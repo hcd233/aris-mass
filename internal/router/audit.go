@@ -101,6 +101,17 @@ func initAuditRouter(auditGroup huma.API, auditHandler handler.AuditHandler, cro
 	}, auditHandler.HandleDashboardHeatmap)
 
 	huma.Register(auditGroup, huma.Operation{
+		OperationID: "queryDashboardHarness",
+		Method:      http.MethodGet,
+		Path:        "/stats/dashboard/harness/list",
+		Summary:     "QueryDashboardHarness",
+		Description: "Session tool activity and trace integrity by source agent. Available to users and admins only.",
+		Tags:        []string{constant.TagAudit},
+		Security:    []map[string][]string{{constant.SecuritySchemeJWT: {}}},
+		Middlewares: huma.Middlewares{middleware.LimitUserPermissionMiddleware("queryDashboardHarness", enum.PermissionUser)},
+	}, auditHandler.HandleDashboardHarness)
+
+	huma.Register(auditGroup, huma.Operation{
 		OperationID: "queryDashboardCacheSavings",
 		Method:      http.MethodGet,
 		Path:        "/stats/dashboard/cache/list",

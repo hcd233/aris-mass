@@ -1111,6 +1111,26 @@ export interface DashboardHeatmapRsp extends CommonRsp {
   data?: DashboardHeatmapCell[];
 }
 
+export interface DashboardHarnessItem {
+  name: string;
+  sessions: number;
+  segments: number;
+  toolSessions: number;
+  toolSegments: number;
+  toolCalls: number;
+  batches: number;
+  multiCallBatches: number;
+  p50: number;
+  p90: number;
+  consecutiveRepeats: number;
+  countMismatchBatches: number;
+  idMismatchBatches: number;
+}
+
+export interface DashboardHarnessRsp extends CommonRsp {
+  data?: { items: DashboardHarnessItem[] };
+}
+
 export type DashboardCacheGroup = "model" | "endpoint";
 
 /** 缓存费用项：费用与比率仅基于可比样本；旧数据可能缺少 netSavings 之外的可选比率 */

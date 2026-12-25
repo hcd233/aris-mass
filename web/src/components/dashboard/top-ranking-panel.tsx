@@ -20,6 +20,7 @@ import {
 import { SegmentedChoice } from "@/components/segmented-choice";
 import { TooltipContent, TooltipRoot, TooltipTrigger } from "@/components/ui/tooltip";
 import { Panel } from "@/components/dashboard/panel";
+import { HarnessEvaluation } from "@/components/dashboard/harness-evaluation";
 import {
   DENSE_CELL,
   DENSE_HEAD,
@@ -79,7 +80,7 @@ function SortHeader({
  */
 export function TopRankingPanel({ range }: { range: DashboardRange }) {
   const t = useT();
-  const { isAdmin, isDemo } = useAuth();
+  const { user, isAdmin, isDemo } = useAuth();
   const dims: DashboardDimension[] =
     isAdmin() || isDemo() ? ["model", "user", "apikey", "harness"] : ["model", "apikey", "harness"];
   const [storedDimension, setStoredDimension] = usePersistentState<string>(
@@ -125,14 +126,19 @@ export function TopRankingPanel({ range }: { range: DashboardRange }) {
       onRetry={retry}
       bodyClassName="@container overflow-y-auto px-1.5"
       action={
-        <SegmentedChoice
-          label={t("dashboard.dimension_label")}
-          className="max-w-full max-[360px]:[&_[role=radio]]:px-0.5"
-          size="compact"
-          value={dimension}
-          onValueChange={setStoredDimension}
-          options={dims.map((d) => ({ value: d, label: t(`dashboard.dim.${d}`) }))}
-        />
+        <>
+          <SegmentedChoice
+            label={t("dashboard.dimension_label")}
+            className="max-w-full max-[360px]:[&_[role=radio]]:px-0.5"
+            size="compact"
+            value={dimension}
+            onValueChange={setStoredDimension}
+            options={dims.map((d) => ({ value: d, label: t(`dashboard.dim.${d}`) }))}
+          />
+          {dimension === "harness" && user && !isDemo() ? (
+            <HarnessEvaluation key={`${user.id}|${user.permission}|${range.scope}`} range={range} />
+          ) : null}
+        </>
       }
     >
       <Table fit>
