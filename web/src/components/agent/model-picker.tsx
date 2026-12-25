@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Slider } from "@base-ui/react/slider";
-import { ArrowLeft, Check, ChevronRight, RotateCcw, Search, Zap } from "lucide-react";
+import { Check, ChevronDown, RotateCcw, Search, Zap } from "lucide-react";
 import { TruncatedText } from "@/components/truncated-text";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
@@ -15,16 +15,15 @@ import { moveChoice } from "./destination-bar";
 import { chooseModel, modelOptions } from "./model-selection";
 import type { AgentSessionView } from "./use-agent-session";
 
-function ModelList({ view, back }: { view: AgentSessionView; back(): void }) {
+function ModelList({ view, close }: { view: AgentSessionView; close(): void }) {
   const t = useT();
   const [query, setQuery] = useState("");
   const options = modelOptions(view.catalog?.models ?? [], query);
   const follow = t("agent.follow_native");
   const showFollow = follow.toLowerCase().includes(query.trim().toLowerCase());
+  const following = view.modelChoice ? view.modelChoice.followNative : !view.selection.sessionId;
   function row(label: string, model?: AgentModelOption) {
-    const active = model
-      ? view.modelChoice?.modelKey === model.key
-      : view.modelChoice?.followNative;
+    const active = model ? view.modelChoice?.modelKey === model.key : following;
     return (
       <Button
         key={model?.key ?? ""}
@@ -37,7 +36,7 @@ function ModelList({ view, back }: { view: AgentSessionView; back(): void }) {
           view.setModelChoice(
             model ? chooseModel(model, view.modelChoice?.effort) : { followNative: true },
           );
-          back();
+          if (!model || model.efforts.length < 2) close();
         }}
       >
         <span className="min-w-0 flex-1 break-all">{label}</span>
@@ -47,33 +46,21 @@ function ModelList({ view, back }: { view: AgentSessionView; back(): void }) {
   }
   return (
     <div className="flex min-h-0 flex-col gap-1" onKeyDown={moveChoice}>
-      <div className="flex items-center gap-1">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t("common.back")}
-          onClick={back}
-        >
-          <ArrowLeft aria-hidden />
-        </Button>
-        <InputGroup className="h-9 flex-1 rounded-xl">
-          <InputGroupAddon>
-            <Search aria-hidden />
-          </InputGroupAddon>
-          <InputGroupInput
-            type="search"
-            autoFocus
-            data-choice-search=""
-            autoComplete="off"
-            className="text-[13px] pointer-coarse:text-base"
-            aria-label={t("agent.search_model")}
-            placeholder={t("agent.search_model")}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </InputGroup>
-      </div>
+      <InputGroup className="h-9 shrink-0 rounded-none border-0 border-b border-border/80! bg-transparent! px-0 shadow-none ring-0!">
+        <InputGroupAddon className="pl-2.5">
+          <Search aria-hidden />
+        </InputGroupAddon>
+        <InputGroupInput
+          type="search"
+          data-choice-search=""
+          autoComplete="off"
+          className="text-[13px] pointer-coarse:text-base"
+          aria-label={t("agent.search_model")}
+          placeholder={t("agent.search_model")}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </InputGroup>
       <div key={query} className="min-h-0 overflow-y-auto overscroll-contain">
         {showFollow && row(follow)}
         {options.map(({ label, model }) => row(label, model))}
@@ -146,30 +133,30 @@ function EffortSlider({ model, view }: { model: AgentModelOption; view: AgentSes
 
 export function AgentModelPicker({ view }: { view: AgentSessionView }) {
   const t = useT();
-  const [panel, setPanel] = useState<"controls" | "list" | null>(null);
+  const [open, setOpen] = useState(false);
   const { catalog, selection, modelChoice } = view;
   const disabled = !canCompose(view);
-  if (disabled && panel) setPanel(null);
+  if (disabled && open) setOpen(false);
   if (!selection.workspaceId || (!catalog?.modelSelection && !modelChoice)) return null;
   const model = catalog?.models?.find((m) => m.key === modelChoice?.modelKey);
+  const label = t("agent.select_model");
   const name =
-    model?.name ?? t(modelChoice?.modelKey ? "agent.select_model" : "agent.follow_native");
+    model?.name ??
+    (modelChoice?.modelKey || view.modelIssue === "missing_model"
+      ? label
+      : t("agent.follow_native"));
   const levels = model?.efforts.length ?? 0;
   const effort =
     modelChoice?.effort ??
     (levels === 1 ? model?.efforts[0] : levels ? t("agent.follow_native") : undefined);
-  const label = t("agent.select_model");
   const full = model?.provider ? `${name} · ${model.provider}` : name;
   return (
-    <Popover
-      open={!!panel && !disabled}
-      onOpenChange={(open) => setPanel(open ? "controls" : null)}
-    >
+    <Popover glass="stretch" open={open && !disabled} onOpenChange={setOpen}>
       <PopoverTrigger
         type="button"
         data-level="model"
         disabled={disabled}
-        aria-label={[label, full, effort].filter(Boolean).join(" · ")}
+        aria-label={[label, full !== label && full, effort].filter(Boolean).join(" · ")}
         className="flex h-8 min-w-0 max-w-[min(19rem,62%)] cursor-pointer items-center gap-1.5 rounded-xl px-2 text-[13px] text-foreground outline-hidden hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-60 data-popup-open:bg-foreground/10 max-sm:text-xs pointer-coarse:h-9"
       >
         <TruncatedText tooltip={full} side="bottom" className="min-w-0">
@@ -183,6 +170,7 @@ export function AgentModelPicker({ view }: { view: AgentSessionView }) {
             {effort}
           </TruncatedText>
         )}
+        <ChevronDown aria-hidden className="size-3 shrink-0 text-muted-foreground" />
       </PopoverTrigger>
       <PopoverContent
         positionMethod="fixed"
@@ -192,46 +180,33 @@ export function AgentModelPicker({ view }: { view: AgentSessionView }) {
         sideOffset={6}
         collisionPadding={12}
         data-panel="model"
+        initialFocus={(kind) => kind !== "touch" && !window.matchMedia("(pointer: coarse)").matches}
         className="max-h-[min(22rem,var(--available-height))] w-[17rem] max-w-[calc(100vw-1.5rem)] gap-0 overflow-y-auto rounded-[18px] p-2 shadow-lg moonshot:bg-[color-mix(in_srgb,var(--background)_88%,var(--foreground))] moonshot:ring-foreground/15"
       >
         <PopoverTitle className="sr-only">{label}</PopoverTitle>
-        {panel === "list" ? (
-          <ModelList view={view} back={() => setPanel("controls")} />
-        ) : (
-          <>
-            {levels > 0 && model && (
-              <div className="grid grid-cols-[2rem_minmax(0,1fr)_2rem] items-center justify-items-center">
-                <Zap aria-hidden strokeWidth={1.5} className="size-4" />
-                <TruncatedText className="max-w-full font-semibold text-primary-ink capitalize">
-                  {effort}
-                </TruncatedText>
-                {levels > 1 && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={t("agent.reset_effort")}
-                    onClick={() => view.setModelChoice(chooseModel(model))}
-                  >
-                    <RotateCcw aria-hidden />
-                  </Button>
-                )}
-              </div>
-            )}
-            <Button
-              type="button"
-              variant="ghost"
-              autoFocus
-              className="w-full min-w-0 gap-1 rounded-xl text-[13px] pointer-coarse:h-11"
-              onClick={() => setPanel("list")}
-            >
-              <TruncatedText className="min-w-0" tooltip={full}>
-                {name}
+        <ModelList view={view} close={() => setOpen(false)} />
+        {model && levels > 1 && (
+          <div className="mt-1 shrink-0 border-t pt-1">
+            <div className="flex items-center gap-2 pl-2.5 text-xs">
+              <Zap aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+              <TruncatedText className="min-w-0 flex-1 text-muted-foreground">
+                {t("agent.effort")}
               </TruncatedText>
-              <ChevronRight aria-hidden data-icon="inline-end" className="text-muted-foreground" />
-            </Button>
-            {model && levels > 1 && <EffortSlider model={model} view={view} />}
-          </>
+              <TruncatedText className="max-w-[48%] font-semibold text-primary-ink capitalize">
+                {effort}
+              </TruncatedText>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={t("agent.reset_effort")}
+                onClick={() => view.setModelChoice(chooseModel(model))}
+              >
+                <RotateCcw aria-hidden />
+              </Button>
+            </div>
+            <EffortSlider model={model} view={view} />
+          </div>
         )}
       </PopoverContent>
     </Popover>

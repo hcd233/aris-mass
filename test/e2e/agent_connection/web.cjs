@@ -352,6 +352,44 @@ test("同账号续期保留两个连接页各自的会话和草稿", async (t) =
   assert.ok((await trigger(other, "session").textContent()).includes(longTitle));
 });
 
+test("Pi 新会话一次展开选模，支持切回跟随设备", async (t) => {
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const data = fixture();
+  data.models = [{ key: "plain", name: "Plain", efforts: [] }];
+  const page = await open(t, browser, data, {
+    locale: "en",
+    theme: "moonshot",
+    selection: { ...target, harness: "pi", sessionId: null, taskId: null },
+  });
+  const model = trigger(page, "model");
+  const panel = page.locator("[data-panel=model]");
+  const current = panel.locator('[data-choice][aria-current="true"]');
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.locator("[data-level=model][data-glass-anchor]").waitFor();
+  await model.click();
+  await page.waitForFunction(() => {
+    const popup = document.querySelector("[data-panel=model][data-glass-popup]");
+    const list = popup?.querySelector("[data-glass-list]");
+    return list && getComputedStyle(list).opacity === "1" && popup.querySelector("canvas")?.width > 0;
+  });
+  await shot(page, "model-glass");
+  assert.equal(await panel.locator("[data-choice]").count(), 2);
+  assert.equal(await current.innerText(), "Follow device");
+  await panel.getByText("Plain", { exact: true }).click();
+  await closePanel(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.locator("[data-level=model][data-glass-anchor]").waitFor({ state: "detached" });
+  await model.press("Enter");
+  assert.equal(await current.innerText(), "Plain");
+  await panel.locator("[data-choice-search]:focus").waitFor();
+  await page.keyboard.press("Enter");
+  await closePanel(page);
+  assert.equal(await model.innerText(), "Follow device");
+  await page.locator("[data-level=model]:focus").waitFor();
+  assert.deepEqual(data.posts, []);
+});
+
 test("选模和长工具结果适应触屏及键盘", async (t) => {
   const browser = await launchBrowser();
   t.after(() => browser.close());
@@ -377,7 +415,9 @@ test("选模和长工具结果适应触屏及键盘", async (t) => {
       await use(model);
       const panel = page.locator("[data-panel=model]");
       const slider = panel.locator("input[type=range]");
-      await use(panel.getByRole("button").filter({ hasText: longName }));
+      await panel.waitFor();
+      assert.equal(await panel.locator("[data-choice]").count(), 3);
+      assert.match(await panel.locator('[aria-current="true"]').innerText(), /east$/);
       const search = panel.locator("[data-choice-search]");
       await search.fill("west");
       const option = panel.locator("[data-choice]");

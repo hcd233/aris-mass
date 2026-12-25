@@ -538,7 +538,6 @@ async function pick(page, label, effort) {
   const trigger = page.locator("[data-level=model]:enabled");
   await trigger.click();
   const panel = page.locator("[data-panel=model]");
-  await panel.locator("button").last().click();
   await panel.locator("[data-choice-search]").fill(label);
   await panel.locator("[data-choice]").filter({ hasText: label }).click();
   if (label === "A · local") {

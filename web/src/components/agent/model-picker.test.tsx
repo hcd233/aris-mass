@@ -55,6 +55,24 @@ it("已选模型与真实档位在目录和发送键之间；离线保留选择�
   expect(html.match(/<button[^>]*data-level="model"[^>]*>/)?.[0]).toContain("disabled");
 });
 
+it("新会话直接列出模型，默认勾选跟随本机；旧会话缺少模型时不代选", () => {
+  const catalog = {
+    catalogId: "c",
+    sessions: [],
+    workspaces: [],
+    modelSelection: true,
+    models: [{ key: "a", name: "Model A", efforts: ["low", "high"] }],
+  };
+  const html = composer({
+    catalog,
+    selection: { machineId: "m", harness: "pi", workspaceId: "w", sessionId: null, taskId: null },
+  });
+  expect(html).toMatch(/aria-current="true"[^>]*>[^<]*<span[^>]*>Follow device<\/span>/);
+  expect(html).toContain("Model A");
+  expect(html).not.toContain('type="range"');
+  expect(composer({ catalog, modelIssue: "missing_model" })).not.toContain('aria-current="true"');
+});
+
 it("Pi 非推理模型不显示固定 off 或滑杆，可调模型仍有滑杆", () => {
   const panel = (efforts: string[]) =>
     composer({
