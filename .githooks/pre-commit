@@ -316,8 +316,7 @@ EOF
     fi
 
     # shellcheck disable=SC2086  # TEST_PKGS 是以空白分隔的包列表
-    # -vet=off：go test 默认跑的 vet 子集与 golangci 的 govet 重复，跳过可省 ~0.2s
-    $GO_BIN test -count=1 -vet=off "$@" $TEST_PKGS >"$TMP_DIR/test.log" 2>&1 &
+    GO_BIN="$GO_BIN" sh script/test-go.sh "$@" $TEST_PKGS >"$TMP_DIR/test.log" 2>&1 &
     TEST_PID=$!
 
     LINT_STATUS=0

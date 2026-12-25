@@ -131,7 +131,7 @@ clean-all: clean
 GO_TEST_PACKAGES := ./cmd/... ./internal/... ./test/...
 
 test:
-	go test -count=1 $(GO_TEST_PACKAGES)
+	sh script/test-go.sh $(GO_TEST_PACKAGES)
 
 ## test-cover: 统计生产包覆盖率；可用 test-cover-unit / test-cover-e2e 分开生成报告
 .PHONY: test-cover-unit test-cover-e2e
