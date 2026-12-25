@@ -322,7 +322,7 @@ export function PricingEditor({ value, onChange }: PricingEditorProps) {
                   </FieldLabel>
                   <Input
                     id={`${keys[idx]}-context-min`}
-                    className="w-24"
+                    className="hide-number-spinner w-24"
                     type="number"
                     min={0}
                     value={rule.context_min ?? 0}
@@ -330,7 +330,7 @@ export function PricingEditor({ value, onChange }: PricingEditorProps) {
                   />
                   <span className="text-muted-foreground">–</span>
                   <Input
-                    className="w-24"
+                    className="hide-number-spinner w-24"
                     type="number"
                     min={0}
                     placeholder={t("upstream.pricing.context.max.placeholder")}
@@ -358,6 +358,7 @@ export function PricingEditor({ value, onChange }: PricingEditorProps) {
                     </FieldLabel>
                     <Input
                       id={`${keys[idx]}-${field}`}
+                      className="hide-number-spinner"
                       type="number"
                       min={0}
                       step={0.000001}

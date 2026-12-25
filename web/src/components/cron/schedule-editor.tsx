@@ -244,6 +244,7 @@ export function ScheduleEditorDialog({
                   <FieldLabel htmlFor="schedule-minute">{t("schedule.minute")}</FieldLabel>
                   <Input
                     id="schedule-minute"
+                    className="hide-number-spinner"
                     type="number"
                     min={0}
                     max={59}
@@ -262,6 +263,7 @@ export function ScheduleEditorDialog({
                   <FieldLabel htmlFor="schedule-hour">{t("schedule.hour")}</FieldLabel>
                   <Input
                     id="schedule-hour"
+                    className="hide-number-spinner"
                     type="number"
                     min={0}
                     max={23}
@@ -282,6 +284,7 @@ export function ScheduleEditorDialog({
                   </FieldLabel>
                   <Input
                     id="schedule-day-of-month"
+                    className="hide-number-spinner"
                     type="number"
                     min={1}
                     max={31}

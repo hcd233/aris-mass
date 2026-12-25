@@ -268,7 +268,7 @@ export function ModelDialog({
                   step={1000}
                   inputMode="numeric"
                   placeholder={String(DEFAULT_CONTEXT_LENGTH)}
-                  className="[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                  className="hide-number-spinner"
                   value={form.contextLength || ""}
                   onChange={(e) =>
                     setForm((f) => ({ ...f, contextLength: Number(e.target.value) || 0 }))
@@ -293,7 +293,7 @@ export function ModelDialog({
                   step={1000}
                   inputMode="numeric"
                   placeholder={String(DEFAULT_MAX_OUTPUT)}
-                  className="[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                  className="hide-number-spinner"
                   value={form.maxOutputTokens || ""}
                   onChange={(e) =>
                     setForm((f) => ({ ...f, maxOutputTokens: Number(e.target.value) || 0 }))
@@ -318,7 +318,7 @@ export function ModelDialog({
                 min={-100}
                 max={100}
                 inputMode="numeric"
-                className="[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                className="hide-number-spinner"
                 value={form.priority}
                 onChange={(e) => setForm((f) => ({ ...f, priority: Number(e.target.value) || 0 }))}
               />
@@ -332,7 +332,7 @@ export function ModelDialog({
                 min={1}
                 max={1000}
                 inputMode="numeric"
-                className="[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                className="hide-number-spinner"
                 value={form.weight}
                 onChange={(e) => setForm((f) => ({ ...f, weight: Number(e.target.value) || 1 }))}
               />

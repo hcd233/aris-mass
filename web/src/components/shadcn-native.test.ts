@@ -122,6 +122,16 @@ describe("③ 组合修正", () => {
     expect(read("app/globals.css")).toContain("@utility hide-number-spinner {");
   });
 
+  it("所有 number 输入框隐藏原生增减箭头", () => {
+    const numberInputs = tsx.flatMap((p) =>
+      [...readFileSync(p, "utf8").matchAll(/<(?:Input|input)\b[^>]*\btype="number"[^>]*>/gs)].map(
+        (m) => `${rel(p)}: ${m[0]}`,
+      ),
+    );
+    expect(numberInputs.length).toBeGreaterThan(0);
+    expect(numberInputs.filter((tag) => !tag.includes("hide-number-spinner"))).toEqual([]);
+  });
+
   it("列表分页导航桌面靠右、移动端居中", () => {
     const src = read("components/pagination-bar.tsx");
     expect(src).toContain("md:justify-between");
