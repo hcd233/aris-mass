@@ -139,6 +139,9 @@
   "contradiction": [
     {"type":"response","id":"@id","command":"get_available_models","success":false,"error":"Unknown command: get_available_models","data":{"models":[]}}
   ],
+  "mixedLevels": [
+    {"type":"response","id":"@id","command":"get_available_thinking_levels","success":true,"data":{"levels":["low","","high"]}}
+  ],
   "invalidLevels": [
     {"type":"response","id":"@id","command":"get_available_thinking_levels","success":true,"data":{"levels":[null]}}
   ],

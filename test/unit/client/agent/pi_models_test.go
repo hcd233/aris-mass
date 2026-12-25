@@ -89,7 +89,10 @@ func piEnumeration(t *testing.T) {
 	if s := f.scan(t); s.ModelSelection || !slices.Contains(s.Capabilities, "send") || s.Sessions[0].ModelKey != "" {
 		t.Fatal("明确不支持枚举应继续提供旧版默认，不得推测历史设置")
 	}
-	for _, mode := range []string{"noModels", "invalidModels", "duplicate", "modelError", "invalidSuccess", "disconnect", "contradiction", "invalidLevels"} {
+	for _, mode := range []string{
+		"noModels", "invalidModels", "duplicate", "modelError", "invalidSuccess",
+		"disconnect", "contradiction", "invalidLevels", "mixedLevels",
+	} {
 		f = newPiCase(t, "send", mode)
 		s := f.scan(t)
 		if !s.ModelSelection || len(s.Models) != 0 || len(s.Sessions) != 1 || !slices.Contains(s.Capabilities, "history") {
@@ -107,7 +110,10 @@ func (f *piCase) selectModel(provider, level string) {
 
 func piRevalidate(t *testing.T) {
 	t.Helper()
-	for _, mode := range []string{"clamp", "noLevel", "noModels", "otherModel", "invalidModels", "disconnect", "wrongMeta", "unrelated", ""} {
+	for _, mode := range []string{
+		"clamp", "noLevel", "noModels", "otherModel", "invalidModels", "disconnect",
+		"wrongMeta", "unrelated", "mixedLevels", "",
+	} {
 		f := newPiCase(t, "send", mode)
 		f.selectModel("other", "high")
 		f.target.RecordWrite = func(os.FileInfo) { t.Error("未确认的写入被采纳", mode) }
@@ -655,7 +661,8 @@ func (s *piStub) modelsEnabled() bool {
 		return true
 	}
 	switch s.mode {
-	case "model", "disclosure", "replaced", "staleResult", "invalidLevels", "clamp", "noLevel", "otherModel", "wrongMeta", "unrelated", "tool", "split", "intermediate", "wrongCall", "unsettled":
+	case "model", "disclosure", "replaced", "staleResult", "invalidLevels", "mixedLevels", "clamp", "noLevel",
+		"otherModel", "wrongMeta", "unrelated", "tool", "split", "intermediate", "wrongCall", "unsettled":
 		return true
 	}
 	return false
@@ -678,7 +685,7 @@ func (s *piStub) selection(t *testing.T, command string) []string {
 	case "get_available_models":
 		return s.availableModels()
 	case "get_available_thinking_levels":
-		if s.mode == "noLevel" || s.mode == "invalidLevels" {
+		if s.mode == "noLevel" || s.mode == "invalidLevels" || s.mode == "mixedLevels" {
 			return s.frames[s.mode]
 		}
 		if s.provider == "stub" {

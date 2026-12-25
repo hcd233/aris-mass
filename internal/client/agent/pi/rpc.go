@@ -157,6 +157,14 @@ func (f frame) reply(command string) (result, error) {
 	if f.Data == nil {
 		return result{}, nil
 	}
+	// 部分解码路径会将数组中的 null 解为字符串零值，不能把坏表当成可用档位。
+	if command == getLevels {
+		for _, level := range f.Data.Levels {
+			if strings.TrimSpace(level) == emptyField {
+				return result{}, native.ErrNative
+			}
+		}
+	}
 	return *f.Data, nil
 }
 
