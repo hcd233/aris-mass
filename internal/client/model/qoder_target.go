@@ -112,10 +112,11 @@ func (b *batch) prepareQoder() error {
 			rawModels[i] = entry
 			continue
 		}
+		index[m.Alias] = len(rawModels)
 		rawModels = append(rawModels, entry)
 	}
 	provider[clientModelKeyModels] = rawModels
-	provider[clientModelKeyModel] = qoderDefaultModel(provider, rawModels, models)
+	provider[clientModelKeyModel] = qoderDefaultModel(provider, index, models)
 
 	data, err := sonicMarshal(cfg)
 	if err != nil {
@@ -155,13 +156,9 @@ func toQoderThinking(efforts []string) *qoderThinking {
 }
 
 // qoderDefaultModel 顶层默认模型：既有值仍在最终列表内则保留，否则回落第一个选中别名。
-func qoderDefaultModel(provider map[string]any, rawModels []any, models []api.ClientModel) string {
+func qoderDefaultModel(provider map[string]any, index map[string]int, models []api.ClientModel) string {
 	existing, _ := provider[clientModelKeyModel].(string)
-	stillPresent := slices.ContainsFunc(rawModels, func(raw any) bool {
-		obj, ok := raw.(map[string]any)
-		return ok && obj[clientModelKeyModel] == existing
-	})
-	if existing != emptyText && stillPresent {
+	if _, found := index[existing]; existing != emptyText && found {
 		return existing
 	}
 	if len(models) > emptyLength {

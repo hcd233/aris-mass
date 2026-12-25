@@ -18,6 +18,7 @@ import (
 )
 
 type adapter struct {
+	index  Index
 	binary string
 	root   string
 }
@@ -61,6 +62,20 @@ func (a *adapter) version(ctx context.Context, cwd string) (string, error) {
 }
 
 func (a *adapter) Scan(ctx context.Context, cwd string) (native.Snapshot, error) {
+	return a.ScanFiles(
+		ctx,
+		cwd,
+		&a.index,
+		nil,
+	)
+}
+
+func (a *adapter) ScanFiles(
+	ctx context.Context,
+	cwd string,
+	index *Index,
+	writing map[string]native.Target,
+) (native.Snapshot, error) {
 	if !filepath.IsAbs(a.root) || a.root == filesystemRoot {
 		return native.Snapshot{}, native.ErrUnsupported
 	}
@@ -80,7 +95,13 @@ func (a *adapter) Scan(ctx context.Context, cwd string) (native.Snapshot, error)
 			return native.Snapshot{}, err
 		}
 	}
-	if err := a.scan(ctx, &out); err != nil || out.Skipped > emptyList && len(out.Sessions) == emptyList {
+	err = a.scan(
+		ctx,
+		&out,
+		index,
+		writing,
+	)
+	if err != nil || out.Skipped > emptyList && len(out.Sessions) == emptyList {
 		return native.Snapshot{Status: enum.AgentStatusDegraded, Skipped: out.Skipped}, err
 	}
 	return out, nil
@@ -280,6 +301,9 @@ func (op *operation) generate(ctx context.Context, r *rpc, done *wire.Event) err
 		return err
 	}
 	if in.Action == enum.AgentActionCreate {
+		if op.target.RecordCreate != nil {
+			op.target.RecordCreate(op.state.File)
+		}
 		done.SessionID = native.SessionID(in.Harness, in.WorkspaceID, op.state.ID)
 		if err := op.emit(wire.Event{Type: enum.AgentEventBound, SessionID: done.SessionID}); err != nil {
 			return err

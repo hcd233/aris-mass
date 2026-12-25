@@ -122,13 +122,13 @@ describe("会话存储", () => {
   it("写读回环；损坏 JSON / 版本不符降级为空", () => {
     const store = stubStorage();
     const sessions = [newSession()];
-    expect(saveSessions(sessions)).toBe(true);
-    expect(loadSessions()).toEqual(sessions);
+    expect(saveSessions(1, sessions)).toBe(true);
+    expect(loadSessions(1)).toEqual(sessions);
 
-    store.set(SESSIONS_STORAGE_KEY, "{broken");
-    expect(loadSessions()).toEqual([]);
-    store.set(SESSIONS_STORAGE_KEY, JSON.stringify({ version: 99, sessions: [1] }));
-    expect(loadSessions()).toEqual([]);
+    store.set(`${SESSIONS_STORAGE_KEY}:1`, "{broken");
+    expect(loadSessions(1)).toEqual([]);
+    store.set(`${SESSIONS_STORAGE_KEY}:1`, JSON.stringify({ version: 99, sessions: [1] }));
+    expect(loadSessions(1)).toEqual([]);
     vi.unstubAllGlobals();
   });
 
@@ -174,19 +174,19 @@ describe("会话存储", () => {
 describe("参数存储", () => {
   it("写读回环；无数据或损坏返回 null", () => {
     const store = stubStorage();
-    expect(loadParams()).toBeNull();
+    expect(loadParams(1)).toBeNull();
     const params = { model: "gpt-4o", apiKeyID: 7, reasoningEffort: "low" as const };
-    saveParams(params);
-    expect(loadParams()).toEqual(params);
-    store.set(PARAMS_STORAGE_KEY, "{broken");
-    expect(loadParams()).toBeNull();
+    saveParams(1, params);
+    expect(loadParams(1)).toEqual(params);
+    store.set(`${PARAMS_STORAGE_KEY}:1`, "{broken");
+    expect(loadParams(1)).toBeNull();
     vi.unstubAllGlobals();
   });
 
   it("丢弃历史版本遗留字段（已下线的采样参数）", () => {
     const store = stubStorage();
     store.set(
-      PARAMS_STORAGE_KEY,
+      `${PARAMS_STORAGE_KEY}:1`,
       JSON.stringify({
         model: "claude-sonnet-4-5",
         apiKeyID: 3,
@@ -195,22 +195,22 @@ describe("参数存储", () => {
         stream: false,
       }),
     );
-    expect(loadParams()).toEqual({ model: "claude-sonnet-4-5", apiKeyID: 3, reasoningEffort: "" });
+    expect(loadParams(1)).toEqual({ model: "claude-sonnet-4-5", apiKeyID: 3, reasoningEffort: "" });
     vi.unstubAllGlobals();
   });
 
   it("非法或缺失的 reasoningEffort 回落为默认（不传）", () => {
     const store = stubStorage();
     store.set(
-      PARAMS_STORAGE_KEY,
+      `${PARAMS_STORAGE_KEY}:1`,
       JSON.stringify({ model: "m", apiKeyID: 1, reasoningEffort: "max" }),
     );
-    expect(loadParams()?.reasoningEffort).toBe("");
+    expect(loadParams(1)?.reasoningEffort).toBe("");
     store.set(
-      PARAMS_STORAGE_KEY,
+      `${PARAMS_STORAGE_KEY}:1`,
       JSON.stringify({ model: "m", apiKeyID: 1, reasoningEffort: "high" }),
     );
-    expect(loadParams()?.reasoningEffort).toBe("high");
+    expect(loadParams(1)?.reasoningEffort).toBe("high");
     vi.unstubAllGlobals();
   });
 });

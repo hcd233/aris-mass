@@ -247,6 +247,10 @@ const (
 )
 
 const (
+	resolveConfigPathEN   = "resolve config path"
+	resolveConfigPathZH   = "无法解析配置文件路径"
+	statConfigDirEN       = "stat config directory"
+	statConfigDirZH       = "无法检查配置目录"
 	createConfigDirEN     = "create config directory"
 	createConfigDirZH     = "无法创建配置目录"
 	checkDestinationDirEN = "check destination directory"

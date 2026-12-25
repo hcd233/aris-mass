@@ -34,6 +34,8 @@ type Target struct {
 	FileInfo     os.FileInfo `json:"-"`
 	Busy         bool
 	Capabilities []string
+	// RecordCreate 只隔离 Pi 首次落盘路径，不将其作为可执行句柄。
+	RecordCreate func(string) `json:"-"`
 	// RecordWrite 只接收适配器已回读验证的原会话文件快照。
 	RecordWrite func(os.FileInfo) `json:"-"`
 }

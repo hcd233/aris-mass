@@ -33,6 +33,8 @@ func TestAgentCatalog(t *testing.T) {
 		"超限与部分扫描失败保留上版":   catalogDegraded,
 		"坏记录计数留在本机":       catalogSkipped,
 		"写入取消旧扫描且等待全新轮询":  catalogWrite,
+		"周期重扫去重但更新本机句柄":   catalogPeriodic,
+		"未确认和降级后重新上报":     catalogUncertain,
 		"并行重扫保留已核验的回写": func(t *testing.T) {
 			t.Helper()
 			catalogConcurrentWrite(t, false)
@@ -488,6 +490,88 @@ func catalogTick() {
 	synctest.Wait()
 }
 
+func catalogPeriodic(t *testing.T) {
+	t.Helper()
+	f := newCatalogCase(t)
+	pi := f.tools["pi"]
+	path := pi.snapshot.Sessions[0].File
+	pi.beforeScan = func(context.Context) {
+		if pi.scans > 1 {
+			pi.snapshot.Sessions[0].FileInfo, pi.scanErr = os.Stat(path)
+			pi.snapshot.Skipped = 1
+		}
+	}
+	c := f.run(t)
+	if err := os.Rename(path, path+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(f.Prompt), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalogTick()
+	catalogTick()
+	if pi.scans != 3 || len(pi.pages) != 1 || c.Skipped("pi") != 1 {
+		t.Fatalf("未变化的清单应只在本机重扫：扫描 %d，上报 %d", pi.scans, len(pi.pages))
+	}
+	in := f.task("pi", "history")
+	target, err := c.Resolve(in)
+	if err != nil || !os.SameFile(target.FileInfo, info) {
+		t.Fatal("去重不能保留已失效的旧句柄", err)
+	}
+	c.Finish(in)
+	synctest.Wait()
+	if len(pi.pages) != 2 {
+		t.Fatal("任务完成的显式刷新不能被周期去重吞掉")
+	}
+	c.ApplyPoll(c.BeginPoll(), map[string]int64{"codex": 0, "pi": 5})
+	synctest.Wait()
+	if len(pi.pages) != 3 || pi.pages[2].BaseRevision != 5 {
+		t.Fatal("跨版本必须重新发布完整清单")
+	}
+}
+
+func catalogUncertain(t *testing.T) {
+	t.Helper()
+	f := newCatalogCase(t)
+	pi := f.tools["pi"]
+	// 下一次虚拟时钟推进后上报协程会继续追加 pages，只观察已发布的代次。
+	var reported atomic.Int64
+	pi.beforeReport = func(_ context.Context, in wire.ReportInput) error {
+		reported.Store(in.Generation)
+		if in.Generation == 2 {
+			return ierr.ErrProxyResponse
+		}
+		return nil
+	}
+	pi.beforeScan = func(context.Context) {
+		switch pi.scans {
+		case 2:
+			pi.snapshot.Sessions[0].Title = "临时标题"
+		case 3:
+			pi.snapshot.Sessions[0].Title = ""
+		case 4:
+			pi.scanErr = os.ErrPermission
+		case 5:
+			pi.scanErr = nil
+		}
+	}
+	c := f.run(t)
+	catalogTick()
+	catalogTick()
+	if reported.Load() != 3 {
+		t.Fatal("新内容未获确认，即使恢复旧快照也必须重发")
+	}
+	catalogTick()
+	catalogTick()
+	if c.Status("pi").Status != "ready" || reported.Load() != 5 {
+		t.Fatal("降级恢复不能复用降级前的确认")
+	}
+}
+
 func catalogDegraded(t *testing.T) {
 	t.Helper()
 	f := newCatalogCase(t)
@@ -745,6 +829,9 @@ func catalogRetryRescan(t *testing.T, finishHistory bool) {
 	f := newCatalogCase(t)
 	pi := f.tools["pi"]
 	pi.beforeScan = func(context.Context) {
+		if pi.scans == 2 {
+			pi.snapshot.Sessions[0].Title = "断网前发生变更"
+		}
 		if pi.scans >= 3 {
 			pi.snapshot.Status = "missing"
 		}
@@ -817,6 +904,12 @@ func catalogAuth(t *testing.T) {
 	t.Helper()
 	f := newCatalogCase(t)
 	var session wire.Session
+	pi := f.tools["pi"]
+	pi.beforeScan = func(context.Context) {
+		if pi.scans == 2 {
+			pi.snapshot.Sessions[0].Title = "待发布标题"
+		}
+	}
 	c := agent.NewCatalog(agent.CatalogInput{
 		CWD: f.cwd, BootID: f.BootID, Registration: f.Registration,
 		Discover: func(name string) native.Adapter { return f.tools[name] },

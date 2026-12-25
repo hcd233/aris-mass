@@ -1,6 +1,10 @@
 package agent
 
-import "time"
+import (
+	"time"
+
+	"github.com/hcd233/aris-mass/internal/common/constant"
+)
 
 const (
 	agentDirName      = "agent"
@@ -10,23 +14,25 @@ const (
 )
 
 const (
-	daemonLockName  = "daemon.lock"
-	statusFileName  = "status.json"
-	stopPrefix      = "stop-"
-	startTimeout    = 10 * time.Second
-	statusInterval  = 250 * time.Millisecond
-	maxStatusBytes  = 64 << 10
-	daemonEnv       = "ARIS_AGENT_CHILD"
-	pathEnv         = "PATH"
-	startCommand    = "start"
-	readyFD         = 3
-	controlFD       = 4
-	childEnabled    = "1"
-	envSeparator    = "="
-	digestSeparator = "\x00"
-	handshakeSize   = 1
-	firstByte       = 0
-	resultBuffer    = 1
+	currentDirectory  = "."
+	directoryIDFormat = "%d:%d"
+	daemonLockName    = "daemon.lock"
+	statusFileName    = "status.json"
+	stopPrefix        = "stop-"
+	startTimeout      = 10 * time.Second
+	statusInterval    = 250 * time.Millisecond
+	maxStatusBytes    = 64 << 10
+	daemonEnv         = "ARIS_AGENT_CHILD"
+	pathEnv           = "PATH"
+	startCommand      = "start"
+	readyFD           = 3
+	controlFD         = 4
+	childEnabled      = "1"
+	envSeparator      = "="
+	digestSeparator   = "\x00"
+	handshakeSize     = 1
+	firstByte         = 0
+	resultBuffer      = 1
 )
 
 const (
@@ -39,20 +45,24 @@ const (
 )
 
 const (
-	startErrorEN    = "cannot start the Agent; check the local configuration and file permissions"
-	startErrorZH    = "无法启动 Agent，请检查本机配置和文件权限"
-	initRequiredEN  = "run aris init to configure this device first"
-	initRequiredZH  = "请先运行 aris init 完成配置"
-	invalidOriginEN = "the Agent requires HTTPS or loopback HTTP; run aris init to check the address and API key"
-	invalidOriginZH = "Agent 服务地址须使用 HTTPS 或本机回环 HTTP，请运行 aris init 检查地址和密钥"
-	startTimeoutEN  = "Agent startup timed out; check aris agent status"
-	startTimeoutZH  = "Agent 启动超时，请检查 aris agent status"
-	authErrorEN     = "Agent authentication failed; check account permissions or run aris init again"
-	authErrorZH     = "Agent 认证失败，请检查账号权限或重新运行 aris init"
-	registerErrorEN = "Agent registration failed; check the service address and network"
-	registerErrorZH = "Agent 注册失败，请检查服务地址和网络"
-	configChangedEN = "startup configuration changed; check aris init settings and try again"
-	configChangedZH = "启动配置已改变，请检查 aris init 配置后重试"
+	startErrorEN          = "cannot start the Agent; check the local configuration and file permissions"
+	startErrorZH          = "无法启动 Agent，请检查本机配置和文件权限"
+	initRequiredEN        = "run aris init to configure this device first"
+	initRequiredZH        = "请先运行 aris init 完成配置"
+	invalidOriginEN       = "the Agent requires HTTPS or loopback HTTP; run aris init to check the address and API key"
+	invalidOriginZH       = "Agent 服务地址须使用 HTTPS 或本机回环 HTTP，请运行 aris init 检查地址和密钥"
+	startTimeoutEN        = "Agent startup timed out; check aris agent status"
+	startTimeoutZH        = "Agent 启动超时，请检查 aris agent status"
+	authErrorEN           = "Agent authentication failed; check account permissions or run aris init again"
+	authErrorZH           = "Agent 认证失败，请检查账号权限或重新运行 aris init"
+	registerErrorEN       = "Agent registration failed; check the service address and network"
+	registerErrorZH       = "Agent 注册失败，请检查服务地址和网络"
+	configChangedEN       = "startup configuration changed; check aris init settings and try again"
+	configChangedZH       = "启动配置已改变，请检查 aris init 配置后重试"
+	stoppingEN            = "the Agent is stopping; try again shortly"
+	stoppingZH            = "Agent 正在停止，请稍后重试"
+	activeConfigChangedEN = "Agent configuration changed; wait for the previous instance to stop and try again"
+	activeConfigChangedZH = "Agent 配置已改变，请等待旧进程停止后重试"
 )
 
 const (
@@ -112,7 +122,6 @@ const (
 	unassignedSequence  = 0
 	sequenceStep        = 1
 	eventSeparatorBytes = 1
-	emptyEventBytes     = 0
 	verifyPrefixLength  = 1
 	indexToCount        = 1
 )
@@ -130,14 +139,15 @@ const (
 )
 
 const (
-	maxRunning    = 2
+	maxRunning    = constant.AgentMaxRunning
 	pollRetention = 2 * time.Minute
 	leaseMargin   = 5 * time.Second
 	flushDelay    = 50 * time.Millisecond
-	batchLimit    = 64
+	batchLimit    = constant.AgentMaxEventCount
 	outboxLimit   = 1 << 20
-	// 两个规范 UUID 的批次头和无正文的 error 终态各自不到 128 字节。
-	envelopeReserve = 128
+	// 每项至少包含序号、类型和分隔符。只预分配指针槽，背压由实际编码字节控制。
+	outboxSlots     = outboxLimit / len(`{"seq":1,"type":""},`)
+	envelopeReserve = constant.AgentEventReserve
 	backpressure    = 2 * time.Second
 	drainTimeout    = 2 * time.Second
 )

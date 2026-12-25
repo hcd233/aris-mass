@@ -48,6 +48,29 @@ func commitFiles(files []pendingFile) error {
 	return nil
 }
 
+// 原子替换的是目录项，只比较父目录身份和文件名，不跟随文件本身的软链。
+func checkDuplicateDestinations(connections []Connection) error {
+	seen := make(map[string]os.FileInfo, len(connections))
+	for _, c := range connections {
+		path, err := filepath.Abs(c.Path)
+		if err != nil {
+			return ierr.Wrap(ierr.ErrInternal, err, i18n.Text(resolveConfigPathEN, resolveConfigPathZH))
+		}
+		dir, err := os.Stat(filepath.Dir(path))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return ierr.Wrap(ierr.ErrInternal, err, i18n.Text(statConfigDirEN, statConfigDirZH))
+		}
+		for other, parent := range seen {
+			sameDir := dir != nil && parent != nil && os.SameFile(dir, parent)
+			if path == other || sameDir && filepath.Base(path) == filepath.Base(other) {
+				return ierr.New(ierr.ErrValidation, i18n.Text(oneProviderPerFileEN, oneProviderPerFileZH))
+			}
+		}
+		seen[path] = dir
+	}
+	return nil
+}
+
 func checkDestination(path string) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, privateDirMode); err != nil {

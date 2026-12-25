@@ -255,6 +255,27 @@ func TestQoderWrite_ReusesProviderByBaseURL(t *testing.T) {
 	}
 }
 
+func TestQoderWrite_KeepsSelectedAnthropicDefault(t *testing.T) {
+	t.Parallel()
+	target := model.QoderTarget{}
+	path := target.ConfigPaths(t.TempDir())[0]
+	putConfig(t, path, `{"providers":{"qoder-custom-chat":{"baseUrl":"https://aris.example/api/anthropic",`+
+		`"protocol":"anthropic","model":"sonnet","models":[{"model":"gpt-4o"},{"model":"sonnet"}]}}}`)
+	for range 2 {
+		if err := target.Write(path, gateway, "refreshed", fixtureModels); err != nil {
+			t.Fatal(err)
+		}
+		providers := readQoderSettings(t, path)["providers"].(map[string]any)
+		p := providers["qoder-custom-chat"].(map[string]any)
+		if p["model"] != "sonnet" || p["protocol"] != "anthropic" || p["authType"] != "api-key" {
+			t.Fatalf("unexpected default %v or protocol after refresh", p["model"])
+		}
+		if len(providers) != 1 || len(p["models"].([]any)) != 2 || p["apiKey"] != "refreshed" {
+			t.Fatal("expected the existing connection and models to be refreshed in place")
+		}
+	}
+}
+
 // 既有默认模型已不在最终模型列表内时，默认模型回落为第一个选中别名。
 func TestQoderWrite_DefaultModelFallsBackToSelection(t *testing.T) {
 	t.Parallel()

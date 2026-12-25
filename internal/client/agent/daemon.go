@@ -2,8 +2,11 @@ package agent
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -35,6 +38,8 @@ type startup struct {
 	cfg     config.Config
 	source  string
 	cwd     string
+	start   os.FileInfo
+	dirID   string
 	version string
 	name    string
 	origin  string
@@ -51,6 +56,15 @@ func Start(ctx context.Context, cwd, version string) (Status, error) {
 
 // StartWithNotice 在父进程启动后台实例前通知调用方本次已校验的服务地址。
 func StartWithNotice(ctx context.Context, cwd, version string, notice func(string)) (Status, error) {
+	// 工作目录由内核持有；仅解析路径无法察觉同名目录已被替换。
+	start, err := os.Stat(currentDirectory)
+	if err != nil {
+		return Status{}, startError()
+	}
+	stat, ok := start.Sys().(*syscall.Stat_t)
+	if !ok {
+		return Status{}, startError()
+	}
 	paths, err := config.DefaultPaths()
 	if err != nil {
 		return Status{}, startError()
@@ -73,6 +87,10 @@ func StartWithNotice(ctx context.Context, cwd, version string, notice func(strin
 	}
 	in := startup{
 		paths: paths, cfg: cfg, source: source, cwd: cwd, version: version, name: name, origin: origin.String(),
+		start: start, dirID: fmt.Sprintf(directoryIDFormat, stat.Dev, stat.Ino),
+	}
+	if !in.sameDirectory() {
+		return Status{}, startError()
 	}
 	if os.Getenv(daemonEnv) == childEnabled {
 		return Status{}, in.child(ctx)
@@ -87,8 +105,20 @@ func StartWithNotice(ctx context.Context, cwd, version string, notice func(strin
 
 // 控制管道只传配置与启动目录的摘要，以及父进程确认。密钥不经过参数或环境变量。
 func (s startup) fingerprint() [sha256.Size]byte {
-	fields := []string{s.source, s.cfg.Host, s.cfg.APIKey, s.cwd, s.version, s.name}
+	fields := []string{s.source, s.cfg.Host, s.cfg.APIKey, s.cwd, s.dirID, s.version, s.name}
 	return sha256.Sum256([]byte(strings.Join(fields, digestSeparator)))
+}
+
+func (s startup) sameDirectory() bool {
+	info, err := os.Lstat(s.cwd)
+	return err == nil && info.IsDir() && os.SameFile(s.start, info)
+}
+
+// 只向私有状态文件写入本批次的配置校验值，不保存密钥或跨批次的账号标识。
+func (s startup) configID(boot string) string {
+	mac := hmac.New(sha256.New, []byte(s.cfg.APIKey))
+	mac.Write([]byte(strings.Join([]string{boot, s.source, s.cfg.Host}, digestSeparator)))
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
 func (s startup) launch(ctx context.Context) (Status, error) {
@@ -155,7 +185,7 @@ func (s startup) await(ctx context.Context, ready, confirm *os.File, pid int) (S
 	}
 	switch code[firstByte] {
 	case alreadyRunning:
-		return waitRegistered(ctx)
+		return s.waitRegistered(ctx)
 	case authFailed:
 		return Status{}, ierr.New(ierr.ErrUnauthorized, i18n.Text(authErrorEN, authErrorZH))
 	case registerFailed:
@@ -164,7 +194,7 @@ func (s startup) await(ctx context.Context, ready, confirm *os.File, pid int) (S
 		return Status{}, ierr.New(ierr.ErrValidation, i18n.Text(configChangedEN, configChangedZH))
 	case started:
 		status, err := ReadStatus(ctx)
-		if err != nil || status.PID != pid {
+		if err != nil || status.PID != pid || !s.sameDirectory() {
 			return Status{}, startError()
 		}
 		if _, err := confirm.Write(code[:]); err != nil {
@@ -177,14 +207,22 @@ func (s startup) await(ctx context.Context, ready, confirm *os.File, pid int) (S
 	}
 }
 
-func waitRegistered(ctx context.Context) (Status, error) {
+func (s startup) waitRegistered(ctx context.Context) (Status, error) {
 	tick := time.Tick(statusInterval)
 	for {
 		status, err := ReadStatus(ctx)
 		if err != nil || status.BootID == emptyField {
 			return Status{}, startError()
 		}
+		marker := filepath.Join(s.paths.Root, agentDirName, stopPrefix+status.BootID)
+		if stopRequested(marker) {
+			return Status{}, ierr.New(ierr.ErrValidation, i18n.Text(stoppingEN, stoppingZH))
+		}
 		if status.PID != pendingPID {
+			cfg, source, err := config.LoadWithSource(ctx, s.paths)
+			if err != nil || source != s.source || cfg != s.cfg || status.ConfigID != s.configID(status.BootID) {
+				return Status{}, ierr.New(ierr.ErrValidation, i18n.Text(activeConfigChangedEN, activeConfigChangedZH))
+			}
 			return status, nil
 		}
 		select {
@@ -280,7 +318,7 @@ func (s startup) serve(ctx context.Context, lock *daemonLock, ready *os.File, ac
 	if err := runner.checkConfig(ctx); err != nil {
 		return notifyFailure(ready, configChanged)
 	}
-	if !lock.valid() {
+	if !lock.valid() || !s.sameDirectory() {
 		return context.Canceled
 	}
 	boot := lock.boot
@@ -296,6 +334,7 @@ func (s startup) serve(ctx context.Context, lock *daemonLock, ready *os.File, ac
 		return notifyFailure(ready, registerFailed)
 	}
 	defer func() {
+		lock.markStopping()
 		offline, cancel := context.WithTimeout(context.WithoutCancel(ctx), drainTimeout)
 		defer cancel()
 		_, _ = client.Offline(offline, wire.OfflineInput{BootID: boot}) //nolint:errcheck // 无法送达时由服务端心跳期限兜底。
@@ -306,9 +345,15 @@ func (s startup) serve(ctx context.Context, lock *daemonLock, ready *os.File, ac
 	runner.input.Catalog = NewCatalog(CatalogInput{
 		BootID: boot, CWD: s.cwd, Registration: registration, Discover: discover, Report: d.report, Events: events,
 	})
+	catalog := runner.input.Catalog
+	if catalog.input.CWD != s.cwd || !os.SameFile(catalog.start, s.start) || !s.sameDirectory() {
+		registrationFailed(enum.AgentLogReasonLocal)
+		return startError()
+	}
 	d.status = Status{
 		BootID: boot, PID: os.Getpid(), Version: s.version, CWD: s.cwd, Connected: true, LastHeartbeat: time.Now(),
-		Codex: initialTool(enum.AgentHarnessCodex), Pi: initialTool(enum.AgentHarnessPi), LogFailed: events.Failed(),
+		ConfigID: s.configID(boot),
+		Codex:    initialTool(enum.AgentHarnessCodex), Pi: initialTool(enum.AgentHarnessPi), LogFailed: events.Failed(),
 	}
 	if err := d.status.save(ctx, lock); err != nil {
 		if !errors.Is(err, context.Canceled) {
@@ -324,7 +369,7 @@ func (s startup) serve(ctx context.Context, lock *daemonLock, ready *os.File, ac
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-accepted:
-		if ctx.Err() != nil || !lock.valid() {
+		if ctx.Err() != nil || !lock.valid() || !s.sameDirectory() {
 			return context.Canceled
 		}
 		events.Record(LogEntry{Level: enum.AgentLogInfo, Event: enum.AgentLogRegistered})

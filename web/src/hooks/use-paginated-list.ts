@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type SetStateAction,
+} from "react";
 import { showErrorToast } from "@/lib/api-error-handler";
 import { isAbortError } from "@/lib/api/core";
 import { clampPage } from "@/lib/pagination";
@@ -30,6 +37,8 @@ export interface UsePaginatedListOptions<T, Q, X> {
   defaultPageSize?: number;
 }
 
+export type SetListItems<T> = (update: SetStateAction<T[]>, phase?: "pending" | "settled") => void;
+
 export interface LoadOptions {
   /** 不切换 loading（后台刷新时保持表格不闪骨架） */
   silent?: boolean;
@@ -51,7 +60,7 @@ export function usePaginatedList<T, Q = void, X = undefined>(
   const pageKey = persistKey && `${persistKey}.page`;
   const pageSizeKey = persistKey && `${persistKey}.pageSize`;
 
-  const [items, setItems] = useState<T[]>([]);
+  const [items, setRows] = useState<T[]>([]);
   const [pageInfo, setPageInfo] = useState<PageInfo>(() => ({
     page: readStored(pageKey, 1),
     pageSize: readStored(pageSizeKey, defaultPageSize),
@@ -65,8 +74,22 @@ export function usePaginatedList<T, Q = void, X = undefined>(
     optionsRef.current = options;
   });
   const requestSeq = useRequestSeq();
-  const active = useRef<{ controller: AbortController; query: Q } | null>(null);
+  const active = useRef<{
+    controller: AbortController;
+    query: Q;
+    edits?: Array<(rows: T[]) => T[]>;
+  } | null>(null);
   const target = useRef<Pick<PageInfo, "page" | "pageSize">>(pageInfo);
+
+  // 乐观更新是单飞的。静默刷新既要保留先前尚未确认的操作，也要合并读取期间的行更新。
+  const pendingEdit = useRef<((rows: T[]) => T[]) | null>(null);
+  const setItems = useCallback<SetListItems<T>>((update, phase) => {
+    if (typeof update === "function") {
+      if (phase) pendingEdit.current = phase === "pending" ? update : null;
+      active.current?.edits?.push(update);
+    }
+    setRows(update);
+  }, []);
 
   // 切换到其他视图时组件仍挂载。即使请求忽略 abort，也不能回写数据或提示错误。
   const cancel = useCallback(() => {
@@ -97,7 +120,9 @@ export function usePaginatedList<T, Q = void, X = undefined>(
       // 上一轮请求直接中止：只丢结果不取消会让连点时请求堆积、后端压力不降。
       active.current?.controller.abort();
       const controller = new AbortController();
-      active.current = { controller, query };
+      const edits: Array<(rows: T[]) => T[]> | undefined = silent ? [] : undefined;
+      if (pendingEdit.current) edits?.push(pendingEdit.current);
+      active.current = { controller, query, edits };
       page ??= target.current.page;
       pageSize ??= target.current.pageSize;
       setTarget({ page, pageSize });
@@ -119,7 +144,10 @@ export function usePaginatedList<T, Q = void, X = undefined>(
           rsp = clamped;
         }
 
-        setItems(rsp.items ?? []);
+        if (edits?.length) {
+          rsp = { ...rsp, items: edits.reduce((rows, edit) => edit(rows), rsp.items ?? []) };
+        }
+        setRows(rsp.items ?? []);
         if (rsp.pageInfo) {
           setTarget(rsp.pageInfo, true);
           setPageInfo(rsp.pageInfo);
@@ -133,7 +161,10 @@ export function usePaginatedList<T, Q = void, X = undefined>(
         }
         return undefined;
       } finally {
-        if (requestSeq.isCurrent(seq)) setLoading(false);
+        if (requestSeq.isCurrent(seq)) {
+          if (active.current) active.current.edits = undefined;
+          setLoading(false);
+        }
       }
     },
     [requestSeq],

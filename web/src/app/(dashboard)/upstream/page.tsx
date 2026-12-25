@@ -402,7 +402,7 @@ export default function UpstreamPage() {
   // enabled 开关：乐观更新 + 失败回滚，避免整表重拉导致闪烁。
   // hook 的 setItems 是扁平数组 setState；这里桥接为「按模型 id 回写各组的 models」。
   const toggleEnabled = useOptimisticUpdate<UpstreamModelItem>({
-    setItems: (action) => {
+    setItems: (action, phase) => {
       setGroups((prev) => {
         const nextFlat =
           typeof action === "function" ? action(prev.flatMap((g) => g.models)) : action;
@@ -411,14 +411,14 @@ export default function UpstreamPage() {
           ...g,
           models: g.models.map((m) => byID.get(m.id) ?? m),
         }));
-      });
+      }, phase);
     },
     getKey: (m) => m.id,
     update: async (m) => {
       const original = groupedRequest.current;
       await api.updateModel(m.id, { enabled: m.enabled });
       // 已换视图或查询时，原列表上的乐观更新已失效。
-      if (original?.aborted) refreshAll();
+      if (original?.aborted) refreshAll({ silent: true });
     },
     onSuccess: (m) => toast.success(m.enabled ? t("models.enabled") : t("models.disabled")),
     onError: (err) => showErrorToast(err, { title: t("models.toggle_error") }),

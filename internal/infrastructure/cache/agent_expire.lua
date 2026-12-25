@@ -5,7 +5,7 @@ local prefix = machines:match('^(.*:)machines$')
 local queue, active = prefix..'queue:'..id, prefix..'active:'..id
 local clock = redis.call('TIME')
 local now = clock[1]*1000 + math.floor(clock[2]/1000)
-local leaseMs, maxTasks = 60000, 16
+local machineTTL, maxTasks = 7*86400, 16
 
 local function get(field)
     return redis.call('HGET',m,field) or ''
@@ -15,7 +15,7 @@ local seen = tonumber(get('seen')) or 0
 local online = get('offline') ~= '1' and now-seen < leaseMs
 
 local function heartbeat()
-    local ttl = 7*86400
+    local ttl = machineTTL
     redis.call('HSET',m,'seen',now)
     redis.call('EXPIRE',m,ttl)
     redis.call('ZADD',machines,now,id)

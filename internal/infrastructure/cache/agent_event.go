@@ -19,13 +19,12 @@ import (
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
-	"github.com/redis/go-redis/v9"
 )
 
 //go:embed agent_event.lua
 var eventLua string
 
-var eventScript = redis.NewScript(expireLua + eventLua)
+var eventScript = newAgentScript(eventLua)
 
 // Append 确认连续事件。涉及清单变更时按脚本给出的版本重试，终态和新视图一起生效。
 func (s *AgentStore) Append(ctx context.Context, a port.Actor, in wire.EventInput) (wire.EventResult, error) {

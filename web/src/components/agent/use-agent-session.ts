@@ -14,23 +14,16 @@ import type {
   AgentTaskReason,
   AgentTaskSummary,
 } from "@/lib/types";
+import { loadCatalog, selectedMachine, targetChanged, type AgentCatalog } from "./catalog";
 import {
-  canSubmit,
-  loadCatalog,
-  selectedMachine,
-  targetChanged,
-  type AgentCatalog,
-} from "./catalog";
-import {
-  errorCode,
-  isGeneration,
-  isRunning,
-  matchesTask,
-  readTask,
-  resolveReplay,
-  waitForRetry,
-  type ActiveReader,
-} from "./recovery";
+  checkReceipt,
+  createPendingOperations,
+  pendingReason,
+  waitForShortTask,
+  type Management,
+  type PendingInput,
+} from "./pending-operations";
+import { errorCode, isGeneration, matchesTask, waitForRetry } from "./recovery";
 import {
   asTarget,
   emptySelection,
@@ -40,18 +33,13 @@ import {
   selectionIds,
   targetKey,
 } from "./selection";
+import { createSessionDrafts } from "./session-drafts";
+import { lookupReplay, SessionReader } from "./session-reader";
 import { createTranscript, type TranscriptState } from "./transcript";
 
-// 重开后只能从摘要恢复操作及目标，没有重命名时输入的标题。
-type Management = AgentTarget & { action: "rename" | "archive"; taskId: string; title?: string };
-type PendingInput = AgentTaskInput | Management;
 interface RowIssue extends Pick<AgentTarget, "machineId" | "harness"> {
   reason: "target_changed" | "history_changed" | "verifying" | "inspect";
   catalogId?: string;
-}
-
-function pendingReason(error: unknown) {
-  return errorCode(error) === BusinessErrorCode.NotFound ? "inspect" : "verifying";
 }
 
 export interface AgentSessionView {
@@ -104,25 +92,16 @@ const initial = {
 
 /** 每次挂载只持有一个账号、一个当前目标读者。切换目标时以新 signal 标记视图版本。 */
 export function createAgentSession(userId: number) {
-  const drafts = new Map<string, string>();
-  // 原操作仅在内存保留到核实回执，翻页需要原 before，发送需要判断草稿是否已改写。
-  const pending = new Map<string, PendingInput | undefined>();
-  let inspectId: string | undefined;
-  const submissions = new Map<
-    string,
-    { taskId: string; action: AgentTaskInput["action"]; request: Promise<void> }
-  >();
-  let current = new AbortController();
-  let metadata: AbortController | undefined;
+  const drafts = createSessionDrafts();
+  const pending = createPendingOperations(userId, {
+    isCurrent: () => !!notify && version === getSessionVersion(),
+    issue: setRowIssue,
+    resolved: resolvePending,
+  });
+  let reader = new SessionReader();
   let notify: (() => void) | undefined;
   let version: number | null = null;
   let restored = false;
-  let resume: (() => void) | undefined;
-  let following = false;
-  let reader: ActiveReader | undefined;
-  let historyRequest: "idle" | "requested" | "failed" = "idle";
-  let manualReconnect = false;
-  let expiredTaskId: string | null = null;
   let view: AgentSessionView = {
     ...initial,
     machines: [],
@@ -130,8 +109,8 @@ export function createAgentSession(userId: number) {
     select,
     submit,
     refresh() {
-      if (!following && (targetChanged(view) || historyRequest === "failed"))
-        historyRequest = "idle";
+      if (!reader.following && (targetChanged(view) || reader.historyRequest === "failed"))
+        reader.historyRequest = "idle";
       return refresh();
     },
     reconnect,
@@ -144,7 +123,7 @@ export function createAgentSession(userId: number) {
   }
 
   function remember() {
-    if (version === getSessionVersion()) saveSelection(userId, view.selection, [...pending.keys()]);
+    if (version === getSessionVersion()) saveSelection(userId, view.selection);
   }
 
   function matchesCatalog({ machineId, harness }: Pick<AgentSelection, "machineId" | "harness">) {
@@ -174,55 +153,53 @@ export function createAgentSession(userId: number) {
     update({ rowIssues });
   }
 
-  function otherRow(input?: PendingInput) {
-    if (!input || input.action === "history") return;
-    if (input.action === "create")
-      return view.selection.taskId === input.taskId ? undefined : input;
-    if (!sameTarget(view.selection, input)) return input;
+  function observeCreation(task: AgentTaskSummary) {
+    // 当前任务等 bound 再迁移，仍在等回执的任务先核对原稿是否已受理。
+    if (task.taskId !== view.selection.taskId && !pending.has(task.taskId)) drafts.observe(task);
   }
 
-  function acceptGeneration(input: Extract<AgentTaskInput, { action: "send" | "create" }>) {
-    const key = targetKey(input.action === "create" ? { ...input, sessionId: null } : input);
+  function resolvePending(task: AgentTaskSummary, input?: PendingInput) {
+    if (input && "text" in input) acceptGeneration(input, task.sessionId);
+    observeCreation(task);
+    if (!task.sessionId) return;
+    const target = { ...task, sessionId: task.sessionId };
+    if (task.action !== "rename" && task.action !== "archive") {
+      if (task.reason === "history_changed" || task.reason === "target_changed")
+        setRowIssue(target, task.reason);
+      return;
+    }
+    if (task.state === "succeeded") {
+      finishManagement(target, task.action, input?.action === "rename" ? input.title : undefined);
+    } else {
+      const reason = task.reason ?? "interrupted";
+      setRowIssue(target, reason);
+      if (sameTarget(view.selection, target)) update({ reason });
+    }
+  }
+
+  function acceptGeneration(
+    input: Extract<AgentTaskInput, { action: "send" | "create" }>,
+    sessionId?: string,
+  ) {
     if (input.action === "send") setRowIssue(input);
-    if (drafts.get(key) !== input.text) return;
-    drafts.delete(key);
-    if (key === targetKey(view.selection)) update({ draft: "" });
+    if (drafts.accept(input, sessionId) === targetKey(view.selection)) update({ draft: "" });
   }
 
   function setDraft(text: string) {
     if (!notify || !view.selection.workspaceId) return;
-    const key = targetKey(view.selection);
-    if (text) drafts.set(key, text);
-    else drafts.delete(key);
+    drafts.set(view.selection, text);
     update({ draft: text });
   }
 
   function resetReader() {
-    current.abort();
-    metadata?.abort();
-    submissions.clear();
-    inspectId = undefined;
-    resume = undefined;
-    following = false;
-    reader = undefined;
-    historyRequest = "idle";
-    manualReconnect = false;
-    expiredTaskId = null;
+    reader.abort();
+    pending.reset();
   }
 
   function select(input: AgentSelection) {
     const selection = selectionIds(input);
-    if (selection.workspaceId && !selection.sessionId && !selection.taskId) {
-      for (const operation of pending.values()) {
-        if (
-          operation?.action === "create" &&
-          sameTarget(selection, { ...operation, sessionId: null })
-        ) {
-          selection.taskId = operation.taskId;
-          break;
-        }
-      }
-    }
+    if (selection.workspaceId && !selection.sessionId && !selection.taskId)
+      selection.taskId = pending.pendingCreate(selection);
     if (
       !notify ||
       version !== getSessionVersion() ||
@@ -236,34 +213,22 @@ export function createAgentSession(userId: number) {
   function changeSelection(selection: AgentSelection) {
     const sameCatalog = matchesCatalog(selection);
     resetReader();
-    current = new AbortController();
+    reader = new SessionReader();
     update({
       ...initial,
       selection,
       rowIssues: view.rowIssues,
       machines: view.machines,
       catalog: sameCatalog ? view.catalog : null,
-      draft: drafts.get(targetKey(selection)) ?? "",
+      draft: drafts.select(selection),
     });
     remember();
     void refresh();
   }
 
   function bind(selection: AgentSelection) {
-    const previous = targetKey(view.selection);
-    const key = targetKey(selection);
-    if (previous !== key) {
-      drafts.delete(previous);
-      if (view.draft) drafts.set(key, view.draft);
-    }
-    update({ selection });
+    update({ selection, draft: drafts.select(selection, view.selection) });
     remember();
-  }
-
-  function beginRefresh() {
-    metadata?.abort();
-    metadata = new AbortController();
-    return metadata.signal;
   }
 
   function publishCatalog(catalog: AgentCatalog) {
@@ -286,6 +251,7 @@ export function createAgentSession(userId: number) {
     for (let attempt = 0; ; attempt++) {
       const machines = await api.listAgentMachines(signal);
       signal.throwIfAborted();
+      for (const machine of machines) machine.activeTasks.forEach(observeCreation);
       const { machine, harness } = selectedMachine(machines, view.selection);
       if (!machine || !harness?.catalogId || !harness.parts) {
         update({ machines, catalog: null, catalogStatus: "idle" });
@@ -312,7 +278,7 @@ export function createAgentSession(userId: number) {
 
   // 操作已由本机确认。刷新失败只能标记目录过期，不能把成功的操作改判为失败。
   async function afterAction() {
-    const read = beginRefresh();
+    const read = reader.beginRefresh();
     try {
       await refreshMachines(read);
       return !read.aborted;
@@ -322,171 +288,36 @@ export function createAgentSession(userId: number) {
     }
   }
 
-  function historyInput() {
-    const target = asTarget(view.selection);
-    if (!target || historyRequest !== "idle") return null;
-    const input = { ...target, action: "history", taskId: crypto.randomUUID() } as const;
-    return canSubmit({ ...view, busy: false }, input) ? input : null;
-  }
-
   function ready() {
-    const { machine } = selectedMachine(view.machines, view.selection);
-    const status =
-      view.selection.machineId && !machine?.online
-        ? "offline"
-        : historyRequest === "failed"
-          ? "error"
-          : view.selection.sessionId && historyRequest === "idle" && !historyInput()
-            ? "readonly"
-            : "idle";
-    update({ status, busy: false });
-  }
-
-  async function queryPending(id: string, signal: AbortSignal, selected = true) {
-    try {
-      const task = await api.getAgentTask(id, signal);
-      signal.throwIfAborted();
-      if (inspectId === id) inspectId = undefined;
-      return task;
-    } catch (error) {
-      signal.throwIfAborted();
-      if (selected && errorCode(error) === BusinessErrorCode.NotFound) inspectId ??= id;
-      throw error;
-    }
-  }
-
-  // 其他行每次刷新只查一次原 ID。即使请求一直挂起也不阻塞当前目标的读写。
-  async function verifyOtherRow(
-    input: Exclude<PendingInput, { action: "history" }>,
-    signal: AbortSignal,
-  ) {
-    try {
-      const task = await queryPending(input.taskId, signal, false);
-      signal.throwIfAborted();
-      checkReceipt(input, task);
-      if (input.action === "send" || input.action === "create") {
-        pending.delete(input.taskId);
-        acceptGeneration(input);
-        remember();
-        return;
-      }
-      if (isRunning(task)) {
-        setRowIssue(input, "verifying");
-        return;
-      }
-      pending.delete(input.taskId);
-      remember();
-      if (task.state === "succeeded") {
-        finishManagement(input, input.action, input.action === "rename" ? input.title : undefined);
-      } else setRowIssue(input, task.reason);
-    } catch (error) {
-      if (!signal.aborted && input.action !== "create") setRowIssue(input, pendingReason(error));
-    }
-  }
-
-  async function verifyPending(signal: AbortSignal) {
-    let verified: AgentTaskSummary | undefined;
-    let history: { task: AgentTaskSummary; input: AgentTaskInput } | undefined;
-    const posting = new Set(Array.from(submissions.values(), (s) => s.taskId));
-    // 人工确认期间，刷新只能重新核实界面上这一项。
-    const inspecting = inspectId;
-    for (const [id, input] of [...pending]) {
-      if (posting.has(id) || (inspecting && id !== inspecting)) continue;
-      const other = otherRow(input);
-      if (other) {
-        void verifyOtherRow(other, signal);
-        continue;
-      }
-      if (following) continue;
-      let task = await queryPending(id, signal);
-      signal.throwIfAborted();
-      if (input) checkReceipt(input, task);
-      const selected = matchesTask(view.selection, task);
-      if (!input && isRunning(task)) {
-        const { machineId, harness, workspaceId, sessionId, action } = task;
-        if (sessionId && (action === "rename" || action === "archive")) {
-          const operation = { machineId, harness, workspaceId, sessionId, action, taskId: id };
-          pending.set(id, operation);
-          if (!selected) {
-            setRowIssue(operation, "verifying");
-            continue;
-          }
-        }
-      }
-      if (task.action === "history" && selected) {
-        // 摘要没有 before。失去原请求或翻页窗口后，只能重新定位最新一页。
-        if (
-          input?.action === "history" &&
-          (input.before === undefined || input.before === view.transcript?.before)
-        ) {
-          history = { task, input };
-          continue;
-        }
-        historyRequest = "idle";
-      }
-      if (!isGeneration(task) && (selected || task.action !== "history")) {
-        task = await waitForShortTask(task, signal);
-        signal.throwIfAborted();
-      }
-      pending.delete(id);
-      if (input && "text" in input) acceptGeneration(input);
-      if (
-        isGeneration(task) &&
-        selected &&
-        (!view.selection.taskId || id === view.selection.taskId)
-      ) {
-        verified = task;
-      } else if ((task.action === "rename" || task.action === "archive") && task.sessionId) {
-        if (task.state === "succeeded") {
-          finishManagement(
-            { ...task, sessionId: task.sessionId },
-            task.action,
-            input?.action === "rename" ? input.title : undefined,
-          );
-          signal.throwIfAborted();
-        } else {
-          const reason = task.reason ?? "interrupted";
-          setRowIssue({ ...task, sessionId: task.sessionId }, reason);
-          if (selected) update({ reason });
-        }
-      }
-      remember();
-    }
-    return { verified, history };
+    update({ status: reader.readyStatus(view), busy: false });
   }
 
   async function refresh(readOnly = false) {
-    const { signal } = current;
+    const { signal } = reader;
     if (!notify || signal.aborted || version !== getSessionVersion()) return;
-    const read = beginRefresh();
+    const read = reader.beginRefresh();
     try {
-      const checked = pending.size ? await verifyPending(read) : undefined;
+      const checked = pending.size ? await pending.verify(view, reader.following, read) : undefined;
       read.throwIfAborted();
+      if (checked?.resetHistory) reader.historyRequest = "idle";
       await refreshMachines(read);
       read.throwIfAborted();
-      if (reader) {
-        const active = reader;
-        const summary = await api.getAgentTask(active.taskId, read);
-        if (!read.aborted && active === reader) active.check(summary);
-        return;
-      }
-      if (following || signal.aborted) return;
+      if (await reader.checkActive(read)) return;
+      read.throwIfAborted();
+      if (reader.following || signal.aborted) return;
       const { selection, transcript } = view;
       const { machine } = selectedMachine(view.machines, selection);
       if (checked?.history) {
         const { task, input } = checked.history;
-        pending.delete(task.taskId);
-        remember();
+        pending.complete(task.taskId);
         if (!machine?.activeTasks.some((t) => isGeneration(t) && matchesTask(selection, t))) {
           const state = createTranscript(input, transcript);
-          historyRequest = "requested";
-          following = true;
-          manualReconnect = readOnly;
+          reader.start(task.action, readOnly);
           void follow(task, state, signal).catch((error) => failed(signal, error));
           return;
         }
       }
-      const input = historyInput();
+      const input = reader.historyInput(view);
       const recovery = {
         selection,
         activeTasks: machine?.activeTasks ?? [],
@@ -494,38 +325,21 @@ export function createAgentSession(userId: number) {
         verified: checked?.verified,
         canReadHistory: !!input && !readOnly,
       };
-      let decision = resolveReplay(recovery);
+      const decision = await lookupReplay(recovery, read);
+      read.throwIfAborted();
+      if (reader.following || signal.aborted) return;
       if (decision.kind === "wait" && decision.taskId) {
-        const task = await api.getAgentTask(decision.taskId, read);
-        read.throwIfAborted();
-        if (isRunning(task)) {
-          update({ status: "waiting", busy: true });
-          return;
-        }
-        recovery.activeTasks = recovery.activeTasks.filter((t) => t.taskId !== task.taskId);
-        decision = resolveReplay(recovery);
+        update({ status: "waiting", busy: true });
+        return;
       }
-      if (decision.kind === "verify") {
-        const task = await api.getAgentTask(decision.taskId, read);
-        read.throwIfAborted();
-        if (!matchesTask(selection, task)) throw new Error("Agent task target changed");
-        decision = resolveReplay({ ...recovery, verified: task });
-      } else if (decision.kind === "latest") {
-        const latest = await api.getLatestAgentTask(decision.target, read);
-        read.throwIfAborted();
-        decision = resolveReplay({ ...recovery, latest });
-      }
-      if (following || signal.aborted) return;
       if (decision.kind === "subscribe") {
         const { task, after } = decision;
-        if (task.taskId === expiredTaskId) {
+        if (task.taskId === reader.expiredTaskId) {
           update({ status: "error", busy: false });
           return;
         }
         if (view.task?.taskId !== task.taskId || !transcript?.terminal) {
-          following = true;
-          manualReconnect = readOnly;
-          historyRequest = "idle";
+          reader.start(task.action, readOnly);
           const state = after && transcript ? transcript : createTranscript(task, transcript);
           void follow(task, state, signal).catch((error) => failed(signal, error));
           return;
@@ -537,7 +351,7 @@ export function createAgentSession(userId: number) {
       ) {
         bind({ ...selection, taskId: null });
         update({ task: null, transcript: null, reason: null });
-        historyRequest = "idle";
+        reader.historyRequest = "idle";
       }
       if (input && !readOnly && (decision.kind === "history" || decision.kind === "subscribe")) {
         void startHistory(input, signal);
@@ -545,19 +359,15 @@ export function createAgentSession(userId: number) {
     } catch (error) {
       if (read.aborted) return;
       update({ catalogStatus: "error" });
-      if (!following) failed(signal, error);
+      if (!reader.following) failed(signal, error);
     }
   }
 
   function failed(signal: AbortSignal, error: unknown, submittedId?: string) {
     if (signal.aborted) return;
-    following = false;
-    if (
-      submittedId
-        ? pending.has(submittedId)
-        : [...pending.values()].some((input) => !otherRow(input))
-    ) {
-      const id = inspectId;
+    reader.following = false;
+    if (submittedId ? pending.has(submittedId) : pending.hasCurrent(view.selection)) {
+      const id = pending.inspectId;
       update({
         status: id && pending.has(id) ? "inspect" : "verifying",
         acknowledge: () => acknowledge(id),
@@ -569,10 +379,10 @@ export function createAgentSession(userId: number) {
       view.transcript &&
       !view.transcript.terminal
     ) {
-      expiredTaskId = view.selection.taskId;
+      reader.expiredTaskId = view.selection.taskId;
       bind({ ...view.selection, taskId: null });
       update({ task: null, transcript: null, status: "loading", busy: true });
-      void refresh(manualReconnect);
+      void refresh(reader.manualReconnect);
     } else {
       update({ status: "error", busy: false });
     }
@@ -585,18 +395,15 @@ export function createAgentSession(userId: number) {
   }
 
   function reconnect() {
-    if (resume) resume();
-    else void refresh(true);
+    if (!reader.reconnect()) void refresh(true);
   }
 
   function acknowledge(id?: string) {
-    if (view.status !== "inspect" || !id || inspectId !== id) return;
-    inspectId = undefined;
-    const input = pending.get(id);
+    if (view.status !== "inspect" || !id || pending.inspectId !== id) return;
+    const input = pending.complete(id);
+    if (input?.action === "history" && input.before === undefined) reader.historyRequest = "failed";
     if (input && input.action !== "create" && input.action !== "history") setRowIssue(input);
-    pending.delete(id);
     if (id === view.selection.taskId) bind({ ...view.selection, taskId: null });
-    else remember();
     void refresh(true);
   }
 
@@ -617,42 +424,21 @@ export function createAgentSession(userId: number) {
       busy: true,
       status: history ? "history" : task.state === "queued" ? "queued" : "following",
     });
-    const result = await readTask({
-      task,
-      state,
-      signal,
-      observe(active) {
-        if (!signal.aborted) reader = active;
-      },
-      progress: (next, summary) => {
-        publish(next, summary);
-        const status = history ? "history" : "following";
-        if (view.status !== status) update({ status });
-      },
-      reconnect: async (pause) => {
-        if (pause) {
-          update({ status: "paused" });
-          await new Promise<void>((resolve, reject) => {
-            const cancel = () => reject(signal.reason);
-            signal.addEventListener("abort", cancel, { once: true });
-            resume = () => {
-              signal.removeEventListener("abort", cancel);
-              resume = undefined;
-              manualReconnect = true;
-              resolve();
-            };
-          });
-        }
-        signal.throwIfAborted();
-        update({ status: "reconnecting" });
-      },
+    const result = await reader.read(task, state, publish, (status) => {
+      if (view.status !== status) update({ status });
     });
     signal.throwIfAborted();
     if (generation) publish(result, task);
+    const target = asTarget(view.selection);
+    if (target && (result.reason === "history_changed" || result.reason === "target_changed"))
+      setRowIssue(target, result.reason);
+    if (history && result.reason && !result.prepend) reader.historyRequest = "failed";
     if (history && !result.reason) {
-      const target = asTarget(view.selection);
-      if (target) setRowIssue(target);
-      update({ transcript: result, reason: targetChanged(view) ? null : view.reason });
+      if (target && !result.prepend) setRowIssue(target);
+      update({
+        transcript: result,
+        reason: !view.transcript || targetChanged(view) ? null : view.reason,
+      });
     }
     if (generation || (result.reason && !view.reason)) update({ reason: result.reason });
     if (!generation && !history) return result;
@@ -663,7 +449,7 @@ export function createAgentSession(userId: number) {
       synced &&
       task.action === "create" &&
       !result.reason &&
-      !manualReconnect &&
+      !reader.manualReconnect &&
       view.selection.sessionId &&
       view.catalogStatus === "ready" &&
       selectedMachine(view.machines, view.selection).machine?.online &&
@@ -678,25 +464,19 @@ export function createAgentSession(userId: number) {
       synced = await afterAction();
       signal.throwIfAborted();
     }
-    following = false;
-    const input = synced && generation && !manualReconnect ? historyInput() : null;
+    reader.following = false;
+    const input =
+      synced && generation && !reader.manualReconnect ? reader.historyInput(view) : null;
     if (input) await startHistory(input, signal);
     else ready();
     return result;
   }
 
-  function checkReceipt(input: PendingInput, task: AgentTaskSummary) {
-    const expected = { ...input, sessionId: input.action === "create" ? null : input.sessionId };
-    if (task.action !== input.action || !matchesTask(expected, task))
-      throw new Error("Agent task target changed");
-  }
-
   async function post(input: AgentTaskInput, signal: AbortSignal, selected: boolean) {
     const generation = input.action === "send" || input.action === "create";
     const previous = view.selection;
-    pending.set(input.taskId, input);
+    pending.record(input);
     if (generation) bind({ ...previous, taskId: input.taskId });
-    else remember();
     let task: AgentTaskSummary;
     try {
       task = await api.submitAgentTask(input, signal);
@@ -705,35 +485,18 @@ export function createAgentSession(userId: number) {
       if (version !== getSessionVersion()) throw error;
       const code = errorCode(error);
       if (code && code !== BusinessErrorCode.Internal) {
-        pending.delete(input.taskId);
+        pending.complete(input.taskId);
         if (generation) bind(previous);
-        else remember();
         throw error;
       }
       if (input.action !== "rename" && input.action !== "archive") update({ status: "verifying" });
-      task = await queryPending(input.taskId, signal, selected);
+      task = await pending.query(input.taskId, signal, selected);
     }
     signal.throwIfAborted();
     checkReceipt(input, task);
     // 行操作收到受理回执后还需确认终态，摘要断开时仍须用原 ID 核实。
-    if (input.action !== "rename" && input.action !== "archive") pending.delete(input.taskId);
-    if (generation) acceptGeneration(input);
-    remember();
-    return task;
-  }
-
-  async function waitForShortTask(task: AgentTaskSummary, signal: AbortSignal) {
-    while (isRunning(task)) {
-      await waitForRetry(signal, 1000);
-      const next = await api.getAgentTask(task.taskId, signal);
-      signal.throwIfAborted();
-      if (
-        next.action !== task.action ||
-        !matchesTask({ ...task, sessionId: task.sessionId ?? null }, next)
-      )
-        throw new Error("Agent task target changed");
-      task = next;
-    }
+    if (input.action !== "rename" && input.action !== "archive") pending.complete(input.taskId);
+    if (generation) acceptGeneration(input, task.sessionId);
     return task;
   }
 
@@ -750,9 +513,8 @@ export function createAgentSession(userId: number) {
       if (task.state !== "succeeded") reason = task.reason ?? "interrupted";
     }
     signal.throwIfAborted();
-    pending.delete(input.taskId);
-    remember();
-    if (selected) following = false;
+    pending.complete(input.taskId);
+    if (selected) reader.following = false;
     if (reason) {
       setRowIssue(input, reason);
       if (selected) update({ reason });
@@ -775,7 +537,7 @@ export function createAgentSession(userId: number) {
       update({ catalog: { ...catalog, sessions } });
     }
     if (action === "archive") {
-      drafts.delete(targetKey({ ...target, taskId: null }));
+      drafts.set({ ...target, taskId: null }, "");
       if (sameTarget(view.selection, target))
         changeSelection({ ...view.selection, workspaceId: null, sessionId: null, taskId: null });
     }
@@ -785,11 +547,8 @@ export function createAgentSession(userId: number) {
     const row = input.action === "rename" || input.action === "archive";
     const selected = !row || sameTarget(view.selection, input);
     if (selected) {
-      metadata?.abort();
-      manualReconnect = false;
-      following = true;
-      if (input.action === "history") historyRequest = "requested";
-      else if (!row) historyRequest = "idle";
+      reader.cancelRefresh();
+      reader.start(input.action);
       update({
         status: "posting",
         busy: true,
@@ -808,7 +567,7 @@ export function createAgentSession(userId: number) {
     } catch (error) {
       if (!signal.aborted) {
         if (input.action === "history" && input.before === undefined && !pending.has(input.taskId))
-          historyRequest = "failed";
+          reader.historyRequest = "failed";
         if (selected) failed(signal, error, input.taskId);
         else if (row && pending.has(input.taskId)) setRowIssue(input, pendingReason(error));
         if (errorCode(error) === BusinessErrorCode.ResourceLocked) void refresh();
@@ -818,31 +577,7 @@ export function createAgentSession(userId: number) {
   }
 
   function submit(input: AgentTaskInput) {
-    const selected = input.action === "create" ? { ...view.selection, taskId: null } : input;
-    const key = targetKey(selected);
-    const existing = submissions.get(key);
-    if (existing) {
-      return existing.action === input.action
-        ? existing.request
-        : Promise.reject(new Error("Agent target busy"));
-    }
-    for (const operation of pending.values()) {
-      if (
-        operation &&
-        operation.action !== "history" &&
-        operation.action !== "create" &&
-        sameTarget(operation, selected)
-      )
-        return Promise.reject(new Error("busy"));
-    }
-    if (!notify || version !== getSessionVersion() || !canSubmit(view, input))
-      return Promise.reject(new Error("Agent target unavailable"));
-    const { signal } = current;
-    const request = execute(input, signal).finally(() => {
-      if (submissions.get(key)?.request === request) submissions.delete(key);
-    });
-    submissions.set(key, { taskId: input.taskId, action: input.action, request });
-    return request;
+    return pending.submit(view, input, () => execute(input, reader.signal));
   }
 
   function subscribe(listener: () => void, confirmedVersion?: number | null) {
@@ -851,22 +586,28 @@ export function createAgentSession(userId: number) {
     version = confirmedVersion === undefined ? stored : confirmedVersion;
     if (version !== stored) return () => {};
     notify = listener;
-    current = new AbortController();
+    reader = new SessionReader();
     // 共享定位只用于首次打开。同账号续期时，其他标签页可能已选了不同会话。
     let selection = view.selection;
     if (!restored) {
       const saved = readSelection(userId);
       selection = saved.selection;
-      for (const taskId of saved.pendingTaskIds) pending.set(taskId, undefined);
+      pending.restore(saved.pendingTaskIds);
       restored = true;
     }
-    update({ ...initial, selection, machines: [], draft: drafts.get(targetKey(selection)) ?? "" });
+    update({
+      ...initial,
+      rowIssues: view.rowIssues,
+      selection,
+      machines: [],
+      draft: drafts.select(selection),
+    });
     const key = agentSelectionKey(userId);
     const logout = () => {
       resetReader();
       restored = false;
       drafts.clear();
-      pending.clear();
+      pending.restore([]);
       update({ ...initial, machines: [] });
       notify = undefined;
     };
@@ -875,7 +616,7 @@ export function createAgentSession(userId: number) {
       else if (isTokenChange(event) && version !== getSessionVersion()) {
         // 先中止旧读写。身份复核后同一账号重订阅可继续使用内存草稿。
         resetReader();
-        update({ ...initial, machines: [], selection: view.selection });
+        update({ ...initial, rowIssues: view.rowIssues, machines: [], selection: view.selection });
         notify = undefined;
       }
     };

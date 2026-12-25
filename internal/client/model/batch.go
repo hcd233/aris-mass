@@ -58,14 +58,12 @@ func (plan ExportPlan) Apply(apiKey string) ([]string, error) {
 	if len(plan.Connections) == emptyLength {
 		return nil, ierr.New(ierr.ErrValidation, i18n.Text(missingExportConnectionEN, missingExportConnectionZH))
 	}
+	if err := checkDuplicateDestinations(plan.Connections); err != nil {
+		return nil, err
+	}
 	b := batch{models: plan.Models, apiKey: apiKey}
 	backups := []string{}
-	paths := map[string]bool{}
 	for _, c := range plan.Connections {
-		if paths[c.Path] {
-			return nil, ierr.New(ierr.ErrValidation, i18n.Text(oneProviderPerFileEN, oneProviderPerFileZH))
-		}
-		paths[c.Path] = true
 		b.conn = c
 		b.protocol = c.Changes(plan.Models, plan.Protocol).Protocol
 		if !slices.Contains(c.protocols(), b.protocol) {
