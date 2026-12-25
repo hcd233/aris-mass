@@ -20,7 +20,7 @@ Type=simple
 WorkingDirectory=%s
 ExecStart=%s
 Environment=%s
-Environment=%s
+Environment=` + foregroundEnvEntry + `
 Restart=on-failure
 RestartSec=%ds
 [Install]
@@ -30,7 +30,14 @@ WantedBy=default.target
 func renderUnit(home, exe string, pathDirs []string) []byte {
 	command := fmt.Sprintf(unitQuoteFormat, exe) + unitArgSep + agentDirName + unitArgSep + startCommand
 	env := fmt.Sprintf(unitQuoteFormat, fmt.Sprintf(envPathFormat, strings.Join(pathDirs, plistPathSep)))
-	return []byte(fmt.Sprintf(unitTemplate, home, command, env, foregroundEnvEntry, serviceThrottleSeconds))
+	return fmt.Appendf(
+		nil,
+		unitTemplate,
+		home,
+		command,
+		env,
+		serviceThrottleSeconds,
+	)
 }
 
 func installPlatformService(home, exe string, pathDirs []string) error {

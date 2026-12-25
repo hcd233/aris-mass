@@ -401,28 +401,6 @@ const (
 	noSymlinkBits          = 0
 )
 
-const plistTemplate = `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>%s</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>%s</string>
-    <string>%s</string>
-    <string>%s</string>
-  </array>
-  <key>WorkingDirectory</key><string>%s</string>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key>
-  <dict><key>SuccessfulExit</key><false/></dict>
-  <key>ThrottleInterval</key><integer>%d</integer>
-  <key>EnvironmentVariables</key>
-  <dict><key>PATH</key><string>%s</string><key>ARIS_AGENT_FOREGROUND</key><string>1</string></dict>
-</dict>
-</plist>
-`
-
 const (
 	serviceInstallWarningEN  = "Warning: could not install the auto-start service; the Agent will still run in the background."
 	serviceInstallWarningZH  = "警告：无法安装开机自启服务，本次仍在后台运行。"

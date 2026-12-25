@@ -3,7 +3,6 @@ package agent
 import (
 	"bytes"
 	"context"
-	"encoding/xml"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,12 +51,4 @@ func writeServiceFile(path string, content []byte) error {
 		return nil
 	}
 	return atomicfile.Write(path, content, privateFileMode)
-}
-
-func xmlEscape(value string) string {
-	var buf bytes.Buffer
-	if err := xml.EscapeText(&buf, []byte(value)); err != nil {
-		return emptyField
-	}
-	return buf.String()
 }

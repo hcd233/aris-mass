@@ -3,7 +3,9 @@
 package agent
 
 import (
+	"bytes"
 	"context"
+	"encoding/xml"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,6 +13,36 @@ import (
 	"strconv"
 	"strings"
 )
+
+const plistTemplate = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>%s</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>%s</string>
+    <string>%s</string>
+    <string>%s</string>
+  </array>
+  <key>WorkingDirectory</key><string>%s</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key>
+  <dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>%d</integer>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>%s</string><key>ARIS_AGENT_FOREGROUND</key><string>1</string></dict>
+</dict>
+</plist>
+`
+
+func xmlEscape(value string) string {
+	var buf bytes.Buffer
+	if err := xml.EscapeText(&buf, []byte(value)); err != nil {
+		return emptyField
+	}
+	return buf.String()
+}
 
 func renderPlist(home, exe string, pathDirs []string) []byte {
 	return fmt.Appendf(
