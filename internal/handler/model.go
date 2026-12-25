@@ -224,14 +224,23 @@ func toModelListItem(v *port.ListModelView) *dto.ModelListItem {
 func (h *modelHandler) HandlePrefillSpec(ctx context.Context, req *dto.ModelSpecPrefillReq) (*dto.HTTPResponse[*dto.ModelSpecPrefillRsp], error) {
 	rsp := &dto.ModelSpecPrefillRsp{}
 	res, err := h.prefill.Handle(ctx, port.PrefillSpecQuery{UpstreamModel: req.UpstreamModel})
-	// 未命中/失败统一降级为 found=false（录入不被阻塞），因此只走正向分支
-	if err == nil && res != nil && res.Found {
+	if err != nil || res == nil {
+		rsp.LookupIssue = enum.PrefillUnavailable
+		return response.WrapHTTPResponse(rsp, nil)
+	}
+	rsp.LookupIssue = res.LookupIssue
+	if res.Found {
 		rsp.Found = true
+		rsp.SourceProvider = res.SourceProvider
+		rsp.SpecIssues = res.SpecIssues
+		rsp.PricingIssue = res.PricingIssue
 		rsp.ContextLength = res.ContextLength
 		rsp.MaxOutputTokens = res.MaxOutputTokens
 		rsp.Capabilities = res.InputModalities
 		rsp.ReasoningEfforts = res.ReasoningEfforts
-		rsp.Pricing = &dto.PricingDTO{Currency: res.Currency, Rules: res.Rules}
+		if res.PricingIssue == "" && len(res.Rules) > 0 {
+			rsp.Pricing = &dto.PricingDTO{Currency: res.Currency, Rules: res.Rules}
+		}
 	}
 	return response.WrapHTTPResponse(rsp, nil)
 }

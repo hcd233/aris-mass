@@ -1,0 +1,146 @@
+{
+  "nano-gpt": {
+    "models": {
+      "gemini-2.5-pro": {
+        "cost": {
+          "text": {
+            "input": {
+              "price": 9
+            },
+            "output": {
+              "price": 9
+            }
+          }
+        }
+      }
+    }
+  },
+  "google": {
+    "models": {
+      "gemini-2.5-pro": {
+        "type": "chat",
+        "recommended_api": "generate-content",
+        "limit": {
+          "context": 1048576
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 1.25,
+              "cache": {
+                "read": 0.125
+              },
+              "overrides": [
+                {
+                  "when": {
+                    "context": {
+                      "gte": 200000
+                    }
+                  },
+                  "price": 2.5,
+                  "cache": {
+                    "read": 0.25
+                  }
+                }
+              ]
+            },
+            "output": {
+              "price": 10,
+              "overrides": [
+                {
+                  "when": {
+                    "context": {
+                      "gte": 200000
+                    }
+                  },
+                  "price": 15
+                }
+              ]
+            }
+          }
+        }
+      },
+      "gemini-like": {
+        "capabilities": {
+          "reasoning": {
+            "supported": true,
+            "budget": {
+              "min": 128
+            }
+          }
+        }
+      }
+    }
+  },
+  "abacus": {
+    "models": {
+      "gemini-2.5-pro": {
+        "cost": {
+          "text": {
+            "input": {
+              "price": 5
+            },
+            "output": {
+              "price": 1
+            }
+          }
+        }
+      },
+      "other": {
+        "cost": {
+          "text": {
+            "input": {
+              "price": 1
+            },
+            "output": {
+              "price": 5
+            }
+          }
+        }
+      },
+      "plain": {},
+      "m": {}
+    }
+  },
+  "anthropic": {
+    "models": {
+      "claude-sonnet-4-5": {
+        "limit": {
+          "context": 200000,
+          "output": 64000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image/png",
+            "application/pdf",
+            "hologram"
+          ]
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 1
+            },
+            "output": {
+              "price": 5
+            }
+          }
+        }
+      },
+      "claude-opus-4-7": {
+        "capabilities": {
+          "reasoning": {
+            "supported": true,
+            "effort": [
+              "max",
+              "low",
+              "default",
+              "high"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

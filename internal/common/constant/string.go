@@ -67,11 +67,8 @@ const (
 	GopathBinFileMode          = 0o111
 
 	// models.dev 公开模型规格数据源
-	ModelsDevAPIURL      = "https://models.dev/api.json"
-	ModelsDevDocCacheKey = "pricing:modelsdev:doc"
-	ModelsDevTierTypeCtx = "context"
-	// ModelsDevReasoningTypeEffort models.dev reasoning_options 中「推理强度档位」类型
-	ModelsDevReasoningTypeEffort = "effort"
+	ModelsDevAPIURL      = "https://models.dev/experimental/v2.0/api.json"
+	ModelsDevDocCacheKey = "pricing:modelsdev:v2:doc"
 
 	// OpenAPI / Huma configuration
 	OpenAPIVersion       = "3.1.0"

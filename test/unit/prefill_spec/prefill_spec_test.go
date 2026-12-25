@@ -18,10 +18,35 @@ type fakeSpecProvider struct {
 }
 
 func (f *fakeSpecProvider) Describe(_ context.Context, _ string) (port.ModelSpec, bool, error) {
-	return f.spec, f.ok, f.err
+	spec := f.spec
+	if spec.SourceProvider == "" {
+		spec.SourceProvider = "openai"
+	}
+	return spec, f.ok, f.err
 }
 
-func TestPrefillSpecTiersDefaultWhenNoContextLength(t *testing.T) {
+func TestPrefillSpecRejectsPartialQuote(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		tiers []port.PricingTier
+		issue enum.PrefillPricingIssue
+		want  string
+	}{
+		{tiers: nil, want: "missing_price"}, {tiers: []port.PricingTier{{ContextMin: 1}}, want: "invalid_tiers"},
+		{tiers: []port.PricingTier{{}, {ContextMin: 2}, {ContextMin: 1}}, want: "invalid_tiers"},
+		{tiers: make([]port.PricingTier, 33), want: "invalid_tiers"},
+		{tiers: []port.PricingTier{{Input: 3}}, issue: "unsupported_cache", want: "unsupported_cache"},
+	} {
+		spec := port.ModelSpec{ContextLength: 100, PricingIssue: tc.issue, Quote: port.PricingQuote{Tiers: tc.tiers}}
+		h := query.NewPrefillSpecHandler(&fakeSpecProvider{ok: true, spec: spec})
+		res, err := h.Handle(t.Context(), port.PrefillSpecQuery{UpstreamModel: "m"})
+		if err != nil || !res.Found || string(res.PricingIssue) != tc.want || len(res.Rules) != 0 || res.ContextLength != 100 {
+			t.Fatalf("want %s, got %+v, %v", tc.want, res, err)
+		}
+	}
+}
+
+func TestPrefillSpecMissingBandLimit(t *testing.T) {
 	t.Parallel()
 	h := query.NewPrefillSpecHandler(&fakeSpecProvider{
 		ok: true,
@@ -34,17 +59,8 @@ func TestPrefillSpecTiersDefaultWhenNoContextLength(t *testing.T) {
 	if err != nil || !rsp.Found {
 		t.Fatalf("found case: %+v err=%v", rsp, err)
 	}
-	if rsp.Currency != enum.CurrencyUSD || len(rsp.Rules) != 2 {
-		t.Fatalf("result = %+v", rsp)
-	}
-	// 未传 ContextLength：首档 [0, 200000)，末档归为无条件默认规则（0/0）
-	first := rsp.Rules[0]
-	if first.ContextMin != 0 || first.ContextMax != 200000 || first.InputPrice != 1.25 {
-		t.Fatalf("first rule = %+v", first)
-	}
-	last := rsp.Rules[1]
-	if last.ContextMin != 0 || last.ContextMax != 0 || last.InputPrice != 2.5 {
-		t.Fatalf("last rule (default) = %+v", last)
+	if len(rsp.Rules) != 0 || rsp.Currency != enum.CurrencyNone {
+		t.Fatalf("unbounded pricing leaked: %+v", rsp)
 	}
 }
 
@@ -81,25 +97,20 @@ func TestPrefillSpecLastTierBoundedBySpecContextLength(t *testing.T) {
 	}
 }
 
-func TestPrefillSpecContextLengthNotBeyondLastTier(t *testing.T) {
+func TestPrefillSpecInvalidBandLimit(t *testing.T) {
 	t.Parallel()
 	quote := port.PricingQuote{Tiers: []port.PricingTier{
 		{ContextMin: 0, Input: 2, Output: 10},
 		{ContextMin: 272000, Input: 4, Output: 15},
 	}}
-	// spec.ContextLength 等于末档起点 / 小于末档起点 / 为 0：末档均退化为无条件默认规则（不展开）
 	for _, cl := range []int64{272000, 200000, 0} {
 		h := query.NewPrefillSpecHandler(&fakeSpecProvider{
 			ok:   true,
 			spec: port.ModelSpec{ContextLength: cl, Quote: quote},
 		})
 		rsp, err := h.Handle(t.Context(), port.PrefillSpecQuery{UpstreamModel: "m"})
-		if err != nil || !rsp.Found || len(rsp.Rules) != 2 {
-			t.Fatalf("contextLength=%d: %+v err=%v", cl, rsp, err)
-		}
-		last := rsp.Rules[1]
-		if last.ContextMin != 0 || last.ContextMax != 0 {
-			t.Fatalf("contextLength=%d: last rule must stay default: %+v", cl, last)
+		if err != nil || !rsp.Found || len(rsp.Rules) != 0 {
+			t.Fatalf("contextLength=%d: invalid bands leaked: %+v, err=%v", cl, rsp, err)
 		}
 	}
 }

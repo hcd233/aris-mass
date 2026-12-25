@@ -133,10 +133,14 @@ type ModelSpecPrefillReq struct {
 // 仅用于填充表单，永不自动改价；pricing 为完整定价（按上下文区间分档的规则数组），币种恒 USD。
 type ModelSpecPrefillRsp struct {
 	CommonRsp
-	Found            bool                   `json:"found" doc:"是否命中 models.dev"`
-	ContextLength    int64                  `json:"contextLength,omitempty" minimum:"0" doc:"上下文窗口长度（tokens）"`
-	MaxOutputTokens  int64                  `json:"maxOutputTokens,omitempty" minimum:"0" doc:"最大输出长度（tokens）"`
-	Capabilities     []enum.InputModality   `json:"capabilities,omitempty" doc:"输入模态集合（枚举序）"`
-	ReasoningEfforts []enum.ReasoningEffort `json:"reasoningEfforts,omitempty" doc:"推理强度档位（枚举序）"`
-	Pricing          *PricingDTO            `json:"pricing,omitempty" doc:"导入的定价（含上下文区间规则）"`
+	SourceProvider   string                   `json:"sourceProvider,omitempty" doc:"目录报价渠道"`
+	SpecIssues       []enum.PrefillSpecField  `json:"specIssues,omitempty" doc:"须保留的规格字段"`
+	PricingIssue     enum.PrefillPricingIssue `json:"pricingIssue,omitempty" doc:"定价无法导入的原因"`
+	LookupIssue      enum.PrefillLookupIssue  `json:"lookupIssue,omitempty" doc:"目录可用性异常"`
+	Found            bool                     `json:"found" doc:"是否命中 models.dev"`
+	ContextLength    int64                    `json:"contextLength,omitempty" minimum:"0" doc:"上下文窗口长度（tokens）"`
+	MaxOutputTokens  int64                    `json:"maxOutputTokens,omitempty" minimum:"0" doc:"最大输出长度（tokens）"`
+	Capabilities     []enum.InputModality     `json:"capabilities,omitempty" doc:"输入模态集合（枚举序）"`
+	ReasoningEfforts []enum.ReasoningEffort   `json:"reasoningEfforts,omitempty" doc:"推理强度档位（枚举序）"`
+	Pricing          *PricingDTO              `json:"pricing,omitempty" doc:"导入的定价（含上下文区间规则）"`
 }

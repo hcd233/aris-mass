@@ -593,6 +593,16 @@ export interface PricingDTO {
 /** 模型规格导入响应（found=false 表示未命中/上游不可达，其余字段零值）。
  * 仅用于填充表单，永不自动改价；pricing 为完整定价（含上下文区间规则），币种恒 USD。 */
 export interface ModelSpecPrefillRsp extends CommonRsp {
+  sourceProvider?: string;
+  lookupIssue?: "unavailable";
+  specIssues?: ("contextLength" | "maxOutputTokens" | "capabilities" | "reasoningEfforts")[];
+  pricingIssue?:
+    | "missing_price"
+    | "unsupported_unit"
+    | "unsupported_condition"
+    | "unsupported_cache"
+    | "invalid_price"
+    | "invalid_tiers";
   found: boolean;
   contextLength?: number;
   maxOutputTokens?: number;
