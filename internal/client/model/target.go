@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/hcd233/aris-mass/internal/client/api"
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
 
@@ -42,9 +43,9 @@ func readJSONObject(path string) (map[string]any, error) {
 		if os.IsNotExist(err) {
 			return obj, nil
 		}
-		return nil, ierr.Wrap(ierr.ErrInternal, err, "read config file")
+		return nil, ierr.Wrap(ierr.ErrInternal, err, i18n.Text(readConfigFileEN, readConfigFileZH))
 	}
-	if len(data) == 0 {
+	if len(data) == emptyLength {
 		return obj, nil
 	}
 	if err := sonicUnmarshal(data, &obj); err != nil {
@@ -68,7 +69,7 @@ func childMap(parent map[string]any, key string) map[string]any {
 
 // positiveOr 服务端未下发（<=0）的长度回落到目标默认值：0 写进目标配置会被拒绝加载
 func positiveOr(value, fallback int) int {
-	if value <= 0 {
+	if value <= missingLimit {
 		return fallback
 	}
 	return value

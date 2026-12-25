@@ -20,18 +20,33 @@ func (c *checker) checkMagicValues() {
 }
 
 func (c *checker) checkMagicLiterals(file SourceFile) {
-	inspectFile(file, func(node ast.Node) {
+	isClient := isClientPath(file.Path) && !strings.HasSuffix(file.Path, convCheckSuffixTestGo)
+	ast.PreorderStack(file.File, nil, func(node ast.Node, stack []ast.Node) bool {
 		switch current := node.(type) {
+		case *ast.GenDecl:
+			return current.Tok != token.CONST && current.Tok != token.IMPORT
 		case *ast.BasicLit:
-			c.checkMagicBasicLit(file, current)
+			if field, ok := stack[len(stack)-1].(*ast.Field); !ok || field.Tag != current {
+				c.checkMagicBasicLit(file, current, isClient)
+			}
 		case *ast.BinaryExpr:
 			c.checkMagicDuration(file, current)
 		}
+		return true
 	})
 }
 
-func (c *checker) checkMagicBasicLit(file SourceFile, lit *ast.BasicLit) {
-	if isConstLiteral(file, lit) || isImportLiteral(file, lit) || isLoggerMessageLiteral(file, lit) || isStructTagLiteral(file, lit) {
+func (c *checker) checkMagicBasicLit(file SourceFile, lit *ast.BasicLit, isClient bool) {
+	if isClient {
+		switch lit.Kind {
+		case token.STRING:
+			c.report(file, lit, enum.SeverityError, ruleMagicString, convCheckMsgMagicString)
+		case token.INT, token.FLOAT, token.IMAG:
+			c.report(file, lit, enum.SeverityError, ruleMagicNumber, convCheckMsgMagicNumber)
+		}
+		return
+	}
+	if isLoggerMessageLiteral(file, lit) {
 		return
 	}
 	if lit.Kind == token.INT {
@@ -52,7 +67,7 @@ func (c *checker) checkMagicBasicLit(file SourceFile, lit *ast.BasicLit) {
 }
 
 func (c *checker) checkMagicDuration(file SourceFile, expr *ast.BinaryExpr) {
-	if expr.Op != token.MUL || isConstExpr(file, expr) {
+	if expr.Op != token.MUL {
 		return
 	}
 	if _, ok := expr.X.(*ast.BasicLit); !ok {
@@ -82,6 +97,10 @@ func (c *checker) checkAnonymousStructs(file SourceFile) {
 	})
 }
 
+func isClientPath(path string) bool {
+	return isUnder(path, convCheckPathCMDClient) || isUnder(path, convCheckPathInternalClient)
+}
+
 func isMagicScanPath(path string) bool {
 	return isUnder(path, convCheckPathInternal) || isUnder(path, convCheckPathCMD)
 }
@@ -105,13 +124,6 @@ func isMagicExcludedPath(path string) bool {
 
 func isConstLiteral(file SourceFile, lit *ast.BasicLit) bool {
 	return hasAncestor(file, lit, func(node ast.Node) bool {
-		decl, ok := node.(*ast.GenDecl)
-		return ok && decl.Tok == token.CONST
-	})
-}
-
-func isConstExpr(file SourceFile, expr ast.Expr) bool {
-	return hasAncestor(file, expr, func(node ast.Node) bool {
 		decl, ok := node.(*ast.GenDecl)
 		return ok && decl.Tok == token.CONST
 	})

@@ -24,6 +24,8 @@ import (
 func TestAgentCatalog(t *testing.T) {
 	t.Parallel()
 	for name, test := range map[string]func(*testing.T){
+		"扫描状态与分片同步独立去重":   catalogLog,
+		"版本表缺项阻塞同步直到完整发布": catalogRevisionLog,
 		"目录及身份隔离":         catalogIdentity,
 		"复核目录程序和会话文件":     catalogVerify,
 		"安全能力与本地占用":       catalogCapabilities,
@@ -94,8 +96,9 @@ func (*catalogAdapter) Run(context.Context, native.Target, wire.TaskInput, func(
 
 type catalogCase struct {
 	catalogData
-	cwd   string
-	tools map[string]*catalogAdapter
+	cwd    string
+	tools  map[string]*catalogAdapter
+	events *agent.EventLog
 }
 
 func newCatalogCase(t *testing.T) *catalogCase {
@@ -143,7 +146,7 @@ func newCatalogCase(t *testing.T) *catalogCase {
 func (f *catalogCase) run(t *testing.T) *agent.Catalog {
 	t.Helper()
 	c := agent.NewCatalog(agent.CatalogInput{
-		CWD: f.cwd, BootID: f.BootID, Registration: f.Registration,
+		CWD: f.cwd, BootID: f.BootID, Registration: f.Registration, Events: f.events,
 		Discover: func(name string) native.Adapter { return f.tools[name] },
 		Report: func(ctx context.Context, in wire.ReportInput) (wire.ReportResult, error) {
 			a := f.tools[in.Harness]
@@ -183,6 +186,127 @@ func (f *catalogCase) task(name, action string) wire.TaskInput {
 		in.Title = "新标题"
 	}
 	return in
+}
+
+func (f *catalogCase) capture(t *testing.T) func() []agent.LogEntry {
+	t.Helper()
+	root, path := logPath(t)
+	f.events = agent.NewEventLog(holdLogLock(t, root), testLogBoot)
+	t.Cleanup(f.events.Close)
+	return func() []agent.LogEntry {
+		t.Helper()
+		synctest.Wait()
+		entries, invalid := readLog(t, root, agent.LogOptions{Tail: 100})
+		if invalid != 0 || f.events.Failed() {
+			t.Fatal("事件不符合白名单或写入失败")
+		}
+		raw, _ := os.ReadFile(path)
+		for _, bait := range []string{f.cwd, f.ID, f.Prompt, f.BootID, "private-"} {
+			if strings.Contains(string(raw), bait) {
+				t.Fatal("原始数据进入日志")
+			}
+		}
+		return entries
+	}
+}
+
+func catalogRevisionLog(t *testing.T) {
+	t.Helper()
+	f := newCatalogCase(t)
+	delete(f.Registration.CatalogRevisions, "pi")
+	read := f.capture(t)
+	c := f.run(t)
+	check := func(want ...string) {
+		t.Helper()
+		var got []string
+		for _, e := range read() {
+			if e.Event == "sync_failed" || e.Event == "sync_recovered" {
+				got = append(got, e.Tool+":"+e.Event)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("同步事件 %v，预期 %v", got, want)
+		}
+	}
+	check("pi:sync_failed")
+	for range 2 {
+		c.ApplyPoll(c.BeginPoll(), map[string]int64{"codex": 0})
+	}
+	if f.tools["pi"].scans != 0 || f.tools["codex"].scans != 1 {
+		t.Fatal("无效版本表不能触发扫描")
+	}
+	in := f.task("codex", "rename")
+	if _, err := c.Resolve(in); err != nil {
+		t.Fatal(err)
+	}
+	old := c.BeginPoll()
+	c.Finish(in)
+	c.ApplyPoll(old, map[string]int64{})
+	current := c.BeginPoll()
+	c.ApplyPoll(old, map[string]int64{})
+	check("pi:sync_failed")
+	c.ApplyPoll(current, map[string]int64{"codex": 1})
+	c.ApplyPoll(c.BeginPoll(), map[string]int64{"codex": 1, "pi": -1})
+	check("pi:sync_failed", "codex:sync_failed")
+	gate := make(chan struct{})
+	f.tools["pi"].beforeReport = func(ctx context.Context, _ wire.ReportInput) error {
+		select {
+		case <-gate:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	c.ApplyPoll(c.BeginPoll(), map[string]int64{"codex": 1, "pi": 4})
+	check("pi:sync_failed", "codex:sync_failed", "codex:sync_recovered")
+	close(gate)
+	check("pi:sync_failed", "codex:sync_failed", "codex:sync_recovered", "pi:sync_recovered")
+}
+
+func catalogLog(t *testing.T) {
+	t.Helper()
+	f := newCatalogCase(t)
+	read := f.capture(t)
+	pi := f.tools["pi"]
+	pi.beforeScan = func(context.Context) {
+		switch pi.scans {
+		case 2, 3:
+			pi.scanErr = os.ErrPermission
+			pi.snapshot.Skipped = 1
+		case 4:
+			pi.scanErr = nil
+			pi.snapshot = native.Snapshot{Status: "missing"}
+		}
+	}
+	codex := f.tools["codex"]
+	catalogMany(codex, 1200)
+	codex.beforeReport = func(_ context.Context, in wire.ReportInput) error {
+		if in.Generation == 1 && in.Part == 1 {
+			return ierr.ErrProxySend
+		}
+		if in.Generation == 2 && in.Part == 1 {
+			return ierr.New(ierr.ErrBadRequest, "private-response")
+		}
+		return nil
+	}
+	c := f.run(t)
+	for range 4 {
+		catalogTick()
+	}
+	if c.Status("codex").SessionCount != 1200 {
+		t.Fatal("恢复后未发布完整清单")
+	}
+	got := map[string][]string{}
+	for _, e := range read() {
+		got[e.Tool] = append(got[e.Tool], e.Event+":"+e.Reason)
+		if e.Event == "tool_degraded" && e.Skipped != 1 {
+			t.Fatal(e)
+		}
+	}
+	if !slices.Equal(got["pi"], []string{"tool_ready:", "tool_degraded:", "tool_missing:"}) ||
+		!slices.Equal(got["codex"], []string{"sync_failed:network", "sync_recovered:", "tool_ready:"}) {
+		t.Fatalf("重复重试、分片提前恢复或遗漏状态：%v", got)
+	}
 }
 
 func catalogIdentity(t *testing.T) {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/client/status"
 	"github.com/spf13/cobra"
 )
@@ -8,8 +9,8 @@ import (
 func newStatusCommand() *cobra.Command {
 	var jsonOutput bool
 	cmd := &cobra.Command{
-		Use:   "status",
-		Short: "Show aris client status",
+		Use:   statusCommand,
+		Short: i18n.Text(statusShortEN, statusShortZH),
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return status.RunStatus(cmd.Context(), status.StatusOptions{
@@ -19,6 +20,11 @@ func newStatusCommand() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output machine-readable JSON")
+	cmd.Flags().BoolVar(
+		&jsonOutput,
+		jsonFlag,
+		false,
+		i18n.Text(jsonUsageEN, jsonUsageZH),
+	)
 	return cmd
 }

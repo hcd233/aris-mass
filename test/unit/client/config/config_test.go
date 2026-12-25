@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	clientconfig "github.com/hcd233/aris-mass/internal/client/config"
@@ -88,5 +89,17 @@ func TestStoreFallsBackToLegacyWhenPrimaryCorrupt(t *testing.T) {
 	want := clientconfig.Config{Host: "https://legacy.example.com", APIKey: "sk-legacy"}
 	if got != want {
 		t.Fatalf("load = %+v, want legacy %+v", got, want)
+	}
+}
+
+func TestReadDamagedConfigDoesNotExposeKey(t *testing.T) {
+	t.Parallel()
+	paths := clientconfig.Paths{Root: t.TempDir()}
+	if err := os.WriteFile(paths.ConfigFile(), []byte(`{"apiKey":"private"`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := clientconfig.NewStore(paths).Load(t.Context())
+	if err == nil || strings.Contains(err.Error(), "private") {
+		t.Errorf("unsafe config error: %v", err)
 	}
 }

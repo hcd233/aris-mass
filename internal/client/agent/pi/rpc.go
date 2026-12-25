@@ -78,11 +78,11 @@ func connect(ctx context.Context, binary, cwd, path string) (*rpc, error) {
 		return nil, err
 	}
 	args := []string{modeArg, rpcMode}
-	if path != "" {
+	if path != emptyField {
 		args = append(args, sessionArg, path)
 	}
 	child, kill := context.WithCancel(context.WithoutCancel(ctx))
-	detach := context.AfterFunc(ctx, func() { time.AfterFunc(2*abortTimeout, kill) })
+	detach := context.AfterFunc(ctx, func() { time.AfterFunc(killTimeout, kill) })
 	cmd, stdin, stdout, err := native.Start(child, binary, cwd, args)
 	if err != nil {
 		detach()
@@ -126,7 +126,7 @@ func (r *rpc) dismiss(ctx context.Context, f frame) error {
 	case notify, setStatus, setWidget, setTitle, setEditor:
 		return nil
 	}
-	if f.ID != "" {
+	if f.ID != emptyField {
 		raw, err := sonic.Marshal(command{ID: f.ID, Type: dismissUI, Canceled: true})
 		if err == nil {
 			_ = native.WriteLine(ctx, r.stdin, raw, r.stop) //nolint:errcheck // 原生写入失败时立即收回自有进程，仍报告未授权。
@@ -172,10 +172,11 @@ func (r *rpc) state(ctx context.Context) (result, error) {
 	if err != nil {
 		return result{}, err
 	}
-	if s.ID == "" || s.File == "" || s.Streaming == nil || s.Compacting == nil || s.Pending == nil || s.Count == nil {
+	if s.ID == emptyField || s.File == emptyField || s.Streaming == nil ||
+		s.Compacting == nil || s.Pending == nil || s.Count == nil {
 		return result{}, native.ErrUnsupported
 	}
-	if *s.Streaming || *s.Compacting || *s.Pending != 0 {
+	if *s.Streaming || *s.Compacting || *s.Pending != noPending {
 		return result{}, native.ErrBusy
 	}
 	return s, nil
@@ -183,7 +184,7 @@ func (r *rpc) state(ctx context.Context) (result, error) {
 
 // Pi 会把斜杠后的名称当成扩展命令、模板或技能。保留普通绝对路径输入。
 func (r *rpc) checkPrompt(ctx context.Context, text string) error {
-	name, ok := strings.CutPrefix(strings.Fields(text)[0], "/")
+	name, ok := strings.CutPrefix(strings.Fields(text)[commandIndex], commandPrefix)
 	if !ok {
 		return nil
 	}
@@ -195,7 +196,7 @@ func (r *rpc) checkPrompt(ctx context.Context, text string) error {
 		return native.ErrUnsupported
 	}
 	for _, c := range data.Commands {
-		if c.Name == "" || c.Name == name {
+		if c.Name == emptyField || c.Name == name {
 			return native.ErrUnsupported
 		}
 	}

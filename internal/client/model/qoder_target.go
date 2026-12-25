@@ -8,6 +8,7 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/hcd233/aris-mass/internal/client/api"
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
@@ -58,7 +59,7 @@ func (QoderTarget) ConfigPaths(home string) []string {
 		_, err := os.Stat(path)
 		return err == nil
 	})
-	if len(existing) == 0 {
+	if len(existing) == emptyLength {
 		return []string{domestic}
 	}
 	return existing
@@ -74,9 +75,9 @@ func (b *batch) prepareQoder() error {
 	path, apiKey, models := b.conn.Path, b.apiKey, b.models
 	if _, err := os.Stat(path); err != nil {
 		if os.IsNotExist(err) {
-			return ierr.New(ierr.ErrValidation, clientModelQoderSettingsMissingMessage)
+			return ierr.New(ierr.ErrValidation, i18n.Text(qoderSettingsMissingEN, qoderSettingsMissingZH))
 		}
-		return ierr.Wrap(ierr.ErrInternal, err, "stat Qoder settings")
+		return ierr.Wrap(ierr.ErrInternal, err, i18n.Text(statQoderSettingsEN, statQoderSettingsZH))
 	}
 	cfg, err := readJSONObject(path)
 	if err != nil {
@@ -143,7 +144,7 @@ func toQoderThinking(efforts []string) *qoderThinking {
 	levels := lo.Filter(efforts, func(effort string, _ int) bool {
 		return slices.Contains(clientModelQoderEffortLevels, effort)
 	})
-	if len(levels) == 0 {
+	if len(levels) == emptyLength {
 		return nil
 	}
 	return &qoderThinking{
@@ -160,11 +161,11 @@ func qoderDefaultModel(provider map[string]any, rawModels []any, models []api.Cl
 		obj, ok := raw.(map[string]any)
 		return ok && obj[clientModelKeyModel] == existing
 	})
-	if existing != "" && stillPresent {
+	if existing != emptyText && stillPresent {
 		return existing
 	}
-	if len(models) > 0 {
-		return models[0].Alias
+	if len(models) > emptyLength {
+		return models[firstIndex].Alias
 	}
 	return existing
 }

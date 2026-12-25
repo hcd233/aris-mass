@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/hcd233/aris-mass/internal/client/api"
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
@@ -45,7 +46,7 @@ func (b *batch) prepareClaudeCode() error {
 	slices.SortStableFunc(byContext, func(a, b api.ClientModel) int { return cmp.Compare(b.ContextLength, a.ContextLength) })
 	for tier, key := range constant.ClaudeTierEnvKeys {
 		index := slices.Index(constant.ClaudeTierOrder, tier)
-		if index < 0 || index >= len(byContext) {
+		if index < firstIndex || index >= len(byContext) {
 			continue
 		}
 		m := byContext[index]
@@ -75,25 +76,29 @@ func (CodexTarget) ConfigPaths(home string) []string {
 }
 
 // tomlTableHeader 匹配任意 TOML 表头（含数组表与注释）
-var tomlTableHeader = regexp.MustCompile(`^\s*\[{1,2}\s*[A-Za-z0-9_."'-]+(?:\s*\.\s*[A-Za-z0-9_."'-]+)*\s*\]{1,2}\s*(?:#.*)?$`)
+var tomlTableHeader = regexp.MustCompile(tomlTablePattern)
 
 // tomlProviderHeader 匹配本工具 provider 表头（裸键或引号键）
-var tomlProviderHeader = regexp.MustCompile(`^\s*\[\s*model_providers\s*\.\s*(?:"?` + regexp.QuoteMeta(clientModelProviderID) + `"?)\s*\]\s*(?:#.*)?$`)
+var tomlProviderHeader = regexp.MustCompile(
+	tomlProviderPatternStart + regexp.QuoteMeta(clientModelProviderID) + tomlProviderPatternEnd,
+)
 
 // tomlLegacyProviderHeader 匹配品牌升级前的 provider 表头，导出时一并清理。
-var tomlLegacyProviderHeader = regexp.MustCompile(`^\s*\[\s*model_providers\s*\.\s*(?:"?` + regexp.QuoteMeta(clientModelLegacyProviderID) + `"?)\s*\]\s*(?:#.*)?$`)
+var tomlLegacyProviderHeader = regexp.MustCompile(
+	tomlProviderPatternStart + regexp.QuoteMeta(clientModelLegacyProviderID) + tomlProviderPatternEnd,
+)
 
 // tomlProfilesHeader 匹配 [profiles.*] 表头：Codex profile 合法使用 model / model_provider 同名键
-var tomlProfilesHeader = regexp.MustCompile(`^\s*\[\s*profiles\s*\.`)
+var tomlProfilesHeader = regexp.MustCompile(tomlProfilesPattern)
 
 // tomlMemoriesHeader 匹配 [memories] 表头
-var tomlMemoriesHeader = regexp.MustCompile(`^\s*\[\s*"?memories"?\s*\]\s*(?:#.*)?$`)
+var tomlMemoriesHeader = regexp.MustCompile(tomlMemoriesPattern)
 
 // tomlRootModelKeys 匹配 root 层 model/model_provider/model_context_window 行
-var tomlRootModelKeys = regexp.MustCompile(`^\s*(model|model_provider|model_context_window)\s*=`)
+var tomlRootModelKeys = regexp.MustCompile(tomlRootKeysPattern)
 
 // tomlMemoryModelKey 匹配 memories 表内 extract_model/consolidation_model 行
-var tomlMemoryModelKey = regexp.MustCompile(`^\s*(?:extract_model|consolidation_model)\s*=`)
+var tomlMemoryModelKey = regexp.MustCompile(tomlMemoryKeyPattern)
 
 // tomlMultiline 跟踪 TOML 三引号多行字符串状态：字符串内部的行不当作配置行处理
 type tomlMultiline struct {
@@ -102,24 +107,25 @@ type tomlMultiline struct {
 
 // track 推进状态并返回该行是否属于多行字符串（含起止行）
 func (m *tomlMultiline) track(line string) bool {
-	if m.delim != "" {
+	if m.delim != emptyText {
 		if strings.Contains(line, m.delim) {
-			m.delim = ""
+			m.delim = emptyText
 		}
 		return true
 	}
-	delim := ""
+	var delim string
 	switch {
-	case strings.Contains(line, `"""`):
-		delim = `"""`
-	case strings.Contains(line, `'''`):
-		delim = `'''`
+	case strings.Contains(line, tomlMultilineBasic):
+		delim = tomlMultilineBasic
+	case strings.Contains(line, tomlMultilineLiteral):
+		delim = tomlMultilineLiteral
 	}
-	if delim == "" {
+	if delim == emptyText {
 		return false
 	}
 	// 同行闭合（如 a = """text"""）不算开启
-	if strings.Contains(strings.SplitN(line, delim, 2)[1], delim) {
+	_, rest, _ := strings.Cut(line, delim)
+	if strings.Contains(rest, delim) {
 		return false
 	}
 	m.delim = delim
@@ -128,7 +134,7 @@ func (m *tomlMultiline) track(line string) bool {
 
 // tomlQuote 字符串值加双引号并转义内部引号
 func tomlQuote(s string) string {
-	return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+	return constant.QuoteString + strings.ReplaceAll(s, constant.QuoteString, tomlEscapedQuote) + constant.QuoteString
 }
 
 // Write 清理旧 provider/root 配置后写入新的 root 与 provider TOML 块
@@ -140,14 +146,14 @@ func (b *batch) prepareCodex() error {
 	path, host, apiKey, models := b.conn.Path, b.conn.host, b.apiKey, b.models
 	original, err := os.ReadFile(path) //nolint:gosec // path is a fixed config path from caller
 	if err != nil && !os.IsNotExist(err) {
-		return ierr.Wrap(ierr.ErrInternal, err, "read config file")
+		return ierr.Wrap(ierr.ErrInternal, err, i18n.Text(readConfigFileEN, readConfigFileZH))
 	}
 
-	model := ""
+	var model string
 	contextWindow := clientModelDefaultContext
-	if len(models) > 0 {
-		model = models[0].Alias
-		contextWindow = positiveOr(models[0].ContextLength, clientModelDefaultContext)
+	if len(models) > emptyLength {
+		model = models[firstIndex].Alias
+		contextWindow = positiveOr(models[firstIndex].ContextLength, clientModelDefaultContext)
 	}
 
 	lines := splitLines(string(original))
@@ -155,20 +161,20 @@ func (b *batch) prepareCodex() error {
 	cleaned := cleanCodexConfig(lines)
 
 	rootBlock := []string{
-		"model = " + tomlQuote(model),
-		"model_provider = " + tomlQuote(clientModelProviderID),
-		"model_context_window = " + strconv.Itoa(contextWindow),
+		tomlModelPrefix + tomlQuote(model),
+		tomlProviderPrefix + tomlQuote(clientModelProviderID),
+		tomlContextPrefix + strconv.Itoa(contextWindow),
 	}
 	providerBlock := []string{
-		`[model_providers.` + tomlQuote(clientModelProviderID) + `]`,
-		`name = ` + tomlQuote(clientModelLabelArisMass),
-		`base_url = ` + tomlQuote(host+constant.OpenAIProxyPrefix),
-		`wire_api = "responses"`,
-		`experimental_bearer_token = ` + tomlQuote(apiKey),
+		tomlProviderStart + tomlQuote(clientModelProviderID) + tomlTableEnd,
+		tomlNamePrefix + tomlQuote(clientModelLabelArisMass),
+		tomlBaseURLPrefix + tomlQuote(host+constant.OpenAIProxyPrefix),
+		tomlWireAPI,
+		tomlTokenPrefix + tomlQuote(apiKey),
 	}
 	memoryBlock := []string{
-		"extract_model = " + tomlQuote(memoryModel),
-		"consolidation_model = " + tomlQuote(memoryModel),
+		tomlExtractPrefix + tomlQuote(memoryModel),
+		tomlConsolidationPrefix + tomlQuote(memoryModel),
 	}
 
 	head := trimTrailingBlank(cleaned.head)
@@ -178,23 +184,23 @@ func (b *batch) prepareCodex() error {
 	var out []string
 	// root 键必须写在任何表头之前：TOML 里表头之后的裸键属于该表，写在文件末尾会落进别的表
 	out = append(out, head...)
-	if len(head) > 0 {
-		out = append(out, "")
+	if len(head) > emptyLength {
+		out = append(out, emptyText)
 	}
 	out = append(out, rootBlock...)
-	if len(tail) > 0 {
-		out = append(out, "")
+	if len(tail) > emptyLength {
+		out = append(out, emptyText)
 		out = append(out, tail...)
 	}
-	if len(memories) > 0 {
-		out = append(out, "", "[memories]")
+	if len(memories) > emptyLength {
+		out = append(out, emptyText, tomlMemoriesSection)
 		out = append(out, memories...)
 		out = append(out, memoryBlock...)
 	}
-	out = append(out, "")
+	out = append(out, emptyText)
 	out = append(out, providerBlock...)
 
-	return b.add([]byte(strings.Join(out, "\n")))
+	return b.add([]byte(strings.Join(out, clientModelLF)))
 }
 
 // codexCleanResult 清理后的分区内容
@@ -267,7 +273,7 @@ func cleanCodexConfig(lines []string) codexCleanResult {
 }
 
 // tomlRootModelValue 匹配 root 层 model = 行（仅精确键 model）
-var tomlRootModelValue = regexp.MustCompile(`^\s*model\s*=`)
+var tomlRootModelValue = regexp.MustCompile(tomlRootModelPattern)
 
 // codexMemoryModel 从原配置提取首个 root model 值作为 memories 模型缺省
 func codexMemoryModel(lines []string) string {
@@ -275,8 +281,8 @@ func codexMemoryModel(lines []string) string {
 		if !tomlRootModelValue.MatchString(line) {
 			continue
 		}
-		_, value, _ := strings.Cut(line, "=")
-		if v := strings.Trim(strings.TrimSpace(value), `"`); v != "" {
+		_, value, _ := strings.Cut(line, tomlAssignment)
+		if v := strings.Trim(strings.TrimSpace(value), constant.QuoteString); v != emptyText {
 			return v
 		}
 	}
@@ -285,8 +291,8 @@ func codexMemoryModel(lines []string) string {
 
 // trimTrailingBlank 移除尾部空行
 func trimTrailingBlank(lines []string) []string {
-	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
-		lines = lines[:len(lines)-1]
+	for len(lines) > emptyLength && strings.TrimSpace(lines[len(lines)-indexStep]) == emptyText {
+		lines = lines[:len(lines)-indexStep]
 	}
 	return lines
 }
@@ -294,8 +300,8 @@ func trimTrailingBlank(lines []string) []string {
 // splitLines 按行拆分（容忍 \r\n）
 func splitLines(s string) []string {
 	s = strings.ReplaceAll(s, clientModelCRLF, clientModelLF)
-	if s == "" {
+	if s == emptyText {
 		return nil
 	}
-	return strings.Split(s, "\n")
+	return strings.Split(s, clientModelLF)
 }

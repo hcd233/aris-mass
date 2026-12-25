@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	clientui "github.com/hcd233/aris-mass/internal/client/ui"
@@ -138,5 +139,15 @@ func TestRunWithSpinnerPassesContext(t *testing.T) {
 	})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("RunWithSpinner error = %v, want context.Canceled from caller ctx", err)
+	}
+}
+
+func TestRunWithSpinnerHidesPanicDetails(t *testing.T) {
+	t.Parallel()
+	err := clientui.RunWithSpinner(t.Context(), nil, &bytes.Buffer{}, "working", func(context.Context) error {
+		panic("private detail")
+	})
+	if err == nil || strings.Contains(err.Error(), "private") {
+		t.Fatalf("unsafe panic output: %v", err)
 	}
 }

@@ -20,11 +20,12 @@ import (
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
 
-var ErrConfigChanged = ierr.New(ierr.ErrValidation, "agent configuration changed")
+var ErrConfigChanged = ierr.New(ierr.ErrValidation, configChangeCode)
 
 // RunnerInput 的配置及来源取自注册前的同一次 LoadWithSource，出站方法始终绑定该身份。
 type RunnerInput struct {
 	Catalog *Catalog
+	Events  *EventLog
 	Paths   config.Paths
 	Config  config.Config
 	Source  string
@@ -33,20 +34,23 @@ type RunnerInput struct {
 }
 
 type Runner struct {
-	input    RunnerInput
-	identity context.Context
-	cancel   context.CancelCauseFunc
-	workers  sync.WaitGroup
-	mu       sync.Mutex
-	active   map[string]*lease
-	recent   map[string]time.Time
-	wake     chan struct{}
-	refresh  bool
-	issue    string
+	input        RunnerInput
+	identity     context.Context
+	cancel       context.CancelCauseFunc
+	workers      sync.WaitGroup
+	configNotice sync.Once
+	mu           sync.Mutex
+	active       map[string]*lease
+	recent       map[string]time.Time
+	wake         chan struct{}
+	refresh      bool
+	issue        string
 }
 
 func NewRunner(in RunnerInput) *Runner {
-	return &Runner{input: in, active: map[string]*lease{}, recent: map[string]time.Time{}, wake: make(chan struct{}, 1)}
+	return &Runner{
+		input: in, active: map[string]*lease{}, recent: map[string]time.Time{}, wake: make(chan struct{}, wakeBuffer),
+	}
 }
 
 func (r *Runner) Active() int {
@@ -90,7 +94,10 @@ func (r *Runner) checkConfig(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if err != nil || source == "" || source != r.input.Source || cfg != r.input.Config {
+	if err != nil || source == emptyField || source != r.input.Source || cfg != r.input.Config {
+		r.configNotice.Do(func() {
+			r.input.Events.Record(LogEntry{Level: enum.AgentLogWarn, Event: enum.AgentLogConfigChanged})
+		})
 		return ErrConfigChanged
 	}
 	return nil
@@ -108,7 +115,7 @@ func (r *Runner) poll(ctx context.Context) error {
 			return err
 		}
 		r.input.Catalog.ApplyPoll(token, out.CatalogRevisions)
-		if in.Capacity == 0 {
+		if in.Capacity == noCapacity {
 			out.Task = nil
 		}
 		r.applyLeases(ctx, sent, out)
@@ -134,7 +141,7 @@ func (r *Runner) request() (wire.PollInput, bool) {
 	case <-r.wake:
 	default:
 	}
-	active := make([]string, 0, maxRunning)
+	active := make([]string, emptyList, maxRunning)
 	for id, l := range r.active {
 		if !l.deadline.IsZero() {
 			active = append(active, id)
@@ -146,7 +153,7 @@ func (r *Runner) request() (wire.PollInput, bool) {
 	r.refresh = false
 	capacity := maxRunning - len(r.active)
 	if refresh {
-		capacity = 0
+		capacity = noCapacity
 	}
 	return wire.PollInput{
 		BootID: r.input.Catalog.input.BootID, PollID: uuid.NewString(),
@@ -173,7 +180,7 @@ func (r *Runner) retryPoll(ctx context.Context, in wire.PollInput) (time.Time, w
 
 func waitRetry(ctx context.Context, delay *time.Duration) error {
 	wait := *delay - rand.N(*delay/retryJitterFactor) //nolint:gosec // 仅用于重试退避
-	*delay = min(*delay*2, retryCeiling)
+	*delay = min(*delay*retryMultiplier, retryCeiling)
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -201,6 +208,7 @@ func (r *Runner) applyLeases(ctx context.Context, sent time.Time, out wire.PollR
 	if !now.Before(deadline) {
 		r.recent[strings.Clone(in.TaskID)] = now.Add(pollRetention)
 		r.issue = enum.AgentReasonInterrupted
+		r.taskEvent(in.Harness, enum.AgentLogTaskFailed, r.issue)
 		return
 	}
 	task, stop := context.WithCancelCause(ctx)
@@ -220,7 +228,7 @@ func (r *Runner) applyLeases(ctx context.Context, sent time.Time, out wire.PollR
 // reserve 还要覆盖 create 刚得到原生 ID、尚未发布到清单的窗口。调用者持有 r.mu。
 func (r *Runner) reserve(l *lease, session string) bool {
 	for _, other := range r.active {
-		if session == "" || other == l || other.session != session {
+		if session == emptyField || other == l || other.session != session {
 			continue
 		}
 		if !other.deadline.IsZero() {
@@ -236,6 +244,7 @@ func (r *Runner) reserve(l *lease, session string) bool {
 func (r *Runner) execute(ctx context.Context, in wire.TaskInput, l *lease, busy bool) {
 	var refresh bool
 	defer func() { r.release(in.TaskID, l, refresh) }()
+	r.taskEvent(in.Harness, enum.AgentLogTaskStarted, emptyField)
 	out := newOutbox(
 		ctx,
 		r.input.Catalog.input.BootID,
@@ -245,7 +254,7 @@ func (r *Runner) execute(ctx context.Context, in wire.TaskInput, l *lease, busy 
 	out.bind = func(id string) error {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		if in.Action != enum.AgentActionCreate || l.session != "" || !wire.ValidID(id) {
+		if in.Action != enum.AgentActionCreate || l.session != emptyField || !wire.ValidID(id) {
 			return native.ErrTargetChanged
 		}
 		if !r.reserve(l, id) || l.prior != nil {
@@ -253,7 +262,7 @@ func (r *Runner) execute(ctx context.Context, in wire.TaskInput, l *lease, busy 
 		}
 		return r.input.Catalog.bind(in, id)
 	}
-	done := make(chan error, 1)
+	done := make(chan error, resultBuffer)
 	go func() {
 		err := out.send(r.identity)
 		if errors.Is(err, ierr.ErrUnauthorized) || errors.Is(err, ierr.ErrNoPermission) {
@@ -294,15 +303,33 @@ func (r *Runner) execute(ctx context.Context, in wire.TaskInput, l *lease, busy 
 	sendErr := <-done
 	if errors.Is(sendErr, native.ErrOutputLimit) {
 		reason = enum.AgentReasonOutputLimit
-	} else if sendErr != nil && reason == "" {
+	} else if sendErr != nil && reason == emptyField {
 		reason = enum.AgentReasonInterrupted
 	}
-	refresh = reason == "" && in.Action != enum.AgentActionHistory
-	if reason != "" {
+	refresh = reason == emptyField && in.Action != enum.AgentActionHistory
+	if reason != emptyField {
 		r.mu.Lock()
 		r.issue = reason
 		r.mu.Unlock()
+		r.taskEvent(in.Harness, enum.AgentLogTaskFailed, reason)
+		return
 	}
+	// 只有发送方已核实终态回执，才把本机完成记为成功。
+	r.taskEvent(in.Harness, enum.AgentLogTaskSucceeded, emptyField)
+}
+
+func (r *Runner) taskEvent(tool, event, reason string) {
+	if tool != enum.AgentHarnessCodex && tool != enum.AgentHarnessPi {
+		return
+	}
+	level := enum.AgentLogInfo
+	if event == enum.AgentLogTaskFailed {
+		level = enum.AgentLogError
+		if !logTaskReason(reason) {
+			reason = enum.AgentReasonNativeError
+		}
+	}
+	r.input.Events.Record(LogEntry{Level: level, Event: event, Tool: tool, Reason: reason})
 }
 
 func (r *Runner) runNative(ctx context.Context, target native.Target, in wire.TaskInput, out *Outbox) error {
@@ -314,7 +341,7 @@ func (r *Runner) runNative(ctx context.Context, target native.Target, in wire.Ta
 	}
 	// 文件检查可能跨越本地截止时刻，计时器回调还没有机会调度。
 	r.mu.Lock()
-	if l := r.active[in.TaskID]; time.Until(l.deadline) <= 0 {
+	if l := r.active[in.TaskID]; time.Until(l.deadline) <= expiredLease {
 		l.expire()
 	}
 	r.mu.Unlock()
@@ -352,7 +379,7 @@ func (r *Runner) release(id string, l *lease, refresh bool) {
 func failureReason(err error) string {
 	switch {
 	case err == nil:
-		return ""
+		return emptyField
 	case errors.Is(err, native.ErrTargetChanged):
 		return enum.AgentReasonTargetChanged
 	case errors.Is(err, native.ErrBusy):

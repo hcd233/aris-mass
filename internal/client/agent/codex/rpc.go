@@ -92,7 +92,7 @@ func open(ctx context.Context, binary, cwd string) (*rpc, error) {
 	}
 	// 外层取消后留出发 turn/interrupt 的窗口，子进程卡住写管道也必须回收。
 	child, kill := context.WithCancel(context.WithoutCancel(ctx))
-	stop := context.AfterFunc(ctx, func() { time.AfterFunc(2*interruptTimeout, kill) })
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(killTimeout, kill) })
 	cmd, stdin, stdout, err := native.Start(child, binary, cwd, []string{appServer})
 	if err != nil {
 		stop()
@@ -120,7 +120,7 @@ func (r *rpc) initialize(ctx context.Context) error {
 		return err
 	}
 	r.version = protocolVersion(hello.UserAgent)
-	if r.version == "" {
+	if r.version == emptyField {
 		return native.ErrUnsupported
 	}
 	if err := r.request(ctx, rpcInput{Method: initialized}); err != nil {
@@ -161,7 +161,7 @@ func (r *rpc) next(ctx context.Context) (frame, error) {
 			return f, cmp.Or(ctx.Err(), native.ErrNative)
 		}
 	}
-	if f.Method != "" && len(f.ID) > 0 {
+	if f.Method != emptyField && len(f.ID) > noBytes {
 		return f, r.decline(ctx, f)
 	}
 	return f, nil
@@ -179,7 +179,7 @@ func (r *rpc) call(ctx context.Context, method string, p parameters) (rpcResult,
 	if err := r.request(ctx, rpcInput{ID: r.seq, Method: method, Params: p}); err != nil {
 		return zero, err
 	}
-	size := 0
+	var size int
 	for {
 		f, err := r.next(ctx)
 		if err != nil {

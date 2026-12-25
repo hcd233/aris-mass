@@ -6,7 +6,15 @@ import (
 
 	"github.com/charmbracelet/huh"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 )
+
+// 所有共享组件（包括 huh 和面板）都遵守 NO_COLOR，即使该变量为空。
+func init() {
+	if _, off := os.LookupEnv(noColorEnv); off {
+		lipgloss.SetColorProfile(termenv.Ascii)
+	}
+}
 
 // 语义色（明暗终端自适应）
 var (

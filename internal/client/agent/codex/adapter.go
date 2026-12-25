@@ -23,20 +23,20 @@ type adapter struct{ binary string }
 func New(binary string) native.Adapter { return &adapter{binary: binary} }
 
 // 0.180 系列已实测 paginated / full、恢复、命名和归档。旧版本无 includeTurns 回退。
-var versionPattern = regexp.MustCompile(`^[^ /]+/(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(?: |$)`)
+var versionPattern = regexp.MustCompile(versionExpression)
 
 func protocolVersion(agent string) string {
 	parts := versionPattern.FindStringSubmatch(agent)
 	if parts == nil {
-		return ""
+		return emptyField
 	}
-	return parts[1]
+	return parts[versionCapture]
 }
 
 func (r *rpc) writable() bool {
-	parts := strings.SplitN(r.version, ".", 3)
-	minor, err := strconv.Atoi(parts[1])
-	return r.provider != "" && err == nil && parts[0] == "0" && minor >= knownMinor
+	parts := strings.SplitN(r.version, versionSeparator, versionComponents)
+	minor, err := strconv.Atoi(parts[minorIndex])
+	return r.provider != emptyField && err == nil && parts[majorIndex] == knownMajor && minor >= knownMinor
 }
 
 type thread struct {
@@ -59,7 +59,7 @@ var sources = []string{sourceCLI, sourceVSCode, sourceAppServer}
 
 func (t thread) visible() bool {
 	var source string
-	internal := t.Archived || t.Ephemeral || t.Parent != ""
+	internal := t.Archived || t.Ephemeral || t.Parent != emptyField
 	return !internal && sonic.Unmarshal(t.Source, &source) == nil && slices.Contains(sources, source)
 }
 
@@ -74,10 +74,10 @@ func (t thread) canWrite(provider string) error {
 }
 
 func (a *adapter) Scan(ctx context.Context, cwd string) (native.Snapshot, error) {
-	if a.binary == "" {
+	if a.binary == emptyField {
 		return native.Snapshot{Status: enum.AgentStatusMissing}, nil
 	}
-	r, err := open(ctx, a.binary, cmp.Or(cwd, "/"))
+	r, err := open(ctx, a.binary, cmp.Or(cwd, fallbackCWD))
 	if err != nil {
 		return native.Snapshot{}, err
 	}
@@ -91,11 +91,11 @@ func (a *adapter) Scan(ctx context.Context, cwd string) (native.Snapshot, error)
 		snapshot.Capabilities = append(snapshot.Capabilities,
 			enum.AgentActionCreate, enum.AgentActionSend, enum.AgentActionRename, enum.AgentActionArchive)
 	}
-	err = r.list(ctx, "", func(t thread) {
+	err = r.list(ctx, emptyField, func(t thread) {
 		if !t.visible() {
 			return
 		}
-		if strings.TrimSpace(t.ID) == "" || !filepath.IsAbs(t.CWD) || t.UpdatedAt <= 0 {
+		if strings.TrimSpace(t.ID) == emptyField || !filepath.IsAbs(t.CWD) || t.UpdatedAt <= epochSeconds {
 			snapshot.Skipped++
 			return
 		}
@@ -107,11 +107,11 @@ func (a *adapter) Scan(ctx context.Context, cwd string) (native.Snapshot, error)
 			capabilities = append(capabilities, enum.AgentActionSend, enum.AgentActionRename, enum.AgentActionArchive)
 		}
 		snapshot.Sessions = append(snapshot.Sessions, native.Session{
-			ID: t.ID, CWD: t.CWD, Title: t.Name, UpdatedAt: time.Unix(t.UpdatedAt, 0).UTC(),
+			ID: t.ID, CWD: t.CWD, Title: t.Name, UpdatedAt: time.Unix(t.UpdatedAt, noNanoseconds).UTC(),
 			Busy: t.Status.Type == threadActive, Capabilities: capabilities,
 		})
 	})
-	if err != nil || snapshot.Skipped > 0 && len(snapshot.Sessions) == 0 {
+	if err != nil || snapshot.Skipped > emptyList && len(snapshot.Sessions) == emptyList {
 		return native.Snapshot{Status: enum.AgentStatusDegraded, Skipped: snapshot.Skipped}, err
 	}
 	supported, err := r.probeTurns(ctx, snapshot.Sessions)
@@ -141,7 +141,7 @@ func (r *rpc) probeTurns(ctx context.Context, sessions []native.Session) (bool, 
 			break
 		}
 	}
-	result, err := r.call(ctx, turnsList, parameters{ThreadID: id, ItemsView: threadUnloaded, Limit: 1})
+	result, err := r.call(ctx, turnsList, parameters{ThreadID: id, ItemsView: threadUnloaded, Limit: latestTurnLimit})
 	if id == probeThreadID && errors.Is(err, native.ErrTargetChanged) {
 		return true, nil
 	}
@@ -155,13 +155,14 @@ func (r *rpc) probeTurns(ctx context.Context, sessions []native.Session) (bool, 
 	if sonic.Unmarshal(result.Data, &turns) != nil || turns == nil {
 		return false, native.ErrNative
 	}
-	return len(turns) == 0 || len(turns) == 1 && turns[0].ItemsView == threadUnloaded && len(turns[0].Items) == 0, nil
+	return len(turns) == emptyList || len(turns) == latestTurnLimit &&
+		turns[firstTurn].ItemsView == threadUnloaded && len(turns[firstTurn].Items) == emptyList, nil
 }
 
 // 显式向所有提供方查询活动线程。单个目标也沿用同一筛选，避免 thread/read 读到已归档的线程。
 func (r *rpc) list(ctx context.Context, id string, visit func(thread)) error {
 	p := parameters{ModelProviders: &[]string{}, Archived: new(bool), SourceKinds: sources}
-	if id != "" {
+	if id != emptyField {
 		p.IncludedIDs = []string{id}
 	}
 	seen := map[string]bool{}
@@ -175,11 +176,11 @@ func (r *rpc) list(ctx context.Context, id string, visit func(thread)) error {
 			return native.ErrUnsupported
 		}
 		for _, t := range page {
-			if id == "" || t.ID == id {
+			if id == emptyField || t.ID == id {
 				visit(t)
 			}
 		}
-		if result.Next == "" {
+		if result.Next == emptyField {
 			return nil
 		}
 		if seen[result.Next] {
@@ -192,7 +193,7 @@ func (r *rpc) list(ctx context.Context, id string, visit func(thread)) error {
 }
 
 func (r *rpc) verify(t thread, target native.Target, action string) error {
-	if !t.visible() || t.ID == "" || t.ID != target.NativeID {
+	if !t.visible() || t.ID == emptyField || t.ID != target.NativeID {
 		return native.ErrTargetChanged
 	}
 	if !filepath.IsAbs(t.CWD) || (t.CWD != target.CWD && t.CWD != target.RecordedCWD) {
@@ -209,12 +210,12 @@ func (r *rpc) verify(t thread, target native.Target, action string) error {
 
 func (r *rpc) active(ctx context.Context, target native.Target, action string) error {
 	var current thread
-	count := 0
+	var count int
 	err := r.list(ctx, target.NativeID, func(t thread) { current = t; count++ })
 	if err != nil {
 		return err
 	}
-	if count != 1 {
+	if count != uniqueThread {
 		return native.ErrTargetChanged
 	}
 	return r.verify(current, target, action)
@@ -232,7 +233,7 @@ func (a *adapter) Run(ctx context.Context, target native.Target, in wire.TaskInp
 	}
 	cwd := target.CWD
 	if target.DirInfo == nil {
-		cwd = "/"
+		cwd = fallbackCWD
 	}
 	r, err := open(ctx, target.Binary, cwd)
 	if err != nil {
@@ -306,14 +307,14 @@ func (r *rpc) archive(ctx context.Context, id string) error {
 func (r *rpc) create(ctx context.Context, target native.Target) (string, error) {
 	result, err := r.call(ctx, threadStart, parameters{CWD: target.CWD})
 	if err != nil {
-		return "", err
+		return emptyField, err
 	}
 	target.NativeID = result.Thread.ID
 	if err := r.verify(result.Thread, target, enum.AgentActionCreate); err != nil {
-		return "", err
+		return emptyField, err
 	}
 	if result.Provider != r.provider {
-		return "", native.ErrUnsupported
+		return emptyField, native.ErrUnsupported
 	}
 	return target.NativeID, nil
 }
@@ -325,30 +326,30 @@ func (r *rpc) generate(ctx context.Context, target native.Target, in wire.TaskIn
 		var err error
 		id, err = r.create(ctx, target)
 		if err != nil {
-			return "", err
+			return emptyField, err
 		}
 		sessionID = native.SessionID(in.Harness, in.WorkspaceID, id)
 		if err := emit(wire.Event{Type: enum.AgentEventBound, SessionID: sessionID}); err != nil {
-			return "", err
+			return emptyField, err
 		}
 	} else if err := r.baseline(ctx, target, in, emit); err != nil {
-		return "", err
+		return emptyField, err
 	}
 	now := time.Now().UTC()
 	if err := emit(wire.Event{Type: enum.AgentEventUser, MessageID: in.TaskID, Text: in.Text, CreatedAt: &now}); err != nil {
-		return "", err
+		return emptyField, err
 	}
 	// 回调受上行背压影响，真正提交前按原始目标再次核对目录和程序身份。
 	if err := target.Check(in); err != nil {
-		return "", err
+		return emptyField, err
 	}
 	if err := r.startTurn(ctx, id, in.Text, emit); err != nil {
-		return "", err
+		return emptyField, err
 	}
-	if in.Title != "" {
+	if in.Title != emptyField {
 		target.NativeID = id
 		if err := r.rename(ctx, target, in.Title); err != nil {
-			return "", err
+			return emptyField, err
 		}
 	}
 	return sessionID, nil

@@ -25,7 +25,7 @@ func leaseDeadline(sent time.Time, leases []wire.Lease, id string) time.Time {
 			continue
 		}
 		maxLease := (constant.AgentOfflineSeconds * time.Second).Milliseconds()
-		if !deadline.IsZero() || v.RemainingMs <= 0 || v.RemainingMs > maxLease {
+		if !deadline.IsZero() || v.RemainingMs <= expiredLease || v.RemainingMs > maxLease {
 			return time.Time{}
 		}
 		deadline = sent.Add(time.Duration(v.RemainingMs)*time.Millisecond - leaseMargin)
@@ -39,7 +39,7 @@ func (r *Runner) newLease(stop context.CancelCauseFunc, deadline time.Time) *lea
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		// Reset 可能与上一轮已经排队的回调重叠。
-		if time.Until(l.deadline) <= 0 {
+		if time.Until(l.deadline) <= expiredLease {
 			l.expire()
 		}
 	})

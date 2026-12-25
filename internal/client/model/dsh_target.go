@@ -15,6 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/hcd233/aris-mass/internal/client/api"
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
@@ -35,7 +36,7 @@ type dshRawEntry struct {
 }
 
 // dshPlainScalar 可安全作为 YAML 裸标量写出的字符集（凭证值走这里判断是否需要加引号）
-var dshPlainScalar = regexp.MustCompile(`^[A-Za-z0-9._~+/=:-]+$`)
+var dshPlainScalar = regexp.MustCompile(dshPlainScalarPattern)
 
 // DSHTarget 写入 ~/.dsh/profiles/<profile>/cordis.patch.yml 与 ~/.dsh/.credentials.yaml
 type DSHTarget struct{}
@@ -61,11 +62,11 @@ func (DSHTarget) Write(path, host, apiKey string, models []api.ClientModel) erro
 func (b *batch) prepareDSH() error {
 	path, apiKey := b.conn.Path, b.apiKey
 	if _, statErr := os.Stat(filepath.Dir(path)); statErr != nil {
-		return ierr.New(ierr.ErrValidation, clientModelExportDSHProfileMissing)
+		return ierr.New(ierr.ErrValidation, i18n.Text(dshProfileMissingEN, dshProfileMissingZH))
 	}
 	content, readErr := os.ReadFile(path)
 	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
-		return ierr.Wrap(ierr.ErrInternal, readErr, "read dsh patch file")
+		return ierr.Wrap(ierr.ErrInternal, readErr, i18n.Text(readDSHPatchEN, readDSHPatchZH))
 	}
 	entry, ok, parseErr := parseDSHEntry(string(content))
 	if parseErr != nil {
@@ -74,7 +75,7 @@ func (b *batch) prepareDSH() error {
 	if !ok {
 		entry = dshEntry{ID: clientModelDSHEntryID, Name: clientModelDSHEntryName}
 	}
-	if entry.Name == "" {
+	if entry.Name == emptyText {
 		entry.Name = clientModelDSHEntryName
 	}
 	b.mergeDSHProvider(&entry)
@@ -98,7 +99,7 @@ func dshProfileName(home string) string {
 	names := lo.FilterMap(entries, func(entry os.DirEntry, _ int) (string, bool) {
 		return entry.Name(), entry.IsDir()
 	})
-	if len(names) == 0 {
+	if len(names) == emptyLength {
 		return clientModelDSHDefaultProfile
 	}
 	if slices.Contains(names, clientModelDSHDefaultProfile) {
@@ -122,15 +123,15 @@ func parseDSHEntry(content string) (dshEntry, bool, error) {
 	}
 	var entries []dshRawEntry
 	if err := yaml.Unmarshal([]byte(block), &entries); err != nil {
-		return dshEntry{}, false, ierr.Wrap(ierr.ErrInternal, err, "parse dsh patch entry")
+		return dshEntry{}, false, ierr.New(ierr.ErrInternal, i18n.Text(parseDSHEntryEN, parseDSHEntryZH))
 	}
-	if len(entries) == 0 {
+	if len(entries) == emptyLength {
 		return dshEntry{}, false, nil
 	}
-	raw := entries[0]
+	raw := entries[firstIndex]
 	entry := dshEntry{ID: raw.ID, Name: raw.Name}
 	if err := raw.Config.Decode(&entry.Config); err != nil {
-		return dshEntry{}, false, ierr.Wrap(ierr.ErrInternal, err, "decode dsh patch config")
+		return dshEntry{}, false, ierr.New(ierr.ErrInternal, i18n.Text(decodeDSHConfigEN, decodeDSHConfigZH))
 	}
 	preserveDSHEffortOrder(&raw.Config, entry.Config)
 	return entry, true, nil
@@ -143,8 +144,8 @@ func preserveDSHEffortOrder(node *yaml.Node, decoded any) {
 		if node.Kind != yaml.MappingNode {
 			return
 		}
-		for i := 0; i < len(node.Content); i += 2 {
-			key, child := node.Content[i].Value, node.Content[i+1]
+		for i := firstIndex; i < len(node.Content); i += yamlPairSize {
+			key, child := node.Content[i].Value, node.Content[i+yamlValueOffset]
 			if child.Kind == yaml.AliasNode {
 				child = child.Alias
 			}
@@ -170,7 +171,7 @@ func standaloneDSHEffortNode(node *yaml.Node) *yaml.Node {
 		node = node.Alias
 	}
 	result := *node
-	result.Anchor = ""
+	result.Anchor = emptyText
 	result.Content = slices.Clone(node.Content)
 	for i, child := range result.Content {
 		result.Content[i] = standaloneDSHEffortNode(child)
@@ -181,48 +182,51 @@ func standaloneDSHEffortNode(node *yaml.Node) *yaml.Node {
 // splitDSHEntry 按行切出 llm-pi-ai 条目：条目从 `- id: llm-pi-ai` 起，到下一个顶层条目止。
 // 注释与其余条目原样保留，重写只影响本条目。
 func splitDSHEntry(content string) (block, before, after string, found bool) {
-	lines := strings.SplitAfter(content, "\n")
-	start := -1
+	lines := strings.SplitAfter(content, clientModelLF)
+	start := missingLine
 	for i, line := range lines {
 		if strings.TrimSpace(line) == clientModelDSHPatchEntryPrefix+clientModelDSHEntryID {
 			start = i
 			break
 		}
 	}
-	if start < 0 {
-		return "", content, "", false
+	if start == missingLine {
+		return emptyText, content, emptyText, false
 	}
 	end := len(lines)
-	for i := start + 1; i < len(lines); i++ {
+	for i := start + indexStep; i < len(lines); i++ {
 		if strings.HasPrefix(lines[i], clientModelYAMLListItemPrefix) {
 			end = i
 			break
 		}
 	}
 	// 条目尾部的空行与注释属于下一个条目，留在 after 里，不参与重写
-	for end > start+1 {
-		trimmed := strings.TrimSpace(lines[end-1])
-		if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
+	for end > start+indexStep {
+		trimmed := strings.TrimSpace(lines[end-indexStep])
+		if trimmed != emptyText && !strings.HasPrefix(trimmed, yamlCommentPrefix) {
 			break
 		}
 		end--
 	}
-	return strings.Join(lines[start:end], ""), strings.Join(lines[:start], ""), strings.Join(lines[end:], ""), true
+	block = strings.Join(lines[start:end], emptyText)
+	before = strings.Join(lines[:start], emptyText)
+	after = strings.Join(lines[end:], emptyText)
+	return block, before, after, true
 }
 
 // spliceDSHEntry 把新条目塞回原文：有旧条目则原位替换，没有则追加到文件末尾
 func spliceDSHEntry(content, block string) string {
 	_, before, after, found := splitDSHEntry(content)
 	if found {
-		return before + block + "\n" + after
+		return before + block + clientModelLF + after
 	}
-	if content == "" {
-		return block + "\n"
+	if content == emptyText {
+		return block + clientModelLF
 	}
-	if !strings.HasSuffix(content, "\n") {
-		content += "\n"
+	if !strings.HasSuffix(content, clientModelLF) {
+		content += clientModelLF
 	}
-	return content + "\n" + block + "\n"
+	return content + clientModelLF + block + clientModelLF
 }
 
 // mergeDSHProvider 只覆盖本工具管理的字段，provider 上其余手改字段原样保留
@@ -255,21 +259,21 @@ func mergeDSHModels(existing any, models []api.ClientModel) []any {
 			previous[id] = spec
 		}
 	}
-	merged := make([]any, 0, len(models))
+	merged := make([]any, emptyLength, len(models))
 	for _, m := range models {
 		spec := previous[m.Alias]
 		if spec == nil {
 			spec = map[string]any{}
 		}
 		spec[clientModelKeyID] = m.Alias
-		if specName, _ := spec[clientModelKeyName].(string); specName == "" || specName == m.Alias {
+		if specName, _ := spec[clientModelKeyName].(string); specName == emptyText || specName == m.Alias {
 			spec[clientModelKeyName] = dshModelDisplayName(m.Alias)
 		}
 		spec[clientModelKeyContextWindow] = positiveOr(m.ContextLength, clientModelDefaultContext)
 		spec[clientModelKeyMaxTokens] = positiveOr(m.MaxOutputTokens, clientModelPiDefaultMaxTokens)
 		spec[clientModelKeyInput] = piInputModalities(m.Capabilities)
 		// 服务端配置了档位才覆盖；未配置时保留手写的 reasoningEfforts
-		if len(m.ReasoningEfforts) > 0 {
+		if len(m.ReasoningEfforts) > emptyLength {
 			spec[clientModelKeyReasoningEfforts] = dshReasoningEfforts(m.ReasoningEfforts)
 		}
 		merged = append(merged, spec)
@@ -315,21 +319,21 @@ func dshModelDisplayName(alias string) string {
 func marshalDSHEntry(entry dshEntry) (string, error) {
 	var buf bytes.Buffer
 	encoder := yaml.NewEncoder(&buf)
-	encoder.SetIndent(2)
+	encoder.SetIndent(len(clientModelYAMLIndent))
 	if err := encoder.Encode([]dshEntry{entry}); err != nil {
-		return "", ierr.Wrap(ierr.ErrInternal, err, "encode dsh patch entry")
+		return emptyText, ierr.New(ierr.ErrInternal, i18n.Text(encodeDSHEntryEN, encodeDSHEntryZH))
 	}
 	if err := encoder.Close(); err != nil {
-		return "", ierr.Wrap(ierr.ErrInternal, err, "close dsh patch encoder")
+		return emptyText, ierr.New(ierr.ErrInternal, i18n.Text(closeDSHEncoderEN, closeDSHEncoderZH))
 	}
-	return strings.TrimRight(buf.String(), "\n"), nil
+	return strings.TrimRight(buf.String(), clientModelLF), nil
 }
 
 // 先生成凭据补丁，所有配置校验完成后才提交。
 func (b *batch) prepareCredentials(path, secret string) error {
 	content, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return ierr.Wrap(ierr.ErrInternal, err, "read dsh credentials")
+		return ierr.Wrap(ierr.ErrInternal, err, i18n.Text(readDSHCredentialsEN, readDSHCredentialsZH))
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		content = []byte(clientModelDSHCredentialsHeader)
@@ -342,37 +346,37 @@ func (b *batch) prepareCredentials(path, secret string) error {
 // upsertYAMLRef 在顶层 refs 块内更新或追加一个引用，块外内容不动
 func upsertYAMLRef(content, ref, secret string) string {
 	entry := clientModelYAMLIndent + ref + clientModelYAMLKeySep + yamlScalar(secret)
-	lines := strings.Split(strings.TrimRight(content, "\n"), "\n")
-	refsAt := -1
+	lines := strings.Split(strings.TrimRight(content, clientModelLF), clientModelLF)
+	refsAt := missingLine
 	for i, line := range lines {
-		if strings.HasPrefix(line, clientModelKeyRefs+":") {
+		if strings.HasPrefix(line, yamlRefsHeader) {
 			refsAt = i
 			break
 		}
 	}
-	if refsAt < 0 {
-		return strings.Join(append(lines, clientModelKeyRefs+":", entry), "\n") + "\n"
+	if refsAt == missingLine {
+		return strings.Join(append(lines, yamlRefsHeader, entry), clientModelLF) + clientModelLF
 	}
-	lines[refsAt] = clientModelKeyRefs + ":"
+	lines[refsAt] = yamlRefsHeader
 
 	end := len(lines)
-	for i := refsAt + 1; i < len(lines); i++ {
-		if lines[i] != "" && !strings.HasPrefix(lines[i], " ") {
+	for i := refsAt + indexStep; i < len(lines); i++ {
+		if lines[i] != emptyText && !strings.HasPrefix(lines[i], yamlIndentPrefix) {
 			end = i
 			break
 		}
 	}
-	for i := refsAt + 1; i < end; i++ {
-		if strings.HasPrefix(lines[i], clientModelYAMLIndent+ref+":") {
+	for i := refsAt + indexStep; i < end; i++ {
+		if strings.HasPrefix(lines[i], clientModelYAMLIndent+ref+yamlKeySuffix) {
 			lines[i] = entry
-			return strings.Join(lines, "\n") + "\n"
+			return strings.Join(lines, clientModelLF) + clientModelLF
 		}
 	}
 	insertAt := end
-	for insertAt > refsAt+1 && lines[insertAt-1] == "" {
+	for insertAt > refsAt+indexStep && lines[insertAt-indexStep] == emptyText {
 		insertAt--
 	}
-	return strings.Join(slices.Insert(lines, insertAt, entry), "\n") + "\n"
+	return strings.Join(slices.Insert(lines, insertAt, entry), clientModelLF) + clientModelLF
 }
 
 // yamlScalar 凭证值按需加引号，避免 key 里的特殊字符改变 YAML 语义

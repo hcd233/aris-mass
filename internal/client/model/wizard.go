@@ -8,6 +8,8 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/hcd233/aris-mass/internal/client/api"
+	"github.com/hcd233/aris-mass/internal/client/i18n"
+	"github.com/hcd233/aris-mass/internal/client/ui"
 )
 
 // Wizard 只产生获准提交的计划；取消、退回、移动光标都不会触碰配置。
@@ -52,7 +54,7 @@ func (w *Wizard) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	switch msg := message.(type) {
 	case tea.WindowSizeMsg:
-		if msg.Width > 0 && msg.Height > 0 {
+		if msg.Width >= minDimension && msg.Height >= minDimension {
 			w.width, w.height = msg.Width, msg.Height
 		}
 	case tea.KeyMsg:
@@ -63,16 +65,16 @@ func (w *Wizard) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Alt || msg.Paste && !w.searching {
 			return w, nil
 		}
-		w.notice = ""
+		w.notice = emptyText
 		if w.searching {
 			w.search(msg)
 			return w, nil
 		}
 		switch msg.Type {
 		case tea.KeyUp:
-			w.move(-1)
+			w.move(moveUp)
 		case tea.KeyDown:
-			w.move(1)
+			w.move(moveDown)
 		case tea.KeyEsc:
 			w.back()
 		case tea.KeyEnter:
@@ -95,27 +97,27 @@ func (w *Wizard) shortcut(key string) {
 	switch w.page {
 	case modelsStage:
 		// Bubble Tea 可能把斜线和后续快速输入合成同一个 KeyRunes 消息。
-		if suffix, ok := strings.CutPrefix(key, "/"); ok {
+		if suffix, ok := strings.CutPrefix(key, keyFilter); ok {
 			w.searching = true
-			if suffix != "" {
+			if suffix != emptyText {
 				w.filter += plain(suffix)
 				w.filterModels()
 			}
-		} else if key == " " {
+		} else if key == keySpace {
 			w.toggle()
 		}
 	case reviewStage:
 		switch key {
-		case "y", "Y":
+		case keyYes, keyYesUpper:
 			w.approve()
-		case "n", "N":
+		case keyNo, keyNoUpper:
 			w.back()
 		}
 	}
 }
 
 func (w *Wizard) toggle() {
-	if len(w.visible) == 0 {
+	if len(w.visible) == emptyLength {
 		return
 	}
 	name := w.models[w.visible[w.focus]].Alias
@@ -134,10 +136,10 @@ func (w *Wizard) search(key tea.KeyMsg) {
 	case tea.KeyRunes:
 		w.filter += plain(string(key.Runes))
 	case tea.KeySpace:
-		w.filter += " "
+		w.filter += keySpace
 	case tea.KeyBackspace:
-		if s := []rune(w.filter); len(s) > 0 {
-			w.filter = string(s[:len(s)-1])
+		if s := []rune(w.filter); len(s) > emptyLength {
+			w.filter = string(s[:len(s)-backspaceRunes])
 		}
 	case tea.KeyDown, tea.KeyUp:
 		w.searching = false
@@ -150,8 +152,8 @@ func (w *Wizard) search(key tea.KeyMsg) {
 
 func (w *Wizard) filterModels() {
 	term := strings.ToLower(w.filter)
-	w.focus = 0
-	w.visible = w.visible[:0]
+	w.focus = firstIndex
+	w.visible = w.visible[:emptyLength]
 	for i, m := range w.models {
 		if strings.Contains(strings.ToLower(m.Alias), term) || strings.Contains(strings.ToLower(m.UpstreamModel), term) {
 			w.visible = append(w.visible, i)
@@ -160,8 +162,8 @@ func (w *Wizard) filterModels() {
 }
 
 func shift(i, delta, count int) int {
-	if count == 0 {
-		return 0
+	if count == emptyLength {
+		return firstIndex
 	}
 	return (i + delta + count) % count
 }
@@ -177,15 +179,15 @@ func (w *Wizard) move(delta int) {
 	case protocolStage:
 		w.protocol = shift(w.protocol, delta, len(w.options))
 	case reviewStage:
-		w.scroll = max(0, min(w.scroll+delta, len(w.reviewLines())-w.window()))
+		w.scroll = max(firstIndex, min(w.scroll+delta, len(w.reviewLines())-w.window()))
 	}
 }
 
 func (w *Wizard) back() {
 	switch w.page {
 	case modelsStage:
-		if w.filter != "" {
-			w.filter = ""
+		if w.filter != emptyText {
+			w.filter = emptyText
 			w.filterModels()
 			return
 		}
@@ -195,7 +197,7 @@ func (w *Wizard) back() {
 	case reviewStage:
 		w.page = protocolStage
 	case connectionStage, protocolStage:
-		for j := w.group - 1; j >= 0; j-- {
+		for j := w.group - indexStep; j >= firstIndex; j-- {
 			if w.needsChoice(j) {
 				w.group = j
 				w.restoreChoice()
@@ -210,8 +212,8 @@ func (w *Wizard) back() {
 func (w *Wizard) next() {
 	switch w.page {
 	case modelsStage:
-		if len(w.checked) == 0 {
-			w.notice = modelsRequired
+		if len(w.checked) == emptyLength {
+			w.notice = i18n.Text(modelsRequiredEN, modelsRequiredZH)
 			return
 		}
 		w.plan = ExportPlan{Models: lo.Filter(w.models, func(m api.ClientModel, _ int) bool { return w.checked[m.Alias] })}
@@ -227,7 +229,7 @@ func (w *Wizard) next() {
 		for _, c := range w.plan.Connections {
 			if c.Changes(w.plan.Models, w.plan.Protocol).NeedsReview() {
 				w.page = reviewStage
-				w.scroll = 0
+				w.scroll = firstIndex
 				return
 			}
 		}
@@ -242,36 +244,36 @@ func (w *Wizard) approve() { w.approved = true; w.page = finishedStage }
 func (w *Wizard) inspect() {
 	choices, err := InspectTarget(w.targets[w.target], w.home, w.host)
 	if err != nil {
-		w.notice = plain(err.Error())
+		w.notice = plain(ui.ErrorMessage(err))
 		return
 	}
 	w.groups = nil
 	for _, c := range choices {
-		last := len(w.groups) - 1
-		if last < 0 || w.groups[last][0].Path != c.Path {
+		last := len(w.groups) - indexStep
+		if last < firstIndex || w.groups[last][firstIndex].Path != c.Path {
 			w.groups = append(w.groups, []Connection{c})
 		} else {
 			w.groups[last] = append(w.groups[last], c)
 		}
 	}
-	if len(w.groups) == 0 {
-		w.notice = missingConnection
+	if len(w.groups) == emptyLength {
+		w.notice = i18n.Text(missingConnectionEN, missingConnectionZH)
 		return
 	}
 	w.plan.Connections = make([]Connection, len(w.groups))
-	w.plan.Protocol = ""
-	w.group = 0
+	w.plan.Protocol = unsetProtocol
+	w.group = firstIndex
 	w.advanceConnection()
 }
 
 func (w *Wizard) needsChoice(i int) bool {
-	return len(w.groups[i]) > 1 || w.groups[i][0].requiresChoice
+	return len(w.groups[i]) > singleChoice || w.groups[i][firstIndex].requiresChoice
 }
 
 func (w *Wizard) restoreChoice() {
 	previous := w.plan.Connections[w.group].ID
 	index := slices.IndexFunc(w.groups[w.group], func(c Connection) bool { return c.ID == previous })
-	w.choice = max(0, index)
+	w.choice = max(firstIndex, index)
 }
 
 func (w *Wizard) advanceConnection() {
@@ -281,21 +283,21 @@ func (w *Wizard) advanceConnection() {
 			w.page = connectionStage
 			return
 		}
-		w.plan.Connections[w.group] = w.groups[w.group][0]
+		w.plan.Connections[w.group] = w.groups[w.group][firstIndex]
 		w.group++
 	}
-	first := w.plan.Connections[0]
+	first := w.plan.Connections[firstIndex]
 	w.options = first.protocols()
-	if len(w.options) == 1 {
-		w.plan.Protocol = w.options[0]
+	if len(w.options) == singleChoice {
+		w.plan.Protocol = w.options[firstIndex]
 		w.approve()
 		return
 	}
-	w.protocol = max(0, slices.Index(w.options, first.Current))
-	for _, c := range w.plan.Connections[1:] {
+	w.protocol = max(firstIndex, slices.Index(w.options, first.Current))
+	for _, c := range w.plan.Connections[firstIndex+indexStep:] {
 		if c.Current != first.Current {
-			w.options = append([]string{""}, w.options...)
-			w.protocol = 0
+			w.options = append([]string{unsetProtocol}, w.options...)
+			w.protocol = firstIndex
 			break
 		}
 	}

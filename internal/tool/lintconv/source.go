@@ -57,17 +57,19 @@ func expandGoFiles(arg string) ([]goFilePath, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.IsDir() {
-		if strings.HasSuffix(clean, convCheckGoExt) {
-			return []goFilePath{{abs: clean, rel: slashPath(clean)}}, nil
-		}
-		return nil, nil
-	}
 	rootAbs, err := filepath.Abs(clean)
 	if err != nil {
 		return nil, err
 	}
+	if !info.IsDir() {
+		if !strings.HasSuffix(clean, convCheckGoExt) {
+			return nil, nil
+		}
+		rel := clientPathOr(moduleRoot(filepath.Dir(rootAbs)), rootAbs, clean)
+		return []goFilePath{{abs: clean, rel: slashPath(rel)}}, nil
+	}
 	base := pathBase(rootAbs)
+	module := moduleRoot(rootAbs)
 	var paths []goFilePath
 	err = filepath.WalkDir(rootAbs, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -86,11 +88,40 @@ func expandGoFiles(arg string) ([]goFilePath, error) {
 			if err != nil {
 				return err
 			}
+			if module != base {
+				rel = clientPathOr(module, path, rel)
+			}
 			paths = append(paths, goFilePath{abs: path, rel: slashPath(rel)})
 		}
 		return nil
 	})
 	return paths, err
+}
+
+// clientPathOr 只修正客户端路径，避免绝对文件或外部子目录触发原先未启用的其他包规则。
+func clientPathOr(module, path, fallback string) string {
+	if module == convCheckEmptyString || strings.HasSuffix(path, convCheckSuffixTestGo) {
+		return fallback
+	}
+	rel, err := filepath.Rel(module, path)
+	if err != nil || !isClientPath(rel) {
+		return fallback
+	}
+	return rel
+}
+
+// moduleRoot 对每个入口参数查找一次，不在目录遍历中逐文件探测。
+func moduleRoot(dir string) string {
+	for {
+		if info, err := os.Stat(filepath.Join(dir, convCheckGoMod)); err == nil && !info.IsDir() {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return convCheckEmptyString
+		}
+		dir = parent
+	}
 }
 
 // pathBase 返回诊断路径的基准目录。

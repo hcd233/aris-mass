@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/client/model"
 )
 
@@ -114,7 +115,7 @@ func TestWizardShortScreenAndNewID(t *testing.T) {
 	w := model.NewWizard(home, gateway, fixtureModels)
 	w.Update(tea.WindowSizeMsg{Width: 45, Height: 5})
 	keys(w, "space")
-	if !strings.Contains(w.View(), "1 selected") || !strings.Contains(w.View(), "gpt-4o") {
+	if !strings.Contains(w.View(), i18n.Text("1 selected", "已选 1 个")) || !strings.Contains(w.View(), "gpt-4o") {
 		t.Errorf("lost count or cursor: %s", w.View())
 	}
 	keys(w, "enter", "down", "down", "down", "down", "down", "enter")

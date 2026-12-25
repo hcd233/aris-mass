@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/spf13/cobra"
 )
@@ -12,8 +13,8 @@ var version = constant.ArisClientDevVersion
 
 func newVersionCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "version",
-		Short: "Print the aris client version",
+		Use:   constant.ArisClientCommandVersion,
+		Short: i18n.Text(versionShortEN, versionShortZH),
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			_, err := fmt.Fprintln(cmd.OutOrStdout(), version)

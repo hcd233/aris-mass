@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -91,5 +92,21 @@ func TestCheckHealthTimeoutFails(t *testing.T) {
 
 	if _, err := clientapi.New(server.URL, "", &http.Client{Timeout: 20 * time.Millisecond}).CheckHealth(context.Background()); err == nil {
 		t.Fatal("CheckHealth should fail on timeout")
+	}
+}
+
+func TestCheckDoesNotExposeUpstreamDetails(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("private response"))
+	}))
+	t.Cleanup(server.Close)
+	_, err := clientapi.New(server.URL, "test", nil).ListModels(t.Context())
+	if err == nil || strings.Contains(err.Error(), "private") {
+		t.Errorf("decode error leaked response: %v", err)
+	}
+	_, err = clientapi.New("http://%private", "", nil).CheckHealth(t.Context())
+	if err == nil || strings.Contains(err.Error(), "private") {
+		t.Errorf("request error leaked input: %v", err)
 	}
 }

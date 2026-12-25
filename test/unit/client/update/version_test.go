@@ -1,6 +1,7 @@
 package update
 
 import (
+	"os"
 	"testing"
 
 	"github.com/hcd233/aris-mass/internal/client/update"
@@ -101,6 +102,8 @@ func TestShouldCheckCommand(t *testing.T) {
 		{name: "model export participates", commandPath: []string{"model", "export"}, expected: true},
 		{name: "update skipped", commandPath: []string{constant.ArisClientCommandUpdate}, expected: false},
 		{name: "version skipped", commandPath: []string{constant.ArisClientCommandVersion}, expected: false},
+		{name: "agent logs skipped", commandPath: []string{"agent", "logs"}, expected: false},
+		{name: "agent status participates", commandPath: []string{"agent", "status"}, expected: true},
 		{name: "empty path skipped", commandPath: nil, expected: false},
 	}
 	for _, testCase := range cases {
@@ -111,4 +114,12 @@ func TestShouldCheckCommand(t *testing.T) {
 			}
 		})
 	}
+}
+
+// 既有精确输出断言使用英文，双语真实进程另由 TestCLILocale 覆盖。
+func TestMain(m *testing.M) {
+	if err := os.Setenv("ARIS_LANG", "en"); err != nil {
+		panic(err)
+	}
+	os.Exit(m.Run())
 }

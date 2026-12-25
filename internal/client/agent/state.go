@@ -12,6 +12,7 @@ import (
 	"github.com/bytedance/sonic"
 	"github.com/hcd233/aris-mass/internal/client/atomicfile"
 	"github.com/hcd233/aris-mass/internal/client/config"
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	wire "github.com/hcd233/aris-mass/internal/common/agentwire"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
@@ -28,6 +29,8 @@ type Status struct {
 	LastSync      time.Time  `json:"lastSync,omitzero"`
 	Active        int        `json:"active"`
 	LastIssue     string     `json:"lastIssue,omitempty"`
+	LogFailed     bool       `json:"logFailed,omitzero"`  // 本批次曾丢失事件，后续写入成功也保留。
+	SyncFailed    bool       `json:"syncFailed,omitzero"` // 至少一个工具的清单上报尚未恢复。
 	Codex         ToolStatus `json:"codex"`
 	Pi            ToolStatus `json:"pi"`
 	Host          string     `json:"-"`
@@ -54,7 +57,7 @@ func (s Status) save(ctx context.Context, lock *daemonLock) error {
 	if ctx.Err() != nil || !lock.valid() {
 		return context.Canceled
 	}
-	return atomicfile.Write(filepath.Join(lock.dir.Name(), statusFileName), data, 0o600)
+	return atomicfile.Write(filepath.Join(lock.dir.Name(), statusFileName), data, privateFileMode)
 }
 
 func closeFile(file *os.File) {
@@ -62,14 +65,15 @@ func closeFile(file *os.File) {
 }
 
 func privateFile(path string, flags int) (*os.File, error) {
-	f, err := os.OpenFile(path, flags|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o600) //nolint:gosec // 私有目录内的固定文件名，禁止跟随符号链接。
+	flags |= syscall.O_NOFOLLOW | syscall.O_NONBLOCK
+	f, err := os.OpenFile(path, flags, privateFileMode) //nolint:gosec // 私有目录内的固定文件名，禁止跟随符号链接。
 	if err != nil {
 		return nil, err
 	}
 	info, err := f.Stat()
-	if err != nil || info.Mode() != 0o600 || !ownerMatches(info) {
+	if err != nil || info.Mode() != privateFileMode || !ownerMatches(info) {
 		closeFile(f)
-		return nil, ierr.New(ierr.ErrValidation, "Agent 文件权限或归属异常")
+		return nil, ierr.New(ierr.ErrValidation, i18n.Text(filePermissionEN, filePermissionZH))
 	}
 	return f, nil
 }
@@ -104,17 +108,17 @@ type daemonLock struct {
 
 // flock 锁定的是已打开的文件。路径或文件内的批次被替换后，旧进程不再拥有本机控制权。
 func lockBoot(lock *os.File) string {
-	data, err := io.ReadAll(io.NewSectionReader(lock, 0, maxStatusBytes))
+	data, err := io.ReadAll(io.NewSectionReader(lock, fileStart, maxStatusBytes))
 	if err != nil || !wire.ValidTaskID(string(data)) {
-		return ""
+		return emptyField
 	}
 	held, err := lock.Stat()
 	if err != nil {
-		return ""
+		return emptyField
 	}
 	current, err := os.Lstat(lock.Name())
-	if err != nil || !os.SameFile(held, current) || current.Mode() != 0o600 || !ownerMatches(current) {
-		return ""
+	if err != nil || !os.SameFile(held, current) || current.Mode() != privateFileMode || !ownerMatches(current) {
+		return emptyField
 	}
 	return string(data)
 }
@@ -140,31 +144,31 @@ func (l *daemonLock) watch(ctx context.Context, cancel context.CancelFunc) {
 
 func activeBoot(root string) (string, error) {
 	if _, err := os.Lstat(filepath.Join(root, agentDirName)); errors.Is(err, os.ErrNotExist) {
-		return "", nil
+		return emptyField, nil
 	}
 	dir, err := openAgentDir(root)
 	if err != nil {
-		return "", err
+		return emptyField, err
 	}
 	defer closeFile(dir)
 	lock, err := privateFile(filepath.Join(dir.Name(), daemonLockName), os.O_RDONLY)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
+		return emptyField, nil
 	}
 	if err != nil {
-		return "", err
+		return emptyField, err
 	}
 	defer closeFile(lock)
 	err = syscall.Flock(int(lock.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
 	if err == nil {
-		return "", nil
+		return emptyField, nil
 	}
 	if !errors.Is(err, syscall.EWOULDBLOCK) {
-		return "", err
+		return emptyField, err
 	}
 	boot := lockBoot(lock)
-	if boot == "" {
-		return "", ierr.New(ierr.ErrValidation, "无法确认当前 Agent 启动批次")
+	if boot == emptyField {
+		return emptyField, ierr.New(ierr.ErrValidation, i18n.Text(bootUnknownEN, bootUnknownZH))
 	}
 	return boot, nil
 }
@@ -176,11 +180,14 @@ func ReadStatus(ctx context.Context) (Status, error) {
 	}
 	paths, err := config.DefaultPaths()
 	if err != nil {
-		return Status{}, err
+		return Status{}, ierr.New(ierr.ErrInternal, i18n.Text(statusReadEN, statusReadZH))
 	}
 	boot, err := activeBoot(paths.Root)
-	if err != nil || boot == "" {
-		return Status{}, err
+	if err != nil {
+		return Status{}, ierr.New(ierr.ErrValidation, i18n.Text(statusReadEN, statusReadZH))
+	}
+	if boot == emptyField {
+		return Status{}, nil
 	}
 	path := filepath.Join(paths.Root, agentDirName, statusFileName)
 	file, err := privateFile(path, os.O_RDONLY)
@@ -188,13 +195,13 @@ func ReadStatus(ctx context.Context) (Status, error) {
 		return Status{BootID: boot}, nil
 	}
 	if err != nil {
-		return Status{}, err
+		return Status{}, ierr.New(ierr.ErrValidation, i18n.Text(statusReadEN, statusReadZH))
 	}
 	defer closeFile(file)
 	raw, err := io.ReadAll(io.LimitReader(file, maxStatusBytes))
 	var status Status
 	if err != nil || sonic.Unmarshal(raw, &status) != nil {
-		return Status{}, ierr.New(ierr.ErrValidation, "无法读取 Agent 状态")
+		return Status{}, ierr.New(ierr.ErrValidation, i18n.Text(statusReadEN, statusReadZH))
 	}
 	if status.BootID != boot {
 		return Status{BootID: boot}, nil
@@ -207,31 +214,48 @@ func ReadStatus(ctx context.Context) (Status, error) {
 
 // Stop 固定最初读到的批次，只写停止标志，绝不对状态文件里的 PID 发信号。
 func Stop(ctx context.Context) error {
+	_, err := StopWithResult(ctx)
+	return err
+}
+
+// StopWithResult 只有写入停止标志且确认原批次已退出时才返回 true。未运行时返回 false, nil。
+func StopWithResult(ctx context.Context) (bool, error) {
 	paths, err := config.DefaultPaths()
 	if err != nil {
-		return err
+		return false, ierr.New(ierr.ErrInternal, i18n.Text(stopFailedEN, stopFailedZH))
 	}
 	boot, err := activeBoot(paths.Root)
-	if err != nil || boot == "" {
-		return err
+	if err != nil {
+		return false, ierr.New(ierr.ErrInternal, i18n.Text(statusReadEN, statusReadZH))
+	}
+	if boot == emptyField {
+		return false, nil
 	}
 	marker := filepath.Join(paths.Root, agentDirName, stopPrefix+boot)
-	if err := atomicfile.Write(marker, nil, 0o600); err != nil {
-		return err
+	if err := atomicfile.Write(marker, nil, privateFileMode); err != nil {
+		return false, ierr.New(ierr.ErrInternal, i18n.Text(stopFailedEN, stopFailedZH))
 	}
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
+	deadline, _ := ctx.Deadline()
 	tick := time.Tick(statusInterval)
 	for {
 		select {
 		case <-ctx.Done():
-			return ierr.New(ierr.ErrInternal, "等待 Agent 停止超时，请检查 aris agent status")
 		case <-tick:
 			current, err := activeBoot(paths.Root)
-			if err != nil || current != boot {
-				return err
+			if err != nil {
+				return false, ierr.New(ierr.ErrInternal, i18n.Text(statusReadEN, statusReadZH))
+			}
+			if current == boot {
+				continue
+			}
+			// 文件检查可能跨过截止时间，定时器回调也可能尚未调度。
+			if ctx.Err() == nil && time.Now().Before(deadline) {
+				return true, nil
 			}
 		}
+		return false, ierr.New(ierr.ErrInternal, i18n.Text(stopTimeoutEN, stopTimeoutZH))
 	}
 }
 

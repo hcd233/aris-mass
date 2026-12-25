@@ -1,20 +1,21 @@
 package main
 
 import (
+	"github.com/hcd233/aris-mass/internal/client/i18n"
 	"github.com/hcd233/aris-mass/internal/client/model"
 	"github.com/spf13/cobra"
 )
 
 func newModelCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "model", Short: "Manage local agent model configuration"}
+	cmd := &cobra.Command{Use: modelCommand, Short: i18n.Text(modelShortEN, modelShortZH)}
 	cmd.AddCommand(newModelExportCommand())
 	return cmd
 }
 
 func newModelExportCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "export",
-		Short: "Export aris models to a local agent harness (opencode/pi/codex/claude-code/dsh/qoder/minimax-code)",
+		Use:   exportCommand,
+		Short: i18n.Text(exportShortEN, exportShortZH),
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return model.RunExport(cmd.Context(), model.ExportOptions{

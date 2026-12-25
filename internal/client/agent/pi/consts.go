@@ -3,6 +3,34 @@ package pi
 import "time"
 
 const (
+	emptyField             = ""
+	emptyList              = 0
+	noBytes                = 0
+	firstByte              = 0
+	filesystemRoot         = "/"
+	versionExpression      = `^\d+\.\d+\.\d+$`
+	knownVersionExpression = `^1\.6\.[1-9]\d*$`
+	killTimeout            = 2 * abortTimeout
+	noPending              = 0
+	commandIndex           = 0
+	commandPrefix          = "/"
+)
+
+const (
+	singleLink       = 1
+	archiveRootIndex = 0
+	archiveDirMode   = 0o700
+	ignoredMode      = 0
+	noPrefix         = 0
+	unsetTimestamp   = 0
+	replySeparator   = "-"
+	lastReplyOffset  = 1
+	userMessageIndex = 0
+	userMessageCount = 1
+	titleEntryCount  = 1
+)
+
+const (
 	sessionRootVar  = "PI_CODING_AGENT_SESSION_DIR"
 	agentDirVar     = "PI_CODING_AGENT_DIR"
 	sessionsDir     = "sessions"

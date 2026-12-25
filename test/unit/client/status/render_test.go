@@ -2,6 +2,7 @@ package status
 
 import (
 	"bytes"
+	"os"
 	"testing"
 	"time"
 
@@ -97,4 +98,12 @@ func TestRenderJSONSchema(t *testing.T) {
 	if err := sonic.Unmarshal(decoded["serverLatencyMs"], &latency); err != nil || latency != 42 {
 		t.Fatalf("serverLatencyMs = %s, want 42", decoded["serverLatencyMs"])
 	}
+}
+
+// 既有精确输出断言使用英文，双语真实进程另由 TestCLILocale 覆盖。
+func TestMain(m *testing.M) {
+	if err := os.Setenv("ARIS_LANG", "en"); err != nil {
+		panic(err)
+	}
+	os.Exit(m.Run())
 }

@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hcd233/aris-mass/internal/client/atomicfile"
+	"github.com/hcd233/aris-mass/internal/client/i18n"
+	"github.com/hcd233/aris-mass/internal/client/ui"
+	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
 
@@ -27,13 +31,19 @@ func commitFiles(files []pendingFile) error {
 	}
 	written := []string{}
 	for _, f := range files {
-		if err := f.commit(); err != nil {
-			if len(written) != 0 {
-				return ierr.Wrap(ierr.ErrInternal, err, "already written: "+strings.Join(written, ", ")+"; failed: "+f.path)
+		if committed, err := f.commit(); err != nil {
+			format := i18n.Text(writeFailedEN, writeFailedZH)
+			if committed {
+				format = i18n.Text(configWrittenEN, configWrittenZH)
 			}
-			return ierr.Wrap(ierr.ErrInternal, err, "write "+f.path)
+			result := fmt.Sprintf(format, plain(f.path), ui.ErrorMessage(err))
+			if len(written) != emptyLength {
+				previous := strings.Join(written, constant.CommaSpaceSeparator)
+				result = fmt.Sprintf(i18n.Text(partialWriteEN, partialWriteZH), previous, result)
+			}
+			return ierr.Wrap(ierr.ErrInternal, err, result)
 		}
-		written = append(written, f.path)
+		written = append(written, plain(f.path))
 	}
 	return nil
 }
@@ -41,18 +51,18 @@ func commitFiles(files []pendingFile) error {
 func checkDestination(path string) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, privateDirMode); err != nil {
-		return ierr.Wrap(ierr.ErrInternal, err, "create config directory")
+		return ierr.Wrap(ierr.ErrInternal, err, i18n.Text(createConfigDirEN, createConfigDirZH))
 	}
 	probe, err := os.CreateTemp(dir, writeProbePattern)
 	if err != nil {
-		return ierr.Wrap(ierr.ErrInternal, err, "check destination directory")
+		return ierr.Wrap(ierr.ErrInternal, err, i18n.Text(checkDestinationDirEN, checkDestinationDirZH))
 	}
 	closeErr := probe.Close()
 	if err := os.Remove(probe.Name()); err != nil {
-		return ierr.Wrap(ierr.ErrInternal, err, "clean up write probe")
+		return ierr.Wrap(ierr.ErrInternal, err, i18n.Text(cleanWriteProbeEN, cleanWriteProbeZH))
 	}
 	if closeErr != nil {
-		return ierr.Wrap(ierr.ErrInternal, closeErr, "close write probe")
+		return ierr.Wrap(ierr.ErrInternal, closeErr, i18n.Text(closeWriteProbeEN, closeWriteProbeZH))
 	}
 	return nil
 }
@@ -63,7 +73,7 @@ func (f pendingFile) original() ([]byte, error) {
 		return nil, err
 	}
 	if now != f.before {
-		return nil, ierr.New(ierr.ErrValidation, "file changed after preview; retry export: "+f.path)
+		return nil, ierr.Newf(ierr.ErrValidation, i18n.Text(previewChangedEN, previewChangedZH), plain(f.path))
 	}
 	return data, nil
 }
@@ -74,34 +84,36 @@ func backupExists(path string) (bool, error) {
 		return false, nil
 	}
 	if err != nil {
-		return false, ierr.Wrap(ierr.ErrInternal, err, "check backup")
+		return false, ierr.Wrap(ierr.ErrInternal, err, i18n.Text(checkBackupEN, checkBackupZH))
 	}
 	if !info.Mode().IsRegular() {
-		return false, ierr.New(ierr.ErrValidation, "not a regular backup file: "+path)
+		return false, ierr.Newf(ierr.ErrValidation, i18n.Text(notRegularBackupEN, notRegularBackupZH), plain(path))
 	}
 	return true, nil
 }
 
-func (f pendingFile) commit() error {
+// commit 独立返回配置是否已替换；清理旧备份失败不代表写入失败。
+func (f pendingFile) commit() (committed bool, err error) {
 	data, err := f.original()
 	if err != nil {
-		return err
+		return false, err
 	}
 	if f.privateDir {
 		if err := secureDefaultDir(f.path); err != nil {
-			return err
+			return false, err
 		}
 	}
 	if !f.before.exists {
-		return atomicfile.Write(f.path, f.data, privateFileMode)
+		err = atomicfile.Write(f.path, f.data, privateFileMode)
+		return err == nil, err
 	}
-	backup := f.path + ".bak"
+	backup := f.path + backupSuffix
 	hadBackup := f.before.hadBackup
 	// 暂留上轮恢复点；磁盘满时也能用同目录 rename 恢复，不需要再写一份数据。
-	saved := filepath.Join(filepath.Dir(f.path), "."+uuid.NewString())
+	saved := filepath.Join(filepath.Dir(f.path), hiddenFilePrefix+uuid.NewString())
 	if hadBackup {
 		if err := os.Rename(backup, saved); err != nil {
-			return ierr.Wrap(ierr.ErrInternal, err, "preserve previous backup")
+			return false, ierr.Wrap(ierr.ErrInternal, err, i18n.Text(preserveBackupEN, preserveBackupZH))
 		}
 	}
 	err = atomicfile.Write(backup, data, privateFileMode)
@@ -109,21 +121,38 @@ func (f pendingFile) commit() error {
 		err = atomicfile.Write(f.path, f.data, privateFileMode)
 	}
 	if err != nil {
-		var restoreErr error
-		if hadBackup {
-			restoreErr = os.Rename(saved, backup)
-		} else {
-			restoreErr = os.Remove(backup)
+		if !hadBackup {
+			if removeErr := os.Remove(backup); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+				return false, ierr.Wrapf(
+					ierr.ErrInternal,
+					removeErr,
+					i18n.Text(checkBackupPathEN, checkBackupPathZH),
+					plain(backup),
+				)
+			}
+			return false, err
 		}
-		if restoreErr != nil && (hadBackup || !errors.Is(restoreErr, os.ErrNotExist)) {
-			return ierr.Wrap(ierr.ErrInternal, restoreErr, "write failed; check backup: "+backup+"; recovery path: "+saved)
+		if restoreErr := os.Rename(saved, backup); restoreErr != nil {
+			return false, ierr.Wrapf(
+				ierr.ErrInternal,
+				restoreErr,
+				i18n.Text(restoreFailedEN, restoreFailedZH),
+				plain(backup),
+				plain(saved),
+			)
 		}
-		return err
+		return false, err
 	}
 	if hadBackup {
 		if err := os.Remove(saved); err != nil {
-			return ierr.Wrap(ierr.ErrInternal, err, "config written; old backup retained: "+saved)
+			return true, ierr.Wrapf(
+				ierr.ErrInternal,
+				err,
+				i18n.Text(backupRetainedEN, backupRetainedZH),
+				plain(backup),
+				plain(saved),
+			)
 		}
 	}
-	return nil
+	return true, nil
 }
