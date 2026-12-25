@@ -181,6 +181,8 @@ export interface MessageItem {
   id: number;
   modelId: string;
   message: UnifiedMessage;
+  /** 仅连接页按原生顺序阅读，不进入网关工具分组。 */
+  agentParts?: AgentDisplayPart[];
   createdAt: string;
   /** 在完整会话中的零起始位置，私有详情分页才有。 */
   messageIndex?: number;
@@ -1173,10 +1175,26 @@ export interface AgentSelection {
   taskId: string | null;
 }
 
+export interface AgentModelOption {
+  key: string;
+  name: string;
+  provider?: string;
+  efforts: string[];
+  defaultEffort?: string;
+  isDefault?: boolean;
+}
+
+export type AgentModelChoice =
+  | { modelKey: string; effort?: string; followNative?: never }
+  | { followNative: true; modelKey?: never; effort?: never };
+
+type AgentModelSettings =
+  AgentModelChoice | { modelKey?: never; effort?: never; followNative?: never };
+
 export type AgentTaskInput = Omit<AgentTarget, "sessionId"> & { taskId: string } & (
     | { action: "history"; sessionId: string; before?: string }
-    | { action: "create"; text: string; title?: string }
-    | { action: "send"; sessionId: string; text: string }
+    | ({ action: "create"; text: string; title?: string } & AgentModelSettings)
+    | ({ action: "send"; sessionId: string; text: string } & AgentModelSettings)
     | { action: "rename"; sessionId: string; title: string }
     | { action: "archive"; sessionId: string }
   );
@@ -1215,6 +1233,7 @@ export interface AgentMachine {
   os: string;
   arch: string;
   version: string;
+  protocolVersion?: number;
   online: boolean;
   lastSeenAt: string;
   harnesses: AgentHarnessSummary[];
@@ -1238,14 +1257,15 @@ export interface AgentWorkspace {
   available: boolean;
 }
 
-export interface AgentSession {
+export type AgentSession = AgentModelSettings & {
+  nativeEffort?: true;
   workspaceId: string;
   sessionId: string;
   title: string;
   updatedAt: string;
   busy: boolean;
   capabilities: AgentAction[];
-}
+};
 
 export interface AgentCatalogPage {
   catalogId: string;
@@ -1253,21 +1273,49 @@ export interface AgentCatalogPage {
   parts: number;
   workspaces: AgentWorkspace[];
   sessions: AgentSession[];
+  modelSelection?: boolean;
+  models?: AgentModelOption[];
 }
 
-export interface AgentMessage {
+type AgentToolPhase = "started" | "finished" | "failed";
+
+export type AgentPart =
+  | { type: "text"; id: string; text: string }
+  | { type: "reasoning"; id: string; text: string; summary?: boolean; truncated?: boolean }
+  | {
+      type: "tool";
+      id: string;
+      callId: string;
+      name: string;
+      phase: AgentToolPhase;
+      input?: string;
+      output?: string;
+      truncated?: boolean;
+      redacted?: boolean;
+    };
+
+export type AgentDisplayPart =
+  | Exclude<AgentPart, { type: "tool" }>
+  | (Omit<Extract<AgentPart, { type: "tool" }>, "phase"> & {
+      phase: AgentToolPhase | "interrupted";
+    });
+
+export type AgentMessageBody =
+  { text: string; parts?: never } | { parts: AgentPart[]; text?: never };
+
+export type AgentMessage = AgentMessageBody & {
   messageId: string;
   role: "user" | "assistant";
-  text: string;
   createdAt: string;
-}
+};
 
 export type AgentEvent = { taskId: string; seq: number } & (
   | { type: "bound"; sessionId: string; title?: string }
   | { type: "history"; messages: AgentMessage[]; before: string | null }
   | { type: "user"; messageId: string; text: string; createdAt: string }
   | { type: "delta"; messageId: string; text: string }
-  | { type: "tool"; toolId: string; name: string; phase: "started" | "finished" | "failed" }
-  | { type: "done"; sessionId: string; title?: string }
-  | { type: "error"; reason: AgentTaskReason }
+  | { type: "part"; messageId: string; op: "append" | "put"; part: AgentPart }
+  | { type: "tool"; toolId: string; name: string; phase: AgentToolPhase }
+  | { type: "done"; sessionId: string; title?: string; routedModel?: string }
+  | { type: "error"; reason: AgentTaskReason; routedModel?: string }
 );

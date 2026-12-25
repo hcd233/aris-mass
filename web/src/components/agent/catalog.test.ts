@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "@/lib/api-client";
 import type { AgentCatalogPage, AgentMachine, AgentTaskSummary } from "@/lib/types";
-import { canSubmit, groupSessions, machineChoices, scopeSelection } from "./catalog";
+import { canSubmit, groupSessions, loadCatalog, machineChoices, scopeSelection } from "./catalog";
 import { emptySelection } from "./selection";
 import { createTranscript } from "./transcript";
 import { createAgentSession, type AgentSessionView } from "./use-agent-session";
@@ -77,6 +77,40 @@ afterEach(() => {
 });
 
 describe("agent catalog", () => {
+  it.each(["完整", "重复键", "能力不一致"])("跨页合并模型：%s", async (mode) => {
+    const { machines, catalog } = sample();
+    const summary = { ...machines[0].harnesses[0], parts: 2 };
+    const model = { key: "a", name: "Same", efforts: ["low"] };
+    const page = { ...catalog!, parts: 2, modelSelection: true, models: [model] };
+    vi.spyOn(api, "getAgentCatalog")
+      .mockResolvedValueOnce({ ...page, part: 0, sessions: [] })
+      .mockResolvedValueOnce({
+        ...page,
+        part: 1,
+        workspaces: [],
+        modelSelection: mode !== "能力不一致",
+        models: mode === "能力不一致" ? [] : [{ ...model, key: mode === "完整" ? "b" : "a" }],
+      });
+    const result = loadCatalog(directory.machineId, summary, new AbortController().signal);
+    if (mode !== "完整") await expect(result).rejects.toThrow();
+    else
+      await expect(result).resolves.toEqual({
+        ...catalog,
+        modelSelection: true,
+        models: [model, { ...model, key: "b" }],
+      });
+  });
+
+  it("显式空目录禁止首建、发送与跟随，不影响历史", () => {
+    const view = sample();
+    view.catalog = { ...view.catalog!, modelSelection: true, models: [] };
+    expect(canSubmit(view, send)).toBe(false);
+    expect(canSubmit(view, { ...send, followNative: true })).toBe(false);
+    expect(canSubmit(view, history)).toBe(true);
+    view.selection = { ...directory, taskId: null, sessionId: null };
+    expect(canSubmit(view, { ...view.selection, action: "create" })).toBe(false);
+  });
+
   it.each(["混版", "10009"])(
     "%s 时放弃未收齐的页面，重读摘要并从第 0 页拉取，失败保留旧目录并禁写",
     async (mode) => {

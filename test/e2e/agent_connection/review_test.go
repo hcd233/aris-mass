@@ -146,6 +146,29 @@ func TestAgentRollingCatalog(t *testing.T) {
 			t.Fatal("复用了不属于当前指针的旧摘要")
 		}
 	})
+	t.Run("旧副本发布后仍标记过期的清单不可直接复用", func(t *testing.T) {
+		t.Parallel()
+		f := newDispatch(t)
+		ctx := t.Context()
+		// 旧副本发布会写入 ready 和内容指纹，但不认识新批次的 stale 标记。
+		machine := dispatchPrefix + "machine:" + f.device.MachineID
+		if err := f.client.HSet(ctx, machine, "codex:stale", 1).Err(); err != nil {
+			t.Fatal(err)
+		}
+		query := wire.CatalogQuery{
+			MachineID: f.device.MachineID,
+			Harness:   "codex",
+			CatalogID: f.machine(t).Harnesses[0].CatalogID,
+		}
+		if _, err := f.store.Catalog(ctx, f.owner, query); !errors.Is(err, ierr.ErrResourceLocked) {
+			t.Fatal("重报前不得读取过期清单", err)
+		}
+		f.publish(t)
+		query.CatalogID = f.machine(t).Harnesses[0].CatalogID
+		if page, err := f.store.Catalog(ctx, f.owner, query); err != nil || len(page.Sessions) != len(f.catalog.Sessions) {
+			t.Fatal("重报成功后清单仍不可读", err)
+		}
+	})
 	t.Run("旧副本暂存第一页后新版可继续", func(t *testing.T) {
 		t.Parallel()
 		f := newDispatch(t)

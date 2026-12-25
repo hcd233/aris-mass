@@ -88,13 +88,20 @@ func (s *AgentStore) Register(ctx context.Context, a port.Actor, in wire.Registe
 	if err := command.ValidateRegister(a, in); err != nil {
 		return result, err
 	}
-	info, err := sonic.MarshalString(wire.Machine{MachineID: a.MachineID, Name: in.Name, OS: in.OS, Arch: in.Arch, Version: in.Version,
-		Harnesses: []wire.Harness{}, ActiveTasks: []wire.TaskSummary{}})
+	machine := wire.Machine{
+		MachineID: a.MachineID, Name: in.Name, OS: in.OS, Arch: in.Arch, Version: in.Version,
+		Harnesses: []wire.Harness{}, ActiveTasks: []wire.TaskSummary{},
+	}
+	if in.ProtocolVersion == constant.AgentProtocolV2 {
+		machine.ProtocolVersion = in.ProtocolVersion
+	}
+	info, err := sonic.MarshalString(machine)
 	if err != nil {
 		return result, ierr.ErrBadRequest
 	}
 	keys := machineKeys(agentPrefix(a.UserID), a.MachineID)
-	args := []string{agentRegister, a.MachineID, in.BootID, strconv.FormatUint(uint64(a.APIKeyID), agentDecimal), info}
+	args := []string{agentRegister, a.MachineID, in.BootID, strconv.FormatUint(uint64(a.APIKeyID), agentDecimal),
+		info, strconv.Itoa(in.ProtocolVersion)}
 	out, err := s.agentRun(ctx, catalogScript, keys, args)
 	if err != nil {
 		return result, err

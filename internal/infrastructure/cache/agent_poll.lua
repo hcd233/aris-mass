@@ -51,6 +51,12 @@ local function confirm(r)
 end
 for i=9,#ARGV do confirm(ARGV[i]) end
 
+-- 旧队列没有固定选择时也不能在领取时突然改用另一模型。
+local function matchesSelection(v)
+    local err,model,effort = targetError(v[5],v[6],v[7],v[4],v[9])
+    return not err and model == (v[10] or nil) and (effort or '') == (v[11] or '')
+end
+
 if not retry then
     delivered = ''
     local queued = redis.call('ZCARD',queue)
@@ -63,10 +69,11 @@ if not retry then
         end
         for _,r in ipairs(redis.call('ZRANGE',queue,0,maxTasks-1)) do
             local t = taskKey(r)
-            local v = redis.call('HMGET',t,'state','machineId','boot','action','harness','workspaceId','sessionId','createdAt')
+            local v = redis.call('HMGET',t,'state','machineId','boot','action','harness','workspaceId','sessionId',
+                'createdAt','input','inheritedModel','inheritedEffort')
             if v[1] ~= 'queued' or v[2] ~= id then
                 redis.call('ZREM',queue,r)
-            elseif v[3] ~= boot or targetError(v[5],v[6],v[7],v[4])
+            elseif v[3] ~= boot or not matchesSelection(v)
                 or (v[7] ~= '' and redis.call('GET',prefix..'lock:'..target(v[5],v[6],v[7])) ~= r) then
                 failTask(r,'target_changed')
             else
@@ -84,6 +91,14 @@ if not retry then
 end
 
 if delivered ~= '' and redis.call('HGET',taskKey(delivered),'poll') == poll and confirm(delivered) then
-    out[5] = redis.call('HGET',taskKey(delivered),'input')
+    local v = redis.call('HMGET',taskKey(delivered),'input','inheritedModel','inheritedEffort')
+    out[5] = v[1]
+    if v[2] then
+        -- 同一 pollId 重试仍交付首次领取的值，不重新解释已改变的清单。
+        local task = cjson.decode(v[1])
+        task.modelKey = v[2]
+        if v[3] ~= '' then task.effort = v[3] end
+        out[5] = cjson.encode(task)
+    end
 end
 return out

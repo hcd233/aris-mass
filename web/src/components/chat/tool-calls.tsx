@@ -1,6 +1,7 @@
 "use client";
 
 import { Wrench } from "lucide-react";
+import { LiveDetail } from "@/components/agent/live-detail";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -17,7 +18,7 @@ import {
   TraceTitle,
 } from "@/components/ui/trace";
 import { useT } from "@/lib/i18n";
-import type { UnifiedToolCall } from "@/lib/types";
+import type { AgentDisplayPart, UnifiedToolCall } from "@/lib/types";
 import { lookupToolResult, type ToolResultInfo } from "./content-extract";
 import { HighlightedCode } from "./highlighted-code";
 import { MultimodalParts } from "./multimodal-parts";
@@ -162,8 +163,82 @@ function ToolCallRow({ call, result }: { call: UnifiedToolCall; result?: ToolRes
   );
 }
 
+type AgentTool = Extract<AgentDisplayPart, { type: "tool" }>;
+
+function AgentToolDetail({ tool, field }: { tool: AgentTool; field: "input" | "output" }) {
+  const t = useT();
+  const title = t(`tool_call.${field}`);
+  const value = tool[field];
+  if (value) {
+    // 只对容器 JSON 做排版；普通输出（包括 HTML）始终作为代码文本。
+    const payload = /^\s*[[{]/.test(value)
+      ? formatToolPayload(value, { lossless: true })
+      : { code: value, language: "" };
+    return (
+      <HighlightedCode
+        {...payload}
+        copyValue={value}
+        title={title}
+        size="sm"
+        wrap
+        className="max-h-64"
+        containerClassName={TOOL_IO_SECTION}
+      />
+    );
+  }
+  const hint =
+    value === ""
+      ? `agent.empty_${field}`
+      : field === "output" && tool.phase === "started"
+        ? "agent.awaiting_output"
+        : tool.redacted || tool.truncated
+          ? "agent.omitted"
+          : "agent.not_provided";
+  return (
+    <p className="px-2.5 py-2 text-xs text-muted-foreground">
+      {title} · {t(hint)}
+    </p>
+  );
+}
+
+type AgentToolProps = { agentTool: AgentTool; messageId: number };
+
+function AgentToolRow({ agentTool: tool, messageId }: AgentToolProps) {
+  const t = useT();
+  return (
+    <Trace>
+      <TraceCollapsible>
+        <TraceCollapsibleTrigger className="min-h-7">
+          <TraceLine
+            className="flex-wrap gap-y-1"
+            status={tool.phase === "failed" ? "error" : undefined}
+          >
+            <TraceIcon>
+              <Wrench />
+            </TraceIcon>
+            <span className="min-w-0 font-mono wrap-anywhere">{tool.name}</span>
+            <span className="text-xs">{t(`agent.tool_${tool.phase}`)}</span>
+            {tool.redacted && <span className="text-xs">{t("agent.redacted")}</span>}
+            {tool.truncated && <span className="text-xs">{t("agent.truncated")}</span>}
+          </TraceLine>
+        </TraceCollapsibleTrigger>
+        <TraceCollapsibleContent className="text-foreground">
+          <LiveDetail messageId={messageId} />
+          <div data-slot="tool-io" className={TOOL_IO_PANEL}>
+            <AgentToolDetail tool={tool} field="input" />
+            <Separator className="bg-input moonshot:bg-border" />
+            <AgentToolDetail tool={tool} field="output" />
+          </div>
+        </TraceCollapsibleContent>
+      </TraceCollapsible>
+    </Trace>
+  );
+}
+
 /** shadcn AI Elements · Tool：一条 assistant 消息的全部工具调用放进同一个 Trace，一调用一行 */
-export function ToolCalls({ calls, resultsByID }: ToolCallsProps) {
+export function ToolCalls(props: ToolCallsProps | AgentToolProps) {
+  if ("agentTool" in props) return <AgentToolRow {...props} />;
+  const { calls, resultsByID } = props;
   if (calls.length === 0) return null;
   return (
     <Trace>

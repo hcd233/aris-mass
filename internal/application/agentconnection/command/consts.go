@@ -7,6 +7,7 @@ const (
 	maxEventCount    = constant.AgentMaxEventCount
 	maxHistoryCount  = constant.AgentMaxHistoryCount
 	maxHistoryBytes  = constant.AgentMaxHistoryBytes
+	maxDetailBytes   = 16 * 1024
 	maxToolNameBytes = 128
 	roleUser         = "user"
 	roleAssistant    = "assistant"

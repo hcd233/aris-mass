@@ -11,14 +11,15 @@ import type {
   AgentTaskSummary,
 } from "../types";
 import { decodeAgentStream } from "./agent-stream";
+import { selectionFields, validCatalog, validSettings } from "./agent-wire";
 import { API_BASE, API_PREFIX, ApiError, fetchWithAuth, request } from "./core";
 
 const prefix = `${API_PREFIX}/agent`;
 const streamType = "application/x-ndjson";
 const actionFields: Record<AgentAction, string[]> = {
   history: ["sessionId", "before"],
-  create: ["text", "title"],
-  send: ["sessionId", "text"],
+  create: ["text", "title", ...selectionFields],
+  send: ["sessionId", "text", ...selectionFields],
   rename: ["sessionId", "title"],
   archive: ["sessionId"],
 };
@@ -35,21 +36,37 @@ export const agentApi = {
     return machines;
   },
 
-  getAgentCatalog(query: AgentCatalogQuery, signal: AbortSignal): Promise<AgentCatalogPage> {
+  async getAgentCatalog(query: AgentCatalogQuery, signal: AbortSignal): Promise<AgentCatalogPage> {
     const { machineId, harness, catalogId, part } = query;
     const params = new URLSearchParams({ machineId, harness, catalogId, part: String(part) });
-    return request<AgentCatalogPage>(`${prefix}/catalog?${params}`, { signal });
+    const page = await request<unknown>(`${prefix}/catalog?${params}`, { signal });
+    if (!validCatalog(page)) throw new Error("Invalid agent catalog");
+    return page;
   },
 
   async submitAgentTask(input: AgentTaskInput, signal: AbortSignal): Promise<AgentTaskSummary> {
-    const body = JSON.stringify(input, [
+    const generation = input.action === "create" || input.action === "send";
+    if (!validSettings(input, generation)) throw new Error("Invalid agent model settings");
+    const fields = [
       "taskId",
       "action",
       "machineId",
       "harness",
       "workspaceId",
       ...actionFields[input.action],
-    ]);
+    ];
+    const payload = Object.fromEntries(
+      Object.entries(input).filter(([key]) => fields.includes(key)),
+    );
+    if (
+      Object.entries(payload).some(
+        ([key, value]) =>
+          key !== "followNative" && value !== undefined && typeof value !== "string",
+      )
+    ) {
+      throw new Error("Invalid agent task field");
+    }
+    const body = JSON.stringify(payload);
     const result = await request<AgentTaskRsp>(`${prefix}/task`, { method: "POST", body, signal });
     return requireTask(result, input.taskId);
   },

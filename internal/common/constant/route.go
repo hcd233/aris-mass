@@ -14,7 +14,9 @@ const (
 )
 
 const (
-	AgentProtocolVersion      = 1
+	AgentProtocolV1           = 1
+	AgentProtocolV2           = 2
+	AgentProtocolVersion      = AgentProtocolV2
 	AgentDeviceHeader         = "X-Aris-Device"
 	AgentGroupPath            = "/agent"
 	AgentRegisterRoutePath    = "/register"

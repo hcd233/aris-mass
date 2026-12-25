@@ -349,6 +349,33 @@ func agentStream(t *testing.T, resp agentHTTPResult, id string, seqs ...int64) t
 	return first
 }
 
+//nolint:paralleltest // 真实路由夹具需要隔离全局签名配置。
+func TestAgentMachineProtocolVersion(t *testing.T) {
+	a := newAgentHTTP(t, agentRedis(t))
+	type machineList struct {
+		Machines []map[string]sonic.NoCopyRawMessage `json:"machines"`
+	}
+	for _, version := range []int{1, 2, 1} {
+		reg := wire.RegisterInput{
+			BootID: uuid.NewString(), Name: "demo", OS: "darwin", Arch: "arm64", Version: "same", ProtocolVersion: version,
+		}
+		agentSuccess[wire.RegisterResult](t, a.cli(t, "/register", agentJSON(t, reg)))
+		list := agentSuccess[machineList](t, a.web(t, "/machine/list", nil))
+		if len(list.Machines) != 1 {
+			t.Fatal(list)
+		}
+		value, present := list.Machines[0]["protocolVersion"]
+		if version == 2 && string(value) != "2" {
+			t.Errorf("v2 registration missing protocolVersion: %s", value)
+		}
+		if version == 1 && present {
+			t.Errorf("v1 registration should omit protocolVersion: %s", value)
+		}
+		offline := wire.OfflineInput{BootID: reg.BootID}
+		agentSuccess[wire.OfflineResult](t, a.cli(t, "/offline", agentJSON(t, offline)))
+	}
+}
+
 //nolint:paralleltest // 临时替换全局日志以捕获真实请求；子测试按同一台机器的操作顺序执行。
 func TestAgentHTTP(t *testing.T) {
 	core, logs := observer.New(zap.InfoLevel)
@@ -558,6 +585,23 @@ func TestAgentHTTP(t *testing.T) {
 	if offline := agentSuccess[wire.OfflineResult](t, a.cli(t, "/offline", agentJSON(t, wire.OfflineInput{BootID: page.BootID}))); !offline.Offline {
 		t.Fatal("offline failed")
 	}
+	t.Run("下线后只返回机器身份，已知内容接口仍按所有者鉴权", func(t *testing.T) {
+		list := agentSuccess[wire.MachineList](t, a.web(t, "/machine/list", nil))
+		if len(list.Machines) != 1 || list.Machines[0].MachineID != register.MachineID {
+			t.Fatal("离线机器身份丢失")
+		}
+		m := list.Machines[0]
+		if m.Online || m.LastSeenAt.IsZero() || m.Harnesses == nil || m.ActiveTasks == nil ||
+			len(m.Harnesses)+len(m.ActiveTasks) != 0 {
+			t.Error("离线机器应只保留身份和最后在线时间", m)
+		}
+		admin := agentJWT(t, 2, time.Hour)
+		for _, path := range []string{catalogPath, detail, latest, stream} {
+			agentRejected(t, a.web(t, path, nil), http.StatusOK, 10009)
+			agentRejected(t, a.request(t, webAgentPath+path, admin, "", nil), http.StatusOK, 10003)
+		}
+		agentRejected(t, a.web(t, "/task", agentJSON(t, task)), http.StatusOK, 10009)
+	})
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	if !a.tracker.Drain(ctx, 0, time.Second) {

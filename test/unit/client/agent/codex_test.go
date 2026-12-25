@@ -82,17 +82,35 @@ func codexServer(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, frame := range frames[i] {
-			if string(frame) == `"stopReading"` {
-				<-time.After(30 * time.Second)
-				return
-			}
-			body := strings.ReplaceAll(string(frame), `"@id"`, string(call.ID))
-			body = strings.ReplaceAll(body, "\n", "")
-			if _, err := os.Stdout.WriteString(body + "\n"); err != nil {
+			if !writeCodexFrame(t, frame, call.ID) {
 				return
 			}
 		}
 	}
+}
+
+func writeCodexFrame(t *testing.T, frame, id sonic.NoCopyRawMessage) bool {
+	t.Helper()
+	var body string
+	switch string(frame) {
+	case `"invalidUTF8"`:
+		body = "\xff"
+	case `"overlong"`:
+		body = strings.Repeat("x", 16<<20)
+	case `"closeOutput"`:
+		if err := os.Stdout.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return false
+	case `"stopReading"`:
+		<-time.After(30 * time.Second)
+		return false
+	default:
+		body = strings.ReplaceAll(string(frame), `"@id"`, string(id))
+		body = strings.ReplaceAll(body, "\n", "")
+	}
+	_, err := os.Stdout.WriteString(body + "\n")
+	return err == nil
 }
 
 type codexCase struct {
@@ -242,7 +260,7 @@ func (f *codexCase) check(t *testing.T, types string) {
 
 func codexScan(t *testing.T) {
 	t.Helper()
-	f := newCodexCase(t, "", "thread/list thread/list#next thread/turns/list#probe")
+	f := newCodexCase(t, "", "thread/list thread/list#next thread/turns/list#probe model/list#unsupported")
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	snapshot, err := f.target.Adapter.Scan(ctx, f.target.CWD)
@@ -590,7 +608,7 @@ func codexProbe(t *testing.T) {
 		}
 		f.calls(t)
 	}
-	empty := newCodexCase(t, "", "thread/list#empty thread/turns/list#invalid")
+	empty := newCodexCase(t, "", "thread/list#empty thread/turns/list#invalid model/list#unsupported")
 	snap, err := empty.target.Adapter.Scan(t.Context(), empty.target.CWD)
 	if err != nil || !slices.Contains(snap.Capabilities, "create") {
 		t.Fatal("空清单经无效线程探测后仍可新建", err)

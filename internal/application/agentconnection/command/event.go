@@ -24,12 +24,25 @@ func ValidateEvent(actor port.Actor, in wire.EventInput) error {
 	if len(in.Events) == 0 || len(in.Events) > maxEventCount {
 		return ierr.ErrBadRequest
 	}
+	type partKey struct{ messageID, partID string }
+	reasoningBytes := map[partKey]int{}
 	for i, e := range in.Events {
 		if e.Seq < 1 || !validEvent(e) {
 			return ierr.ErrBadRequest
 		}
 		if i > 0 && e.Seq != in.Events[i-1].Seq+1 {
 			return ierr.ErrResourceLocked
+		}
+		if p := e.Part; p != nil && p.Type == enum.AgentPartReasoning {
+			key := partKey{messageID: e.MessageID, partID: p.ID}
+			size := len(p.Text)
+			if e.Op == enum.AgentOpAppend {
+				size += reasoningBytes[key]
+			}
+			if size > maxDetailBytes {
+				return ierr.ErrBadRequest
+			}
+			reasoningBytes[key] = size
 		}
 	}
 	if raw, err := sonic.Marshal(in); err != nil || len(raw) > constant.AgentMaxPageBytes {
@@ -39,6 +52,12 @@ func ValidateEvent(actor port.Actor, in wire.EventInput) error {
 }
 
 func validEvent(e wire.Event) bool {
+	if e.RoutedModel != "" {
+		terminal := e.Type == enum.AgentEventDone || e.Type == enum.AgentEventError
+		if !terminal || !wire.ValidModelName(e.RoutedModel) {
+			return false
+		}
+	}
 	// 消去当前类型允许的字段，任何剩余字段都不能写入回放。
 	switch e.Type {
 	case enum.AgentEventHistory:
@@ -47,21 +66,17 @@ func validEvent(e wire.Event) bool {
 		}
 		e.Messages, e.Before = nil, nil
 	case enum.AgentEventUser, enum.AgentEventDelta:
-		if e.Type == enum.AgentEventUser {
-			if e.CreatedAt == nil || e.CreatedAt.IsZero() || !wire.ValidPrompt(e.Text) {
-				return false
-			}
-			e.CreatedAt = nil
-		}
-		if !validEventID(e.MessageID) || e.Text == "" || !utf8.ValidString(e.Text) {
+		if !validTextEvent(e) {
 			return false
 		}
-		e.MessageID, e.Text = "", ""
+		e.MessageID, e.Text, e.CreatedAt = "", "", nil
+	case enum.AgentEventPart:
+		if !validEventID(e.MessageID) || e.Part == nil || !validPart(*e.Part, e.Op) {
+			return false
+		}
+		e.MessageID, e.Part, e.Op = "", nil, ""
 	case enum.AgentEventTool:
-		if !validEventID(e.ToolID) || !validToolName(e.Name) {
-			return false
-		}
-		if e.Phase != phaseStarted && e.Phase != phaseFinished && e.Phase != phaseFailed {
+		if !validToolEvent(e) {
 			return false
 		}
 		e.ToolID, e.Name, e.Phase = "", "", ""
@@ -82,8 +97,24 @@ func validEvent(e wire.Event) bool {
 	default:
 		return false
 	}
-	return e.Messages == nil && e.Before == nil && e.CreatedAt == nil && e.SessionID == "" && e.Title == "" &&
+	return e.Part == nil && e.Op == "" && e.Messages == nil && e.Before == nil && e.CreatedAt == nil &&
+		e.SessionID == "" && e.Title == "" &&
 		e.MessageID == "" && e.Text == "" && e.ToolID == "" && e.Name == "" && e.Phase == "" && e.Reason == ""
+}
+
+func validTextEvent(e wire.Event) bool {
+	if !validEventID(e.MessageID) {
+		return false
+	}
+	if e.Type == enum.AgentEventUser {
+		return e.CreatedAt != nil && !e.CreatedAt.IsZero() && wire.ValidPrompt(e.Text)
+	}
+	return e.CreatedAt == nil && e.Text != "" && utf8.ValidString(e.Text)
+}
+
+func validToolEvent(e wire.Event) bool {
+	validPhase := e.Phase == phaseStarted || e.Phase == phaseFinished || e.Phase == phaseFailed
+	return validPhase && validEventID(e.ToolID) && validToolName(e.Name)
 }
 
 func validEventID(id string) bool {
@@ -103,6 +134,58 @@ func validToolName(name string) bool {
 	return true
 }
 
+func validDetail(s *string) bool {
+	return s == nil || len(*s) <= maxDetailBytes && utf8.ValidString(*s)
+}
+
+func validPart(p wire.Part, op string) bool {
+	if !validEventID(p.ID) || op != enum.AgentOpAppend && op != enum.AgentOpPut {
+		return false
+	}
+	if p.Type == enum.AgentPartTool {
+		if op != enum.AgentOpPut || p.Text != "" || p.Summary || !validEventID(p.CallID) || !validToolName(p.Name) {
+			return false
+		}
+		finished := p.Phase == phaseFinished || p.Phase == phaseFailed
+		if !finished && (p.Phase != phaseStarted || p.Output != nil) {
+			return false
+		}
+		return validDetail(p.Input) && validDetail(p.Output)
+	}
+	hasToolFields := p.CallID != "" || p.Name != "" || p.Phase != "" || p.Input != nil || p.Output != nil || p.Redacted
+	if hasToolFields || p.Text == "" || !utf8.ValidString(p.Text) {
+		return false
+	}
+	switch p.Type {
+	case enum.AgentPartText:
+		return !p.Summary && !p.Truncated
+	case enum.AgentPartReasoning:
+		return len(p.Text) <= maxDetailBytes
+	default:
+		return false
+	}
+}
+
+func validMessage(m wire.Message) bool {
+	if m.Parts == nil {
+		return m.Text != "" && utf8.ValidString(m.Text)
+	}
+	if m.Text != "" || len(m.Parts) == 0 {
+		return false
+	}
+	seen := make(map[string]bool, len(m.Parts))
+	for _, part := range m.Parts {
+		if m.Role == roleUser && part.Type != enum.AgentPartText {
+			return false
+		}
+		if seen[part.ID] || !validPart(part, enum.AgentOpPut) {
+			return false
+		}
+		seen[part.ID] = true
+	}
+	return true
+}
+
 func validHistory(e wire.Event) bool {
 	if e.Messages == nil || len(e.Messages) > maxHistoryCount {
 		return false
@@ -115,7 +198,7 @@ func validHistory(e wire.Event) bool {
 		if m.Role != roleUser && m.Role != roleAssistant || !validEventID(m.MessageID) || seen[m.MessageID] {
 			return false
 		}
-		if m.Text == "" || !utf8.ValidString(m.Text) || m.CreatedAt.IsZero() || i > 0 && m.CreatedAt.Before(e.Messages[i-1].CreatedAt) {
+		if !validMessage(m) || m.CreatedAt.IsZero() || i > 0 && m.CreatedAt.Before(e.Messages[i-1].CreatedAt) {
 			return false
 		}
 		seen[m.MessageID] = true

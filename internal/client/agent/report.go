@@ -90,13 +90,7 @@ func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan
 	c.mu.Lock()
 	if ctx.Err() == nil {
 		tool.skipped = skipped
-		if idx == nil {
-			// 工具不可用立即撤销本机执行能力，无需等待网络确认。
-			summary := tool.summary
-			summary.Status = pages[firstPart].Status
-			summary.Capabilities = []string{}
-			c.updateSummary(tool, summary)
-		}
+		c.revokeUnavailable(tool, idx, pages[firstPart].Status)
 	}
 	c.mu.Unlock()
 	var err error
@@ -135,6 +129,7 @@ func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan
 	tool.confirmed = idx.digest
 	tool.published = header.Generation
 	tool.targets = idx.targets
+	tool.models = idx.models
 	c.updateSummary(tool, wire.Harness{
 		Harness: name, Status: enum.AgentStatusReady, Version: idx.report.Version,
 		Capabilities: idx.report.Capabilities, Parts: len(pages),
@@ -144,6 +139,21 @@ func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan
 }
 
 // 以下状态转换均在 c.mu 内发生。就绪要等完整清单发布，停用则立即生效。
+func (c *Catalog) revokeUnavailable(tool *toolCatalog, idx *localIndex, status string) {
+	if idx == nil {
+		// 工具不可用立即撤销本机执行能力，无需等待网络确认。
+		summary := tool.summary
+		summary.Status = status
+		summary.Capabilities = []string{}
+		c.updateSummary(tool, summary)
+		tool.models = nil
+	} else if len(idx.models) == emptyList && (tool.models != nil || idx.models != nil) {
+		// 枚举被撤销或已无可用模型时，网络确认前也不能继续使用旧表。
+		tool.models = map[string]native.Model{}
+		tool.published = initialGeneration
+	}
+}
+
 func (c *Catalog) updateSummary(tool *toolCatalog, summary wire.Harness) {
 	previous := tool.summary.Status
 	tool.summary = summary
@@ -272,15 +282,18 @@ func (c *Catalog) publish(
 	return nil
 }
 
-// 目录在前，会话在后。按单条实际 JSON 长度计数，避免反复编码持续增长的整页。
+// 按目录、会话、模型顺序逐条计实际 JSON 长度，避免反复编码持续增长的整页。
 func (idx *localIndex) splitCatalog() []wire.ReportInput {
 	in := idx.report
 	dirs := len(in.Workspaces)
-	count := dirs + len(in.Sessions)
+	sessions := dirs + len(in.Sessions)
+	count := sessions + len(in.Models)
+	sessionIndex := func(i int) int { return min(max(firstItem, i-dirs), len(in.Sessions)) }
 	page := func(start, end int) wire.ReportInput {
 		p := in
 		p.Workspaces = in.Workspaces[min(start, dirs):min(end, dirs)]
-		p.Sessions = in.Sessions[max(firstItem, start-dirs):max(firstItem, end-dirs)]
+		p.Sessions = in.Sessions[sessionIndex(start):sessionIndex(end)]
+		p.Models = in.Models[max(firstItem, start-sessions):max(firstItem, end-sessions)]
 		return p
 	}
 	header := page(firstItem, firstItem)
@@ -290,7 +303,11 @@ func (idx *localIndex) splitCatalog() []wire.ReportInput {
 		return nil
 	}
 	overhead := len(raw)
-	// 复用逐项编码，摘要覆盖 boot、工具、版本、能力和所有行，排除递增代次及分页边界。
+	if len(in.Models) != emptyList {
+		// models 在空页头中因 omitempty 缺席。
+		overhead += modelsFieldBytes
+	}
+	// 复用逐项编码，摘要覆盖 boot、工具、版本、能力和目录、会话、模型各行，排除递增代次及分页边界。
 	header.Generation = initialGeneration
 	raw, err = sonic.Marshal(header)
 	if err != nil {
@@ -301,16 +318,19 @@ func (idx *localIndex) splitCatalog() []wire.ReportInput {
 	pages := []wire.ReportInput{}
 	start, size := firstItem, overhead
 	for i := range count {
-		if i < dirs {
+		switch {
+		case i < dirs:
 			raw, err = sonic.Marshal(in.Workspaces[i])
-		} else {
+		case i < sessions:
 			raw, err = sonic.Marshal(in.Sessions[i-dirs])
+		default:
+			raw, err = sonic.Marshal(in.Models[i-sessions])
 		}
 		if err != nil || overhead+len(raw) > constant.AgentMaxPageBytes {
 			return nil
 		}
 		digest.Write(raw)
-		if i > start && i != dirs {
+		if i > start && i != dirs && i != sessions {
 			size++
 		}
 		if size+len(raw) > constant.AgentMaxPageBytes {

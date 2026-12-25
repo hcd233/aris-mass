@@ -1,6 +1,10 @@
 package agentwire
 
-import "time"
+import (
+	"time"
+
+	"github.com/hcd233/aris-mass/internal/common/ierr"
+)
 
 type RegisterInput struct {
 	BootID          string `json:"bootId"`
@@ -20,17 +24,19 @@ type RegisterResult struct {
 }
 
 type ReportInput struct {
-	BootID       string      `json:"bootId"`
-	Harness      string      `json:"harness"`
-	Status       string      `json:"status"`
-	Version      string      `json:"version"`
-	Capabilities []string    `json:"capabilities"`
-	BaseRevision int64       `json:"baseRevision"`
-	Generation   int64       `json:"generation"`
-	Part         int         `json:"part"`
-	Parts        int         `json:"parts"`
-	Workspaces   []Workspace `json:"workspaces"`
-	Sessions     []Session   `json:"sessions"`
+	BootID         string        `json:"bootId"`
+	Harness        string        `json:"harness"`
+	Status         string        `json:"status"`
+	Version        string        `json:"version"`
+	Capabilities   []string      `json:"capabilities"`
+	BaseRevision   int64         `json:"baseRevision"`
+	Generation     int64         `json:"generation"`
+	Part           int           `json:"part"`
+	Parts          int           `json:"parts"`
+	Workspaces     []Workspace   `json:"workspaces"`
+	Sessions       []Session     `json:"sessions"`
+	ModelSelection bool          `json:"modelSelection,omitempty"`
+	Models         []ModelOption `json:"models,omitempty"`
 }
 
 type ReportResult struct {
@@ -52,6 +58,10 @@ type Session struct {
 	UpdatedAt    time.Time `json:"updatedAt"`
 	Busy         bool      `json:"busy"`
 	Capabilities []string  `json:"capabilities"`
+	ModelKey     string    `json:"modelKey,omitempty"`
+	Effort       string    `json:"effort,omitempty"`
+	FollowNative bool      `json:"followNative,omitempty"`
+	NativeEffort bool      `json:"nativeEffort,omitempty"` // 仅由服务端从成功的 Web 选择生成。
 }
 
 type OfflineInput struct {
@@ -67,15 +77,16 @@ type MachineList struct {
 }
 
 type Machine struct {
-	MachineID   string        `json:"machineId"`
-	Name        string        `json:"name"`
-	OS          string        `json:"os"`
-	Arch        string        `json:"arch"`
-	Version     string        `json:"version"`
-	Online      bool          `json:"online"`
-	LastSeenAt  time.Time     `json:"lastSeenAt"`
-	Harnesses   []Harness     `json:"harnesses"`
-	ActiveTasks []TaskSummary `json:"activeTasks"`
+	MachineID       string        `json:"machineId"`
+	Name            string        `json:"name"`
+	OS              string        `json:"os"`
+	Arch            string        `json:"arch"`
+	Version         string        `json:"version"`
+	ProtocolVersion int           `json:"protocolVersion,omitempty"`
+	Online          bool          `json:"online"`
+	LastSeenAt      time.Time     `json:"lastSeenAt"`
+	Harnesses       []Harness     `json:"harnesses"`
+	ActiveTasks     []TaskSummary `json:"activeTasks"`
 }
 
 type Harness struct {
@@ -90,11 +101,13 @@ type Harness struct {
 }
 
 type CatalogPage struct {
-	CatalogID  string      `json:"catalogId"`
-	Part       int         `json:"part"`
-	Parts      int         `json:"parts"`
-	Workspaces []Workspace `json:"workspaces"`
-	Sessions   []Session   `json:"sessions"`
+	CatalogID      string        `json:"catalogId"`
+	Part           int           `json:"part"`
+	Parts          int           `json:"parts"`
+	Workspaces     []Workspace   `json:"workspaces"`
+	Sessions       []Session     `json:"sessions"`
+	ModelSelection bool          `json:"modelSelection,omitempty"`
+	Models         []ModelOption `json:"models,omitempty"`
 }
 
 func (r *RegisterInput) UnmarshalJSON(data []byte) error {
@@ -104,7 +117,27 @@ func (r *RegisterInput) UnmarshalJSON(data []byte) error {
 
 func (r *ReportInput) UnmarshalJSON(data []byte) error {
 	type body ReportInput
-	return decodeStrict(data, (*body)(r), fieldBaseRevision, fieldPart)
+	var v body
+	fields, err := decodeFields(data, &v, fieldBaseRevision, fieldPart)
+	if err != nil || hasEmpty(fields["models"], fields["modelSelection"]) {
+		return ierr.ErrBadRequest
+	}
+	*r = ReportInput(v)
+	return nil
+}
+
+func (s *Session) UnmarshalJSON(data []byte) error {
+	type body Session
+	var v body
+	fields, err := decodeFields(data, &v)
+	if err != nil || hasEmpty(fields["modelKey"], fields["effort"], fields["followNative"]) {
+		return ierr.ErrBadRequest
+	}
+	if fields["nativeEffort"] != nil && (!v.NativeEffort || v.ModelKey == "" || v.Effort != "" || v.FollowNative) {
+		return ierr.ErrBadRequest
+	}
+	*s = Session(v)
+	return nil
 }
 
 func (r *OfflineInput) UnmarshalJSON(data []byte) error {

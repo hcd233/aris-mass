@@ -23,7 +23,6 @@ const (
 	ignoredMode      = 0
 	noPrefix         = 0
 	unsetTimestamp   = 0
-	replySeparator   = "-"
 	lastReplyOffset  = 1
 	userMessageIndex = 0
 	userMessageCount = 1
@@ -57,11 +56,31 @@ const (
 	roleBranch      = "branchSummary"
 	roleCompaction  = "compactionSummary"
 	textKind        = "text"
+	imageKind       = "image"
+	thinkingKind    = "thinking"
+	callKind        = "toolCall"
+	toolStart       = "tool_execution_start"
+	toolEnd         = "tool_execution_end"
+	finished        = "finished"
+	failed          = "failed"
+	maxArgDepth     = 32
+	redactedText    = "[REDACTED]"
+	hiddenField     = "hidden"
+	redactedField   = "redacted"
 	sessionHeader   = "session"
 	sessionInfo     = "session_info"
 	sessionMessage  = "message"
 	getState        = "get_state"
 	getCommands     = "get_commands"
+	getModels       = "get_available_models"
+	getLevels       = "get_available_thinking_levels"
+	setModel        = "set_model"
+	setLevel        = "set_thinking_level"
+	unknownModels   = "Unknown command: " + getModels
+	levelOrder      = "off minimal low medium high xhigh max"
+	off             = "off"
+	xhigh           = "xhigh"
+	maxLevel        = "max"
 	setName         = "set_session_name"
 	prompt          = "prompt"
 	started         = "started"
@@ -98,4 +117,27 @@ const (
 	custom          = "custom"
 	customMessage   = "custom_message"
 	label           = "label"
+)
+
+const (
+	firstPart            = 0
+	missingPart          = -1
+	singlePart           = 1
+	emptyJSONStringBytes = 2
+	argumentRoot         = 0
+	depthStep            = 1
+	changeStep           = 1
+	singleArgument       = 1
+	jsonObjectStart      = "{"
+	jsonArrayStart       = "["
+	jsonArrayEnd         = "]"
+	objectsPrefix        = `[{`
+	stringsPrefix        = `["`
+)
+
+const (
+	argumentEchoExpression  = `(?i)received\s*arguments\s*:|(?:validation failed|invalid arguments) for tool\b`
+	internalFieldExpression = `(?i)^(?:_?meta(?:data)?|internal|details|env(?:ironment)?|config(?:uration)?|` +
+		`headers?|image(?:[_-]?url)?|data|blob|binary|base64|.*signature|encrypted[_-]?content|raw[_-]?reasoning|` +
+		`moderation|hidden|redacted)$`
 )

@@ -22,36 +22,12 @@ type turn struct {
 	Items     []item `json:"items"`
 }
 
-type part struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
-}
-
-type item struct {
-	Type        string                 `json:"type"`
-	ID          string                 `json:"id"`
-	Text        string                 `json:"text"`
-	StartedAtMS int64                  `json:"startedAtMs"`
-	Content     sonic.NoCopyRawMessage `json:"content"`
-	Moderation  *moderation            `json:"moderation"`
-}
-
-type moderation struct {
-	Display struct {
-		Mode string `json:"mode"`
-	} `json:"display"`
-}
-
-func (i item) hidden() bool {
-	return i.Type == agentMessage && i.Moderation != nil && i.Moderation.Display.Mode != show
-}
-
 func (i item) visible() (role, text string) {
+	if i.hidden() {
+		return emptyField, emptyField
+	}
 	switch i.Type {
 	case agentMessage:
-		if i.hidden() {
-			return emptyField, emptyField
-		}
 		return roleAssistant, i.Text
 	case userMessage:
 		var parts []part
@@ -60,7 +36,7 @@ func (i item) visible() (role, text string) {
 		}
 		var body strings.Builder
 		for _, part := range parts {
-			if part.Type == textType {
+			if part.Type == textType && !part.hidden() {
 				body.WriteString(part.Text)
 			}
 		}
@@ -84,9 +60,12 @@ func (r *rpc) baseline(ctx context.Context, target native.Target, in wire.TaskIn
 		return err
 	}
 	if method == threadResume && result.Provider != r.provider {
+		if target.Model != nil {
+			return native.ErrTargetChanged
+		}
 		return native.ErrUnsupported
 	}
-	page, err := r.history(ctx, in, target.NativeID)
+	page, err := r.history(ctx, in, target)
 	if err != nil {
 		return err
 	}
@@ -111,7 +90,8 @@ func (r *rpc) turns(ctx context.Context, p parameters) (turns []turn, next strin
 }
 
 // Codex 的轮次倒序，轮内条目正序。跳过锚点之后的整页，取够一页可见消息即停止。
-func (r *rpc) history(ctx context.Context, in wire.TaskInput, id string) (wire.Event, error) {
+func (r *rpc) history(ctx context.Context, in wire.TaskInput, target native.Target) (wire.Event, error) {
+	id := target.NativeID
 	p := parameters{ThreadID: id, Limit: turnPageSize}
 	seen := map[string]bool{}
 	branch := id
@@ -124,7 +104,7 @@ func (r *rpc) history(ctx context.Context, in wire.TaskInput, id string) (wire.E
 		if in.Action == enum.AgentActionSend && slices.ContainsFunc(turns, func(t turn) bool { return t.Status == inProgress }) {
 			return wire.Event{}, native.ErrBusy
 		}
-		older, stable := visible(turns)
+		older, stable := visible(turns, target)
 		if !stable {
 			branch = emptyField
 		}
@@ -150,16 +130,58 @@ func (r *rpc) history(ctx context.Context, in wire.TaskInput, id string) (wire.E
 	return wire.Event{}, native.ErrOutputLimit
 }
 
-func visible(turns []turn) (messages []wire.Message, stable bool) {
+func visible(turns []turn, target native.Target) (messages []wire.Message, stable bool) {
 	stable = true
 	for _, t := range slices.Backward(turns) {
-		for _, i := range t.Items {
-			m, ok := t.message(i)
-			if m.Text == emptyField {
-				continue
+		group, ok := t.visibleMessages(target)
+		stable = stable && ok
+		messages = append(messages, group...)
+	}
+	return messages, stable
+}
+
+func (t turn) visibleMessages(target native.Target) (messages []wire.Message, stable bool) {
+	stable = true
+	scope := native.VisibleID(target.NativeID, t.ID)
+	seen := map[string]bool{}
+	for _, i := range t.Items {
+		if i.hidden() && i.ID != emptyField {
+			seen[i.ID] = true
+		}
+	}
+	var assistant *wire.Message
+	for _, i := range t.Items {
+		if seen[i.ID] || i.hidden() {
+			continue
+		}
+		if i.ID != emptyField {
+			seen[i.ID] = true
+		}
+		m, ok := t.message(i)
+		if i.Type == userMessage || !ok {
+			if m.Text != emptyField {
+				stable = stable && ok
+				messages = append(messages, m)
+				assistant = nil
 			}
-			stable = stable && ok
+			continue
+		}
+		parts := i.parts(scope, target.CWD, false)
+		if len(parts) == emptyList {
+			continue
+		}
+		if assistant == nil {
+			m.Role, m.Text = roleAssistant, emptyField
 			messages = append(messages, m)
+			assistant = &messages[len(messages)-lastMessageOffset]
+		}
+		assistant.Parts = append(assistant.Parts, parts...)
+	}
+	// 仅有一段正文的旧记录继续使用 v1 文本形式。
+	for idx := range messages {
+		m := &messages[idx]
+		if len(m.Parts) == singlePart && m.Parts[firstPart].Type == enum.AgentPartText {
+			m.Text, m.Parts = m.Parts[firstPart].Text, nil
 		}
 	}
 	return messages, stable

@@ -70,6 +70,7 @@ func (r Renderer) Notice(origin string) string {
 	return r.lines(
 		r.tone(target, ui.Prompt),
 		i18n.Text(noticeAccessEN, noticeAccessZH),
+		i18n.Text(noticeContentEN, noticeContentZH),
 		r.tone(i18n.Text(noticePermissionsEN, noticePermissionsZH), ui.Warning),
 		r.action(i18n.Text(stopActionEN, stopActionZH), stopHint),
 	)

@@ -17,6 +17,7 @@ import { canSubmit } from "./catalog";
 import { AgentComposer } from "./composer";
 import { ConnectEmpty } from "./connect-help";
 import { useSessionTitle } from "./destination-bar";
+import { LiveReading } from "./live-detail";
 import { toMessages } from "./messages";
 import { targetKey } from "./selection";
 import type { AgentSessionView } from "./use-agent-session";
@@ -32,13 +33,21 @@ function emptyLabel({ selection, status, catalogStatus, machines, transcript }: 
   return selection.harness ? "agent.choose_session" : "agent.choose_device";
 }
 
-function useEndText({ status, transcript, reason }: AgentSessionView) {
+function useEndText({ status, transcript, reason, selection, catalog }: AgentSessionView) {
   const t = useT();
   if (status === "following") {
     const active = Array.from(transcript?.tools.values() ?? []).findLast(
       (tool) => tool.phase === "started",
     );
     return active ? t("agent.using_tool").replace("{name}", active.name) : t("agent.running");
+  }
+  const route = transcript?.route;
+  if (route && selection.taskId === route.taskId) {
+    const requested = catalog?.models?.find((model) => model.key === route.modelKey)?.name;
+    return t(requested ? "agent.routed_model" : "agent.actual_model").replace(
+      /\{(requested|actual)\}/g,
+      (_, key) => (key === "requested" ? requested! : route.routedModel),
+    );
   }
   if (status === "history") return t("common.loading");
   return t(status === "idle" && !reason ? "agent.latest" : "agent.saved");
@@ -176,7 +185,7 @@ function Conversation({ view }: { view: AgentSessionView }) {
   );
 
   return (
-    <div className="min-h-0 min-w-0 flex-1 [&>.page-surface]:h-full [&_header>div]:max-w-none [&_header>div]:px-4 [&_header>div]:pt-4 md:[&_header>div]:px-8 md:[&_header>div]:pt-8 lg:[&_header>div]:px-10 lg:[&_header>div]:pt-10 sm:[&_[data-slot=message-scroller-content]]:px-6">
+    <div className="min-h-0 min-w-0 flex-1 [&_[data-slot=marker-content]]:max-w-[90%] [&_[data-slot=marker-content]]:wrap-anywhere [&>.page-surface]:h-full [&_header>div]:max-w-none [&_header>div]:px-4 [&_header>div]:pt-4 md:[&_header>div]:px-8 md:[&_header>div]:pt-8 lg:[&_header>div]:px-10 lg:[&_header>div]:pt-10 sm:[&_[data-slot=message-scroller-content]]:px-6">
       <ReadingLayout
         standalone
         header={header}
@@ -235,7 +244,9 @@ export function AgentReader({ view }: { view: AgentSessionView }): ReactElement 
   return (
     <TooltipProvider>
       <div className="page-surface -mx-4 -my-4 flex h-[calc(100dvh-3.5rem)] min-w-0 flex-col overflow-hidden bg-background md:-mx-8 md:-my-8 md:h-dvh lg:-mx-10 lg:-my-10">
-        <Conversation view={view} />
+        <LiveReading value={view.holdLiveMessage}>
+          <Conversation view={view} />
+        </LiveReading>
         <footer className="w-full min-w-0 shrink-0 bg-background pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-6 md:pointer-fine:pr-10">
           <div className="mx-auto w-full max-w-[768px] min-w-0 px-4 sm:px-6">
             <AgentComposer view={view} />

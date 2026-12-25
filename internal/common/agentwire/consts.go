@@ -10,4 +10,8 @@ const (
 	fieldBaseRevision = "baseRevision"
 	fieldPart         = "part"
 	fieldCapacity     = "capacity"
+	fieldBefore       = "before"
+	jsonNull          = "null"
+	jsonEmptyString   = `""`
+	schemeSeparator   = "://"
 )

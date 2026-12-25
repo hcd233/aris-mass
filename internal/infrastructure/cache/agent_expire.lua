@@ -11,6 +11,8 @@ local function get(field)
     return redis.call('HGET',m,field) or ''
 end
 local boot = get('boot')
+local protocol = get('protocolVersion')
+if protocol == '' then protocol = '1' end
 local seen = tonumber(get('seen')) or 0
 local online = get('offline') ~= '1' and now-seen < leaseMs
 
@@ -69,21 +71,49 @@ local function supports(raw,action)
     return false
 end
 
+local function webPreference(h,w,s)
+    return h..':web:'..w..':'..s
+end
+
 -- 入队和实际交付分别检查可见快照，history 仍受两级能力约束。
-local function targetError(h,w,s,action)
+local function targetError(h,w,s,action,input)
     local catalog = get(h..':catalog')
     if get(h..':status') ~= 'ready' then return 'conflict' end
     local available = redis.call('HGET',catalog,'workspace:'..w)
     if not available then return 'missing' end
+    local session
     if s ~= '' then
         local raw = redis.call('HGET',catalog,'session:'..s)
         if not raw then return 'missing' end
-        local session = cjson.decode(raw)
+        session = cjson.decode(raw)
         if session.workspaceId ~= w then return 'missing' end
         if not supports(session,action) or (session.busy and action ~= 'history') then return 'conflict' end
     end
     if available ~= 'true' and action ~= 'history' then return 'conflict' end
     if not supports(cjson.decode(get(h..':summary')),action) then return 'conflict' end
+    if action ~= 'create' and action ~= 'send' then return end
+    if not input then return 'conflict' end
+    local task = cjson.decode(input)
+    if protocol ~= '2' and (task.modelKey or task.followNative) then return 'invalid' end
+    local models = redis.call('HGET',catalog,'models')
+    if models == '0' then return 'conflict' end
+    if task.followNative then return end
+    local key,effort = task.modelKey,task.effort
+    -- 缺省只适用于首建、不支持选模的设备或已有完整设置的会话。
+    if not key then
+        if not session or session.followNative then return end
+        -- 从未选模的设备仍可用本机默认；撤销枚举不能绕过已经确认的 Web 选择。
+        if not models and (protocol ~= '2' or get(webPreference(h,w,s)) == '') then return end
+        key,effort = session.modelKey,session.effort
+        if not key then return 'conflict' end
+    end
+    local levels = redis.call('HGET',catalog,'model:'..key)
+    if not levels or (effort and not levels:find(':'..effort..':',1,true)) then return 'conflict' end
+    if not task.modelKey then
+        if not effort and levels ~= '::' and not session.nativeEffort then return 'conflict' end
+        -- 仅返回由旧格式续聊继承的选择，不能把它当成主动设置。
+        return nil,key,effort
+    end
 end
 
 local function summary(r)
@@ -134,7 +164,7 @@ end
 local function finish(r,state,reason)
     local t = taskKey(r)
     redis.call('HSET',t,'state',state,'reason',reason or '','updatedAt',now)
-    redis.call('HDEL',t,'input','boundTitle','userMessageId')
+    redis.call('HDEL',t,'input','boundTitle','userMessageId','inheritedModel','inheritedEffort')
     removeActive(r)
     retain(r,false)
 end

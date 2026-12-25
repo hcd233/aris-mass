@@ -27,6 +27,9 @@ type command struct {
 	Type     string `json:"type"`
 	Message  string `json:"message,omitempty"`
 	Name     string `json:"name,omitempty"`
+	Provider string `json:"provider,omitempty"`
+	ModelID  string `json:"modelId,omitempty"`
+	Level    string `json:"level,omitempty"`
 	Canceled bool   `json:"cancelled,omitzero"` //nolint:misspell // Pi RPC 的取消字段沿用协议拼写。
 }
 
@@ -43,13 +46,11 @@ type result struct {
 	Pending     *int         `json:"pendingMessageCount"`
 	Count       *int         `json:"messageCount"`
 	Model       *model       `json:"model"`
+	Models      []model      `json:"models"`
+	Levels      []string     `json:"levels"`
+	Level       string       `json:"thinkingLevel"`
 	Commands    []registered `json:"commands"`
 	Disposition string       `json:"disposition"`
-}
-
-type model struct {
-	ID       string `json:"id"`
-	Provider string `json:"provider"`
 }
 
 type update struct {
@@ -62,15 +63,23 @@ type frame struct {
 	ID         string                 `json:"id"`
 	Type       string                 `json:"type"`
 	Command    string                 `json:"command"`
-	Success    bool                   `json:"success"`
-	Data       result                 `json:"data"`
+	Success    *bool                  `json:"success"`
+	Error      string                 `json:"error"`
+	Data       *result                `json:"data"`
 	Message    message                `json:"-"`
 	RawMessage sonic.NoCopyRawMessage `json:"message"`
 	Method     string                 `json:"method"`
 	Update     update                 `json:"assistantMessageEvent"`
 	Messages   []message              `json:"messages"`
-	Retry      bool                   `json:"willRetry"`
-	Aborted    *bool                  `json:"aborted"`
+	CallID     string                 `json:"toolCallId"`
+	ToolName   string                 `json:"toolName"`
+	Args       sonic.NoCopyRawMessage `json:"args"`
+	Result     struct {
+		Terminate bool `json:"terminate"`
+	} `json:"result"`
+	IsError *bool `json:"isError"`
+	Retry   bool  `json:"willRetry"`
+	Aborted *bool `json:"aborted"`
 }
 
 func connect(ctx context.Context, binary, cwd, path string) (*rpc, error) {
@@ -135,6 +144,30 @@ func (r *rpc) dismiss(ctx context.Context, f frame) error {
 	return native.ErrApprovalRequired
 }
 
+func (f frame) reply(command string) (result, error) {
+	if f.Command != command || f.Success == nil {
+		return result{}, native.ErrNative
+	}
+	if !*f.Success && command == getModels && f.Error == unknownModels && f.Data == nil {
+		return result{}, native.ErrUnsupported
+	}
+	if !*f.Success || f.Error != emptyField {
+		return result{}, native.ErrNative
+	}
+	if f.Data == nil {
+		return result{}, nil
+	}
+	// 部分解码路径会将数组中的 null 解为字符串零值，不能把坏表当成可用档位。
+	if command == getLevels {
+		for _, level := range f.Data.Levels {
+			if strings.TrimSpace(level) == emptyField {
+				return result{}, native.ErrNative
+			}
+		}
+	}
+	return *f.Data, nil
+}
+
 // 命令串行发出，命令响应前也可能已有本轮事件。
 func (r *rpc) call(ctx context.Context, cmd command, t *turn) (result, error) {
 	ctx, cancel := context.WithTimeout(ctx, responseTimeout)
@@ -154,10 +187,7 @@ func (r *rpc) call(ctx context.Context, cmd command, t *turn) (result, error) {
 			return result{}, err
 		}
 		if f.Type == response && f.ID == cmd.ID {
-			if f.Command != cmd.Type || !f.Success {
-				return result{}, native.ErrNative
-			}
-			return f.Data, nil
+			return f.reply(cmd.Type)
 		}
 		if t != nil {
 			if err := t.receive(f); err != nil {

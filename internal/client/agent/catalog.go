@@ -47,6 +47,7 @@ type toolCatalog struct {
 	summary        wire.Harness
 	skipped        int
 	targets        map[string]native.Target
+	models         map[string]native.Model // nil 表示不支持枚举，空表明确禁止生成。
 	active         map[string]catalogTask
 	pending        bool
 	hasSyncFailure bool
@@ -67,7 +68,7 @@ func NewCatalog(in CatalogInput) *Catalog {
 			c.start = info
 		}
 	}
-	for _, name := range []string{enum.AgentHarnessCodex, enum.AgentHarnessPi} {
+	for name := range harnesses {
 		revision, ok := in.Registration.CatalogRevisions[name]
 		tool := &toolCatalog{
 			summary:  wire.Harness{Harness: name},
@@ -116,13 +117,31 @@ func (c *Catalog) Skipped(name string) int {
 	return noSkipped
 }
 
+// 目标和选择必须来自同一代本机快照，调用者持有目录锁。
+func (t *toolCatalog) lookup(in wire.TaskInput) (native.Target, bool) {
+	target, ok := t.targets[cmp.Or(in.SessionID, in.WorkspaceID)]
+	generates := in.Action == enum.AgentActionSend || in.Action == enum.AgentActionCreate
+	if !ok || generates && t.models != nil && len(t.models) == emptyList {
+		return native.Target{}, false
+	}
+	if in.ModelKey != emptyField {
+		model, exists := t.models[in.ModelKey]
+		if !exists {
+			return native.Target{}, false
+		}
+		model.Option.Efforts = slices.Clone(model.Option.Efforts)
+		target.Model, target.Effort = &model, in.Effort
+	}
+	return target, true
+}
+
 // Resolve 只在目标仍可执行时占用它。成功后调用方须在终态确认或失去租约时调用 Finish。
 func (c *Catalog) Resolve(in wire.TaskInput) (native.Target, error) {
 	c.mu.Lock()
 	tool := c.tools[in.Harness]
 	if tool == nil || tool.summary.Status != enum.AgentStatusReady {
 		c.mu.Unlock()
-		return native.Target{}, native.ErrUnsupported
+		return native.Target{}, lo.Ternary(in.ModelKey != emptyField, native.ErrTargetChanged, native.ErrUnsupported)
 	}
 	lock := cmp.Or(in.SessionID, in.TaskID)
 	if tool.active[lock].id != emptyField {
@@ -130,7 +149,7 @@ func (c *Catalog) Resolve(in wire.TaskInput) (native.Target, error) {
 		return native.Target{}, native.ErrBusy
 	}
 	published := tool.published
-	target, ok := tool.targets[cmp.Or(in.SessionID, in.WorkspaceID)]
+	target, ok := tool.lookup(in)
 	c.mu.Unlock()
 	if !ok {
 		return native.Target{}, native.ErrTargetChanged
@@ -276,6 +295,7 @@ type localIndex struct {
 	digest  string
 	report  wire.ReportInput
 	targets map[string]native.Target
+	models  map[string]native.Model
 	writing map[string]native.Target
 	dirs    map[string]string
 	base    native.Target
@@ -330,6 +350,7 @@ func (idx *localIndex) session(s native.Session) bool {
 	if writing {
 		// 写入中的元数据可能只更新了一半，不能据此授予任何能力。
 		s.Busy, s.Capabilities = true, nil
+		s.ModelKey, s.Effort = emptyField, emptyField
 	}
 	target.Busy = s.Busy
 	if target.Harness == enum.AgentHarnessPi {
@@ -349,11 +370,31 @@ func (idx *localIndex) session(s native.Session) bool {
 	if !wire.ValidTitle(title) {
 		title = unnamedSessionPrefix + id[:titleIDLength]
 	}
+	modelKey, effort := s.Selection()
 	idx.report.Sessions = append(idx.report.Sessions, wire.Session{
 		WorkspaceID: workspace, SessionID: id, Title: title, UpdatedAt: s.UpdatedAt.UTC(),
-		Busy: s.Busy, Capabilities: target.Capabilities,
+		Busy: s.Busy, Capabilities: target.Capabilities, ModelKey: modelKey, Effort: effort,
 	})
 	return true
+}
+
+// 模型表只有完整、无歧义时才可用。坏表与空表均保留读取历史的能力。
+func (idx *localIndex) indexModels(snapshot native.Snapshot) {
+	if !snapshot.ModelSelection {
+		return
+	}
+	idx.report.ModelSelection = true
+	idx.models = make(map[string]native.Model, len(snapshot.Models))
+	for _, model := range snapshot.Models {
+		if _, dup := idx.models[model.Option.Key]; dup || !model.Valid(idx.base.Harness) {
+			clear(idx.models)
+			idx.report.Models = nil
+			return
+		}
+		model.Option.Efforts = slices.Clone(model.Option.Efforts)
+		idx.models[model.Option.Key] = model
+		idx.report.Models = append(idx.report.Models, model.Option)
+	}
 }
 
 func (idx *localIndex) build(ctx context.Context, snapshot native.Snapshot) bool {
@@ -371,7 +412,11 @@ func (idx *localIndex) build(ctx context.Context, snapshot native.Snapshot) bool
 	actions := []string{
 		enum.AgentActionCreate, enum.AgentActionHistory, enum.AgentActionSend, enum.AgentActionRename, enum.AgentActionArchive,
 	}
+	idx.indexModels(snapshot)
 	idx.report.Capabilities = lo.Filter(actions, func(action string, _ int) bool {
+		if idx.models != nil && len(idx.models) == emptyList && (action == enum.AgentActionCreate || action == enum.AgentActionSend) {
+			return false
+		}
 		return slices.Contains(snapshot.Capabilities, action)
 	})
 	idx.base.Binary = binary

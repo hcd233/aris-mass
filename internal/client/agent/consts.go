@@ -55,6 +55,8 @@ const (
 	startTimeoutZH        = "Agent 启动超时，请检查 aris agent status"
 	authErrorEN           = "Agent authentication failed; check account permissions or run aris init again"
 	authErrorZH           = "Agent 认证失败，请检查账号权限或重新运行 aris init"
+	protocolErrorEN       = "the server rejected Agent v2 registration; check the address and upgrade the server before retrying"
+	protocolErrorZH       = "服务端拒绝 Agent v2 注册，请检查服务地址并升级服务端后重试"
 	registerErrorEN       = "Agent registration failed; check the service address and network"
 	registerErrorZH       = "Agent 注册失败，请检查服务地址和网络"
 	configChangedEN       = "startup configuration changed; check aris init settings and try again"
@@ -83,6 +85,7 @@ const (
 	alreadyRunning
 	authFailed
 	registerFailed
+	protocolRejected
 	configChanged
 )
 
@@ -116,6 +119,7 @@ const (
 	noSkipped         = 0
 	firstItem         = 0
 	partIndexOffset   = 1
+	modelsFieldBytes  = len(`,"models":[]`)
 )
 
 const (
@@ -148,6 +152,11 @@ const (
 	// 每项至少包含序号、类型和分隔符。只预分配指针槽，背压由实际编码字节控制。
 	outboxSlots     = outboxLimit / len(`{"seq":1,"type":""},`)
 	envelopeReserve = constant.AgentEventReserve
+	maxTaskRecords  = 16384
+	maxTaskBytes    = 8 << 20
+	detailReserve   = 64 << 10
+	// 含 120 字符改派名的失败终态单独预留空间。
+	terminalReserve = 1024
 	backpressure    = 2 * time.Second
 	drainTimeout    = 2 * time.Second
 )
@@ -212,9 +221,12 @@ const (
 const (
 	noticeTargetEN = "Server: %s"
 	noticeTargetZH = "连接地址：%s"
-	noticeAccessEN = "Your account can see local Codex and Pi working directories and session titles. " +
-		"It can open conversations, start tasks, rename sessions and archive them."
-	noticeAccessZH      = "当前账号可以查看本机 Codex、Pi 的工作目录和会话标题，打开会话后可读取对话、发起任务、改名或归档。"
+	noticeAccessEN = "Your account can see local Codex and Pi working directories, models and session titles. " +
+		"It can start tasks, rename sessions and archive them."
+	noticeAccessZH  = "当前账号可以查看本机 Codex、Pi 的工作目录、模型和会话标题，发起任务、改名或归档。"
+	noticeContentEN = "While this device is online, your account can read conversations, visible reasoning and tool inputs and outputs. " +
+		"The server keeps task content for short-term replay while the device is online."
+	noticeContentZH     = "设备在线时可读取对话、公开思考和工具输入输出。任务内容会在服务端保留，供在线时短期回放。"
 	noticePermissionsEN = "Tasks use the permissions you granted these tools and may read or modify local files. " +
 		"The Agent keeps running after you close the terminal."
 	noticePermissionsZH = "任务会使用你已授予工具的权限，可能读取或修改本机文件。关闭终端后仍会在后台运行。"

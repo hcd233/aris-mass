@@ -92,10 +92,10 @@ jobs:
           fi
           redis-server --version
           set -o pipefail
-          go test -v -count=1 -timeout=240s -skip '^TestAgentBrowserResume$' ./test/e2e/agent_connection/ |
+          go test -v -count=1 -timeout=240s -skip '^TestAgentBrowser(Resume|Models)$' ./test/e2e/agent_connection/ |
             awk '
               BEGIN {
-                n = split("HTTP Catalog Dispatch Append Replay ResumeAcrossReplicas", required, " ")
+                n = split("HTTP Catalog Dispatch Append Replay ResumeAcrossReplicas ModelRoundTrip", required, " ")
               }
               { print }
               /--- SKIP:/ { skipped = 1 }

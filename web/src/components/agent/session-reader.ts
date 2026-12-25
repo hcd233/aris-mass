@@ -108,6 +108,7 @@ export class SessionReader {
     state: TranscriptState,
     publish: (next: TranscriptState, summary: AgentTaskSummary) => void,
     statusChanged: (status: AgentSessionView["status"]) => void,
+    verifyOnline: () => Promise<boolean>,
   ) {
     const { signal } = this;
     const history = task.action === "history";
@@ -138,6 +139,8 @@ export class SessionReader {
         }
         signal.throwIfAborted();
         statusChanged("reconnecting");
+        // EOF 也可能是设备离线导致的断流，核实在线和目录后才读取原任务。
+        if (!pause && !(await verifyOnline())) throw new Error("Agent catalog unavailable");
       },
     });
   }

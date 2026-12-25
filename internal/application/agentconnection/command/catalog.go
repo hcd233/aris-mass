@@ -26,7 +26,8 @@ func ValidateRegister(actor port.Actor, in wire.RegisterInput) error {
 	if err := ValidateDevice(actor, in.BootID); err != nil {
 		return err
 	}
-	if in.ProtocolVersion != constant.AgentProtocolVersion || strings.TrimSpace(in.Name) == "" || in.OS == "" || in.Arch == "" || in.Version == "" {
+	supported := in.ProtocolVersion == constant.AgentProtocolV1 || in.ProtocolVersion == constant.AgentProtocolV2
+	if !supported || strings.TrimSpace(in.Name) == "" || in.OS == "" || in.Arch == "" || in.Version == "" {
 		return ierr.ErrBadRequest
 	}
 	return nil
@@ -68,14 +69,24 @@ func ValidateReport(actor port.Actor, in wire.ReportInput) error {
 	if in.Workspaces == nil || in.Sessions == nil || !validCapabilities(in.Capabilities, false) {
 		return ierr.ErrBadRequest
 	}
+	if !in.ModelSelection && len(in.Models) != 0 {
+		return ierr.ErrBadRequest
+	}
 	switch in.Status {
 	case enum.AgentStatusReady:
 	case enum.AgentStatusDegraded, enum.AgentStatusMissing:
-		if in.Parts != 1 || len(in.Workspaces)+len(in.Sessions) != 0 {
+		if in.Parts != 1 || len(in.Workspaces)+len(in.Sessions) != 0 || in.ModelSelection {
 			return ierr.ErrBadRequest
 		}
 	default:
 		return ierr.ErrBadRequest
+	}
+	seen := make(map[string]bool, len(in.Models))
+	for _, model := range in.Models {
+		if seen[model.Key] || !model.Valid() {
+			return ierr.ErrBadRequest
+		}
+		seen[model.Key] = true
 	}
 	for _, w := range in.Workspaces {
 		if !wire.ValidID(w.WorkspaceID) || strings.TrimSpace(w.Path) == "" {
@@ -84,7 +95,8 @@ func ValidateReport(actor port.Actor, in wire.ReportInput) error {
 	}
 	for _, s := range in.Sessions {
 		if !wire.ValidID(s.WorkspaceID) || !wire.ValidID(s.SessionID) || s.UpdatedAt.IsZero() ||
-			strings.TrimSpace(s.Title) == "" || !validCapabilities(s.Capabilities, true) {
+			strings.TrimSpace(s.Title) == "" || !validCapabilities(s.Capabilities, true) ||
+			!wire.ValidSelection(s.ModelKey, s.Effort, s.FollowNative) {
 			return ierr.ErrBadRequest
 		}
 	}
@@ -95,7 +107,14 @@ func ValidateReport(actor port.Actor, in wire.ReportInput) error {
 func CatalogMembers(pages []wire.CatalogPage) (dirs map[string]wire.Workspace, sessions map[string]wire.Session, err error) {
 	dirs = map[string]wire.Workspace{}
 	sessions = map[string]wire.Session{}
+	models := map[string]bool{}
 	for _, p := range pages {
+		for _, model := range p.Models {
+			if models[model.Key] {
+				return nil, nil, ierr.ErrBadRequest
+			}
+			models[model.Key] = true
+		}
 		for _, w := range p.Workspaces {
 			if _, exists := dirs[w.WorkspaceID]; exists {
 				return nil, nil, ierr.ErrBadRequest

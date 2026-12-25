@@ -51,6 +51,54 @@ func TestAgentTransport(t *testing.T) {
 	})
 }
 
+func TestAgentProtocolRejected(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	binary := filepath.Join(home, "aris")
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "./cmd/client") //nolint:gosec // 输出到测试私有临时目录。
+	build.Dir = "../../../.."
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build client: %v: %s", err, out)
+	}
+	var attempts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		var registration wire.RegisterInput
+		if r.URL.Path != "/api/cli/v1/agent/register" || sonic.ConfigDefault.NewDecoder(r.Body).Decode(&registration) != nil ||
+			registration.ProtocolVersion != 2 {
+			t.Error("仅允许 v2 注册请求，不可降级")
+		}
+		http.Error(w, "PRIVATE_CANARY", http.StatusBadRequest)
+	}))
+	defer server.Close()
+	cfg := config.Config{Host: server.URL, APIKey: "PRIVATE_CANARY"}
+	if err := config.NewStore(config.Paths{Root: filepath.Join(home, ".aris")}).Save(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		lang string
+		want []string
+	}{
+		{"zh", []string{"在线", "工具输入输出", "公开思考", "短期回放", "升级", "服务端", "v2"}},
+		{"en", []string{"online", "tool inputs and outputs", "visible reasoning", "replay", "upgrade", "server", "v2"}},
+	} {
+		attempts.Store(0)
+		cmd := exec.CommandContext(t.Context(), binary, "agent", "start") //nolint:gosec // 仅执行本次构建的临时客户端。
+		cmd.Dir = home
+		cmd.Env = []string{"HOME=" + home, "PATH=" + home, "ARIS_NO_UPDATE_CHECK=1", "ARIS_LANG=" + tc.lang}
+		out, err := cmd.CombinedOutput()
+		text := string(out)
+		if err == nil || attempts.Load() != 1 || strings.Contains(text, "PRIVATE_CANARY") {
+			t.Fatal("旧版服务端拒绝注册时必须安全停止且不重试")
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(text, want) {
+				t.Errorf("启动授权或版本提示缺少 %s", want)
+			}
+		}
+	}
+}
+
 func transportDevice(t *testing.T) {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), ".aris")

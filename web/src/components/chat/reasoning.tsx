@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Brain } from "lucide-react";
+import { LiveDetail } from "@/components/agent/live-detail";
 import { Spinner } from "@/components/ui/spinner";
 import {
   Trace,
@@ -20,20 +21,23 @@ interface ReasoningProps {
   text: string;
   /** 思考仍在流式输出：展开并以 running 态 shimmer；结束后自动收起 */
   streaming: boolean;
+  label?: string;
+  agentMessageId?: number;
 }
 
 /**
  * shadcn AI Elements · Reasoning：思考内容挂在 Trace 上。
  * 展开态 `userOpen ?? streaming`——跟随流式自动展开/收起，用户手动切换后以用户为准。
  */
-export function Reasoning({ text, streaming }: ReasoningProps) {
+export function Reasoning({ text, streaming, label, agentMessageId }: ReasoningProps) {
   const t = useT();
   const [userOpen, setUserOpen] = useState<boolean>();
   const content = text.trim();
 
   if (!content && !streaming) return null;
 
-  const title = streaming ? t("playground.thinking.streaming") : t("chat.thought_process");
+  const title =
+    label ?? (streaming ? t("playground.thinking.streaming") : t("chat.thought_process"));
   const icon = <TraceIcon>{streaming ? <Spinner /> : <Brain />}</TraceIcon>;
 
   if (!content) {
@@ -50,16 +54,23 @@ export function Reasoning({ text, streaming }: ReasoningProps) {
   return (
     <Trace>
       <TraceCollapsible open={userOpen ?? streaming} onOpenChange={setUserOpen}>
-        <TraceCollapsibleTrigger>
+        <TraceCollapsibleTrigger className={label ? "min-h-7" : undefined}>
           <TraceLine status={streaming ? "running" : undefined}>
             {icon}
-            <TraceTitle>{title}</TraceTitle>
-            <TraceDescription>
-              {t("chat.reasoning_chars").replace("{count}", formatCharCount(content.length))}
-            </TraceDescription>
+            {label ? (
+              <span className="min-w-0 wrap-anywhere">{title}</span>
+            ) : (
+              <>
+                <TraceTitle>{title}</TraceTitle>
+                <TraceDescription>
+                  {t("chat.reasoning_chars").replace("{count}", formatCharCount(content.length))}
+                </TraceDescription>
+              </>
+            )}
           </TraceLine>
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent className="text-[13.5px] whitespace-pre-wrap italic">
+          {agentMessageId !== undefined && <LiveDetail messageId={agentMessageId} />}
           {content}
         </TraceCollapsibleContent>
       </TraceCollapsible>

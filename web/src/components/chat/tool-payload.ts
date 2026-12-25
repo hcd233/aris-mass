@@ -2,10 +2,17 @@
 export const LONG_OUTPUT_LINES = 200;
 
 /** 工具输入 / 输出的展示形态：可解析 JSON 美化并标 json 高亮，否则原样纯文本 */
-export function formatToolPayload(raw: string): { code: string; language: "json" | "" } {
+export function formatToolPayload(
+  raw: string,
+  options?: { lossless: boolean },
+): { code: string; language: "json" | "" } {
   if (!raw) return { code: "", language: "" };
   try {
-    return { code: JSON.stringify(JSON.parse(raw), null, 2), language: "json" };
+    const parsed = JSON.parse(raw);
+    // 连接工具可能含超出 JS 精度的数字、重复键或特殊转义，无法原样往返时保留原文。
+    if (options?.lossless && JSON.stringify(parsed) !== raw.trim())
+      return { code: raw, language: "json" };
+    return { code: JSON.stringify(parsed, null, 2), language: "json" };
   } catch {
     return { code: raw, language: "" };
   }

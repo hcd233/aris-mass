@@ -32,7 +32,9 @@ func TestAgentRender(t *testing.T) {
 	check(r.Stop(true), text("Stopped", "已停止"), "aris agent start")
 	check(r.Stop(false), text("not running", "未运行"), "aris agent start")
 	check(r.Notice("https://example.invalid"), "https://example.invalid", "Codex", "Pi", "aris agent stop",
-		text("permissions", "权限"), text("terminal", "终端"), text("titles", "标题"), text("archive", "归档"))
+		text("permissions", "权限"), text("terminal", "终端"), text("titles", "标题"), text("archive", "归档"),
+		text("models", "模型"), text("visible reasoning", "公开思考"), text("tool inputs and outputs", "工具输入输出"),
+		text("online", "在线"), text("replay", "回放"))
 
 	state.PID, state.Active = 5821, 1
 	state.Version, state.CWD = "v1.2.0\u202e", "/code/测试\x1b[31m\t\r\u0085\u2028"

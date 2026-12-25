@@ -13,13 +13,14 @@ export type Management = AgentTarget & {
   title?: string;
 };
 export type PendingInput = AgentTaskInput | Management;
+type Pending = PendingInput | { machineId: string | null; action?: never };
 
 export function pendingReason(error: unknown) {
   return errorCode(error) === BusinessErrorCode.NotFound ? "inspect" : "verifying";
 }
 
-function otherRow(selection: AgentSelection, input?: PendingInput) {
-  if (!input) return false;
+function otherRow(selection: AgentSelection, input: Pending) {
+  if (!input.action) return false;
   return input.action === "create"
     ? selection.taskId !== input.taskId
     : !sameTarget(selection, input);
@@ -50,11 +51,12 @@ interface PendingEffects {
   isCurrent(): boolean;
   issue(target: AgentTarget, reason: "verifying" | "inspect"): void;
   resolved(task: AgentTaskSummary, input?: PendingInput): void;
+  refreshMachines(): Promise<boolean>;
 }
 
-/** 原请求只留在标签页内存中。重开时只知道 ID，必须先查摘要才能判断所属行。 */
+/** 原请求只留在标签页内存中。重开时按设备核实原 ID，查摘要后才能判断所属行。 */
 export function createPendingOperations(userId: number, effects: PendingEffects) {
-  const operations = new Map<string, PendingInput | undefined>();
+  const operations = new Map<string, Pending>();
   const submissions = new Map<
     string,
     { taskId: string; action: AgentTaskInput["action"]; request: Promise<void> }
@@ -85,7 +87,7 @@ export function createPendingOperations(userId: number, effects: PendingEffects)
     }
     for (const operation of operations.values()) {
       if (
-        operation &&
+        operation.action &&
         operation.action !== "history" &&
         operation.action !== "create" &&
         sameTarget(operation, selected)
@@ -101,23 +103,24 @@ export function createPendingOperations(userId: number, effects: PendingEffects)
     return request;
   }
 
-  function restore(ids: string[]) {
+  function restore(saved?: ReadonlyMap<string, string | null>) {
     operations.clear();
-    for (const id of ids) operations.set(id, undefined);
+    saved?.forEach((machineId, id) => operations.set(id, { machineId }));
   }
 
   function record(input: AgentTaskInput) {
     operations.set(input.taskId, input);
     // 历史只在本页携带原窗口核实；重开走最新生成和原生历史，不跨页阻塞写入。
-    if (input.action !== "history" && effects.isCurrent()) savePending(userId, input.taskId, true);
+    if (input.action !== "history" && effects.isCurrent())
+      savePending(userId, input.taskId, input.machineId);
   }
 
   function complete(id: string) {
     const input = operations.get(id);
     if (inspectId === id) inspectId = undefined;
     if (operations.delete(id) && input?.action !== "history" && effects.isCurrent())
-      savePending(userId, id, false);
-    return input;
+      savePending(userId, id, null);
+    return input?.action ? input : undefined;
   }
 
   async function query(id: string, signal: AbortSignal, selected = true) {
@@ -151,7 +154,23 @@ export function createPendingOperations(userId: number, effects: PendingEffects)
         // 切走已丢失翻页窗口。只读任务查无结果时，无需人工核对本机写入。
         if (errorCode(error) === BusinessErrorCode.NotFound) complete(input.taskId);
       } else if (input.action !== "create") effects.issue(input, pendingReason(error));
+      if (errorCode(error) === BusinessErrorCode.ResourceLocked) await effects.refreshMachines();
     }
+  }
+
+  function pendingHere(id: string, view: AgentSessionView): Pending | undefined {
+    const input = operations.get(id);
+    if (!input) return;
+    if (input.machineId) return input.machineId === view.selection.machineId ? input : undefined;
+    // 旧记录没有设备归属。只信在线设备的活动摘要，否则须等所有设备上线才能查证。
+    const active = view.machines.find(
+      (m) => m.online && m.activeTasks.some((t) => t.taskId === id && t.machineId === m.machineId),
+    );
+    if (!active) return view.machines.every((m) => m.online) ? input : undefined;
+    const known = { machineId: active.machineId };
+    operations.set(id, known);
+    if (effects.isCurrent()) savePending(userId, id, known.machineId);
+    return active.machineId === view.selection.machineId ? known : undefined;
   }
 
   async function verify(view: AgentSessionView, following: boolean, signal: AbortSignal) {
@@ -159,24 +178,30 @@ export function createPendingOperations(userId: number, effects: PendingEffects)
     let verified: AgentTaskSummary | undefined;
     let history: { task: AgentTaskSummary; input: AgentTaskInput } | undefined;
     let resetHistory = false;
-    // 人工确认期间，刷新只能重新核实界面上这一项。
+    // 只有仍可核实的人工确认才能独占刷新，其他设备的 ID 继续保留。
+    if (inspectId && !pendingHere(inspectId, view)) inspectId = undefined;
     const inspecting = inspectId;
-    for (const [id, input] of [...operations]) {
+    for (const id of [...operations.keys()]) {
       if (posting.has(id) || (inspecting && id !== inspecting)) continue;
-      if (input && otherRow(view.selection, input)) {
+      const input = pendingHere(id, view);
+      if (!input) continue;
+      if (input.action && otherRow(view.selection, input)) {
         void verifyOtherRow(input, signal);
         continue;
       }
       if (following) continue;
       let task = await query(id, signal);
       signal.throwIfAborted();
-      if (input) checkReceipt(input, task);
+      if (input.machineId && input.machineId !== task.machineId)
+        throw new Error("Agent task target changed");
+      if (input.action) checkReceipt(input, task);
       const selected = matchesTask(view.selection, task);
-      if (!input && isRunning(task)) {
+      if (!input.action && isRunning(task)) {
         const { machineId, harness, workspaceId, sessionId, action } = task;
         if (sessionId && (action === "rename" || action === "archive")) {
           const operation = { machineId, harness, workspaceId, sessionId, action, taskId: id };
           operations.set(id, operation);
+          if (effects.isCurrent()) savePending(userId, id, machineId);
           if (!selected) {
             effects.issue(operation, "verifying");
             continue;
@@ -206,7 +231,7 @@ export function createPendingOperations(userId: number, effects: PendingEffects)
       ) {
         verified = task;
       }
-      effects.resolved(task, input);
+      effects.resolved(task, input.action ? input : undefined);
       signal.throwIfAborted();
     }
     return { verified, history, resetHistory };
@@ -224,7 +249,10 @@ export function createPendingOperations(userId: number, effects: PendingEffects)
     pendingCreate,
     submit,
     hasCurrent: (selection: AgentSelection) =>
-      [...operations.values()].some((input) => !otherRow(selection, input)),
+      (inspectId && operations.has(inspectId)) ||
+      [...operations.values()].some(
+        (input) => input.machineId === selection.machineId && !otherRow(selection, input),
+      ),
     restore,
     record,
     complete,

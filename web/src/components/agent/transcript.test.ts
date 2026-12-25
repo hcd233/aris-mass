@@ -45,6 +45,150 @@ function history(
   return applyEvent(page, { type: "done", taskId, seq: 2, sessionId: "s1" });
 }
 
+describe("agent ordered parts", () => {
+  const tool1 = {
+    id: "p1",
+    callId: "call-1",
+    type: "tool",
+    name: "read",
+    phase: "started",
+    input: "input 1",
+  } as const;
+  const tool2 = { ...tool1, id: "p2", callId: "call-2", input: "input 2" };
+  const reasoning = { id: "r", type: "reasoning", text: "公开摘要", summary: true } as const;
+  const last = { id: "tail", type: "text", text: "结尾" } as const;
+  const done = { type: "done", taskId, sessionId: "s1" } as const;
+  function put(seq: number, part: Extract<AgentEvent, { type: "part" }>["part"], messageId = "a1") {
+    return { taskId, seq, type: "part", op: "put", messageId, part } as const;
+  }
+  const firstDone = { ...tool1, phase: "finished", output: "output 1" } as const;
+  const secondDone = { ...tool2, phase: "failed", output: "" } as const;
+
+  it("同一消息先 delta 再 part，倒序完成、断点重放和原生历史均保持首次顺序", () => {
+    const first = { id: "a1", type: "text", text: "重连时继续" } as const;
+    const frame = [
+      put(4, tool1),
+      put(5, reasoning),
+      put(6, tool2),
+      put(7, last),
+      { ...put(8, { ...first, text: "继续" }), op: "append" },
+      put(9, secondDone),
+      put(10, firstDone),
+      put(11, first),
+      { ...done, seq: 12 },
+    ] as const;
+    const partial = applyEvent(replay(1, 2, 3), frame[0]);
+    const gap = applyEvent(partial, frame[2]);
+    expect(gap).toMatchObject({ lastAppliedSeq: 4, gap: true });
+    const resumed = frame.reduce(applyEvent, gap);
+    const expected = [first, firstDone, reasoning, secondDone, last];
+    expect(
+      toMessages(frame.slice(0, 5).reduce(applyEvent, replay(1, 2, 3)))[1].agentParts?.[0],
+    ).toEqual(first);
+    expect(toMessages(resumed)).toHaveLength(2);
+    expect(toMessages(resumed)[1].agentParts).toEqual(expected);
+    expect(toMessages(partial)[1].agentParts?.[1]).toEqual(tool1);
+    expect(toMessages(resumed)[1].id).toBe(toMessages(partial)[1].id);
+    expect(resumed).toEqual(frame.reduce(applyEvent, replay(1, 2, 3)));
+    const saved = history(
+      [{ messageId: "native", role: "assistant", createdAt, parts: expected }],
+      "older",
+      resumed,
+    );
+    expect(toMessages(saved)).toHaveLength(1);
+    expect(toMessages(saved)[0].agentParts).toEqual(expected);
+    const earlier = history([native("other")], null, saved, "older");
+    expect(toMessages(earlier)[1]).toEqual(toMessages(saved)[0]);
+  });
+
+  it("工具 put 可以先补结果再撤销明文，保留空字符串与未提供的区别", () => {
+    const initial = applyEvent(replay(1, 2), put(3, tool1));
+    const filled = applyEvent(initial, put(4, { ...firstDone, truncated: true }));
+    const cleared = { ...tool1, phase: "failed", redacted: true } as const;
+    const hidden = applyEvent(filled, put(5, cleared));
+    expect(toMessages(filled)[1].agentParts).toStrictEqual([{ ...firstDone, truncated: true }]);
+    expect(toMessages(hidden)[1].agentParts).toStrictEqual([cleared]);
+    expect(JSON.stringify(hidden)).not.toContain("output 1");
+    const empty = applyEvent(hidden, put(6, { ...cleared, output: "" }));
+    expect(toMessages(empty)[1].agentParts).toStrictEqual([{ ...cleared, output: "" }]);
+  });
+
+  it("纯思考和纯工具可见，跨消息同 ID 不串，终态和历史未结束工具一律中断", () => {
+    const appended = applyEvent(applyEvent(replay(1, 2), put(3, reasoning)), {
+      ...put(4, { ...reasoning, text: "续" }),
+      op: "append",
+    });
+    const active = applyEvent(appended, put(5, { ...tool1, id: "r" }, "a2"));
+    expect(toMessages(active)[1].agentParts).toEqual([{ ...reasoning, text: "公开摘要续" }]);
+    expect(toMessages(active)[2].agentParts?.[0]).toMatchObject({ phase: "started" });
+    for (const end of [
+      { ...done, seq: 6 },
+      { type: "error", taskId, seq: 6, reason: "interrupted" },
+    ] as const) {
+      expect(toMessages(applyEvent(active, end))[2].agentParts?.[0]).toMatchObject({
+        phase: "interrupted",
+      });
+    }
+    const saved = history(
+      [
+        {
+          messageId: "q",
+          role: "user",
+          createdAt,
+          parts: [
+            { ...last, text: "提" },
+            { ...last, id: "q2", text: "问" },
+          ],
+        },
+        { messageId: "answer", role: "assistant", createdAt, parts: [tool1] },
+      ],
+      null,
+    );
+    expect(toMessages(saved)[0].message.content).toBe("提问");
+    expect(toMessages(saved)[1].agentParts).toEqual([{ ...tool1, phase: "interrupted" }]);
+  });
+
+  it("思考 append 保留已知摘要和截断提示，put 则以完整新快照为准", () => {
+    const initial = applyEvent(replay(1, 2), put(3, { ...reasoning, truncated: true }));
+    const suffix = { id: "r", type: "reasoning", text: "续" } as const;
+    const appended = applyEvent(initial, { ...put(4, suffix), op: "append" });
+    expect(toMessages(appended)[1].agentParts).toEqual([
+      { ...reasoning, text: "公开摘要续", truncated: true },
+    ]);
+    expect(toMessages(applyEvent(appended, put(5, suffix)))[1].agentParts).toStrictEqual([suffix]);
+  });
+
+  it("不允许改变同块类型或工具身份，也不能靠 append 绕过思考总字节上限", () => {
+    const active = applyEvent(replay(1, 2), put(3, tool1));
+    expect(() => applyEvent(active, put(4, { ...tool1, callId: "other" }))).toThrow();
+    expect(() => applyEvent(active, put(4, { ...last, id: "p1" }))).toThrow();
+    const partial = applyEvent(active, put(4, { ...reasoning, text: "中".repeat(5000) }));
+    expect(() =>
+      applyEvent(partial, { ...put(5, { ...reasoning, text: "中".repeat(500) }), op: "append" }),
+    ).toThrow();
+    expect(partial.lastAppliedSeq).toBe(4);
+  });
+
+  it("改派仅标注本轮，刷新本轮原生历史后仍有标注，下一轮不继承", () => {
+    for (const terminal of [
+      { ...done, seq: 4 },
+      { type: "error", taskId, seq: 4, reason: "native_error" },
+    ] as const) {
+      const state = createTranscript({ ...send, modelKey: "B", effort: "high" });
+      const completed = applyEvent(events.slice(0, 3).reduce(applyEvent, state), {
+        ...terminal,
+        routedModel: "C",
+      });
+      const expected = { taskId, modelKey: "B", routedModel: "C" };
+      expect(completed.route).toEqual(expected);
+      const saved = history([native("q")], null, completed);
+      expect(saved.route).toEqual(expected);
+      expect(createTranscript({ ...send, taskId: "other" }, saved).route).toBeUndefined();
+      expect(history([native("q")], null).route).toBeUndefined();
+    }
+  });
+});
+
 describe("agent transcript", () => {
   it("重连跳过已应用事件，原位确认临时提问并拼成完整回复", () => {
     const partial = replay(1, 2, 3);

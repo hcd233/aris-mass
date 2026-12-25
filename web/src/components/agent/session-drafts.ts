@@ -1,9 +1,17 @@
-import type { AgentSelection, AgentTaskInput, AgentTaskSummary } from "@/lib/types";
+import type {
+  AgentModelChoice,
+  AgentSelection,
+  AgentTaskInput,
+  AgentTaskSummary,
+} from "@/lib/types";
 import { targetKey } from "./selection";
 
 /** 每个页面、账号各自持有草稿。目录草稿、未绑定的创建任务和正式会话互不共用键。 */
-export function createSessionDrafts() {
+export function createSessionDrafts(
+  confirmed: (target: AgentSelection, choice: AgentModelChoice) => boolean,
+) {
   const drafts = new Map<string, { text: string; from?: string }>();
+  const choices = new Map<string, AgentModelChoice>();
 
   function set(selection: AgentSelection, text: string) {
     const key = targetKey(selection);
@@ -13,13 +21,18 @@ export function createSessionDrafts() {
 
   function move(from: AgentSelection, to: AgentSelection) {
     const source = targetKey(from);
-    const draft = drafts.get(source);
-    if (!draft) return;
     const destination = targetKey(to);
     if (source === destination) return;
+    const draft = drafts.get(source);
+    const choice = choices.get(source);
     drafts.delete(source);
-    // 等待 latest 时用户可能已在正式会话输入新内容。
-    if (!drafts.has(destination)) drafts.set(destination, { text: draft.text, from: source });
+    choices.delete(source);
+    // 等待 latest 时用户可能已在正式会话输入新内容或另选模型。
+    if (draft && !drafts.has(destination))
+      drafts.set(destination, { text: draft.text, from: source });
+    // 清单可能先于 bound 或 latest 到达，已确认的选择不再作为未发草稿迁移。
+    if (choice && !choices.has(destination) && !confirmed(to, choice))
+      choices.set(destination, choice);
   }
 
   function select(selection: AgentSelection, previous?: AgentSelection) {
@@ -52,5 +65,16 @@ export function createSessionDrafts() {
     return key;
   }
 
-  return { set, select, observe, accept, clear: () => drafts.clear() };
+  function discard(selection: AgentSelection) {
+    const key = targetKey(selection);
+    drafts.delete(key);
+    choices.delete(key);
+  }
+
+  function clear() {
+    drafts.clear();
+    choices.clear();
+  }
+
+  return { set, select, observe, accept, discard, clear, choices };
 }

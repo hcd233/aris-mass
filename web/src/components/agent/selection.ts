@@ -26,30 +26,48 @@ export function selectionIds(value: AgentSelection): AgentSelection {
   return { machineId, harness, workspaceId, sessionId, taskId };
 }
 
+function pendingValue(taskId: string, machineId: string | null) {
+  return machineId ? JSON.stringify({ taskId, machineId }) : taskId;
+}
+
 export function readSelection(userId: number) {
   let selection = emptySelection;
-  const pending = new Set<string>();
+  const pending = new Map<string, string | null>();
   try {
     const prefix = agentPendingPrefix(userId);
     for (const key of agentPendingKeys(userId)) {
       const id = key.slice(prefix.length);
-      if (isId(id)) pending.add(id);
+      const value = localStorage.getItem(key);
+      if (!isId(id) || value === null) continue;
+      // 旧版独立键只保存任务 ID；损坏的归属不能让其他任务丢失，也不能猜设备。
+      pending.set(id, null);
+      if (value === id) continue;
+      try {
+        const saved = JSON.parse(value);
+        if (saved?.taskId === id && isId(saved.machineId)) pending.set(id, saved.machineId);
+      } catch {
+        // 只保留可从键名确认的 ID。
+      }
     }
     const value = JSON.parse(localStorage.getItem(agentSelectionKey(userId)) ?? "null");
     if (value) {
       selection = selectionIds(value);
       if (Array.isArray(value.pendingTaskIds)) {
-        // 旧版与选择共用一个键。先迁完所有 ID，存储失败时保留原记录。
+        // 先迁完与选择共用键的旧记录，存储失败时保留原记录。
         const legacy = value.pendingTaskIds.filter(isId);
-        for (const id of legacy) pending.add(id);
-        for (const id of legacy) localStorage.setItem(prefix + id, id);
+        for (const id of legacy) {
+          const owner = value.pendingMachines?.[id];
+          pending.set(id, pending.get(id) ?? (isId(owner) ? owner : null));
+        }
+        for (const id of legacy)
+          localStorage.setItem(prefix + id, pendingValue(id, pending.get(id)!));
         saveSelection(userId, selection);
       }
     }
   } catch {
     // 损坏的选择不影响单独保存的待核实任务。
   }
-  return { selection, pendingTaskIds: [...pending] };
+  return { selection, pending };
 }
 
 export function saveSelection(userId: number, selection: AgentSelection) {
@@ -61,11 +79,11 @@ export function saveSelection(userId: number, selection: AgentSelection) {
 }
 
 // 每个任务独占一个键。另一页切换选择、确认其他任务时都不必读改写整张表。
-export function savePending(userId: number, taskId: string, pending: boolean) {
+export function savePending(userId: number, taskId: string, machineId: string | null) {
   if (!isId(taskId)) return;
   const key = agentPendingPrefix(userId) + taskId;
   try {
-    if (pending) localStorage.setItem(key, taskId);
+    if (machineId) localStorage.setItem(key, pendingValue(taskId, machineId));
     else localStorage.removeItem(key);
   } catch {
     // 禁用存储时仍在本页内存核对。

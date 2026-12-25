@@ -306,6 +306,32 @@ describe("agent actions", () => {
     expect(() => buildTask(fresh, { action: "send", text }, taskId)).toThrow();
   });
 
+  it("只为生成请求附加明确的模型或跟随设置", () => {
+    const choice = { modelKey: "b", effort: "xhigh" };
+    expect(buildTask(fresh, { action: "create", text: "ask" }, taskId, choice)).toStrictEqual({
+      ...directory,
+      taskId,
+      action: "create",
+      text: "ask",
+      modelKey: "b",
+      effort: "xhigh",
+    });
+    expect(
+      buildTask(current, { action: "send", text: "ask" }, taskId, { followNative: true }),
+    ).toStrictEqual({
+      ...current,
+      taskId,
+      action: "send",
+      text: "ask",
+      followNative: true,
+    });
+    for (const action of ["history", "rename", "archive"] as const) {
+      expect(buildTask(current, { action, title: "title" }, taskId, choice)).not.toHaveProperty(
+        "modelKey",
+      );
+    }
+  });
+
   it("组合输入、Shift+Enter 和 Esc 不触发提交", () => {
     const enter = {
       key: "Enter",

@@ -32,6 +32,7 @@ export async function loadCatalog(
 ): Promise<AgentCatalog> {
   const { harness, catalogId, parts } = summary;
   const catalog: AgentCatalog = { catalogId, workspaces: [], sessions: [] };
+  const keys = new Set<string>();
   for (let part = 0; part < parts; part++) {
     const page = await api.getAgentCatalog({ machineId, harness, catalogId, part }, signal);
     signal.throwIfAborted();
@@ -40,6 +41,17 @@ export async function loadCatalog(
         200,
         JSON.stringify({ error: { code: BusinessErrorCode.ResourceLocked } }),
       );
+    }
+    if (part === 0 && page.modelSelection) {
+      catalog.modelSelection = true;
+      catalog.models = [];
+    }
+    if (!!page.modelSelection !== !!catalog.modelSelection)
+      throw new Error("Inconsistent model selection");
+    for (const model of page.models ?? []) {
+      if (!catalog.models || keys.has(model.key)) throw new Error("Invalid agent model catalog");
+      keys.add(model.key);
+      catalog.models.push(model);
     }
     catalog.workspaces.push(...page.workspaces);
     catalog.sessions.push(...page.sessions);
@@ -66,6 +78,15 @@ export function rowIssue(view: AgentSessionView, target: AgentSelection) {
   return view.rowIssues?.get(targetKey(target))?.reason;
 }
 
+/** 设置尚未确认时仍能编辑草稿、修正模型，但不能提交。 */
+export function canCompose(view: AgentSessionView) {
+  const { selection } = view;
+  return canSubmit(
+    { ...view, modelIssue: undefined },
+    { ...selection, action: selection.sessionId ? "send" : "create" },
+  );
+}
+
 // 渲染时只需目标和动作。用户确认后再创建 taskId 和请求正文。
 export function canSubmit(
   view: AgentSessionView,
@@ -81,6 +102,17 @@ export function canSubmit(
   )
     return false;
 
+  if (input.action === "create" || input.action === "send") {
+    if (view.modelIssue || (catalog.modelSelection && !catalog.models?.length)) return false;
+    // 提交时再核对一次，避免已打开的控件用过期选择、或省略设置绕过确认。
+    if (
+      "text" in input &&
+      (input.modelKey !== view.modelChoice?.modelKey ||
+        input.effort !== view.modelChoice?.effort ||
+        input.followNative !== view.modelChoice?.followNative)
+    )
+      return false;
+  }
   const workspace = catalog.workspaces.find((w) => w.workspaceId === input.workspaceId);
   if (!workspace) return false;
   if (input.action === "create") {
@@ -251,7 +283,8 @@ export function groupSessions(view: AgentSessionView, query: string): SessionGro
   if (selected && transcript?.title) selected.title ??= transcript.title;
 
   const workspaces = catalog?.workspaces ?? [];
-  const create = !!readyMachine(view, "create");
+  const create =
+    !!readyMachine(view, "create") && (!catalog?.modelSelection || !!catalog.models?.length);
   const repeated = duplicates(workspaces.map(leaf));
   const groups = new Map<string, SessionGroup>();
   for (const workspace of workspaces) {

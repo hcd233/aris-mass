@@ -108,7 +108,7 @@ func (f *dispatchFixture) advance(t *testing.T, taskID string, d time.Duration) 
 
 func TestAgentDispatch(t *testing.T) {
 	t.Parallel()
-	t.Run("幂等先于状态校验且同会话串行", func(t *testing.T) {
+	t.Run("在线幂等先于准入校验且同会话串行", func(t *testing.T) {
 		t.Parallel()
 		f := newDispatch(t)
 		ctx := t.Context()
@@ -192,8 +192,8 @@ func TestAgentDispatch(t *testing.T) {
 		if m := f.machine(t); m.Online || len(m.ActiveTasks) != 0 {
 			t.Fatal(m)
 		}
-		if got := f.submit(t, f.send); got.State != "interrupted" || got.LastSeq != 1 {
-			t.Fatal(got)
+		if _, err := f.store.Submit(ctx, f.owner, f.send); !errors.Is(err, ierr.ErrResourceLocked) {
+			t.Fatal("离线不能用重复提交取中断回执", err)
 		}
 		if n := f.client.XLen(ctx, dispatchPrefix+"events:"+f.send.TaskID).Val(); n != 1 {
 			t.Fatal(n)

@@ -4,7 +4,7 @@ const { existsSync } = require("node:fs");
 const { createServer } = require("node:http");
 const path = require("node:path");
 const { test } = require("node:test");
-const { launchBrowser } = require("./chromium.cjs");
+const { background, refresh, launchBrowser } = require("./chromium.cjs");
 
 const root = path.resolve(__dirname, "../../../web/out");
 const routePath = "agent/connections/";
@@ -97,6 +97,7 @@ function fixture() {
         return {
           json: {
             catalogId: url.searchParams.get("catalogId"),
+            ...(state.models && { modelSelection: true, models: state.models }),
             part: 0,
             parts: 1,
             workspaces: [{ workspaceId, path: "~/code/aris-proxy-api", available: true }],
@@ -249,15 +250,6 @@ async function choose(page, name, label) {
     .click();
   await closePanel(page);
 }
-async function background(page, hidden) {
-  await page.evaluate((hidden) => {
-    Object.defineProperty(document, "visibilityState", {
-      configurable: true,
-      value: hidden ? "hidden" : "visible",
-    });
-    document.dispatchEvent(new Event("visibilitychange"));
-  }, hidden);
-}
 
 test("跨标签换账号不依赖已有选择，同账号续期保留草稿", async (t) => {
   const browser = await launchBrowser();
@@ -358,6 +350,60 @@ test("同账号续期保留两个连接页各自的会话和草稿", async (t) =
   assert.equal(await page.locator("textarea").inputValue(), "第一份草稿");
   assert.equal(await other.locator("textarea").inputValue(), "第二份草稿");
   assert.ok((await trigger(other, "session").textContent()).includes(longTitle));
+});
+
+test("选模和长工具结果适应触屏及键盘", async (t) => {
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  for (const [width, locale, theme] of [
+    [320, "ja", "moonshot"],
+    [390, "zh", "anthropic"],
+    [768, "en", "moonshot"],
+    [1280, "en", "anthropic"],
+  ]) {
+    await t.test([width, locale, theme].join(" "), async (t) => {
+      const data = fixture();
+      data.models = ["east", "west"].map((provider) => ({
+        key: provider, name: longName, provider, efforts: ["low", "medium", "high"], defaultEffort: "medium",
+      }));
+      Object.assign(data.sessions[0], { modelKey: "east", effort: "low" });
+      const output = "长输出".repeat(1000);
+      const tool = { id: "result", type: "tool", name: "read", callId: "one", phase: "finished", output };
+      data.history = [messages[0], { messageId: "reply", role: "assistant", createdAt: time, parts: [tool] }];
+      const page = await open(t, browser, data, { width, locale, theme, selection: { ...target, taskId: null } });
+      const use = (el) => width < 768 ? el.tap() : el.click();
+      const model = trigger(page, "model");
+      await page.locator("[data-level=model]:enabled").waitFor();
+      await use(model);
+      const panel = page.locator("[data-panel=model]");
+      const slider = panel.locator("input[type=range]");
+      await use(panel.getByRole("button").filter({ hasText: longName }));
+      const search = panel.locator("[data-choice-search]");
+      await search.fill("west");
+      const option = panel.locator("[data-choice]");
+      assert.equal(await option.count(), 1);
+      assert.ok(await option.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+      if (width < 768) await option.tap();
+      else await search.press("Enter");
+      await panel.locator('input[aria-valuetext="low"]').waitFor({ state: "attached" });
+      await slider.press("End");
+      await panel.locator('input[aria-valuetext="high"]').waitFor({ state: "attached" });
+      await use(panel.locator("button[aria-label]"));
+      await panel.locator('input[aria-valuetext="medium"]').waitFor({ state: "attached" });
+      const rect = await panel.boundingBox();
+      assert.ok(rect.x >= 0 && rect.x + rect.width <= width);
+      await page.keyboard.press("Escape");
+      await closePanel(page);
+      assert.match(await model.getAttribute("aria-label"), /west · medium$/);
+      await use(page.locator(scrollRoot).getByText("read", { exact: true }));
+      const detail = page.locator("[data-slot=tool-io]:visible");
+      await detail.waitFor();
+      assert.ok((await detail.textContent()).includes(output));
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      assert.deepEqual(data.posts.map((p) => p.action), ["history"]);
+      assert.deepEqual(await current(page), { ...target, taskId: null });
+    });
+  }
 });
 
 test("agent connections layout", async (t) => {
@@ -578,7 +624,7 @@ test("agent connections layout", async (t) => {
     await resize(800);
     await page.waitForFunction(atEnd, scrollRoot);
   });
-  await t.test("跨前后台只从连续序号续读，上滚不抢位置，重开从零回放，退出清空定位", async (t) => {
+  await t.test("跨前后台只从连续序号续读，离线冻结且重开拒读，上滚不抢位置，上线从零回放，退出清空定位", async (t) => {
     const data = fixture();
     const taskId = "30656afc-b279-4c85-b372-2ece91cb2d7b";
     const task = {
@@ -618,12 +664,18 @@ test("agent connections layout", async (t) => {
       server.close();
     });
     data.machine.activeTasks = [task];
+    const offlineRequests = [];
+    let readback = Promise.withResolvers();
     const respond = data.respond;
     data.respond = (key, req, url) => {
+      if (!data.machine.online && key.startsWith("agent/") && key !== "agent/machine/list")
+        offlineRequests.push(key);
       if (url.searchParams.get("id") === taskId) {
         if (key === "agent/task/stream") return "stream";
         if (key === "agent/task") return { json: { task } };
       }
+      // 先检查 delta 回放本身，避免随后返回的同文历史把漏帧遮住。
+      if (key === "agent/task/stream") return readback.promise.then(() => respond(key, req, url));
       return respond(key, req, url);
     };
     const page = await open(t, browser, data, {
@@ -640,16 +692,46 @@ test("agent connections layout", async (t) => {
     data.machine.activeTasks = [];
     data.machine.online = false;
     data.latest = Object.assign(task, { state: "succeeded", lastSeq: 5 });
+    data.history = [
+      ...history,
+      { ...messages[0], messageId: "u", text: question },
+      { ...messages[1], messageId: "a", text: answer },
+    ];
     await background(page, false);
+    await page.getByText(/设备离线，上次在线时间/).waitFor();
+    assert.ok(await page.locator("textarea").isDisabled());
+    assert.ok(await root.getByText("重连时", { exact: true }).isVisible());
+    assert.equal(await root.getByText(answer, { exact: true }).count(), 0);
+    assert.deepEqual(after, ["0"]);
+    assert.deepEqual(offlineRequests, []);
+    assert.deepEqual(data.posts, []);
+    data.machine.online = true;
+    await refresh(page);
     await root.getByText(answer, { exact: true }).waitFor();
     assert.ok(await root.evaluate((el) => el.scrollTop < 2));
+    readback.resolve();
+    await page.getByText("已是最新消息", { exact: true }).waitFor();
+    assert.ok(await root.evaluate((el) => el.scrollTop < 2));
     assert.deepEqual(after, ["0", "3"]);
+    assert.deepEqual(data.posts.map((p) => p.action), ["history"]);
+    data.machine.online = false;
     await page.reload();
+    await page.getByText("设备离线，暂无可回放的消息。请重新连接设备。").waitFor();
+    assert.equal(await root.locator(transcript).count(), 0);
+    assert.deepEqual(offlineRequests, []);
+    assert.deepEqual(after, ["0", "3"]);
+    assert.deepEqual(await current(page), { ...target, taskId });
+    readback = Promise.withResolvers();
+    data.machine.online = true;
+    await refresh(page);
     await root.getByText(answer, { exact: true }).waitFor();
+    assert.equal(await root.getByText(question, { exact: true }).count(), 1);
+    readback.resolve();
+    await page.getByText("已是最新消息", { exact: true }).waitFor();
     assert.equal(await root.getByText(question, { exact: true }).count(), 1);
     assert.deepEqual(after, ["0", "3", "0"]);
     assert.deepEqual(await current(page), { ...target, taskId });
-    assert.deepEqual(data.posts, []);
+    assert.deepEqual(data.posts.map((p) => p.action), ["history", "history"]);
     await page.goto(new URL("/web/profile/", page.url()).href);
     await page.getByRole("button", { name: "账户菜单" }).click();
     await page.getByRole("button", { name: "退出登录" }).click();

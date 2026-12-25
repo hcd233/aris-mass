@@ -188,6 +188,8 @@ func (s startup) await(ctx context.Context, ready, confirm *os.File, pid int) (S
 		return s.waitRegistered(ctx)
 	case authFailed:
 		return Status{}, ierr.New(ierr.ErrUnauthorized, i18n.Text(authErrorEN, authErrorZH))
+	case protocolRejected:
+		return Status{}, ierr.New(ierr.ErrBadRequest, i18n.Text(protocolErrorEN, protocolErrorZH))
 	case registerFailed:
 		return Status{}, ierr.New(ierr.ErrProxySend, i18n.Text(registerErrorEN, registerErrorZH))
 	case configChanged:
@@ -328,10 +330,14 @@ func (s startup) serve(ctx context.Context, lock *daemonLock, ready *os.File, ac
 	})
 	if err != nil {
 		registrationFailed(systemReason(err))
-		if errors.Is(err, ierr.ErrUnauthorized) || errors.Is(err, ierr.ErrNoPermission) {
+		switch {
+		case errors.Is(err, ierr.ErrUnauthorized), errors.Is(err, ierr.ErrNoPermission):
 			return notifyFailure(ready, authFailed)
+		case errors.Is(err, ierr.ErrBadRequest):
+			return notifyFailure(ready, protocolRejected)
+		default:
+			return notifyFailure(ready, registerFailed)
 		}
-		return notifyFailure(ready, registerFailed)
 	}
 	defer func() {
 		lock.markStopping()
@@ -399,7 +405,16 @@ func systemReason(err error) string {
 	}
 }
 
+var harnesses = map[string]func(string) native.Adapter{
+	enum.AgentHarnessCodex: codex.New,
+	enum.AgentHarnessPi:    func(path string) native.Adapter { return pi.New(path, emptyField) },
+}
+
 func discover(name string) native.Adapter {
+	build := harnesses[name]
+	if build == nil {
+		return nil
+	}
 	path, err := exec.LookPath(name)
 	if err != nil || !filepath.IsAbs(path) {
 		return nil
@@ -408,14 +423,7 @@ func discover(name string) native.Adapter {
 	if err != nil {
 		return nil
 	}
-	switch name {
-	case enum.AgentHarnessCodex:
-		return codex.New(path)
-	case enum.AgentHarnessPi:
-		return pi.New(path, emptyField)
-	default:
-		return nil
-	}
+	return build(path)
 }
 
 func initialTool(name string) ToolStatus {

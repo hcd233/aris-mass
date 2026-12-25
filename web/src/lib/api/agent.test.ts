@@ -62,6 +62,182 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("agent wire v2", () => {
+  const request = { ...target, taskId: "r01", text: "问题" };
+  const tool = { id: "p", type: "tool", callId: "c", name: "read", phase: "finished" };
+  const part = { type: "part", messageId: "a1", op: "put", part: tool };
+  const message = { messageId: "a1", role: "assistant", createdAt: time, parts: [tool] };
+  const history = { type: "history", messages: [message], before: null };
+  const model = {
+    key: "B",
+    name: "B model",
+    provider: "P",
+    efforts: ["high"],
+    defaultEffort: "high",
+  };
+  const session = {
+    workspaceId: "w01",
+    sessionId: target.sessionId,
+    title: "标题",
+    updatedAt: time,
+    busy: false,
+    capabilities: ["history"],
+    modelKey: "B",
+    effort: "high",
+  };
+  const page = {
+    catalogId: "c",
+    part: 0,
+    parts: 1,
+    workspaces: [],
+    sessions: [session],
+    modelSelection: true,
+    models: [model],
+  };
+
+  it.each([
+    { action: "create", modelKey: "B", effort: "high" },
+    { action: "send", modelKey: "B" },
+    { action: "send", followNative: true },
+  ] as const)("生成任务只提交合法的模型选择 %j", async (choice) => {
+    const input = {
+      ...request,
+      ...choice,
+      provider: "override",
+      model: "raw",
+      rpc: { tool: true },
+      parts: [tool],
+    };
+    fetchMock.mockResolvedValueOnce(Response.json({ task }));
+    await api.submitAgentTask(input, signal);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      ...request,
+      sessionId: choice.action === "send" ? target.sessionId : undefined,
+      ...choice,
+    });
+  });
+
+  it.each([
+    { action: "send", effort: "high" },
+    { action: "create", modelKey: "B", followNative: true },
+    { action: "create", modelKey: "" },
+    { action: "send", modelKey: { key: "B" } },
+    { action: "send", modelKey: "B", effort: "bad/level" },
+    { action: "send", followNative: false },
+    { action: "history", modelKey: "B" },
+    { action: "rename", title: "新标题", effort: "high" },
+    { action: "archive", followNative: true },
+  ])("非法设置不得静默降级或发出请求 %j", async (choice) => {
+    const input = { ...request, ...choice } as unknown as Parameters<typeof api.submitAgentTask>[0];
+    await expect(api.submitAgentTask(input, signal)).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("保留明确空目录、无档位和失效会话设置，拒绝非法模型或注入配置", async () => {
+    const get = (fields: object) => {
+      fetchMock.mockResolvedValueOnce(Response.json({ ...page, ...fields }));
+      return api.getAgentCatalog({ ...target, catalogId: "c", part: 0 }, signal);
+    };
+    await expect(get({})).resolves.toEqual(page);
+    await expect(get({ models: [] })).resolves.toMatchObject({
+      modelSelection: true,
+      sessions: [session],
+    });
+    const confirmed = { ...session, effort: undefined, nativeEffort: true };
+    await expect(get({ sessions: [confirmed] })).resolves.toMatchObject({
+      sessions: [{ modelKey: "B", nativeEffort: true }],
+    });
+    for (const invalid of [
+      { ...session, nativeEffort: true },
+      { ...confirmed, modelKey: undefined },
+      { ...confirmed, nativeEffort: false },
+      { ...confirmed, nativeEffort: null },
+      { ...confirmed, followNative: true },
+    ])
+      await expect(get({ sessions: [invalid] })).rejects.toThrow();
+    const simple = { key: "A", name: model.name, efforts: [] };
+    await expect(get({ models: [model, simple] })).resolves.toMatchObject({
+      models: [model, simple],
+    });
+    for (const fields of [
+      { models: [model, model] },
+      { modelSelection: false },
+      { models: null },
+      { sessions: [{ ...session, followNative: true }] },
+      { sessions: [{ ...session, modelKey: undefined }] },
+      ...[
+        { config: {} },
+        { provider: "https://example.org" },
+        { efforts: null },
+        { efforts: ["high", "high"] },
+        { defaultEffort: "medium" },
+      ].map((value) => ({ models: [{ ...model, ...value }] })),
+    ])
+      await expect(get(fields)).rejects.toThrow();
+  });
+
+  it("解出纯块历史、工具空结果、思考摘要与终态改派", async () => {
+    const reasoning = { type: "reasoning", id: "r", text: "摘要", summary: true, truncated: true };
+    const events = [
+      history,
+      { ...part, op: "append", part: reasoning },
+      { ...part, part: { ...tool, input: "", output: "", redacted: true } },
+      { type: "done", sessionId: target.sessionId, routedModel: "C" },
+      { type: "error", reason: "interrupted", routedModel: "D" },
+    ].map((e, i) => ({ ...e, seq: i + 1, taskId: "r01" }));
+    fetchMock.mockResolvedValueOnce(stream(events.map((e) => JSON.stringify(e) + "\n").join("")));
+    await expect(read()).resolves.toEqual(events);
+  });
+
+  it.each([
+    { ...delta, part: tool },
+    { ...delta, routedModel: "C" },
+    { ...delta, signature: "private" },
+    { type: "user", messageId: "u", text: "问题", createdAt: time, parts: [tool] },
+    { type: "done", sessionId: target.sessionId, routedModel: "https://example.org" },
+    { ...history, messages: [{ ...message, text: "混合" }] },
+    { ...history, messages: [{ ...message, parts: [] }] },
+    { ...history, messages: [{ ...message, role: "user" }] },
+    { ...history, messages: [{ ...message, parts: [tool, tool] }] },
+    { ...history, messages: [message, message] },
+    { ...part, text: "混合" },
+    { ...part, op: "append" },
+    { ...part, op: "replace" },
+    ...[
+      { input: null },
+      { output: {} },
+      { phase: "started", output: "" },
+      { name: "bad name" },
+      { summary: false },
+      { details: {} },
+      { text: "正文" },
+      { phase: "interrupted" },
+    ].map((fields) => ({ ...part, part: { ...tool, ...fields } })),
+    { ...part, part: { type: "text", id: "p", text: "正文", truncated: false } },
+    { ...part, part: { type: "reasoning", id: "p", text: "摘要", summary: "true" } },
+    { ...part, part: { type: "reasoning", id: "p", text: "摘要", signature: "private" } },
+  ])("拒绝未知、混用和非法字段 %j", async (event) => {
+    fetchMock.mockResolvedValueOnce(
+      stream(JSON.stringify({ taskId: "r01", seq: 1, ...event }) + "\n"),
+    );
+    await expect(read()).rejects.toThrow("Invalid agent event");
+  });
+
+  it("按 UTF-8 字节限制每个思考块与工具输入输出，不在错误中带入详情", async () => {
+    const text = "中".repeat(5500);
+    for (const value of [
+      { ...tool, input: text },
+      { ...tool, output: text },
+      { id: "r", type: "reasoning", text },
+    ]) {
+      fetchMock.mockResolvedValueOnce(
+        stream(JSON.stringify({ ...part, taskId: "r01", seq: 1, part: value }) + "\n"),
+      );
+      await expect(read()).rejects.toThrow(/^Invalid agent event$/);
+    }
+  });
+});
+
 describe("agent transport", () => {
   it("解出机器、任务与空的最新任务，按目标查询并显式携带第 0 页", async () => {
     const machine = {
@@ -106,14 +282,15 @@ describe("agent transport", () => {
     { action: "history", sessionId: target.sessionId, before: "cursor" },
     { action: "rename", sessionId: target.sessionId, title: "标题" },
     { action: "archive", sessionId: target.sessionId },
-  ] as const)("只提交 $action 白名单内的字段", async ({ action, ...fields }) => {
+  ] as const)("只提交 $action 白名单内的字段", async (sample) => {
+    const { action, ...fields } = sample;
     const input = {
       ...target,
       taskId: "r01",
-      action,
       text: "  问题\n",
       title: "标题",
       before: "cursor",
+      ...sample,
       userId: 5,
       path: "/private",
       shell: "forbidden",
@@ -207,6 +384,21 @@ describe("agent transport", () => {
     ].map((event, index) => ({ taskId: "r01", seq: index + 1, ...event }));
     fetchMock.mockResolvedValueOnce(stream(events.map((e) => JSON.stringify(e) + "\n").join("")));
     await expect(read()).resolves.toEqual(events);
+  });
+
+  it("旧历史按原生数组顺序读取，不能因设备时间回跳拒绝整页", async () => {
+    const event = {
+      taskId: "r01",
+      seq: 1,
+      type: "history",
+      before: null,
+      messages: [
+        { role: "user", messageId: "one", text: "先问", createdAt: time },
+        { role: "assistant", messageId: "two", text: "再答", createdAt: "2026-12-23T14:59:59Z" },
+      ],
+    };
+    fetchMock.mockResolvedValueOnce(stream(JSON.stringify(event) + "\n"));
+    await expect(read()).resolves.toEqual([event]);
   });
 
   it("最后一行缺 LF 即使是完整 JSON 也不应用，已收齐的事件仍可用于续传", async () => {

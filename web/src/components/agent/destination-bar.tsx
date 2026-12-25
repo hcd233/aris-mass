@@ -45,7 +45,7 @@ function MachineIcon({ machine }: { machine?: AgentMachine }) {
   return <Icon aria-hidden className="size-4 shrink-0" />;
 }
 
-function move(event: KeyboardEvent<HTMLDivElement>) {
+export function moveChoice(event: KeyboardEvent<HTMLDivElement>) {
   const { currentTarget, target, key } = event;
   if (
     event.defaultPrevented ||
@@ -123,7 +123,7 @@ function Picker({
         align="start"
         collisionPadding={12}
         data-panel={level}
-        onKeyDown={move}
+        onKeyDown={moveChoice}
         initialFocus={(kind) => kind !== "touch" && !window.matchMedia("(pointer: coarse)").matches}
         finalFocus={(kind) => kind === "keyboard"}
         className={cn(

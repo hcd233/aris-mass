@@ -25,14 +25,17 @@ import (
 )
 
 type entry struct {
-	Type    string                 `json:"type"`
-	Version int                    `json:"version"`
-	ID      string                 `json:"id"`
-	Parent  sonic.NoCopyRawMessage `json:"parentId"`
-	CWD     string                 `json:"cwd"`
-	Name    string                 `json:"name"`
-	Time    time.Time              `json:"timestamp"`
-	Message message                `json:"message"`
+	Type     string                 `json:"type"`
+	Version  int                    `json:"version"`
+	ID       string                 `json:"id"`
+	Parent   sonic.NoCopyRawMessage `json:"parentId"`
+	CWD      string                 `json:"cwd"`
+	Name     string                 `json:"name"`
+	Time     time.Time              `json:"timestamp"`
+	Message  message                `json:"message"`
+	Provider string                 `json:"provider"`
+	ModelID  string                 `json:"modelId"`
+	Level    string                 `json:"thinkingLevel"`
 }
 
 type message struct {
@@ -40,42 +43,23 @@ type message struct {
 	Content   sonic.NoCopyRawMessage `json:"content"`
 	Timestamp int64                  `json:"timestamp"`
 	Stop      string                 `json:"stopReason"`
-}
-
-type block struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
-}
-
-func (m message) text() (string, error) {
-	if m.Role != roleAssistant && m.Role != roleUser {
-		return emptyField, nil
-	}
-	var text string
-	if len(m.Content) > noBytes && m.Content[firstByte] == '"' {
-		if sonic.Unmarshal(m.Content, &text) != nil {
-			return emptyField, native.ErrTargetChanged
-		}
-		return text, nil
-	}
-	var blocks []block
-	if sonic.Unmarshal(m.Content, &blocks) != nil || blocks == nil {
-		return emptyField, native.ErrTargetChanged
-	}
-	var body strings.Builder
-	for _, b := range blocks {
-		if b.Type == textKind {
-			body.WriteString(b.Text)
-		}
-	}
-	return body.String(), nil
+	CallID    string                 `json:"toolCallId"`
+	ToolName  string                 `json:"toolName"`
+	IsError   *bool                  `json:"isError"`
+	Hidden    bool                   `json:"hidden"`
+	Redacted  bool                   `json:"redacted"`
 }
 
 type node struct {
-	parent  string
-	at      int64
-	stop    string
-	visible wire.Message
+	kind     string
+	modelKey string
+	level    string
+	parent   string
+	at       int64
+	stop     string
+	visible  wire.Message
+	body     *contents
+	result   *outcome
 }
 
 type session struct {
@@ -83,6 +67,7 @@ type session struct {
 	leaf     string
 	titleID  string
 	prefix   []byte
+	digest   []byte
 	nodes    map[string]node
 	bytes    int
 	readOnly bool
@@ -102,7 +87,7 @@ func (s *session) add(e entry, readText bool) error {
 	if _, ok := s.nodes[e.ID]; ok || e.Type == sessionHeader {
 		return native.ErrTargetChanged
 	}
-	var n node
+	n := node{kind: e.Type}
 	if string(e.Parent) != nullParent {
 		if sonic.Unmarshal(e.Parent, &n.parent) != nil {
 			return native.ErrTargetChanged
@@ -121,7 +106,15 @@ func (s *session) add(e entry, readText bool) error {
 		if err := s.addMessage(&n, e, readText); err != nil {
 			return err
 		}
-	case modelChange, thinkingChange, usage, compaction, contextEdit, branchSummary, custom, customMessage, label:
+	case modelChange:
+		if e.Provider != emptyField && e.ModelID != emptyField {
+			n.modelKey = native.ModelKey(enum.AgentHarnessPi, e.Provider, e.ModelID)
+		}
+	case thinkingChange:
+		if slices.Contains(strings.Fields(levelOrder), e.Level) {
+			n.level = e.Level
+		}
+	case usage, compaction, contextEdit, branchSummary, custom, customMessage, label:
 	default:
 		return native.ErrTargetChanged
 	}
@@ -149,16 +142,22 @@ func (s *session) addMessage(n *node, e entry, readText bool) error {
 	if !readText {
 		return nil
 	}
-	text, err := m.text()
-	if err != nil {
-		return err
+	var err error
+	switch m.Role {
+	case roleUser:
+		n.visible.Text, err = m.text()
+	case roleAssistant:
+		n.body, err = m.project()
+	case roleToolResult:
+		n.result = m.outcome()
+	default:
+		return nil
 	}
-	s.bytes += len(text)
+	s.bytes += len(m.Content)
 	if s.bytes > maxText {
 		return native.ErrOutputLimit
 	}
-	n.visible.Text = text
-	return nil
+	return err
 }
 
 // 保留无换行的末尾供下次扫描。显式 parentId 必须指向已读条目或为 null。
@@ -172,7 +171,7 @@ func (s *session) split(data []byte, atEOF bool) (advance int, token []byte, err
 
 // 只有本轮所有新增条目都已核实且原有字节不变，才可在重扫前更新文件快照。
 func (s *session) appended(before *session, count int) bool {
-	return len(s.prefix) > noPrefix && bytes.Equal(s.prefix, before.prefix) && len(s.nodes) == len(before.nodes)+count
+	return len(s.prefix) > noPrefix && bytes.Equal(s.prefix, before.digest) && len(s.nodes) == len(before.nodes)+count
 }
 
 func readSession(ctx context.Context, file *os.File, readText bool, prefix int64) (*session, error) {
@@ -182,11 +181,16 @@ func readSession(ctx context.Context, file *os.File, readText bool, prefix int64
 	}
 	s := &session{nodes: map[string]node{}}
 	var source io.Reader = file
-	var digest hash.Hash
+	var digest, full hash.Hash
 	if prefix > noPrefix {
 		// 两次读取只对同样长度的原文件计算摘要，避免另开文件或缓存正文。
 		digest = sha256.New()
 		source = io.MultiReader(io.TeeReader(io.LimitReader(file, prefix), digest), file)
+		// 模型切换已追加元数据时，完整摘要还要用于核对随后 prompt 的写入。
+		if before.Size() > prefix {
+			full = sha256.New()
+			source = io.TeeReader(source, full)
+		}
 	}
 	sc := bufio.NewScanner(source)
 	sc.Buffer(nil, maxLine)
@@ -219,20 +223,29 @@ func readSession(ctx context.Context, file *os.File, readText bool, prefix int64
 	s.File, s.FileInfo, s.UpdatedAt = file.Name(), info, info.ModTime().UTC()
 	if digest != nil {
 		s.prefix = digest.Sum(nil)
+		s.digest = s.prefix
+		if full != nil {
+			s.digest = full.Sum(nil)
+		}
 	}
-	s.Busy = s.Busy || s.waiting()
+	if readText {
+		s.linkResults()
+	}
 	return s, nil
 }
 
 // 独立终端未必持有文件锁，在有效的用户输入与助手落盘之间也禁止写入。
-func (s *session) waiting() bool {
+func (s *session) waiting(terminatedAt int64) bool {
 	for id := s.leaf; id != emptyField; {
 		n := s.nodes[id]
 		switch n.visible.Role {
 		case roleUser:
 			return true
 		case roleAssistant:
-			return n.stop == pending || n.stop == deferred || n.stop == toolUse
+			if n.stop == toolUse {
+				return terminatedAt == unsetTimestamp || n.at != terminatedAt || !n.body.completeTools()
+			}
+			return n.stop == pending || n.stop == deferred
 		}
 		id = n.parent
 	}
@@ -249,13 +262,36 @@ func (s *session) checkWritable() error {
 	return nil
 }
 
+// 结果只归属同一分支上最近的助手轮，遇到新的用户/助手就不能再回填旧调用。
+func (s *session) linkResults() {
+	pending := []*outcome{}
+	for id := s.leaf; id != emptyField; {
+		n := s.nodes[id]
+		if n.result != nil {
+			pending = append(pending, n.result)
+		}
+		if n.body != nil {
+			for _, result := range slices.Backward(pending) {
+				n.body.apply(result)
+			}
+		}
+		if n.visible.Role == roleUser || n.visible.Role == roleAssistant {
+			pending = pending[:emptyList]
+		}
+		id = n.parent
+	}
+}
+
 func (s *session) history(in wire.TaskInput) (wire.Event, error) {
 	messages := []wire.Message{}
 	root := emptyField
 	for id := s.leaf; id != emptyField; {
 		n := s.nodes[id]
 		root, id = id, n.parent
-		if n.visible.Text != emptyField {
+		if n.body != nil {
+			n.body.history(&n.visible, native.VisibleID(s.ID, n.visible.MessageID))
+		}
+		if n.visible.Text != emptyField || len(n.visible.Parts) != emptyList {
 			messages = append(messages, n.visible)
 		}
 	}
@@ -357,6 +393,24 @@ func (a *adapter) scan(
 	return err
 }
 
+// 仅恢复活动分支上的明确选择，不把进程默认值或某次实际响应模型当成偏好。
+func (s *session) selection() {
+	var haveLevel, haveModel bool
+	for id := s.leaf; id != emptyField && (!haveLevel || !haveModel); {
+		n := s.nodes[id]
+		if n.kind == modelChange && !haveModel {
+			s.ModelKey, haveModel = n.modelKey, true
+		}
+		if n.kind == thinkingChange && !haveLevel {
+			s.Effort, haveLevel = n.level, true
+		}
+		id = n.parent
+	}
+	if s.ModelKey == emptyField {
+		s.Effort = emptyField
+	}
+}
+
 func (a *adapter) metadata(
 	ctx context.Context,
 	path string,
@@ -383,6 +437,9 @@ func (a *adapter) metadata(
 		if err != nil {
 			return native.Session{}, err
 		}
+		parsed.selection()
+		// JSONL 不保存工具 terminate 或 agent_settled，独立扫描不能据此授权写操作。
+		parsed.Busy = parsed.Busy || parsed.waiting(unsetTimestamp)
 		*cached = fileMetadata{Session: parsed.Session, changed: stat.Ctim, readOnly: parsed.readOnly}
 	}
 	// 锁和工具版本可能独立于文件变化；只修改本轮副本的能力。
