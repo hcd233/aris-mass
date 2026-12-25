@@ -35,7 +35,7 @@
   "common.clear": "クリア",
   "nav.group.overview": "概要",
   "nav.group.data": "データ監視",
-  "nav.group.agent": "Agent",
+  "nav.group.agent": "エージェント",
   "nav.agent_connections": "接続",
   "nav.group.gateway": "ゲートウェイ",
   "nav.group.ops": "運用・自動化",

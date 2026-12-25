@@ -35,7 +35,7 @@
   "common.clear": "清除",
   "nav.group.overview": "概览",
   "nav.group.data": "数据观测",
-  "nav.group.agent": "Agent",
+  "nav.group.agent": "智能体",
   "nav.agent_connections": "连接",
   "nav.group.gateway": "网关配置",
   "nav.group.ops": "运维与自动化",
