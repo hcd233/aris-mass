@@ -16,6 +16,7 @@ import (
 )
 
 type AuditHandler interface {
+	HandleDashboardHarness(ctx context.Context, req *dto.DashboardHarnessReq) (*dto.HTTPResponse[*dto.DashboardHarnessRsp], error)
 	HandleListAuditLogs(ctx context.Context, req *dto.ListAuditLogsReq) (*dto.HTTPResponse[*dto.ListAuditLogsRsp], error)
 	HandleListAuditOption(ctx context.Context, req *dto.AuditOptionListReq) (*dto.HTTPResponse[*dto.AuditOptionListRsp], error)
 	HandleDashboardOverview(ctx context.Context, req *dto.DashboardOverviewReq) (*dto.HTTPResponse[*dto.DashboardOverviewRsp], error)

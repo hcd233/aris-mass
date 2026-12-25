@@ -61,6 +61,7 @@ type HarnessFingerprinter interface {
 
 // DashboardService dashboard 聚合查询：统一权限分流、上一周期、补桶、Top 聚合与 demo 脱敏
 type DashboardService interface {
+	HarnessEvaluation(ctx context.Context, s DashboardScope, start, end time.Time) ([]*modelcall.DashboardHarnessRow, error)
 	Overview(ctx context.Context, s DashboardScope, start, end time.Time, g enum.Granularity, uptimeBuckets int) (*DashboardOverview, error)
 	ModelSeries(ctx context.Context, s DashboardScope, start, end time.Time, g enum.Granularity) ([]*modelcall.DashboardModelPoint, error)
 	TopErrors(ctx context.Context, s DashboardScope, start, end time.Time, limit int) ([]*modelcall.DashboardErrorRow, error)

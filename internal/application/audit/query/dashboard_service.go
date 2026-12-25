@@ -189,6 +189,34 @@ func (s *dashboardService) EndpointHealth(ctx context.Context, scope port.Dashbo
 	}), nil
 }
 
+// HarnessEvaluation 使用与仪表盘相同的密钥范围，但演示账号没有会话评测权限。
+func (s *dashboardService) HarnessEvaluation(
+	ctx context.Context,
+	scope port.DashboardScope,
+	start, end time.Time,
+) ([]*modelcall.DashboardHarnessRow, error) {
+	if scope.Permission == enum.PermissionDemo {
+		return nil, ierr.ErrNoPermission
+	}
+	if err := validateWindow(start, end); err != nil {
+		return nil, err
+	}
+	ids, empty, err := s.resolveScope(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	if empty {
+		return []*modelcall.DashboardHarnessRow{}, nil
+	}
+	return s.repo.QueryHarnessEvaluation(
+		ctx,
+		ids,
+		start,
+		end,
+		s.harnessFingerprint(ctx),
+	)
+}
+
 func (s *dashboardService) TopUsage(
 	ctx context.Context,
 	scope port.DashboardScope,

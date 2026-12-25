@@ -3,6 +3,7 @@ import type {
   DashboardDimension,
   DashboardEndpointListRsp,
   DashboardErrorListRsp,
+  DashboardHarnessRsp,
   DashboardHeatmapRsp,
   DashboardModelSeriesRsp,
   DashboardOverviewRsp,
@@ -13,6 +14,16 @@ import type {
 import { API_PREFIX, request } from "./core";
 
 export const dashboardApi = {
+  async fetchDashboardHarness(
+    params: { startTime: string; endTime: string },
+    signal?: AbortSignal,
+  ): Promise<DashboardHarnessRsp> {
+    const sp = new URLSearchParams(params);
+    return request<DashboardHarnessRsp>(`${API_PREFIX}/audit/stats/dashboard/harness/list?${sp}`, {
+      signal,
+    });
+  },
+
   async fetchDashboardCacheSavings(
     params: {
       startTime: string;

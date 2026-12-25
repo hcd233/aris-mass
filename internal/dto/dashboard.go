@@ -196,6 +196,40 @@ type DashboardHeatmapRsp struct {
 	Data []*DashboardHeatmapCell `json:"data" doc:"有数据的格子"`
 }
 
+// DashboardHarnessReq 会话结构评测时间窗。
+type DashboardHarnessReq struct {
+	StartTime time.Time `query:"startTime" required:"true" doc:"起点，含（RFC3339）"`
+	EndTime   time.Time `query:"endTime" required:"true" doc:"截止，不含（RFC3339）"`
+}
+
+// DashboardHarnessItem 不包含会话标识、消息内容和工具参数。
+type DashboardHarnessItem struct {
+	Name                 string `json:"name" doc:"会话首轮来源"`
+	Sessions             int64  `json:"sessions" doc:"可评测会话数"`
+	Segments             int64  `json:"segments" doc:"合并相邻提问后的输入段数"`
+	ToolSessions         int64  `json:"toolSessions" doc:"调用过工具的会话数"`
+	ToolSegments         int64  `json:"toolSegments" doc:"调用过工具的输入段数"`
+	ToolCalls            int64  `json:"toolCalls" doc:"声明的工具调用数"`
+	Batches              int64  `json:"batches" doc:"发起工具调用的助手消息数"`
+	MultiCallBatches     int64  `json:"multiCallBatches" doc:"声明多次调用的批次数"`
+	P50                  int64  `json:"p50" doc:"每段工具调用数中位数"`
+	P90                  int64  `json:"p90" doc:"每段工具调用数 P90"`
+	ConsecutiveRepeats   int64  `json:"consecutiveRepeats" doc:"连续引用相同工具请求消息的重复次数"`
+	CountMismatchBatches int64  `json:"countMismatchBatches" doc:"回传数量不同的批次数"`
+	IDMismatchBatches    int64  `json:"idMismatchBatches" doc:"回传等量但编号不匹配的批次数"`
+}
+
+// DashboardHarnessData 包含全部有可评测会话的来源，不按审计排行截断。
+type DashboardHarnessData struct {
+	Items []DashboardHarnessItem `json:"items" doc:"按来源分组的会话统计"`
+}
+
+// DashboardHarnessRsp 会话行为评测响应。
+type DashboardHarnessRsp struct {
+	CommonRsp
+	Data DashboardHarnessData `json:"data" doc:"会话统计"`
+}
+
 // DashboardCacheSavingsReq 缓存净节省请求：时间窗 + 分组维度
 type DashboardCacheSavingsReq struct {
 	StartTime time.Time              `query:"startTime" required:"true" doc:"区间起点（RFC3339）"`

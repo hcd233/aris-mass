@@ -169,6 +169,14 @@ func toCacheSavingsItem(item *DashboardCacheSavingsItem) *dto.DashboardCacheSavi
 	}
 }
 
+// ToDashboardHarnessDTO 保留原始计数，前端用各自的分母展示比率。
+func ToDashboardHarnessDTO(rows []*modelcall.DashboardHarnessRow) dto.DashboardHarnessData {
+	items := lo.Map(rows, func(row *modelcall.DashboardHarnessRow, _ int) dto.DashboardHarnessItem {
+		return dto.DashboardHarnessItem(*row)
+	})
+	return dto.DashboardHarnessData{Items: items}
+}
+
 // ToDashboardCacheSavingsDTO 缓存净节省 → DTO
 func ToDashboardCacheSavingsDTO(savings *DashboardCacheSavings) []*dto.DashboardCacheSavingsCurrency {
 	return lo.Map(savings.Currencies, func(c *DashboardCacheSavingsCurrency, _ int) *dto.DashboardCacheSavingsCurrency {

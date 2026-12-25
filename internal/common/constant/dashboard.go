@@ -170,4 +170,6 @@ const (
 	DashboardGroupKeyEndpoint = "endpoint"
 	// ReadCachePurposeDashboardCacheSavings 缓存净节省读缓存用途
 	ReadCachePurposeDashboardCacheSavings = "dashboard:cache-savings"
+	ReadCachePurposeDashboardHarness      = "dashboard:harness:v1"
+	DashboardHarnessTimeout               = 10 * time.Second
 )
