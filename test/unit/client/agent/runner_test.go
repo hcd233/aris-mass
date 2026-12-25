@@ -52,6 +52,11 @@ func TestAgentRunner(t *testing.T) {
 		"认证失败不得继续执行":    runnerAuth,
 		"断网背压中止并记录上限":   runnerPressure,
 		"按实际编码限制大小和条数":  runnerBatches,
+		"工具快照独立且脱敏":     runnerToolSnapshot,
+		"任务总量预留失败终态":    runnerOutputBudget,
+		"选模撤回不得启动推理":    runnerModelRejected,
+		"读历史不能回送改派":     runnerNoHistoryRoute,
+		"本轮改派回送末次展示名":   runnerRoutedModel,
 		"已绑定的新建会话也互斥":   runnerBound,
 		"服务端提前终结输出":     runnerServerLimit,
 		"终态响应丢失与租约撤销并发": runnerTerminal,
@@ -75,10 +80,14 @@ type eventReply struct {
 
 type runnerAdapter struct {
 	*catalogAdapter
-	run func(context.Context, wire.TaskInput, func(wire.Event) error) error
+	onTarget func(native.Target)
+	run      func(context.Context, wire.TaskInput, func(wire.Event) error) error
 }
 
-func (a runnerAdapter) Run(ctx context.Context, _ native.Target, in wire.TaskInput, emit func(wire.Event) error) error {
+func (a runnerAdapter) Run(ctx context.Context, target native.Target, in wire.TaskInput, emit func(wire.Event) error) error {
+	if a.onTarget != nil {
+		a.onTarget(target)
+	}
 	return a.run(ctx, in, emit)
 }
 
@@ -95,8 +104,10 @@ type runnerCase struct {
 	stopped chan string
 	batches chan wire.EventInput
 	acks    chan eventReply
-	send    func(context.Context, wire.EventInput) (wire.EventResult, error)
-	run     func(context.Context, wire.TaskInput, func(wire.Event) error) error
+
+	onTarget func(native.Target)
+	send     func(context.Context, wire.EventInput) (wire.EventResult, error)
+	run      func(context.Context, wire.TaskInput, func(wire.Event) error) error
 }
 
 func newRunnerCase(t *testing.T) *runnerCase {
@@ -124,15 +135,18 @@ func (f *runnerCase) start(t *testing.T) {
 	catalog := agent.NewCatalog(agent.CatalogInput{
 		BootID: f.BootID, Registration: f.Registration, CWD: f.cwd,
 		Discover: func(name string) native.Adapter {
-			return runnerAdapter{catalogAdapter: f.tools[name], run: func(ctx context.Context, in wire.TaskInput, emit func(wire.Event) error) error {
-				f.starts <- in
-				defer func() { f.stopped <- in.TaskID }()
-				if f.run != nil {
-					return f.run(ctx, in, emit)
-				}
-				<-ctx.Done()
-				return ctx.Err()
-			}}
+			return runnerAdapter{
+				catalogAdapter: f.tools[name], onTarget: f.onTarget,
+				run: func(ctx context.Context, in wire.TaskInput, emit func(wire.Event) error) error {
+					f.starts <- in
+					defer func() { f.stopped <- in.TaskID }()
+					if f.run != nil {
+						return f.run(ctx, in, emit)
+					}
+					<-ctx.Done()
+					return ctx.Err()
+				},
+			}
 		},
 		Report: func(_ context.Context, in wire.ReportInput) (wire.ReportResult, error) {
 			return wire.ReportResult{Generation: in.Generation, NextPart: in.Part + 1, Committed: true}, nil
@@ -601,6 +615,264 @@ func runnerPressure(t *testing.T) {
 	if f.runner.LastIssue() != "output_limit" || f.runner.Active() != 0 {
 		t.Fatalf("持续背压时未保留原因 %s", f.runner.LastIssue())
 	}
+}
+
+func runnerNoHistoryRoute(t *testing.T) {
+	t.Helper()
+	f := newRunnerCase(t)
+	f.run = func(_ context.Context, in wire.TaskInput, emit func(wire.Event) error) error {
+		if err := emit(wire.Event{Type: "history", Messages: []wire.Message{}}); err != nil {
+			return err
+		}
+		return emit(wire.Event{Type: "done", SessionID: in.SessionID, RoutedModel: "C"})
+	}
+	f.start(t)
+	in := f.task("pi")
+	in.Action, in.Text = "history", ""
+	<-f.polls
+	f.respond(&in, in.TaskID)
+	batch := <-f.batches
+	if len(batch.Events) != 2 || batch.Events[1].RoutedModel != "" {
+		t.Error("只有生成任务允许改派")
+	}
+	f.acks <- eventReply{out: wire.EventResult{AckSeq: 2, State: "succeeded"}}
+}
+
+func runnerRoutedModel(t *testing.T) {
+	t.Helper()
+	for _, success := range []bool{true, false} {
+		f := newRunnerCase(t)
+		f.onTarget = func(target native.Target) {
+			if target.RecordRoutedModel != nil {
+				target.RecordRoutedModel("B")
+				target.RecordRoutedModel("C")
+			}
+		}
+		f.run = func(_ context.Context, in wire.TaskInput, emit func(wire.Event) error) error {
+			if !success {
+				return ierr.New(ierr.ErrInternal, "PRIVATE_CANARY")
+			}
+			return emit(wire.Event{Type: "done", SessionID: in.SessionID})
+		}
+		f.start(t)
+		in := f.task("codex")
+		<-f.polls
+		f.respond(&in, in.TaskID)
+		batch := <-f.batches
+		state := "succeeded"
+		if !success {
+			state = "failed"
+		}
+		f.acks <- eventReply{out: wire.EventResult{AckSeq: 1, State: state}}
+		synctest.Wait()
+		if len(batch.Events) != 1 || batch.Events[0].RoutedModel != "C" || (batch.Events[0].Type == "done") != success {
+			t.Error("改派结果须随本轮真实终态返回")
+		}
+		if !success && (batch.Events[0].Reason != "native_error" || f.runner.LastIssue() != "native_error") {
+			t.Error("不得回传错误原文或写入状态")
+		}
+		f.cancel()
+		<-f.done
+	}
+}
+
+func runnerModelRejected(t *testing.T) {
+	t.Helper()
+	f := newRunnerCase(t)
+	f.run = func(context.Context, wire.TaskInput, func(wire.Event) error) error { return nil }
+	f.start(t)
+	in := f.task("codex")
+	in.ModelKey, in.Effort = "withdrawn", "high"
+	<-f.polls
+	f.respond(&in, in.TaskID)
+	batch := <-f.batches
+	if len(f.starts) != 0 || len(batch.Events) != 1 || batch.Events[0].Reason != "target_changed" {
+		t.Error("未验证目标已撤销的选模，或错误地交付了提示词")
+	}
+	f.acks <- eventReply{out: wire.EventResult{AckSeq: 1, State: "failed"}}
+}
+
+func runnerToolSnapshot(t *testing.T) {
+	t.Helper()
+	f := newRunnerCase(t)
+	f.run = func(_ context.Context, in wire.TaskInput, emit func(wire.Event) error) error {
+		input := "--token PRIVATE_CANARY"
+		tool := wire.Part{Type: "tool", ID: "part-a", CallID: "a", Name: "read", Phase: "started", Input: &input}
+		for _, id := range []string{"a", "b", "b", "a"} {
+			tool.CallID, tool.ID = id, "part-"+id
+			if tool.Phase == "finished" {
+				tool.Output = &id
+			}
+			if err := emit(wire.Event{Type: "part", MessageID: "m", Op: "put", Part: &tool}); err != nil {
+				return err
+			}
+			if id == "b" {
+				tool.Phase = "finished"
+			}
+		}
+		input = "PRIVATE_CANARY"
+		return emit(wire.Event{Type: "done", SessionID: in.SessionID, RoutedModel: "https://PRIVATE_CANARY"})
+	}
+	f.start(t)
+	in := f.task("codex")
+	<-f.polls
+	f.respond(&in, in.TaskID)
+	batch := <-f.batches
+	raw, err := sonic.Marshal(batch)
+	if err != nil || len(batch.Events) != 5 || strings.Contains(string(raw), "PRIVATE_CANARY") {
+		t.Error("队列泄露可变输入或未清洗的改派名")
+	} else {
+		for i, id := range []string{"a", "b", "b", "a"} {
+			p := batch.Events[i].Part
+			if p == nil || !p.Redacted || p.CallID != id || p.ID != "part-"+id || (p.Phase == "started") != (i < 2) {
+				t.Error("同名工具的独立快照被覆盖或重排")
+			}
+		}
+	}
+	f.acks <- eventReply{out: wire.EventResult{AckSeq: 5, State: "succeeded"}}
+}
+
+func TestAgentDetailBudget(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newRunnerCase(t)
+		f.send = func(_ context.Context, batch wire.EventInput) (wire.EventResult, error) {
+			last := batch.Events[len(batch.Events)-1]
+			state := "running"
+			switch last.Type {
+			case "done":
+				state = "succeeded"
+			case "error":
+				state = "failed"
+			}
+			return wire.EventResult{AckSeq: last.Seq, State: state}, nil
+		}
+		f.run = emitEscapedDetails
+		f.start(t)
+		in := f.task("codex")
+		<-f.polls
+		f.respond(&in, in.TaskID)
+		var total int
+		tail := []wire.Event{}
+		for {
+			batch := <-f.batches
+			for _, event := range batch.Events {
+				raw, err := sonic.Marshal(wire.StreamEvent{TaskID: in.TaskID, Event: event})
+				if err != nil {
+					t.Fatal(err)
+				}
+				total += len(raw)
+				if event.Seq == 256 && (8<<20)-1024-total != 65536 {
+					t.Fatal("预留终态后应恰剩 65536 字节")
+				}
+				if event.Seq > 256 {
+					tail = append(tail, event)
+				}
+			}
+			last := batch.Events[len(batch.Events)-1]
+			if last.Type == "error" {
+				t.Fatalf("可省略的转义详情不应终止任务: %s", last.Reason)
+			}
+			if last.Type == "done" {
+				break
+			}
+		}
+		if total > 8<<20 || len(tail) != 3 || tail[0].Seq != 257 || tail[1].Text != "继续" || tail[2].Seq != 259 {
+			t.Fatal("省略详情后应连续发送正文与成功终态且不超额")
+		}
+		p := tail[0].Part
+		if p == nil || p.CallID != "call" || p.Phase != "finished" || !p.Truncated || p.Input != nil || p.Output != nil {
+			t.Fatal("仅应省略工具详情，保留工具身份与状态")
+		}
+	})
+}
+
+func emitEscapedDetails(_ context.Context, in wire.TaskInput, emit func(wire.Event) error) error {
+	// 按真实回放帧扣除各序号的 JSON 开销，均匀填满 256 条前缀。
+	remaining := (8 << 20) - 1024 - 65536
+	for i := range 256 {
+		delta := wire.Event{Type: "delta", MessageID: "m", Seq: int64(i + 1), Text: "x"}
+		raw, err := sonic.Marshal(wire.StreamEvent{TaskID: in.TaskID, Event: delta})
+		if err != nil {
+			return err
+		}
+		size := remaining / (256 - i)
+		remaining -= size
+		delta.Seq, delta.Text = 0, strings.Repeat("x", size-len(raw)+1)
+		if err := emit(delta); err != nil {
+			return err
+		}
+	}
+	detail := strings.Repeat(`\`, 16384)
+	tool := wire.Part{
+		Type: "tool", ID: "tool", CallID: "call", Name: "read", Phase: "finished", Input: &detail, Output: &detail,
+	}
+	if err := emit(wire.Event{Type: "part", MessageID: "m", Op: "put", Part: &tool}); err != nil {
+		return err
+	}
+	if err := emit(wire.Event{Type: "delta", MessageID: "m", Text: "继续"}); err != nil {
+		return err
+	}
+	return emit(wire.Event{Type: "done", SessionID: in.SessionID})
+}
+
+func runnerOutputBudget(t *testing.T) {
+	t.Helper()
+	for _, size := range []int{1, 32 << 10} {
+		checkOutputBudget(t, size)
+	}
+}
+
+func checkOutputBudget(t *testing.T, size int) {
+	t.Helper()
+	f := newRunnerCase(t)
+	// 只测每次已确认的回放，取消时未确认批次的重传由 runnerReplay 单测覆盖。
+	f.send = func(_ context.Context, batch wire.EventInput) (wire.EventResult, error) {
+		last := batch.Events[len(batch.Events)-1]
+		state := "running"
+		if last.Type == "error" {
+			state = "failed"
+		}
+		return wire.EventResult{AckSeq: last.Seq, State: state}, nil
+	}
+	f.run = func(_ context.Context, in wire.TaskInput, emit func(wire.Event) error) error {
+		text := strings.Repeat("x", size)
+		for range min(16500, (9<<20)/size) {
+			if err := emit(wire.Event{Type: "delta", MessageID: "response", Text: text}); err != nil {
+				return err
+			}
+		}
+		return emit(wire.Event{Type: "done", SessionID: in.SessionID})
+	}
+	f.start(t)
+	in := f.task("codex")
+	<-f.polls
+	f.respond(&in, in.TaskID)
+	var count int64
+	var total int
+	for {
+		batch := <-f.batches
+		for _, event := range batch.Events {
+			count++
+			raw, err := sonic.Marshal(wire.StreamEvent{TaskID: in.TaskID, Event: event})
+			total += len(raw)
+			if err != nil || event.Seq != count || total > 8<<20 || count > 16384 {
+				t.Fatalf("任务超额或跳号: 字节 %d 期望序号 %d 实际 %d 首序号 %d", total, count, event.Seq, batch.Events[0].Seq)
+			}
+		}
+		last := batch.Events[len(batch.Events)-1]
+		if last.Type == "error" {
+			if last.Reason != "output_limit" || size == 1 && count != 16384 || size > 1 && total < 7<<20 {
+				t.Fatal("未在接近预算时正常收尾")
+			}
+			break
+		}
+		if last.Type == "done" {
+			t.Fatal("超额任务不应报告成功")
+		}
+	}
+	f.cancel()
+	<-f.done
 }
 
 func runnerBatches(t *testing.T) {

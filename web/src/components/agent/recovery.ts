@@ -112,8 +112,10 @@ export async function readTask(reader: Reader): Promise<TranscriptState> {
       attempts = 0;
     }
     if (verify) {
-      await reconnect(false);
       try {
+        // 前台替换挂起流时已按顺序核实机器及原任务，无需重复请求机器清单。
+        if (!resumed) await reconnect(false);
+        signal.throwIfAborted();
         const next = refreshed ?? (await api.getAgentTask(task.taskId, signal));
         refreshed = undefined;
         signal.throwIfAborted();
@@ -139,6 +141,7 @@ export async function readTask(reader: Reader): Promise<TranscriptState> {
       } catch (error) {
         signal.throwIfAborted();
         if (errorCode(error) === BusinessErrorCode.NotFound) throw error;
+        if (errorCode(error) === BusinessErrorCode.ResourceLocked) await reconnect(false);
       }
       // 手动重连不需要再等一个退避周期。
       if ((!manual && !resumed) || verify) {

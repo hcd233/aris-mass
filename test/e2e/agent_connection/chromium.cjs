@@ -12,4 +12,19 @@ async function launchBrowser() {
   }
 }
 
-module.exports = { launchBrowser, missingBrowser };
+async function background(page, hidden) {
+  await page.evaluate((hidden) => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: hidden ? "hidden" : "visible",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+}
+
+async function refresh(page) {
+  await background(page, true);
+  await background(page, false);
+}
+
+module.exports = { background, refresh, launchBrowser, missingBrowser };

@@ -151,6 +151,8 @@ func (s startup) await(ctx context.Context, ready, confirm *os.File, pid int) (S
 		return waitRegistered(ctx)
 	case authFailed:
 		return Status{}, ierr.New(ierr.ErrUnauthorized, "Agent 认证失败，请检查账号权限或重新运行 aris init")
+	case protocolRejected:
+		return Status{}, ierr.New(ierr.ErrBadRequest, "服务端拒绝 Agent v2 注册，请检查服务地址并升级服务端后重试")
 	case registerFailed:
 		return Status{}, ierr.New(ierr.ErrProxySend, "Agent 注册失败，请检查服务地址和网络")
 	case configChanged:
@@ -270,6 +272,9 @@ func (s startup) serve(ctx context.Context, lock *daemonLock, ready *os.File, ac
 	if errors.Is(err, ierr.ErrUnauthorized) || errors.Is(err, ierr.ErrNoPermission) {
 		return notifyFailure(ready, authFailed)
 	}
+	if errors.Is(err, ierr.ErrBadRequest) {
+		return notifyFailure(ready, protocolRejected)
+	}
 	if err != nil {
 		return notifyFailure(ready, registerFailed)
 	}
@@ -306,7 +311,16 @@ func (s startup) serve(ctx context.Context, lock *daemonLock, ready *os.File, ac
 	}
 }
 
+var harnesses = map[string]func(string) native.Adapter{
+	enum.AgentHarnessCodex: codex.New,
+	enum.AgentHarnessPi:    func(path string) native.Adapter { return pi.New(path, "") },
+}
+
 func discover(name string) native.Adapter {
+	build := harnesses[name]
+	if build == nil {
+		return nil
+	}
 	path, err := exec.LookPath(name)
 	if err != nil || !filepath.IsAbs(path) {
 		return nil
@@ -315,14 +329,7 @@ func discover(name string) native.Adapter {
 	if err != nil {
 		return nil
 	}
-	switch name {
-	case enum.AgentHarnessCodex:
-		return codex.New(path)
-	case enum.AgentHarnessPi:
-		return pi.New(path, "")
-	default:
-		return nil
-	}
+	return build(path)
 }
 
 func initialTool(name string) ToolStatus {

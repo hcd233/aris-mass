@@ -9,6 +9,7 @@ const (
 	interruptTimeout   = 500 * time.Millisecond
 	maxCursorPages     = 4096
 	turnPageSize       = 16
+	modelPageSize      = 100
 	requestUnsupported = -32601
 	invalidRequest     = -32600
 	knownMinor         = 180
@@ -16,6 +17,10 @@ const (
 	initialize      = "initialize"
 	initialized     = "initialized"
 	configRead      = "config/read"
+	modelList       = "model/list"
+	modelRerouted   = "model/rerouted"
+	summaryDelta    = "item/reasoning/summaryTextDelta"
+	commandDelta    = "item/commandExecution/outputDelta"
 	threadList      = "thread/list"
 	threadStart     = "thread/start"
 	threadRead      = "thread/read"
@@ -64,4 +69,34 @@ const (
 	declineAbort        = "abort"
 	unsupported         = "unsupported"
 	interrupted         = "interrupted"
+)
+
+const (
+	reasoning        = "reasoning"
+	commandExecution = "commandExecution"
+	mcpToolCall      = "mcpToolCall"
+	fileChange       = "fileChange"
+	dynamicToolCall  = "dynamicToolCall"
+	webSearch        = "webSearch"
+	collabToolCall   = "collabToolCall"
+	imageView        = "imageView"
+	toolCallSuffix   = "ToolCall"
+	toolStarted      = "started"
+	toolFinished     = "finished"
+	toolFailed       = "failed"
+	inputText        = "inputText"
+	effortOrder      = "none minimal low medium high xhigh max"
+	jsonNull         = "null"
+	succeeded        = "succeeded"
+	declined         = "declined"
+	canceled         = "canceled"
+	changeAdd        = "add"
+	changeDelete     = "delete"
+	changeUpdate     = "update"
+	search           = "search"
+	openPage         = "openPage"
+	findInPage       = "findInPage"
+	maxArgumentDepth = 32
+	schemeHTTP       = "http"
+	schemeHTTPS      = "https"
 )

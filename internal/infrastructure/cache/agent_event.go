@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	_ "embed"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -47,10 +48,19 @@ func (s *AgentStore) Append(ctx context.Context, a port.Actor, in wire.EventInpu
 		switch out[0] {
 		case agentPatch:
 			catalogID := uuid.NewString()
-			if err := patchCatalog(out, catalogID, args[agentPatchStart:agentPatchEnd]); err != nil {
+			key := fmt.Sprintf(constant.AgentCatalogKeyTemplate, prefix, a.MachineID, out[2], catalogID)
+			patch := args[agentPatchStart:agentPatchEnd]
+			if err := s.patchCatalog(ctx, out, catalogID, key, patch); err != nil {
+				// 读取溢出页时可能恰逢另一会话将旧键改名。仅确认换版后从头重验批次。
+				if errors.Is(err, ierr.ErrResourceLocked) {
+					current, readErr := s.client.HGet(ctx, keys[1], out[2]+":catalog").Result()
+					if readErr == nil && current != out[5] {
+						clear(patch)
+						continue
+					}
+				}
 				return result, err
 			}
-			key := fmt.Sprintf(constant.AgentCatalogKeyTemplate, prefix, a.MachineID, out[2], catalogID)
 			keys = append(machineKeys(prefix, a.MachineID), key)
 		case agentPrune:
 			args = args[:5]
@@ -95,8 +105,13 @@ func eventArgs(a port.Actor, in wire.EventInput) ([]string, error) {
 	return args, nil
 }
 
-// patchCatalog 只处理目标页，保持空数组和其他会话原样。下一轮完整快照会直接替换本版本。
-func patchCatalog(out []string, catalogID string, patch []string) error {
+// patchCatalog 优先更新目标页。成功选择来自任务输入，不能用本轮改派的展示名替代。
+func (s *AgentStore) patchCatalog(
+	ctx context.Context,
+	out []string,
+	catalogID, candidate string,
+	patch []string,
+) error {
 	action, workspace, session := out[1], out[3], out[4]
 	var h wire.Harness
 	var page wire.CatalogPage
@@ -126,6 +141,9 @@ func patchCatalog(out []string, catalogID string, patch []string) error {
 		h.SessionCount--
 	default:
 		item := &page.Sessions[index]
+		if err := applyPreference(item, out[11]); err != nil {
+			return err
+		}
 		item.Title = cmp.Or(out[8], item.Title, agentFallbackTitle)
 		item.UpdatedAt = time.UnixMilli(now).UTC()
 		patch[3], err = sonic.MarshalString(item)
@@ -133,12 +151,32 @@ func patchCatalog(out []string, catalogID string, patch []string) error {
 			return ierr.ErrInternal
 		}
 	}
-	patch[0], patch[4] = out[5], strconv.Itoa(page.Part)
-	patch[1], err = sonic.MarshalString(h)
+	patch[0] = out[5]
+	body, err := sonic.MarshalString(page)
 	if err != nil {
 		return ierr.ErrInternal
 	}
-	patch[2], err = sonic.MarshalString(page)
+	patch[2], patch[4] = body, strconv.Itoa(page.Part)
+	if len(body)+len(h.CatalogID) > constant.AgentMaxPageBytes {
+		if patch[3] == "" {
+			return ierr.ErrBadRequest
+		}
+		// 让扩容的行先从本页移出，不改变其他行的相对顺序。
+		item := page.Sessions[index]
+		page.Sessions = append(slices.Delete(page.Sessions, index, index+1), item)
+		pages, err := s.catalogPages(ctx, out[5], h.Parts)
+		if err != nil {
+			return err
+		}
+		pages[page.Part] = page
+		size, err := s.storeCatalog(ctx, candidate, pages, &h)
+		if err != nil {
+			return err
+		}
+		// 空页码表示已准备好独立候选，Lua 同时校验原版本与候选字段数。
+		patch[2], patch[3], patch[4] = strconv.Itoa(size), "", ""
+	}
+	patch[1], err = sonic.MarshalString(h)
 	if err != nil {
 		return ierr.ErrInternal
 	}

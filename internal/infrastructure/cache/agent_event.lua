@@ -36,6 +36,28 @@ local session, title = s, v[7] or ''
 local userMessage = v[8]
 local terminal, over = nil, false
 
+-- 同一任务内按消息和块定位，摘要不保留原生标识。数值表示思考块当前的 UTF-8 字节数。
+local parts = {}
+local function checkPart(message,data)
+    if protocol ~= '2' then return 'invalid' end
+    -- 旧 delta 隐含同消息 ID 的首个 text 块，和结构化块共用身份校验。
+    local event = data and cjson.decode(data)
+    local part = event and event.part or {id=message,type='text'}
+    local field = 'part:'..redis.sha1hex(message..'\0'..part.id)
+    local prior = parts[field] or redis.call('HGET',t,field)
+    local value = part.type
+    if value == 'reasoning' then
+        if prior and not tonumber(prior) then return 'conflict' end
+        value = #part.text
+        if event.op == 'append' then value = value + (tonumber(prior) or 0) end
+        if value > 16*1024 then return 'invalid' end
+    else
+        if value == 'tool' then value = 'tool:'..redis.sha1hex(part.callId) end
+        if prior and prior ~= value then return 'conflict' end
+    end
+    parts[field] = value
+end
+
 -- 先模拟整批，重复前缀只比较摘要，不重演状态迁移。任何冲突都不能留下部分写入。
 for i=14,#ARGV,8 do
     local seq,kind,sid,reason,name,digest,data = tonumber(ARGV[i]),ARGV[i+1],ARGV[i+2],ARGV[i+3],ARGV[i+4],ARGV[i+5],ARGV[i+6]
@@ -46,6 +68,8 @@ for i=14,#ARGV,8 do
         if seq ~= nextSeq or terminal or state ~= 'running' then return {'conflict'} end
         nextSeq = nextSeq+1
         local done = kind == 'done'
+        if (done or kind == 'error') and cjson.decode(data).routedModel
+            and (protocol ~= '2' or (action ~= 'create' and action ~= 'send')) then return {'conflict'} end
         if kind == 'error' then
             terminal = 'error'
         elseif done then
@@ -59,6 +83,11 @@ for i=14,#ARGV,8 do
             terminal = 'done'
         elseif kind == 'history' then
             if (action ~= 'history' and action ~= 'send') or seq ~= 1 then return {'conflict'} end
+            if protocol ~= '2' then
+                for _,item in ipairs(cjson.decode(data).messages) do
+                    if item.parts then return {'invalid'} end
+                end
+            end
         elseif kind == 'user' then
             if (action ~= 'create' and action ~= 'send') or userMessage or (action == 'send' and seq ~= 2) then
                 return {'conflict'}
@@ -67,8 +96,11 @@ for i=14,#ARGV,8 do
         elseif kind == 'bound' then
             if action ~= 'create' or session ~= '' then return {'conflict'} end
             session, title = sid, name
-        elseif not userMessage or (kind == 'delta' and userMessage == message) then
+        elseif not userMessage or ((kind == 'delta' or kind == 'part') and userMessage == message) then
             return {'conflict'}
+        elseif kind == 'part' or (kind == 'delta' and protocol == '2') then
+            local err = checkPart(message,kind == 'part' and data)
+            if err then return {err} end
         end
         if not terminal and (seq > maxRecords or bytes+extra+#data > maxBytes) then over = true end
         if not over then
@@ -99,21 +131,48 @@ end
 -- 只把目标页交给 Go 生成覆盖项。重入时重查整批和版本，避免并发上报或另一会话更新丢失。
 local change = terminal == 'done' and action ~= 'history' and not over
 local catalog = get(h..':catalog')
+local preference, catalogBytes = '', nil
 if change then
     if catalog == '' then return {'conflict'} end
+    local input = cjson.decode(redis.call('HGET',t,'input'))
+    if input.modelKey or input.followNative then
+        preference = cjson.encode({modelKey=input.modelKey,effort=input.effort,followNative=input.followNative})
+    end
     if ARGV[9] ~= catalog then
-        local part = redis.call('HGET',catalog,'part:'..session) or '0'
-        local page = redis.call('HGET',catalog,'page:'..part)
+        local summary = get(h..':summary')
+        local part = redis.call('HGET',catalog,'part:'..session)
+        if not part and action == 'create' then
+            -- 只比较已有页的长度，最多 128 次；不把整份清单读到 Lua 或传回 Go。
+            local smallest
+            for i=0,cjson.decode(summary).parts-1 do
+                local size = redis.call('HSTRLEN',catalog,'page:'..i)
+                if not smallest or size < smallest then part,smallest = tostring(i),size end
+            end
+        end
+        local page = redis.call('HGET',catalog,'page:'..(part or '0'))
         if not page then return {'conflict'} end
         if title == '' and (action == 'create' or action == 'rename') then
-            title = cjson.decode(redis.call('HGET',t,'input')).title or ''
+            title = input.title or ''
         end
-        return {'patch',action,h,w,session,catalog,get(h..':summary'),page,title,tostring(now),
-            tostring(redis.call('HEXISTS',catalog,'workspace:'..w))}
+        return {'patch',action,h,w,session,catalog,summary,page,title,tostring(now),
+            tostring(redis.call('HEXISTS',catalog,'workspace:'..w)),preference}
     end
-    if redis.call('EXISTS',KEYS[3]) == 1 then return {'conflict'} end
+    if ARGV[13] == '' then
+        -- 仅溢出时由 Go 重建独立候选，完整版本自带目标页和所有成员索引。
+        if redis.call('HLEN',KEYS[3]) ~= tonumber(ARGV[11]) then return {'conflict'} end
+    else
+        if redis.call('EXISTS',KEYS[3]) == 1 then return {'conflict'} end
+        catalogBytes = tonumber(redis.call('HGET',catalog,'bytes'))
+        if catalogBytes then
+            catalogBytes = catalogBytes + #ARGV[11] - redis.call('HSTRLEN',catalog,'page:'..ARGV[13])
+            if catalogBytes > 16*1024*1024 then return {'invalid'} end
+        end
+    end
 end
 
+if not over then
+    for field,value in pairs(parts) do redis.call('HSET',t,field,value) end
+end
 for _,e in ipairs(pending) do
     if e.kind == 'bound' then
         local suffix = target(h,w,e.sid)
@@ -139,11 +198,20 @@ elseif terminal == 'error' then
     finish(r,state,reason)
 elseif terminal == 'done' then
     if change then
-        redis.call('RENAME',catalog,KEYS[3])
-        redis.call('HSET',KEYS[3],'page:'..ARGV[13],ARGV[11])
+        if ARGV[13] == '' then
+            redis.call('PEXPIRE',KEYS[3],redis.call('PTTL',m))
+            redis.call('EXPIRE',catalog,300)
+        else
+            redis.call('RENAME',catalog,KEYS[3])
+            redis.call('HSET',KEYS[3],'page:'..ARGV[13],ARGV[11])
+            if catalogBytes then redis.call('HSET',KEYS[3],'bytes',catalogBytes) end
+        end
+        local web = webPreference(h,w,session)
+        if preference ~= '' then redis.call('HSET',m,web,preference) end
         if ARGV[12] ~= '' then
             redis.call('HSET',KEYS[3],'session:'..session,ARGV[12],'part:'..session,ARGV[13])
         elseif action == 'archive' then
+            redis.call('HDEL',m,web)
             redis.call('HDEL',KEYS[3],'session:'..session,'part:'..session)
         end
         redis.call('HSET',m,h..':catalog',KEYS[3],h..':summary',ARGV[10])

@@ -33,15 +33,18 @@ type Lease struct {
 }
 
 type TaskInput struct {
-	TaskID      string `json:"taskId"`
-	Action      string `json:"action"`
-	MachineID   string `json:"machineId"`
-	Harness     string `json:"harness"`
-	WorkspaceID string `json:"workspaceId"`
-	SessionID   string `json:"sessionId,omitempty"`
-	Text        string `json:"text,omitempty"`
-	Title       string `json:"title,omitempty"`
-	Before      string `json:"before,omitempty"`
+	TaskID       string `json:"taskId"`
+	Action       string `json:"action"`
+	MachineID    string `json:"machineId"`
+	Harness      string `json:"harness"`
+	WorkspaceID  string `json:"workspaceId"`
+	SessionID    string `json:"sessionId,omitempty"`
+	Text         string `json:"text,omitempty"`
+	Title        string `json:"title,omitempty"`
+	Before       string `json:"before,omitempty"`
+	ModelKey     string `json:"modelKey,omitempty"`
+	Effort       string `json:"effort,omitempty"`
+	FollowNative bool   `json:"followNative,omitempty"`
 }
 
 // Valid 对提交端与本机执行端使用同一动作字段白名单，目标权限和租约另行检查。
@@ -54,6 +57,13 @@ func (in TaskInput) Valid() bool {
 		return false
 	}
 	if in.Before != "" && (in.Action != enum.AgentActionHistory || !ValidBefore(in.Before)) {
+		return false
+	}
+	generates := in.Action == enum.AgentActionCreate || in.Action == enum.AgentActionSend
+	if !generates && (in.ModelKey != "" || in.Effort != "" || in.FollowNative) {
+		return false
+	}
+	if !ValidSelection(in.ModelKey, in.Effort, in.FollowNative) {
 		return false
 	}
 	if in.Action == enum.AgentActionCreate {
@@ -168,23 +178,42 @@ func decodeStrict[T any](data []byte, dst *T, requiredNumbers ...string) error {
 	return nil
 }
 
+// 保留键的存在性，避免可选字段的空值或 null 被反序列化为缺省值。
+func decodeFields[T any](data []byte, dst *T, numbers ...string) (map[string]sonic.NoCopyRawMessage, error) {
+	if err := decodeStrict(data, dst, numbers...); err != nil {
+		return nil, err
+	}
+	var fields map[string]sonic.NoCopyRawMessage
+	if sonic.Unmarshal(data, &fields) != nil || fields == nil {
+		return nil, ierr.ErrBadRequest
+	}
+	return fields, nil
+}
+
+func hasEmpty(values ...sonic.NoCopyRawMessage) bool {
+	for _, value := range values {
+		switch string(value) {
+		case jsonNull, jsonEmptyString:
+			return true
+		}
+	}
+	return false
+}
+
 // UnmarshalJSON 拒绝显式传入空串或 null 的可选字段，避免它们被误判为缺省。
 func (in *TaskInput) UnmarshalJSON(data []byte) error {
 	type body TaskInput
 	var v body
-	if err := decodeStrict(data, &v); err != nil {
+	fields, err := decodeFields(data, &v)
+	if err != nil {
 		return err
-	}
-	var fields map[string]sonic.NoCopyRawMessage
-	if sonic.Unmarshal(data, &fields) != nil || fields == nil {
-		return ierr.ErrBadRequest
 	}
 	if strings.IndexFunc(v.Title, unicode.IsControl) >= 0 {
 		return ierr.ErrBadRequest
 	}
 	v.Title = strings.TrimSpace(v.Title)
-	if fields["title"] != nil && v.Title == "" || fields["before"] != nil && v.Before == "" ||
-		fields["sessionId"] != nil && v.SessionID == "" || fields["text"] != nil && v.Text == "" {
+	if fields["title"] != nil && v.Title == "" || fields["followNative"] != nil && !v.FollowNative ||
+		hasEmpty(fields["sessionId"], fields["before"], fields["text"], fields["modelKey"], fields["effort"]) {
 		return ierr.ErrBadRequest
 	}
 	*in = TaskInput(v)

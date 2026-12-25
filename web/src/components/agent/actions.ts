@@ -1,4 +1,4 @@
-import type { AgentSelection, AgentTaskInput } from "@/lib/types";
+import type { AgentModelChoice, AgentSelection, AgentTaskInput } from "@/lib/types";
 import { canSubmit } from "./catalog";
 import type { AgentSessionView } from "./use-agent-session";
 
@@ -47,6 +47,7 @@ export function buildTask(
   target: AgentSelection,
   intent: ActionIntent,
   taskId: string,
+  choice?: AgentModelChoice,
 ): AgentTaskInput {
   const { machineId, harness, workspaceId, sessionId } = target;
   const { action } = intent;
@@ -60,6 +61,7 @@ export function buildTask(
     if (sessionId || target.taskId) throw new Error("Agent session already started");
     return {
       ...base,
+      ...choice,
       action,
       text: intent.text,
       ...(intent.title && { title: intent.title.trim() }),
@@ -68,7 +70,7 @@ export function buildTask(
   if (!sessionId) throw new Error("Missing agent session");
   switch (action) {
     case "send":
-      return { ...base, action, sessionId, text: intent.text };
+      return { ...base, ...choice, action, sessionId, text: intent.text };
     case "history":
       return { ...base, action, sessionId, ...(intent.before && { before: intent.before }) };
     case "rename":

@@ -13,8 +13,10 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { formatRelativeTime } from "@/lib/utils";
 import { buildTask, canSend, harnessNames, isSubmitKey, tooLong } from "./actions";
-import { canSubmit, selectedMachine, targetChanged } from "./catalog";
+import { canCompose, selectedMachine, targetChanged } from "./catalog";
 import { DestinationBar } from "./destination-bar";
+import { AgentModelPicker } from "./model-picker";
+import { targetKey } from "./selection";
 import type { AgentSessionView } from "./use-agent-session";
 
 function TaskNotice({ view }: { view: AgentSessionView }) {
@@ -52,6 +54,8 @@ function TaskNotice({ view }: { view: AgentSessionView }) {
     if (reason) message = t("agent.reason_" + reason) + " " + message;
   } else if (reason) {
     message = t("agent.reason_" + reason);
+  } else if (view.modelIssue && catalogStatus === "ready" && !view.busy) {
+    message = t("agent." + view.modelIssue);
   } else if (status === "error" || catalogStatus === "error") {
     message = t(
       catalogStatus === "error" && catalog ? "agent.catalog_stale" : "agent.action_failed",
@@ -60,7 +64,7 @@ function TaskNotice({ view }: { view: AgentSessionView }) {
     message = t("agent.workspace_unavailable");
   } else if (session?.busy) {
     message = t("agent.reason_busy");
-  } else if (status === "readonly" || status === "offline") {
+  } else if ((status === "readonly" && !canCompose(view)) || status === "offline") {
     message = t("agent.readonly");
   } else if (
     selection.sessionId &&
@@ -96,10 +100,7 @@ export function AgentComposer({ view }: { view: AgentSessionView }): ReactElemen
   const path = catalog?.workspaces.find((w) => w.workspaceId === selection.workspaceId)?.path;
   const composing = useRef(false);
   const action = selection.sessionId ? "send" : "create";
-  const disabled =
-    !selection.workspaceId ||
-    !machine?.online ||
-    (!view.busy && !canSubmit(view, { ...selection, action }));
+  const disabled = !selection.workspaceId || !machine?.online || (!view.busy && !canCompose(view));
   const overLimit = tooLong(draft);
   const sendable = canSend(view);
   const placeholder = !selection.machineId
@@ -116,7 +117,12 @@ export function AgentComposer({ view }: { view: AgentSessionView }): ReactElemen
 
   function send() {
     if (composing.current || !sendable) return;
-    const input = buildTask(selection, { action, text: draft }, crypto.randomUUID());
+    const input = buildTask(
+      selection,
+      { action, text: draft },
+      crypto.randomUUID(),
+      view.modelChoice,
+    );
     void view.submit(input).catch(() => {
       // 提交失败、查证和重连状态由当前视图展示。离开旧目标时无须提示。
     });
@@ -125,6 +131,11 @@ export function AgentComposer({ view }: { view: AgentSessionView }): ReactElemen
   return (
     <>
       <TaskNotice view={view} />
+      {overLimit && (
+        <p role="alert" className="pb-2 text-center text-xs text-destructive">
+          {t("agent.message_limit")}
+        </p>
+      )}
       <DestinationBar view={view} />
       <InputGroup className="relative -mt-3 h-auto flex-col items-stretch rounded-[1.5rem] border-border/90 bg-card px-0 pb-0 shadow-xs has-disabled:bg-card has-disabled:opacity-100 dark:bg-card">
         <InputGroupTextarea
@@ -153,7 +164,7 @@ export function AgentComposer({ view }: { view: AgentSessionView }): ReactElemen
           align="block-end"
           className="flex-nowrap justify-between gap-1.5 px-3 pb-2"
         >
-          <div className="flex min-w-0 items-center gap-1.5 pl-1 text-xs text-muted-foreground">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 pl-1 text-xs text-muted-foreground">
             {path && (
               <>
                 <Folder aria-hidden className="size-3.5 shrink-0" />
@@ -161,11 +172,7 @@ export function AgentComposer({ view }: { view: AgentSessionView }): ReactElemen
               </>
             )}
           </div>
-          {overLimit && (
-            <span role="alert" className="shrink-0 text-xs text-destructive">
-              {t("agent.message_limit")}
-            </span>
-          )}
+          <AgentModelPicker key={targetKey(selection)} view={view} />
           <InputGroupButton
             size="icon-sm"
             variant="default"

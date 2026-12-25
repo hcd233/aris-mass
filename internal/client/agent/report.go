@@ -80,6 +80,11 @@ func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan
 			// 工具不可用立即撤销本机执行能力，无需等待网络确认。
 			tool.summary.Status = pages[0].Status
 			tool.summary.Capabilities = []string{}
+			tool.models = nil
+		} else if len(idx.models) == 0 && (tool.models != nil || idx.models != nil) {
+			// 枚举被撤销或已无可用模型时，网络确认前也不能继续使用旧表。
+			tool.models = map[string]native.Model{}
+			tool.published = 0
 		}
 	}
 	c.mu.Unlock()
@@ -114,6 +119,7 @@ func (c *Catalog) refresh(parent context.Context, tool *toolCatalog, tick <-chan
 	}
 	tool.published = header.Generation
 	tool.targets = idx.targets
+	tool.models = idx.models
 	tool.summary = wire.Harness{
 		Harness: name, Status: enum.AgentStatusReady, Version: idx.report.Version,
 		Capabilities: idx.report.Capabilities, Parts: len(pages),
@@ -192,14 +198,17 @@ func (c *Catalog) publish(
 	return nil
 }
 
-// 目录在前，会话在后。按单条实际 JSON 长度计数，避免反复编码持续增长的整页。
+// 按目录、会话、模型顺序逐条计实际 JSON 长度，避免反复编码持续增长的整页。
 func splitCatalog(in wire.ReportInput) []wire.ReportInput {
 	dirs := len(in.Workspaces)
-	count := dirs + len(in.Sessions)
+	sessions := dirs + len(in.Sessions)
+	count := sessions + len(in.Models)
+	sessionIndex := func(i int) int { return min(max(0, i-dirs), len(in.Sessions)) }
 	page := func(start, end int) wire.ReportInput {
 		p := in
 		p.Workspaces = in.Workspaces[min(start, dirs):min(end, dirs)]
-		p.Sessions = in.Sessions[max(0, start-dirs):max(0, end-dirs)]
+		p.Sessions = in.Sessions[sessionIndex(start):sessionIndex(end)]
+		p.Models = in.Models[max(0, start-sessions):max(0, end-sessions)]
 		return p
 	}
 	header := page(0, 0)
@@ -209,18 +218,25 @@ func splitCatalog(in wire.ReportInput) []wire.ReportInput {
 		return nil
 	}
 	overhead := len(raw)
+	if len(in.Models) != 0 {
+		// models 在空页头中因 omitempty 缺席。
+		overhead += len(`,"models":[]`)
+	}
 	pages := []wire.ReportInput{}
 	start, size := 0, overhead
 	for i := range count {
-		if i < dirs {
+		switch {
+		case i < dirs:
 			raw, err = sonic.Marshal(in.Workspaces[i])
-		} else {
+		case i < sessions:
 			raw, err = sonic.Marshal(in.Sessions[i-dirs])
+		default:
+			raw, err = sonic.Marshal(in.Models[i-sessions])
 		}
 		if err != nil || overhead+len(raw) > constant.AgentMaxPageBytes {
 			return nil
 		}
-		if i > start && i != dirs {
+		if i > start && i != dirs && i != sessions {
 			size++
 		}
 		if size+len(raw) > constant.AgentMaxPageBytes {

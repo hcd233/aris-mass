@@ -1,0 +1,39 @@
+{
+  "codex": [
+    { "type": "agentMessage", "id": "start", "text": "读取文件" },
+    { "type": "reasoning", "id": "thought", "summary": ["公开思考"], "content": ["PRIVATE"], "signature": "PRIVATE" },
+    {
+      "type": "mcpToolCall", "id": "one", "tool": "read", "status": "completed",
+      "arguments": { "path": "first.txt", "headers": { "token": "PRIVATE" } },
+      "result": { "content": [{ "type": "text", "text": "第一份结果" }], "structuredContent": { "raw": "PRIVATE" } }
+    },
+    {
+      "type": "mcpToolCall", "id": "two", "tool": "read", "status": "completed",
+      "arguments": { "path": "second.txt" },
+      "result": { "content": [{ "type": "text", "text": "第二份结果" }], "details": { "internal": "PRIVATE" } }
+    },
+    { "type": "agentMessage", "id": "end", "text": "读取完毕" },
+    { "type": "systemMessage", "id": "sys", "text": "PRIVATE" }
+  ],
+  "pi": [
+    {
+      "role": "assistant", "timestamp": 9, "stopReason": "toolUse",
+      "content": [
+        { "type": "text", "text": "读取文件" },
+        { "type": "thinking", "thinking": "公开思考", "thinkingSignature": "FORBIDDEN" },
+        { "type": "thinking", "thinking": "FORBIDDEN", "redacted": true },
+        { "type": "toolCall", "id": "one", "name": "read", "arguments": { "path": "first.txt", "headers": { "token": "FORBIDDEN" } } },
+        { "type": "toolCall", "id": "two", "name": "read", "arguments": { "path": "second.txt" } }
+      ]
+    },
+    {
+      "role": "toolResult", "timestamp": 10, "toolName": "read", "toolCallId": "two", "isError": false,
+      "content": [{ "type": "text", "text": "第二份结果" }], "details": { "internal": "FORBIDDEN" }
+    },
+    {
+      "role": "toolResult", "timestamp": 11, "toolName": "read", "toolCallId": "one", "isError": false,
+      "content": [{ "type": "text", "text": "第一份结果" }], "details": { "raw": "FORBIDDEN" }
+    },
+    { "role": "assistant", "timestamp": 12, "stopReason": "stop", "content": [{ "type": "text", "text": "读取完毕" }] }
+  ]
+}

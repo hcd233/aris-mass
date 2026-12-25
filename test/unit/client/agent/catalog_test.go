@@ -185,6 +185,130 @@ func (f *catalogCase) task(name, action string) wire.TaskInput {
 	return in
 }
 
+func TestAgentModelSnapshot(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newCatalogCase(t)
+		codex, pi := f.tools["codex"], f.tools["pi"]
+		codex.snapshot.ModelSelection = true
+		for i := range 1200 {
+			provider, id := "PRIVATE_PROVIDER_"+strconv.Itoa(i), "PRIVATE_CALL_ID"
+			model := native.Model{Provider: provider, ID: id, Option: wire.ModelOption{
+				Key: native.ModelKey("codex", provider, id), Name: strings.Repeat("同", 88),
+				Provider: "safe-" + strconv.Itoa(i), Efforts: []string{"low", "high"}, DefaultEffort: "low",
+			}}
+			codex.snapshot.Models = append(codex.snapshot.Models, model)
+		}
+		models := codex.snapshot.Models
+		chosen := models[1]
+		if chosen.Option.Key == models[0].Option.Key || chosen.Option.Key == native.ModelKey("pi", chosen.Provider, chosen.ID) ||
+			native.ModelKey("pi", "a:b", "c") == native.ModelKey("pi", "a", "b:c") ||
+			chosen.Option.Key != native.ModelKey("codex", chosen.Provider, chosen.ID) {
+			t.Fatal("模型 key 必须按三元组稳定且无歧义地派生")
+		}
+		codex.snapshot.Sessions[0].ModelKey, codex.snapshot.Sessions[0].Effort = chosen.Option.Key, "high"
+		c := f.run(t)
+		if len(codex.pages) < 2 || len(pi.pages) != 1 || pi.pages[0].ModelSelection || len(pi.pages[0].Models) > 0 {
+			t.Fatal("模型不得跨工具共享或作为页头重复发布")
+		}
+		var n int
+		for i, page := range codex.pages {
+			raw, err := sonic.Marshal(page)
+			if err != nil || len(raw) > 256<<10 || strings.Contains(string(raw), "PRIVATE_") || !page.ModelSelection ||
+				page.Part != i || page.Parts != len(codex.pages) {
+				t.Fatal("分页或本机绑定隔离错误")
+			}
+			for _, opt := range page.Models {
+				if n >= len(models) || opt.Key != models[n].Option.Key || !opt.Valid() {
+					t.Fatal("模型跨页缺失、重排或非法")
+				}
+				n++
+			}
+		}
+		if s := codex.pages[0].Sessions[0]; n != len(models) || s.ModelKey != chosen.Option.Key || s.Effort != "high" {
+			t.Fatal("本机确认的会话选择未随清单上报")
+		}
+		in := f.task("codex", "send")
+		in.ModelKey, in.Effort = chosen.Option.Key, "high"
+		bad := in
+		bad.Effort = "revoked"
+		wrongDevice := in
+		wrongDevice.MachineID = strings.Repeat("b", 64)
+		for _, invalid := range []wire.TaskInput{bad, wrongDevice} {
+			if target, err := c.Resolve(invalid); !errors.Is(err, native.ErrTargetChanged) || target.Model != nil {
+				t.Fatal("非法选模不能占用目标或泄露绑定")
+			}
+		}
+		target, err := c.Resolve(in)
+		if err != nil || target.Model == nil || target.Model.Provider != chosen.Provider || target.Model.ID != chosen.ID ||
+			target.Effort != "high" || target.CheckModel(models) != nil {
+			t.Fatal("执行前未解析到同一提供方和档位", err)
+		}
+		raw, err := sonic.Marshal(target)
+		if err != nil || strings.Contains(string(raw), "PRIVATE_") {
+			t.Fatal("目标序列化泄露私有绑定")
+		}
+		withdrawn := chosen
+		withdrawn.Option.Efforts = []string{"low"}
+		for _, current := range [][]native.Model{nil, {models[0]}, {withdrawn}, {chosen, chosen}} {
+			if !errors.Is(target.CheckModel(current), native.ErrTargetChanged) {
+				t.Fatal("目标执行进程的目录已变化")
+			}
+		}
+		if !errors.Is(target.Check(bad), native.ErrTargetChanged) {
+			t.Fatal("选模复核未绑定档位")
+		}
+		c.Finish(in)
+		in.ModelKey, in.Effort, in.FollowNative = "", "", true
+		if local, err := c.Resolve(in); err != nil || local.Model != nil || local.Effort != "" || local.CheckModel(nil) != nil {
+			t.Fatal("显式跟随本机不得携带覆盖", err)
+		}
+	})
+}
+
+func TestAgentUnsafeModel(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newCatalogCase(t)
+		snapshot := &f.tools["codex"].snapshot
+		key := native.ModelKey("codex", "local", "model")
+		snapshot.ModelSelection = true
+		snapshot.Models = []native.Model{{Provider: "local", ID: "model", Option: wire.ModelOption{
+			Key: key, Name: "safe", Efforts: []string{"sk-PRIVATE_CANARY"},
+		}}}
+		snapshot.Sessions[0].ModelKey, snapshot.Sessions[0].Effort = key, "sk-PRIVATE_CANARY"
+		c := f.run(t)
+		page := f.tools["codex"].pages[0]
+		raw, err := sonic.Marshal(page)
+		if err != nil || strings.Contains(string(raw), "PRIVATE_CANARY") || len(page.Models) != 0 {
+			t.Error("凭据形态的档位经目录或会话泄露")
+		}
+		if _, err := c.Resolve(f.task("codex", "history")); err != nil {
+			t.Fatal("模型目录异常不应丢失历史读取能力", err)
+		}
+	})
+}
+
+func TestAgentEmptyModels(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newCatalogCase(t)
+		codex := f.tools["codex"]
+		codex.snapshot.ModelSelection = true
+		c := f.run(t)
+		page := codex.pages[0]
+		if !page.ModelSelection || slices.Contains(page.Capabilities, "create") || slices.Contains(page.Sessions[0].Capabilities, "send") {
+			t.Fatal("明确为空的目录仍允许生成")
+		}
+		if _, err := c.Resolve(f.task("codex", "send")); !errors.Is(err, native.ErrTargetChanged) {
+			t.Fatal("模型撤空时不得继续运行")
+		}
+		if _, err := c.Resolve(f.task("codex", "history")); err != nil {
+			t.Fatal("空模型目录不影响历史", err)
+		}
+	})
+}
+
 func catalogIdentity(t *testing.T) {
 	t.Helper()
 	f := newCatalogCase(t)

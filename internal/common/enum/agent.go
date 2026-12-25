@@ -22,8 +22,17 @@ const (
 	AgentEventUser    = "user"
 	AgentEventDelta   = "delta"
 	AgentEventTool    = "tool"
+	AgentEventPart    = "part"
 	AgentEventDone    = "done"
 	AgentEventError   = "error"
+)
+
+const (
+	AgentPartText      = "text"
+	AgentPartReasoning = "reasoning"
+	AgentPartTool      = "tool"
+	AgentOpAppend      = "append"
+	AgentOpPut         = "put"
 )
 
 const (

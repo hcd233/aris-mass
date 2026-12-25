@@ -28,30 +28,43 @@ export function selectionIds(value: AgentSelection): AgentSelection {
 
 export function readSelection(userId: number): {
   selection: AgentSelection;
-  pendingTaskIds: string[];
+  pending: Map<string, string | null>;
 } {
   try {
     const value = JSON.parse(localStorage.getItem(agentSelectionKey(userId)) ?? "null");
     if (value) {
-      return {
-        selection: selectionIds(value),
-        pendingTaskIds: Array.isArray(value.pendingTaskIds)
-          ? value.pendingTaskIds.filter(isId)
-          : [],
-      };
+      const selection = selectionIds(value);
+      const pending = new Map<string, string | null>();
+      if (Array.isArray(value.pendingTaskIds)) {
+        for (const id of value.pendingTaskIds) {
+          const machineId = value.pendingMachines?.[id];
+          if (isId(id)) pending.set(id, isId(machineId) ? machineId : null);
+        }
+      }
+      return { selection, pending };
     }
   } catch {
     // 版本损坏或浏览器禁止读取时从头选择。
   }
-  return { selection: emptySelection, pendingTaskIds: [] };
+  return { selection: emptySelection, pending: new Map() };
 }
 
-export function saveSelection(userId: number, selection: AgentSelection, pendingTaskIds: string[]) {
+export function saveSelection(
+  userId: number,
+  selection: AgentSelection,
+  pending: ReadonlyMap<string, { machineId: string | null }>,
+) {
   try {
     const ids = selectionIds(selection);
+    // 当前选择可能已切换，所有已知归属都要随 ID 保存。旧记录未核实前不猜设备。
+    const pendingMachines = Object.fromEntries(
+      [...pending].flatMap(([id, input]) => (input.machineId ? [[id, input.machineId]] : [])),
+    );
     localStorage.setItem(
       agentSelectionKey(userId),
-      JSON.stringify(pendingTaskIds.length ? { ...ids, pendingTaskIds } : ids),
+      JSON.stringify(
+        pending.size ? { ...ids, pendingTaskIds: [...pending.keys()], pendingMachines } : ids,
+      ),
     );
   } catch {
     // 存储不可用时仍可以在本页继续读取。

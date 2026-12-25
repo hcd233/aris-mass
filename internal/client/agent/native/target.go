@@ -21,19 +21,24 @@ var (
 
 // Target 绑定执行时必须复核的本机句柄。创建会话时不带原生 ID 或文件。
 type Target struct {
-	Adapter      Adapter `json:"-"`
-	MachineID    string
-	Harness      string
+	Adapter      Adapter     `json:"-"`
+	MachineID    string      `json:"-"`
+	Harness      string      `json:"-"`
 	Binary       string      `json:"-"`
 	BinaryInfo   os.FileInfo `json:"-"`
-	CWD          string
+	CWD          string      `json:"-"`
 	RecordedCWD  string      `json:"-"`
 	DirInfo      os.FileInfo `json:"-"`
 	NativeID     string      `json:"-"`
 	File         string      `json:"-"`
 	FileInfo     os.FileInfo `json:"-"`
-	Busy         bool
-	Capabilities []string
+	Busy         bool        `json:"-"`
+	Capabilities []string    `json:"-"`
+	// Model 为 nil 表示不覆盖本机设置。发出提示词前用目标进程的目录调用 CheckModel。
+	Model  *Model `json:"-"`
+	Effort string `json:"-"`
+	// RecordRoutedModel 只回送本轮已确认的改派展示名，在 Run 内与 emit 串行调用。
+	RecordRoutedModel func(string) `json:"-"`
 	// RecordWrite 只接收适配器已回读验证的原会话文件快照。
 	RecordWrite func(os.FileInfo) `json:"-"`
 }
@@ -63,6 +68,9 @@ func (t Target) Check(in wire.TaskInput) error {
 		return ErrUnsupported
 	}
 	if in.MachineID != t.MachineID || in.Harness != t.Harness || in.WorkspaceID != WorkspaceID(t.Harness, t.CWD) {
+		return ErrTargetChanged
+	}
+	if !t.matchesSelection(in) {
 		return ErrTargetChanged
 	}
 	if in.Action == enum.AgentActionCreate {

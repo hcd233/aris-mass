@@ -20,16 +20,34 @@ import (
 
 const agentExport = "../../../web/out"
 
-//nolint:paralleltest // 两套 API 构造测试签名器时临时使用全局配置。
-func TestAgentBrowserResume(t *testing.T) {
+func browserStack(t *testing.T) *agentStack {
+	t.Helper()
 	if _, err := os.Stat(agentExport + "/agent/connections/index.html"); os.IsNotExist(err) {
 		t.Skip("缺少 web/out，请先导出连接页")
 	}
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("浏览器验收需要 Node.js")
 	}
-	s := startAgentStack(t, "codex")
-	s.runBrowser(t)
+	return startAgentStack(t, "codex")
+}
+
+//nolint:paralleltest // 两套 API 构造测试签名器时临时使用全局配置。
+func TestAgentBrowserModels(t *testing.T) {
+	s := browserStack(t)
+	s.enableModels(t)
+	s.runBrowser(t, "models")
+	calls := s.prompts(t)
+	if len(calls) != 6 {
+		t.Fatal("两种工具应各收到三次提问", len(calls))
+	}
+	checkModelCalls(t, "codex", calls[:3])
+	checkModelCalls(t, "pi", calls[3:])
+}
+
+//nolint:paralleltest // 两套 API 构造测试签名器时临时使用全局配置。
+func TestAgentBrowserResume(t *testing.T) {
+	s := browserStack(t)
+	s.runBrowser(t, "resume")
 	calls := s.prompts(t)
 	for _, harness := range []string{"codex", "pi"} {
 		texts := []string{"重连为什么会丢消息？", "断网期间还能接着读吗？", "新会话第一问", "新会话第二问", "归档时继续生成", "停机后不要重发"}
@@ -108,7 +126,7 @@ func browserEnv(t *testing.T) []string {
 	}
 }
 
-func (s *agentStack) runBrowser(t *testing.T) {
+func (s *agentStack) runBrowser(t *testing.T, scenario string) {
 	t.Helper()
 	server := s.browserServer(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
@@ -137,7 +155,8 @@ func (s *agentStack) runBrowser(t *testing.T) {
 	}()
 	// 控制命令仅通过父子进程管道传递，网页没有 CLI 控制端点或设备凭据。
 	initial := map[string]string{
-		"origin": server.URL, "home": s.home, "owner": s.a.jwt, "other": agentJWT(t, 2, time.Hour),
+		"scenario": scenario,
+		"origin":   server.URL, "home": s.home, "owner": s.a.jwt, "other": agentJWT(t, 2, time.Hour),
 	}
 	if _, err := fmt.Fprintln(in, string(agentJSON(t, initial))); err != nil {
 		t.Fatal(err)

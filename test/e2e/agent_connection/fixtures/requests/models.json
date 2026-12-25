@@ -1,0 +1,6 @@
+[
+  { "action": "create", "text": "选模首问", "effort": "low" },
+  { "action": "send", "text": "并行读取", "effort": "high" },
+  { "action": "send", "text": "沿用偏好" },
+  { "action": "send", "text": "撤档检查" }
+]

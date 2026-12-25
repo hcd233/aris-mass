@@ -24,6 +24,9 @@ type parameters struct {
 	CWD            string      `json:"cwd,omitempty"`
 	ModelProviders *[]string   `json:"modelProviders,omitempty"`
 	Archived       *bool       `json:"archived,omitempty"`
+	IncludeHidden  *bool       `json:"includeHidden,omitempty"`
+	Model          string      `json:"model,omitempty"`
+	Effort         string      `json:"effort,omitempty"`
 	SourceKinds    []string    `json:"sourceKinds,omitempty"`
 	IncludedIDs    []string    `json:"includedThreadIds,omitempty"`
 	Cursor         string      `json:"cursor,omitempty"`
@@ -60,6 +63,14 @@ type frame struct {
 type rpcError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
+}
+
+func (e rpcError) unsupported(method, cursor string) bool {
+	if method == modelList {
+		// 只有首查明确返回方法不支持才可兼容旧版，不能因部分目录失败回退默认模型。
+		return cursor == "" && e.Code == requestUnsupported
+	}
+	return e.Code == requestUnsupported || e.Code == invalidRequest
 }
 
 type rpcResult struct {
@@ -198,7 +209,7 @@ func (r *rpc) call(ctx context.Context, method string, p parameters) (rpcResult,
 		if f.Error != nil && f.Error.Code == invalidRequest && strings.HasPrefix(f.Error.Message, invalidIDPrefix) {
 			return zero, native.ErrTargetChanged
 		}
-		if f.Error != nil && (f.Error.Code == requestUnsupported || f.Error.Code == invalidRequest) {
+		if f.Error != nil && f.Error.unsupported(method, p.Cursor) {
 			return zero, native.ErrUnsupported
 		}
 		if f.Error != nil || f.Result == nil {
@@ -210,7 +221,7 @@ func (r *rpc) call(ctx context.Context, method string, p parameters) (rpcResult,
 
 func isTurnEvent(method string) bool {
 	switch method {
-	case itemStarted, itemCompleted, agentDelta, turnCompleted:
+	case itemStarted, itemCompleted, agentDelta, summaryDelta, commandDelta, modelRerouted, turnCompleted:
 		return true
 	}
 	return false

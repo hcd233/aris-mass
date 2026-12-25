@@ -2,51 +2,73 @@ package codex
 
 import (
 	"context"
-	"strconv"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/bytedance/sonic"
 	"github.com/hcd233/aris-mass/internal/client/agent/native"
 	wire "github.com/hcd233/aris-mass/internal/common/agentwire"
+	"github.com/hcd233/aris-mass/internal/common/enum"
 )
 
 type progress struct {
-	ThreadID   string      `json:"threadId"`
-	TurnID     string      `json:"turnId"`
-	ItemID     string      `json:"itemId"`
-	Delta      string      `json:"delta"`
-	Moderation *moderation `json:"moderation"`
-	Turn       turn        `json:"turn"`
-	Item       item        `json:"item"`
+	ThreadID     string `json:"threadId"`
+	TurnID       string `json:"turnId"`
+	ItemID       string `json:"itemId"`
+	Delta        string `json:"delta"`
+	SummaryIndex int    `json:"summaryIndex"`
+	ToModel      string `json:"toModel"`
+	visibility
+	Turn turn `json:"turn"`
+	Item item `json:"item"`
 }
 
 type output struct {
-	id     string
-	text   strings.Builder
-	closed bool
-	hidden bool
+	kind            string
+	text            strings.Builder
+	summaries       map[int]*strings.Builder
+	tool            *wire.Part
+	hasCommandDelta bool
+	closed          bool
+	hidden          bool
+	emitted         bool
 }
 
 type stream struct {
-	threadID string
-	turnID   string
-	messages map[string]*output
-	bytes    int
-	emit     func(wire.Event) error
+	threadID     string
+	turnID       string
+	messageID    string
+	legacyItemID string
+	cwd          string
+	structured   bool
+	models       []native.Model
+	record       func(string)
+	messages     map[string]*output
+	bytes        int
+	emit         func(wire.Event) error
 }
 
-func (r *rpc) startTurn(ctx context.Context, id, text string, emit func(wire.Event) error) error {
-	result, err := r.call(ctx, turnStart, parameters{
+func (s *stream) startTurn(ctx context.Context, r *rpc, target native.Target, in wire.TaskInput) error {
+	id, text := s.threadID, in.Text
+	params := parameters{
 		ThreadID: id,
 		Input:    []textInput{{Type: textType, Text: text, TextElements: []string{}}},
-	})
+	}
+	if target.Model != nil {
+		params.Model, params.Effort = target.Model.ID, target.Effort
+	}
+	result, err := r.call(ctx, turnStart, params)
 	if err != nil {
 		return err
 	}
 	if result.Turn.ID == "" || result.Turn.Status != inProgress {
 		return native.ErrNative
 	}
-	s := stream{threadID: id, turnID: result.Turn.ID, messages: map[string]*output{}, emit: emit}
+	s.turnID = result.Turn.ID
+	s.messageID = native.VisibleID(in.TaskID, id, s.turnID)
+	s.structured = target.Model != nil || in.FollowNative
+	s.messages = map[string]*output{}
 	if err := s.checkDisplay(result.Turn); err != nil {
 		return err
 	}
@@ -124,115 +146,256 @@ func (s *stream) receive(f frame) (bool, error) {
 	if p.TurnID != s.turnID {
 		return false, nil
 	}
-	// 当前协议的增量通常不携带显示规则，若工具显式返回则同样按该条目屏蔽。
-	if f.Method == agentDelta {
-		p.Item = item{Type: agentMessage, ID: p.ItemID, Moderation: p.Moderation}
-	}
-	if p.Item.hidden() {
-		return false, s.hide(p.Item)
-	}
-	switch f.Method {
-	case itemStarted:
-		if p.Item.Type == agentMessage && p.Item.ID != "" {
-			s.track(p.Item.ID)
+	if f.Method == modelRerouted {
+		if !p.hidden() {
+			s.reroute(p.ToModel)
 		}
-	case agentDelta:
-		if out := s.messages[p.ItemID]; out != nil && !out.closed && !out.hidden {
-			return false, s.append(out, p.Delta)
-		}
-	case itemCompleted:
-		// 只接收本轮已声明的助手条目。缺少 started 的旧记录由完整持久历史补齐。
-		if s.messages[p.Item.ID] != nil {
-			return false, s.complete(p.Item)
-		}
+		return false, nil
 	}
-	return false, nil
+	if f.Method == itemStarted || f.Method == itemCompleted {
+		if p.ItemID != "" && p.Item.ID != p.ItemID || strings.TrimSpace(p.Item.ID) == "" {
+			return false, nil
+		}
+		p.ItemID = p.Item.ID
+	}
+	if p.Item.hidden() || p.hidden() {
+		return false, s.hide(p.ItemID)
+	}
+	if f.Method == itemStarted {
+		return false, s.begin(p.Item)
+	}
+	out := s.messages[p.ItemID]
+	if out == nil || out.hidden || out.closed {
+		return false, nil
+	}
+	if f.Method == itemCompleted {
+		return false, s.complete(p.Item, false)
+	}
+	return false, s.delta(f.Method, p, out)
+}
+
+func (s *stream) delta(method string, p progress, out *output) error {
+	if p.Delta == "" {
+		return nil
+	}
+	switch {
+	case method == agentDelta && out.kind == agentMessage:
+		return s.append(p.ItemID, out, p.Delta)
+	case method == summaryDelta && out.kind == reasoning && p.SummaryIndex >= 0:
+		if out.summaries == nil {
+			out.summaries = map[int]*strings.Builder{}
+		}
+		if out.summaries[p.SummaryIndex] == nil {
+			out.summaries[p.SummaryIndex] = &strings.Builder{}
+		}
+		return s.buffer(out.summaries[p.SummaryIndex], p.Delta)
+	case method == commandDelta && out.kind == commandExecution:
+		// 增量不保证完整，也可能含跨帧凭据。只记其存在和预算，不用它重建命令结果。
+		out.hasCommandDelta = true
+		return s.account(len(p.Delta))
+	}
+	return nil
 }
 
 func (s *stream) checkDisplay(t turn) error {
 	for _, i := range t.Items {
-		if err := s.hide(i); err != nil {
-			return err
+		if i.hidden() {
+			if err := s.hide(i.ID); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
 // 隐藏决定不可逆，已发出的增量也不能撤回。迟到的隐藏标记必须终止本轮。
-func (s *stream) hide(i item) error {
-	if !i.hidden() || i.ID == "" {
-		return nil
-	}
-	out := s.track(i.ID)
-	out.hidden = true
-	if out.text.Len() > 0 {
+func (s *stream) hide(id string) error {
+	if out := s.messages[id]; out != nil && out.emitted {
 		return native.ErrNative
 	}
+	s.messages[id] = &output{hidden: true}
 	return nil
+}
+
+func (s *stream) begin(i item) error {
+	if s.messages[i.ID] != nil {
+		return nil
+	}
+	out := &output{kind: i.Type}
+	s.messages[i.ID] = out
+	if i.Type == agentMessage || i.Type == reasoning {
+		return nil
+	}
+	parts := i.parts(s.messageID, s.cwd, true)
+	if len(parts) == 0 {
+		return nil
+	}
+	// 未完成时只发送名称和状态。保留已确认输入，以便完成帧省略该字段时补回。
+	out.tool = &parts[0]
+	start := parts[0]
+	start.Input, start.Redacted, start.Truncated = nil, false, false
+	return s.put(out, start)
 }
 
 func (s *stream) finish(t turn) error {
 	if err := s.checkDisplay(t); err != nil {
 		return err
 	}
-	// 先按原生 ID 复核所有已发前缀，避免错误的回读消息被当作新回复追加。
-	saved := map[string]string{}
-	for _, i := range t.Items {
-		if i.Type != agentMessage || strings.TrimSpace(i.ID) == "" || strings.TrimSpace(i.Text) == "" {
-			continue
+	// 先按原生 ID 复核所有已发正文，避免错误的回读消息被当作新回复追加。
+	saved := map[string]*item{}
+	for n := range t.Items {
+		i := &t.Items[n]
+		if i.Type != userMessage && strings.TrimSpace(i.ID) != "" {
+			saved[i.ID] = i
 		}
-		if out := s.messages[i.ID]; out != nil && out.hidden {
-			continue
-		}
-		saved[i.ID] = i.Text
-	}
-	// 工具执行、空文字或只有提问都不足以确认本轮已回复。
-	if len(saved) == 0 {
-		return native.ErrNative
 	}
 	for id, out := range s.messages {
-		if !strings.HasPrefix(saved[id], out.text.String()) {
+		if out.kind != agentMessage || !out.emitted {
+			continue
+		}
+		i := saved[id]
+		if i == nil || i.Type != agentMessage || !strings.HasPrefix(i.Text, out.text.String()) {
 			return native.ErrNative
 		}
 	}
+	var visible bool
 	for _, i := range t.Items {
-		if err := s.complete(i); err != nil {
+		if saved[i.ID] == nil {
+			continue
+		}
+		if err := s.complete(i, true); err != nil {
+			return err
+		}
+		if out := s.messages[i.ID]; out != nil && out.kind == i.Type && out.emitted {
+			visible = visible || i.Type != agentMessage || strings.TrimSpace(i.Text) != ""
+		}
+	}
+	if !visible {
+		return native.ErrNative
+	}
+	return nil
+}
+
+// 只有已声明的实时条目或经回读确认的本轮条目才可完成。完成快照优先于缓冲分片。
+func (s *stream) complete(i item, persisted bool) error {
+	out := s.messages[i.ID]
+	if out == nil {
+		out = &output{kind: i.Type}
+		s.messages[i.ID] = out
+	}
+	if out.hidden || out.kind != i.Type {
+		return nil
+	}
+	if i.Type == agentMessage {
+		return s.completeText(i, out)
+	}
+	if out.closed && out.emitted && out.tool == nil {
+		return nil
+	}
+	out.closed = true
+	if i.Type == reasoning && len(i.Summary) == 0 {
+		for _, index := range slices.Sorted(maps.Keys(out.summaries)) {
+			i.Summary = append(i.Summary, out.summaries[index].String())
+		}
+	}
+	for _, p := range i.parts(s.messageID, s.cwd, false) {
+		if out.tool != nil && !out.matchTool(&p) {
+			continue
+		}
+		if out.hasCommandDelta && !persisted && i.Output == nil {
+			continue // 先保存输入和终态；等同一调用的持久快照，不提前发布残缺结果。
+		}
+		out.hasCommandDelta = false
+		if err := s.put(out, p); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *stream) track(id string) *output {
-	out := s.messages[id]
-	if out == nil {
-		out = &output{id: "a" + strconv.Itoa(len(s.messages)+1)}
-		s.messages[id] = out
+// 只保留仍缺输出的工具快照。回读可补足一次结果，但不能改变已确认的身份、状态和输入。
+func (out *output) matchTool(p *wire.Part) bool {
+	prior := out.tool
+	if p.Name != prior.Name || p.CallID != prior.CallID || p.Phase == toolStarted {
+		return false
 	}
-	return out
+	completedBefore := prior.Phase != toolStarted
+	if completedBefore && (p.Phase != prior.Phase || p.Output == nil && !out.hasCommandDelta) {
+		return false
+	}
+	if p.Input == nil || completedBefore && prior.Input != nil {
+		p.Input = prior.Input
+		p.Redacted = p.Redacted || prior.Redacted
+		p.Truncated = p.Truncated || prior.Truncated
+	}
+	out.tool = nil
+	if p.Output == nil {
+		out.tool = p
+	}
+	return true
 }
 
-func (s *stream) complete(i item) error {
-	if i.Type != agentMessage || i.ID == "" || i.hidden() {
-		return nil
-	}
-	out := s.track(i.ID)
-	if out.hidden {
-		return nil
-	}
+func (s *stream) completeText(i item, out *output) error {
 	extra, ok := strings.CutPrefix(i.Text, out.text.String())
 	if !ok {
 		return native.ErrNative
 	}
 	out.closed = true
-	return s.append(out, extra)
+	if strings.TrimSpace(i.Text) == "" || extra == "" {
+		return nil
+	}
+	return s.append(i.ID, out, extra)
 }
 
-func (s *stream) append(out *output, text string) error {
-	s.bytes += len(text)
+func (s *stream) account(size int) error {
+	s.bytes += size
 	if s.bytes > maxOutputBytes {
 		return native.ErrOutputLimit
 	}
-	out.text.WriteString(text)
-	return native.EmitDelta(out.id, text, s.emit)
+	return nil
+}
+
+func (s *stream) buffer(dst *strings.Builder, text string) error {
+	if err := s.account(len(text)); err != nil {
+		return err
+	}
+	dst.WriteString(text)
+	return nil
+}
+
+func (s *stream) put(out *output, p wire.Part) error {
+	s.structured, out.emitted = true, true
+	return native.EmitPart(
+		s.messageID,
+		enum.AgentOpPut,
+		p,
+		s.emit,
+	)
+}
+
+func (s *stream) append(id string, out *output, text string) error {
+	if err := s.buffer(&out.text, text); err != nil {
+		return err
+	}
+	out.emitted = true
+	// 默认纯文本保留 delta。它对应的首个正文块以 messageId 为块 ID；转入 part 后仍按该 ID 追加。
+	if !s.structured {
+		if s.legacyItemID == "" {
+			s.legacyItemID = id
+		}
+		if id == s.legacyItemID {
+			return native.EmitDelta(s.messageID, text, s.emit)
+		}
+		s.structured = true
+	}
+	partID := s.messageID
+	if id != s.legacyItemID {
+		partID = native.VisibleID(s.messageID, id)
+	}
+	return native.EmitPart(
+		s.messageID,
+		enum.AgentOpAppend,
+		wire.Part{ID: partID, Type: enum.AgentPartText, Text: text},
+		s.emit,
+	)
 }

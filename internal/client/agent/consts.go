@@ -28,6 +28,7 @@ const (
 	alreadyRunning
 	authFailed
 	registerFailed
+	protocolRejected
 	configChanged
 )
 
@@ -39,13 +40,17 @@ const (
 )
 
 const (
-	maxRunning    = 2
-	pollRetention = 2 * time.Minute
-	leaseMargin   = 5 * time.Second
-	flushDelay    = 50 * time.Millisecond
-	batchLimit    = 64
-	outboxLimit   = 1 << 20
-	// 两个规范 UUID 的批次头和无正文的 error 终态各自不到 128 字节。
+	maxRunning     = 2
+	pollRetention  = 2 * time.Minute
+	leaseMargin    = 5 * time.Second
+	flushDelay     = 50 * time.Millisecond
+	batchLimit     = 64
+	outboxLimit    = 1 << 20
+	maxTaskRecords = 16384
+	maxTaskBytes   = 8 << 20
+	detailReserve  = 64 << 10
+	// 含 120 字符改派名的失败终态，以及带两个 UUID 的批次头分别预留。
+	terminalReserve = 1024
 	envelopeReserve = 128
 	backpressure    = 2 * time.Second
 	drainTimeout    = 2 * time.Second

@@ -96,16 +96,27 @@ func checkConcurrentCreate(t *testing.T, s *agentStack) {
 
 func agentCanRename(t *testing.T, a *agentHTTP, in wire.TaskInput) bool {
 	t.Helper()
+	page := agentCatalog(t, a, in)
+	for _, row := range page.Sessions {
+		if row.SessionID == in.SessionID {
+			return slices.Contains(row.Capabilities, "rename")
+		}
+	}
+	return false
+}
+
+func agentCatalog(t *testing.T, a *agentHTTP, in wire.TaskInput) wire.CatalogPage {
+	t.Helper()
 	machines := agentSuccess[wire.MachineList](t, a.web(t, "/machine/list", nil))
 	for _, h := range machines.Machines[0].Harnesses {
-		if h.Harness != in.Harness {
+		if h.Harness != in.Harness || h.CatalogID == "" {
 			continue
 		}
 		path := "/catalog?part=0&machineId=" + in.MachineID + "&harness=" + in.Harness + "&catalogId=" + h.CatalogID
 		body := agentBody(t, a.web(t, path, nil))
 		if code, err := sonic.Get(body, "error", "code"); err == nil {
 			if n, _ := code.Int64(); n == 10009 {
-				return false // 两次读取之间发布了新版本。
+				return wire.CatalogPage{} // 两次读取之间发布了新版本。
 			}
 			t.Fatal("清单读取失败", string(body))
 		}
@@ -113,13 +124,9 @@ func agentCanRename(t *testing.T, a *agentHTTP, in wire.TaskInput) bool {
 		if err := sonic.Unmarshal(body, &page); err != nil {
 			t.Fatal(err)
 		}
-		for _, row := range page.Sessions {
-			if row.SessionID == in.SessionID {
-				return slices.Contains(row.Capabilities, "rename")
-			}
-		}
+		return page
 	}
-	return false
+	return wire.CatalogPage{}
 }
 
 func checkAgentShutdown(t *testing.T, cli string) {
@@ -232,6 +239,14 @@ func checkRunning(t *testing.T, a *agentHTTP, id string) {
 
 func readResume(t *testing.T, resp agentHTTPResult, detach bool) []wire.StreamEvent {
 	t.Helper()
+	if detach {
+		return readEvents(t, resp, 3)
+	}
+	return readEvents(t, resp, 0)
+}
+
+func readEvents(t *testing.T, resp agentHTTPResult, limit int) []wire.StreamEvent {
+	t.Helper()
 	if resp.Header.Get("Content-Type") != "application/x-ndjson" || resp.StatusCode != http.StatusOK {
 		t.Fatalf("流握手失败 %d %s", resp.StatusCode, agentBody(t, resp))
 	}
@@ -250,7 +265,7 @@ func readResume(t *testing.T, resp agentHTTPResult, detach bool) []wire.StreamEv
 			t.Fatal("无效事件", string(line), err)
 		}
 		events = append(events, e)
-		if detach && len(events) == 3 {
+		if len(events) == limit {
 			if err := resp.Body.(io.Closer).Close(); err != nil {
 				t.Fatal(err)
 			}

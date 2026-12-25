@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 
 interface HighlightedCodeProps {
   code: string;
+  copyValue?: string;
   language: string;
   /** 头部标题（通常是语言名或「输入 / 输出」）；不传则复制按钮浮在右上角 */
   title?: string;
@@ -34,6 +35,7 @@ interface HighlightedCodeProps {
  */
 export function HighlightedCode({
   code,
+  copyValue = code,
   language,
   title,
   size = "default",
@@ -46,7 +48,7 @@ export function HighlightedCode({
   const lines = useHighlightedCode(code, shouldHighlight(code) ? language : "");
   const copy = (
     <CodeBlockActions>
-      <CodeBlockCopyButton value={code} ariaLabel={t("markdown.copy_code_aria")} />
+      <CodeBlockCopyButton value={copyValue} ariaLabel={t("markdown.copy_code_aria")} />
     </CodeBlockActions>
   );
 

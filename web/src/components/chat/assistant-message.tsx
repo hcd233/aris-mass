@@ -41,6 +41,7 @@ export function AssistantMessage({
   const avatar = assistantHarness ?? modelId;
   const { text, parts } = extractContent(content);
   const isAssistant = role === "assistant";
+  const ordered = assistantHarness && isAssistant ? message.agentParts : undefined;
 
   const time = formatClockTime(message.createdAt);
 
@@ -89,7 +90,35 @@ export function AssistantMessage({
         )}
         {reasoning_content && <Reasoning text={reasoning_content} streaming={false} />}
 
-        {(parts.length > 0 || text || (!tool_calls?.length && !refusal)) && (
+        {ordered?.map((part) => {
+          switch (part.type) {
+            case "tool":
+              return <ToolCalls key={part.id} agentTool={part} messageId={message.id} />;
+            case "reasoning": {
+              const label = t(part.summary ? "agent.reasoning_summary" : "agent.reasoning");
+              return (
+                <Reasoning
+                  key={part.id}
+                  text={part.text}
+                  agentMessageId={message.id}
+                  streaming={false}
+                  label={part.truncated ? `${label} · ${t("agent.truncated")}` : label}
+                />
+              );
+            }
+            case "text":
+              return (
+                <Bubble key={part.id} variant="ghost">
+                  <BubbleContent>
+                    <FoldedContent lines={MESSAGE_FOLD_LINES}>
+                      <MarkdownLite text={part.text} />
+                    </FoldedContent>
+                  </BubbleContent>
+                </Bubble>
+              );
+          }
+        })}
+        {!ordered && (parts.length > 0 || text || (!tool_calls?.length && !refusal)) && (
           <Bubble variant="ghost">
             <BubbleContent>
               <FoldedContent lines={MESSAGE_FOLD_LINES}>

@@ -83,6 +83,173 @@ func (idleReplay) Read(context.Context, port.Actor, wire.StreamQuery) ([]wire.St
 	return []wire.StreamEvent{}, nil
 }
 
+func TestAgentOfflineReadBarrier(t *testing.T) {
+	t.Parallel()
+	for name, explicit := range map[string]bool{"显式下线": true, "心跳满60秒": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := modelDispatch(t)
+			f.deliver(t, f.send)
+			id := f.send.TaskID
+			f.ack(t, id, eventFixture(t).Events[:3]...)
+			page := f.visible(t)
+			if len(page.Models) != 2 || len(page.Sessions) != 1 {
+				t.Fatal("缺少在线清单")
+			}
+			q := wire.CatalogQuery{MachineID: f.device.MachineID, Harness: f.send.Harness, CatalogID: page.CatalogID}
+			sub := f.subscribe(t, cache.NewAgentStore(f.client), 3)
+			var body bytes.Buffer
+			var writeErr error
+			var wg sync.WaitGroup
+			defer wg.Wait()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			wg.Go(func() { writeErr = sub.Write(ctx, bufio.NewWriter(&body)) })
+			if err := f.waitBlocked(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if explicit {
+				if _, err := f.store.Offline(ctx, f.device, wire.OfflineInput{BootID: f.reg.BootID}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				f.expireHeartbeat(t)
+			}
+			// 心跳先过期但任务租约仍有效时，也不能暴露活动目标。
+			m := f.machine(t)
+			if m.Online || m.LastSeenAt.IsZero() || len(m.Harnesses)+len(m.ActiveTasks) != 0 {
+				t.Error("离线机器泄漏清单或任务", m)
+			}
+			if !explicit {
+				f.advance(t, id, time.Minute)
+			}
+			checkOfflineContent(t, f, q)
+			wg.Wait()
+			if !errors.Is(writeErr, ierr.ErrResourceLocked) || body.Len() != 0 {
+				t.Errorf("阻塞读在离线后发出 %d 字节，返回 %v", body.Len(), writeErr)
+			}
+			if last, reason := sub.Progress(); last != 3 || reason != "" {
+				t.Error("关闭订阅不应推进游标或伪造终态", last, reason)
+			}
+			if n, err := f.client.ZCard(ctx, dispatchPrefix+"readers").Result(); err != nil || n != 0 {
+				t.Fatal("读者未释放", n, err)
+			}
+			if next := f.machine(t); next.Online || !next.LastSeenAt.Equal(m.LastSeenAt) {
+				t.Fatal("读取续期了机器", next)
+			}
+			if state := f.client.HGet(ctx, dispatchPrefix+"task:"+id, "state").Val(); state != "interrupted" {
+				t.Fatal("离线仍须结算到期任务", state)
+			}
+			checkAgentReconnect(t, f, q)
+		})
+	}
+
+	t.Run("下游已收到首行时离线", func(t *testing.T) {
+		t.Parallel()
+		f := newDispatch(t)
+		f.deliver(t, f.send)
+		f.ack(t, f.send.TaskID, eventFixture(t).Events...)
+		sub := f.subscribe(t, f.store, 0)
+		var lines int
+		w := replayWriter(func(b []byte) (int, error) {
+			lines += bytes.Count(b, []byte{'\n'})
+			_, err := f.store.Offline(t.Context(), f.device, wire.OfflineInput{BootID: f.reg.BootID})
+			return len(b), err
+		})
+		if err := sub.Write(t.Context(), bufio.NewWriterSize(w, 1)); !errors.Is(err, ierr.ErrResourceLocked) || lines != 1 {
+			t.Fatal("同批剩余事件仍发往下游", lines, err)
+		}
+	})
+}
+
+func (f *dispatchFixture) expireHeartbeat(t *testing.T) {
+	t.Helper()
+	ctx := t.Context()
+	key := dispatchPrefix + "machine:" + f.device.MachineID
+	now, err := f.client.Time(ctx).Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.client.HSet(ctx, key, "seen", now.Add(-59*time.Second).UnixMilli()).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if !f.machine(t).Online {
+		t.Fatal("心跳不足 60 秒就离线")
+	}
+	if err := f.client.HIncrBy(ctx, key, "seen", -1000).Err(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkOfflineContent(t *testing.T, f *dispatchFixture, q wire.CatalogQuery) {
+	t.Helper()
+	ctx := t.Context()
+	in := wire.StreamQuery{ID: f.send.TaskID}
+	if task, err := f.store.Task(ctx, f.owner, in.ID); !errors.Is(err, ierr.ErrResourceLocked) || task != (wire.TaskSummary{}) {
+		t.Error("已知任务", task, err)
+	}
+	page, err := f.store.Catalog(ctx, f.owner, q)
+	if !errors.Is(err, ierr.ErrResourceLocked) || len(page.Workspaces)+len(page.Sessions)+len(page.Models) != 0 {
+		t.Error("已知清单", err)
+	}
+	if latest, err := f.store.Latest(ctx, f.owner, f.target()); !errors.Is(err, ierr.ErrResourceLocked) || latest != nil {
+		t.Error("最新生成", latest, err)
+	}
+	if rows, err := f.store.Read(ctx, f.owner, in); !errors.Is(err, ierr.ErrResourceLocked) || len(rows) != 0 {
+		t.Error("直接回放", len(rows), err)
+	}
+	if sub, err := query.Subscribe(ctx, f.store, f.owner, in); !errors.Is(err, ierr.ErrResourceLocked) || sub != nil {
+		if sub != nil {
+			sub.Close()
+		}
+		t.Error("新订阅", err)
+	}
+	if got, err := f.store.Submit(ctx, f.owner, f.send); !errors.Is(err, ierr.ErrResourceLocked) || got != (wire.TaskSummary{}) {
+		t.Error("重复提交", got, err)
+	}
+}
+
+func checkAgentReconnect(t *testing.T, f *dispatchFixture, old wire.CatalogQuery) {
+	t.Helper()
+	ctx := t.Context()
+	other := *f
+	other.device.MachineID = strings.Repeat("d", 64)
+	other.send.MachineID, other.send.TaskID = other.device.MachineID, uuid.NewString()
+	other.catalog.BaseRevision = 0
+	if _, err := other.store.Register(ctx, other.device, other.reg); err != nil {
+		t.Fatal(err)
+	}
+	other.publish(t)
+	other.deliver(t, other.send)
+	if got, err := other.store.Task(ctx, other.owner, other.send.TaskID); err != nil || got.State != "running" {
+		t.Fatal("另一台在线设备受影响", got, err)
+	}
+
+	f.reg.BootID = uuid.NewString()
+	f.catalog.BootID = f.reg.BootID
+	if _, err := f.store.Register(ctx, f.device, f.reg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Catalog(ctx, f.owner, old); !errors.Is(err, ierr.ErrResourceLocked) {
+		t.Fatal("新批次开放了旧清单", err)
+	}
+	f.publish(t)
+	got := f.submit(t, f.send)
+	if got.State != "interrupted" || got.LastSeq != 4 {
+		t.Fatal("同 ID 未返回原任务", got)
+	}
+	if latest, err := f.store.Latest(ctx, f.owner, f.target()); err != nil || latest == nil || *latest != got {
+		t.Fatal("重连后无法核实原任务", latest, err)
+	}
+	rows, err := f.store.Read(ctx, f.owner, wire.StreamQuery{ID: got.TaskID, After: 3})
+	if err != nil || len(rows) != 1 || rows[0].Reason != "interrupted" {
+		t.Fatal("在线续读异常", rows, err)
+	}
+	if n, err := f.client.ZCard(ctx, dispatchPrefix+"queue:"+f.device.MachineID).Result(); err != nil || n != 0 {
+		t.Fatal("原任务重复入队", n, err)
+	}
+}
+
 func TestAgentReplay(t *testing.T) {
 	t.Parallel()
 	t.Run("断点与握手边界", func(t *testing.T) {
@@ -190,7 +357,7 @@ func TestAgentReplay(t *testing.T) {
 		}
 	})
 
-	t.Run("离线只读最新生成，过期不回退", func(t *testing.T) {
+	t.Run("在线只读最新生成，过期不回退", func(t *testing.T) {
 		t.Parallel()
 		f := newDispatch(t)
 		ctx := t.Context()
@@ -205,9 +372,6 @@ func TestAgentReplay(t *testing.T) {
 		history.Action, history.TaskID, history.Text = "history", uuid.NewString(), ""
 		f.deliver(t, history)
 		f.ack(t, history.TaskID, events[0], wire.Event{Seq: 2, Type: "done", SessionID: history.SessionID})
-		if _, err := f.store.Offline(ctx, f.device, wire.OfflineInput{BootID: f.reg.BootID}); err != nil {
-			t.Fatal(err)
-		}
 		target := f.target()
 		got, err := f.store.Latest(ctx, f.owner, target)
 		if err != nil || got == nil || got.TaskID != second.TaskID || got.LastSeq != 5 {
@@ -296,6 +460,12 @@ func TestAgentReplay(t *testing.T) {
 		rows, err := f.store.Read(ctx, f.owner, wire.StreamQuery{ID: archive.TaskID})
 		if err != nil || len(rows) != 1 || rows[0].Type != "done" || rows[0].Title != "" {
 			t.Fatal(rows, err)
+		}
+		if _, err := f.store.Offline(ctx, f.device, wire.OfflineInput{BootID: f.reg.BootID}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.store.Task(ctx, f.owner, in.TaskID); !errors.Is(err, ierr.ErrDataNotExists) {
+			t.Fatal("离线状态泄漏了已撤销的任务", err)
 		}
 	})
 
@@ -427,6 +597,14 @@ func TestAgentReplay(t *testing.T) {
 		var body bytes.Buffer
 		if err := closed.Write(ctx, bufio.NewWriter(&body)); !errors.Is(err, context.Canceled) || body.Len() > 0 {
 			t.Fatal("释放后仍读取正文", err, body.Len())
+		}
+		full := f.subscribe(t, second, 0)
+		defer full.Close()
+		if _, err := f.store.Offline(ctx, f.device, wire.OfflineInput{BootID: f.reg.BootID}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := query.Subscribe(ctx, second, f.owner, in); !errors.Is(err, ierr.ErrResourceLocked) {
+			t.Fatal("本地读者已满时仍应返回离线冲突", err)
 		}
 	})
 

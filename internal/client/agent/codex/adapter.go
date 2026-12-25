@@ -124,6 +124,14 @@ func (a *adapter) Scan(ctx context.Context, cwd string) (native.Snapshot, error)
 			session := &snapshot.Sessions[i]
 			session.Capabilities = slices.DeleteFunc(session.Capabilities, requiresTurns)
 		}
+	} else if write {
+		// 枚举异常时发布空模型表，保留已验证的历史能力。
+		models, err := r.models(ctx)
+		if ctx.Err() != nil || errors.Is(err, native.ErrApprovalRequired) {
+			return native.Snapshot{}, cmp.Or(ctx.Err(), err)
+		}
+		snapshot.ModelSelection = !errors.Is(err, native.ErrUnsupported)
+		snapshot.Models = models
 	}
 	return snapshot, nil
 }
@@ -204,6 +212,9 @@ func (r *rpc) verify(t thread, target native.Target, action string) error {
 		}
 		return nil
 	}
+	if target.Model != nil && t.Provider != target.Model.Provider {
+		return native.ErrTargetChanged
+	}
 	return t.canWrite(r.provider)
 }
 
@@ -239,6 +250,9 @@ func (a *adapter) Run(ctx context.Context, target native.Target, in wire.TaskInp
 		return err
 	}
 	defer r.close()
+	if target.Model != nil && (!r.writable() || r.provider != target.Model.Provider) {
+		return native.ErrTargetChanged
+	}
 	if in.Action != enum.AgentActionHistory && !r.writable() {
 		return native.ErrUnsupported
 	}
@@ -257,6 +271,13 @@ func (a *adapter) Run(ctx context.Context, target native.Target, in wire.TaskInp
 	case enum.AgentActionHistory:
 		err = r.baseline(ctx, target, in, emit)
 	case enum.AgentActionCreate, enum.AgentActionSend:
+		record := target.RecordRoutedModel
+		target.RecordRoutedModel = func(name string) {
+			done.RoutedModel = name
+			if record != nil {
+				record(name)
+			}
+		}
 		done.SessionID, err = r.generate(ctx, target, in, emit)
 		done.Title = in.Title
 	default:
@@ -313,6 +334,9 @@ func (r *rpc) create(ctx context.Context, target native.Target) (string, error) 
 		return "", err
 	}
 	if result.Provider != r.provider {
+		if target.Model != nil {
+			return "", native.ErrTargetChanged
+		}
 		return "", native.ErrUnsupported
 	}
 	return target.NativeID, nil
@@ -334,6 +358,17 @@ func (r *rpc) generate(ctx context.Context, target native.Target, in wire.TaskIn
 	} else if err := r.baseline(ctx, target, in, emit); err != nil {
 		return "", err
 	}
+	s := stream{threadID: id, cwd: target.CWD, emit: emit, record: target.RecordRoutedModel}
+	if target.Model != nil {
+		models, err := r.models(ctx)
+		if errors.Is(err, native.ErrApprovalRequired) {
+			return "", err
+		}
+		if err := target.CheckModel(models); err != nil {
+			return "", err
+		}
+		s.models = models
+	}
 	now := time.Now().UTC()
 	if err := emit(wire.Event{Type: enum.AgentEventUser, MessageID: in.TaskID, Text: in.Text, CreatedAt: &now}); err != nil {
 		return "", err
@@ -342,7 +377,7 @@ func (r *rpc) generate(ctx context.Context, target native.Target, in wire.TaskIn
 	if err := target.Check(in); err != nil {
 		return "", err
 	}
-	if err := r.startTurn(ctx, id, in.Text, emit); err != nil {
+	if err := s.startTurn(ctx, r, target, in); err != nil {
 		return "", err
 	}
 	if in.Title != "" {

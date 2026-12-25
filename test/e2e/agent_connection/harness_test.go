@@ -37,9 +37,12 @@ type agentMachine struct {
 }
 
 type nativePrompt struct {
-	Harness string
-	ID      string
-	Text    string
+	Harness  string
+	ID       string
+	Text     string
+	Model    string
+	Provider string
+	Effort   string
 }
 
 func startAgentStack(t *testing.T, harness string) *agentStack {

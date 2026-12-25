@@ -46,7 +46,8 @@ func startAgent(cmd *cobra.Command, _ []string) error {
 	status, err := agent.StartWithNotice(cmd.Context(), cwd, version, func(origin string) {
 		ui.PrintLines(out,
 			"将连接到 "+origin+"。",
-			"当前账号可以查看本机 Codex、Pi 的工作目录和会话标题，打开会话后可读取对话、发起任务、改名或归档。",
+			"当前账号可以查看本机 Codex、Pi 的工作目录、模型和会话标题，发起任务、改名或归档。",
+			"设备在线时可读取对话、公开思考和工具输入输出。任务内容会在服务端保留，供在线时短期回放。",
 			"任务会使用你已授予工具的权限，可能读取或修改本机文件。关闭终端后仍会运行。执行 aris agent stop 可停止。",
 		)
 	})

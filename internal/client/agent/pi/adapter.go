@@ -97,6 +97,14 @@ func (a *adapter) probe(ctx context.Context, cwd string, out *native.Snapshot) e
 		return err
 	}
 	out.Capabilities = append(out.Capabilities, enum.AgentActionRename, enum.AgentActionArchive)
+	models, err := r.models(ctx)
+	out.ModelSelection = !errors.Is(err, native.ErrUnsupported)
+	if err == nil {
+		out.Models = r.checkCurrent(ctx, state.Model, models)
+	}
+	if out.ModelSelection && len(out.Models) == 0 {
+		return nil
+	}
 	if state.Model != nil && state.Model.ID != "" && state.Model.Provider != "" {
 		out.Capabilities = append(out.Capabilities, enum.AgentActionSend)
 		if a.accepts(state.File) {
@@ -158,20 +166,27 @@ func (s *session) matches(target native.Target) bool {
 
 type operation struct {
 	*adapter
-	target    native.Target
-	input     wire.TaskInput
-	emit      func(wire.Event) error
-	before    *session
-	state     result
-	confirmed bool
+	target       native.Target
+	input        wire.TaskInput
+	emit         func(wire.Event) error
+	before       *session
+	state        result
+	confirmed    bool
+	switching    bool
+	levels       []string
+	terminatedAt int64
 }
 
 func (op *operation) read(ctx context.Context, file *os.File) (*session, error) {
 	var prefix int64
-	if op.target.RecordWrite != nil && op.target.FileInfo != nil {
+	if op.target.FileInfo != nil && (op.target.RecordWrite != nil || op.target.Model != nil) {
 		prefix = op.target.FileInfo.Size()
 	}
-	return readSession(ctx, file, true, prefix)
+	s, err := readSession(ctx, file, true, prefix)
+	if err == nil {
+		s.Busy = s.Busy || s.waiting(op.terminatedAt)
+	}
+	return s, err
 }
 
 func (op *operation) load(ctx context.Context, file *os.File) error {
@@ -296,19 +311,35 @@ func (op *operation) generate(ctx context.Context, r *rpc, done *wire.Event) err
 	if err := op.verifyFile(); err != nil {
 		return err
 	}
-	t := &turn{id: in.TaskID, text: in.Text, emit: op.emit}
+	if op.target.Model != nil {
+		if err := op.selectModel(ctx, r); err != nil {
+			return err
+		}
+	}
+	t := &turn{id: native.VisibleID(in.TaskID, op.state.ID), text: in.Text, emit: op.emit,
+		legacy: op.target.Model == nil && !in.FollowNative}
 	if err := r.generate(ctx, t); err != nil {
 		return err
+	}
+	if last := t.replies[len(t.replies)-1]; last.reason == toolUse {
+		op.terminatedAt = last.at // 只有已核实的 agent_settled 才能走到这里。
 	}
 	saved, err := op.persisted(ctx)
 	if err != nil {
 		return err
 	}
-	if err := t.verify(op.before, saved); err != nil {
+	replies, err := t.verify(op.before, saved)
+	if err != nil {
 		return err
 	}
-	// verify 只核对当前分支的提问与成功回复。旁支或其他未核实的记录必须等重扫。
-	op.confirmed = saved.appended(op.before, 1+len(t.replies))
+	if err := op.checkWrittenSettings(saved); err != nil {
+		return err
+	}
+	if err := t.fillTools(replies); err != nil {
+		return err
+	}
+	// 旁支或其他未核实的记录必须等重扫，不影响已核实的本轮回复。
+	op.confirmed = op.confirmedAppend(saved, t.userParent, 1+len(t.replies)+t.results)
 	op.before = saved
 	return nil
 }
@@ -346,8 +377,15 @@ func (op *operation) rename(ctx context.Context, r *rpc) error {
 	if state.ID != op.state.ID || state.File != op.state.File {
 		return native.ErrTargetChanged
 	}
+	if selected := op.target.Model; selected != nil &&
+		(state.Model == nil || !state.Model.matches(selected) || state.Level != op.state.Level) {
+		return native.ErrTargetChanged
+	}
 	saved, err := op.persisted(ctx)
 	if err != nil {
+		return err
+	}
+	if err := op.checkWrittenSettings(saved); err != nil {
 		return err
 	}
 	if state.Name != op.input.Title || saved.Title != op.input.Title {

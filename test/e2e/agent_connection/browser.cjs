@@ -1,10 +1,10 @@
-// 由 TestAgentBrowserResume 启动。只有这个 Node 子进程经标准输入输出控制本机夹具。
+// 由 TestAgentBrowserResume / TestAgentBrowserModels 启动。只有这个 Node 子进程经标准输入输出控制本机夹具。
 const assert = require("node:assert/strict");
 const { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync } = require("node:fs");
 const { join } = require("node:path");
 const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
-const { launchBrowser, missingBrowser } = require("./chromium.cjs");
+const { refresh, launchBrowser, missingBrowser } = require("./chromium.cjs");
 
 const lines = createInterface({ input: process.stdin });
 const replies = lines[Symbol.asyncIterator]();
@@ -51,16 +51,18 @@ async function open(context) {
   const page = await context.newPage();
   const posts = [];
   const streams = [];
+  const content = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("request", (req) => {
     const { pathname, searchParams } = new URL(req.url());
+    if (pathname.startsWith(agent) && pathname !== agent + "machine/list") content.push(pathname);
     if (pathname === agent + "task" && req.method() === "POST") posts.push(req.postDataJSON());
     if (pathname === agent + "task/stream") streams.push(Object.fromEntries(searchParams));
   });
   const response = await page.goto(config.origin + "/web/agent/connections/");
   assert.equal(response.status(), 200);
   await page.locator("[data-level=device]").waitFor();
-  return { page, posts, streams };
+  return { page, posts, streams, content };
 }
 
 async function get(path) {
@@ -82,6 +84,10 @@ async function waitFor(check, description) {
 
 async function start(codexStatus = "ready") {
   await signal("start");
+  await waitForTools(codexStatus);
+}
+
+async function waitForTools(codexStatus) {
   await waitFor(async () => {
     const [machine] = (await get("machine/list")).machines;
     const status = (name) => machine.harnesses.find((h) => h.harness === name)?.status;
@@ -105,7 +111,7 @@ async function stored(page) {
   );
   assert.doesNotMatch(
     JSON.stringify(storage),
-    /重连|草稿|原名|新会话|断网|\.codex|\.pi\/|\/project|停机|归档/,
+    /重连|草稿|原名|新会话|断网|\.codex|\.pi\/|\/project|停机|归档|选模首问|并行读取|公开思考|份结果|可选 B|实际 C|modelKey|effort|PRIVATE|FORBIDDEN/,
   );
   return value;
 }
@@ -179,6 +185,14 @@ async function checkAnswer(page, text) {
   assert.equal(await messages.nth(-2).getByText(text, { exact: true }).count(), 1);
 }
 
+async function offlineEmpty({ page, content }) {
+  await page.getByText("设备离线，暂无可回放的消息。请重新连接设备。").waitFor();
+  await page.getByText(/设备离线，上次在线时间/).waitFor();
+  assert.ok(await page.locator("textarea").isDisabled());
+  assert.equal(await page.locator("[data-slot=message-scroller-item]").count(), 0);
+  assert.deepEqual(content, [], "离线时仅可查询机器列表");
+}
+
 async function resume(browser, harness) {
   const primary = await openContext(browser);
   const first = await open(primary);
@@ -203,7 +217,7 @@ async function resume(browser, harness) {
   // 离线模拟会拒绝新请求，另断开已有 HTTP 连接，确保真实流立即中断。
   await secondary.setOffline(true);
   await signal("disconnect");
-  await second.page.getByText("连接中断，正在补取回复", { exact: true }).waitFor();
+  await second.page.getByRole("status").filter({ hasText: "连接中断，正在补取回复" }).waitFor();
   await running(next);
   await finish(next);
   await secondary.setOffline(false);
@@ -221,23 +235,31 @@ async function resume(browser, harness) {
 
   await signal("stop");
   const offline = await open(primary);
-  await checkAnswer(offline.page, secondQuestion);
-  await offline.page.getByText(/设备离线，上次在线时间/).waitFor();
-  assert.ok(await offline.page.locator("textarea").isDisabled());
-  assert.deepEqual(offline.streams, [{ id: next, after: "0" }]);
-  assert.deepEqual(await stored(offline.page), { ...seed, taskId: next });
-  assert.deepEqual(offline.posts, []);
-  await offline.page.close();
+  await offlineEmpty(offline);
+  assert.deepEqual(await stored(offline.page), { ...seed, taskId: id });
   for (const key of [next, history.taskId]) {
-    await signal("expire " + key);
-    assert.equal((await get("task?id=" + key)).error.code, 10003);
+    assert.equal((await get("task?id=" + key)).error.code, 10009);
+    assert.equal((await get("task/stream?id=" + key)).error.code, 10009);
   }
+  await start();
+  await refresh(offline.page);
+  await complete(offline.page);
+  await checkAnswer(offline.page, secondQuestion);
+  assert.deepEqual(await stored(offline.page), { ...seed, taskId: next });
+  assert.deepEqual(offline.posts.map((p) => p.action), ["history"]);
+  assert.deepEqual(offline.streams, [
+    { id: next, after: "0" },
+    { id: offline.posts[0].taskId, after: "0" },
+  ]);
+  await offline.page.close();
+
+  await signal("stop");
+  for (const key of [next, history.taskId]) await signal("expire " + key);
   const expired = await open(primary);
-  await expired.page.getByText("设备离线，暂无可回放的消息。请重新连接设备。").waitFor();
-  assert.deepEqual(expired.streams, []);
-  assert.deepEqual(expired.posts, []);
+  await offlineEmpty(expired);
   await expired.page.close();
   await start();
+  for (const key of [next, history.taskId]) assert.equal((await get("task?id=" + key)).error.code, 10003);
   const reader = await open(primary);
   await complete(reader.page);
   await checkAnswer(reader.page, secondQuestion);
@@ -246,7 +268,7 @@ async function resume(browser, harness) {
     ["history"],
   );
   assert.notEqual(reader.posts[0].taskId, history.taskId);
-  console.error(harness, "离线按最新任务恢复，回放过期后重读本机");
+  console.error(harness, "离线拒读，上线按最新任务恢复，过期后重读本机");
   return { ...reader, seed };
 }
 
@@ -367,25 +389,23 @@ async function manage({ page, posts, seed }, harness) {
   return { source, archive, raw, title };
 }
 
-async function interrupt({ page }, harness, { source, archive, raw, title }) {
+async function interrupt({ page, content }, harness, { source, archive, raw, title }) {
   const task = await paused(page, "停机后不要重发");
   await running(task);
   await signal("stop");
   await signal("release");
-  const summary = (await get("task?id=" + task)).task;
-  assert.deepEqual([summary.state, summary.reason], ["interrupted", "interrupted"]);
+  assert.equal((await get("task?id=" + task)).error.code, 10009);
+  content.length = 0;
   await page.reload();
-  await page.getByText(/设备离线，上次在线时间/).waitFor();
-  await page
-    .getByText(/任务已中断，请核对本机结果/)
-    .first()
-    .waitFor();
-  assert.ok(await page.locator("textarea").isDisabled());
+  await offlineEmpty({ page, content });
+  assert.equal((await stored(page)).taskId, task);
   // 只在停机后将夹具按原相对路径恢复。实机 Codex 由原生归档功能管理。
   assert.ok(!existsSync(source));
   renameSync(archive, source);
   assert.equal(readFileSync(source, "utf8"), raw);
   await start();
+  const summary = (await get("task?id=" + task)).task;
+  assert.deepEqual([summary.state, summary.reason], ["interrupted", "interrupted"]);
   await page.reload();
   await page
     .getByText(/任务已中断，请核对本机结果/)
@@ -409,6 +429,29 @@ async function degraded(browser) {
   writeFileSync(damaged, "{", { flag: "wx" });
   try {
     await start("degraded");
+    const cold = await openContext(browser);
+    const fresh = await open(cold);
+    await choose(fresh.page, "device");
+    await choose(fresh.page, "harness", "Codex");
+    await fresh.page.locator("[data-level=session]").click();
+    await fresh.page.locator("[data-panel=session]").getByText("无法获取会话清单").waitFor();
+    assert.equal(await fresh.page.locator("[data-session-row]").count(), 0);
+    assert.deepEqual(fresh.posts, []);
+    await cold.close();
+
+    // 新启动批次不能复用旧目录。同批次定向读成功后触发全量重扫，才有完整目录可降级保留。
+    await signal("stop");
+    unlinkSync(damaged);
+    await start();
+    const warm = await openContext(browser);
+    const source = await open(warm);
+    await choose(source.page, "device");
+    await choose(source.page, "harness", "Codex");
+    writeFileSync(damaged, "{", { flag: "wx" });
+    await choose(source.page, "session", "codex 新标题");
+    await checkAnswer(source.page, "新会话第二问");
+    await waitForTools("degraded");
+    await warm.close();
     const context = await openContext(browser);
     const { page, posts } = await open(context);
     await choose(page, "device");
@@ -428,10 +471,10 @@ async function degraded(browser) {
       [["pi", "history"]],
     );
     await context.close();
-    console.error("扫描失败保留清单，另一工具正常");
+    console.error("启动首扫失败不读旧批次，同批次重扫失败保留只读清单，另一工具正常");
   } finally {
     await signal("stop");
-    unlinkSync(damaged);
+    if (existsSync(damaged)) unlinkSync(damaged);
     await start();
   }
 }
@@ -491,6 +534,131 @@ async function switchAccount(browser) {
   console.error("账号切换后忽略迟到的真实摘要，管理员也不能读取原任务");
 }
 
+async function pick(page, label, effort) {
+  const trigger = page.locator("[data-level=model]:enabled");
+  await trigger.click();
+  const panel = page.locator("[data-panel=model]");
+  await panel.locator("button").last().click();
+  await panel.locator("[data-choice-search]").fill(label);
+  await panel.locator("[data-choice]").filter({ hasText: label }).click();
+  if (label === "A · local") {
+    assert.equal(await panel.locator("input[type=range]").count(), 0);
+  } else {
+    const slider = panel.locator("input[type=range]");
+    await slider.press(effort === "low" ? "Home" : "End");
+    if (effort === "low") await slider.press("ArrowRight");
+    if (label === "同名 · other") await slider.press("ArrowLeft"); // Pi 的最后一档为 max。
+    await panel.locator(`input[aria-valuetext="${effort}"]`).waitFor({ state: "attached" });
+  }
+  await page.keyboard.press("Escape");
+  await panel.waitFor({ state: "hidden" });
+  const name = await trigger.getAttribute("aria-label");
+  assert.ok(name.endsWith(`${label} · ${effort}`), name);
+}
+
+async function checkParts(page, harness) {
+  const root = page.locator(viewport);
+  const thought = root.getByText(harness === "pi" ? "思考" : "思考摘要", { exact: true });
+  await root.getByText("读取完毕", { exact: true }).waitFor();
+  assert.equal(await root.getByText("并行读取", { exact: true }).count(), 1);
+  assert.match(await root.innerText(), /读取文件.*思考.*read.*完成.*read.*完成.*读取完毕/s);
+  await thought.click();
+  await root.getByText("公开思考", { exact: true }).waitFor();
+  const tools = root.getByText("read", { exact: true });
+  assert.equal(await tools.count(), 2);
+  for (const [i, label] of ["first.txt", "second.txt"].entries()) {
+    await tools.nth(i).click();
+    const io = root.locator('[data-slot="tool-io"]:visible');
+    await io.waitFor();
+    const detail = await io.innerText();
+    assert.ok(detail.includes(label) && detail.includes(i ? "第二份结果" : "第一份结果"));
+    assert.doesNotMatch(await root.textContent(), /PRIVATE|FORBIDDEN|原始推理|放弃的分支/);
+    await tools.nth(i).click();
+    await io.waitFor({ state: "hidden" });
+  }
+  await thought.click();
+}
+
+async function models(browser, harness) {
+  const context = await openContext(browser);
+  const view = await open(context);
+  const { page, posts, content } = view;
+  const [first, second, third] = require("./fixtures/requests/models.json");
+  const pi = harness === "pi";
+  const b = pi ? "同名 · other" : "可选 B · local";
+  await choose(page, "device");
+  await choose(page, "harness", pi ? "Pi" : "Codex");
+  await page.locator("[data-level=session]").click();
+  await page.locator('[data-panel=session] button[aria-label*="/project"]').click();
+  await page.getByText("发送第一条消息，开始新会话").waitFor();
+  await pick(page, pi ? "同名 · stub" : "A · local", first.effort);
+  await submit(page, first.text, first.action);
+  await complete(page);
+  await checkAnswer(page, first.text);
+  const created = await stored(page);
+  assert.match(created.sessionId, /^[a-f0-9]{64}$/);
+
+  await pick(page, b, second.effort);
+  await signal("hold");
+  const task = await submit(page, second.text);
+  const root = page.locator(viewport);
+  await root.getByText("运行中", { exact: true }).nth(1).waitFor();
+  assert.ok(await page.locator("[data-level=model]").isDisabled());
+  const thought = root.getByText(pi ? "思考" : "思考摘要", { exact: true });
+  const detail = root.getByText("公开思考", { exact: true });
+  assert.ok(!(await detail.isVisible()));
+  await thought.click();
+  await detail.waitFor();
+  await thought.click();
+  // 展开第一个仍在执行的工具，直到倒序结束。不能靠自动历史回读修正错配。
+  const firstTool = root.getByText("read", { exact: true }).first();
+  await firstTool.click();
+  const io = root.locator('[data-slot="tool-io"]:visible');
+  await io.getByText("输出 · 尚未返回", { exact: true }).waitFor();
+  await signal("release");
+  await io.getByText("第一份结果", { exact: true }).waitFor();
+  assert.doesNotMatch(await io.innerText(), /第二份结果|PRIVATE|FORBIDDEN/);
+  await firstTool.click();
+  await io.waitFor({ state: "hidden" });
+  if (pi) await complete(page);
+  else await page.getByText("请求 可选 B，本轮实际使用 实际 C", { exact: true }).waitFor();
+  const selected = page.locator('[data-level=model]:enabled[aria-label$="' + b + ' · high"]');
+  await selected.waitFor();
+  await checkParts(page, harness);
+  assert.deepEqual(await stored(page), { ...created, taskId: task });
+
+  await signal("stop");
+  content.length = 0;
+  await refresh(page);
+  await page.getByText(/设备离线，上次在线时间/).waitFor();
+  assert.ok(await page.locator("[data-level=model]").isDisabled());
+  await checkParts(page, harness); // 冻结窗口的详情可展开，但不能补拉。
+  assert.deepEqual(content, []);
+  await page.reload();
+  await offlineEmpty(view);
+  await signal("expire " + task);
+  const before = posts.length;
+  await start();
+  await refresh(page);
+  await complete(page);
+  await selected.waitFor();
+  assert.deepEqual(posts.slice(before).map((p) => p.action), ["history"]);
+  await checkParts(page, harness);
+  await submit(page, third.text);
+  await complete(page);
+  await checkAnswer(page, third.text);
+  const calls = posts.filter((p) => p.action !== "history");
+  assert.deepEqual(calls.map((p) => [p.action, p.text, p.effort]), [
+    ["create", first.text, "low"], ["send", second.text, "high"], ["send", third.text, "high"],
+  ]);
+  assert.notEqual(calls[0].modelKey, calls[1].modelKey);
+  assert.equal(calls[1].modelKey, calls[2].modelKey);
+  for (const call of calls.slice(1)) assert.equal(call.sessionId, created.sessionId);
+  await stored(page);
+  await context.close();
+  console.error(harness, "A/low → B/high → B/high，倒序工具、离线冻结和过期历史一致");
+}
+
 async function main() {
   config = await signal();
   let browser;
@@ -506,6 +674,11 @@ async function main() {
   }
   console.error("浏览器", browser.version());
   try {
+    if (config.scenario === "models") {
+      for (const harness of ["codex", "pi"]) await models(browser, harness);
+      assert.deepEqual(errors, []);
+      return;
+    }
     for (const harness of ["codex", "pi"]) {
       const reader = await resume(browser, harness);
       const archive = await manage(reader, harness);

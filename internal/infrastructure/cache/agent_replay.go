@@ -84,6 +84,10 @@ func (s *AgentStore) AcquireReader(ctx context.Context, a port.Actor, in wire.St
 	select {
 	case s.readers <- struct{}{}:
 	default:
+		// 本机满额也先核实读取权限和在线状态，不登记新读者。
+		if _, err := s.agentRun(ctx, replayScript, keys, args); err != nil {
+			return nil, err
+		}
 		return nil, ierr.ErrTooManyRequests
 	}
 	token := uuid.NewString()

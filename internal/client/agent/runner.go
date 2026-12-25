@@ -321,6 +321,10 @@ func (r *Runner) runNative(ctx context.Context, target native.Target, in wire.Ta
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if in.Action == enum.AgentActionCreate || in.Action == enum.AgentActionSend {
+		out.allowRoute = true
+		target.RecordRoutedModel = func(name string) { out.routedModel = native.SafeModelName(name) }
+	}
 	err := target.Adapter.Run(
 		ctx,
 		target,

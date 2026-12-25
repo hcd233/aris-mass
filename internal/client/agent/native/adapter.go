@@ -18,21 +18,26 @@ type Adapter interface {
 
 // Snapshot 只在本机使用。扫描中断返回错误，候选记录全部损坏用 degraded，缺少工具用 missing。
 type Snapshot struct {
-	Status       string
-	Version      string
-	Binary       string `json:"-"`
-	Capabilities []string
-	Sessions     []Session `json:"-"`
-	Skipped      int       `json:"-"` // 本轮跳过的损坏记录数，不包含正常筛除的条目。
+	Status         string
+	Version        string
+	Binary         string `json:"-"`
+	Capabilities   []string
+	ModelSelection bool
+	Models         []Model   `json:"-"`
+	Sessions       []Session `json:"-"`
+	Skipped        int       `json:"-"` // 本轮跳过的损坏记录数，不包含正常筛除的条目。
 }
 
 // Session 只接收显式标题与已探测的能力。Pi 需附读取头部的同一文件身份。
 type Session struct {
-	ID           string `json:"-"`
-	CWD          string
-	File         string      `json:"-"`
-	FileInfo     os.FileInfo `json:"-"`
-	Title        string
+	ID       string `json:"-"`
+	CWD      string
+	File     string      `json:"-"`
+	FileInfo os.FileInfo `json:"-"`
+	Title    string
+	// 仅上报原生会话已确认的设置，不填充全局默认。
+	ModelKey     string
+	Effort       string
 	UpdatedAt    time.Time
 	Busy         bool
 	Capabilities []string

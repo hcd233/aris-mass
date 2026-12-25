@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -187,6 +188,13 @@ exec '` + strings.ReplaceAll(exe, "'", `'\''`) + `' -test.run='^TestPiNativeSess
 	if err := sonic.Unmarshal(raw, &data); err != nil {
 		t.Fatal(err)
 	}
+	raw, err = os.ReadFile("fixtures/pi_models.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sonic.Unmarshal(raw, &data); err != nil {
+		t.Fatal(err)
+	}
 	lines := map[string][]string{}
 	for key, group := range data {
 		for _, v := range group {
@@ -342,7 +350,8 @@ func piServer(t *testing.T, args []string) {
 		t.Fatal(err)
 	}
 	defer calls.Close()
-	stub := piStub{frames: frames, mode: mode, path: path, created: created, name: "原名", parent: "g"}
+	stub := piStub{frames: frames, mode: mode, path: path, created: created, name: "原名", parent: "g",
+		provider: "stub", level: "low"}
 	if created {
 		stub.name = ""
 	}
@@ -352,7 +361,34 @@ func piServer(t *testing.T, args []string) {
 type piStub struct {
 	frames                   map[string][]string
 	path, mode, name, parent string
+	provider, level          string
 	created                  bool
+}
+
+func piCommand(t *testing.T, raw []byte) map[string]string {
+	t.Helper()
+	var cmd struct {
+		Type     string `json:"type"`
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		Provider string `json:"provider"`
+		ModelID  string `json:"modelId"`
+		Level    string `json:"level"`
+		Persist  *bool  `json:"persist"`
+		Message  string `json:"message"`
+		Canceled bool   `json:"cancelled"` //nolint:misspell // 核对 Pi 实际接受的字段名。
+	}
+	if sonic.Unmarshal(raw, &cmd) != nil || cmd.ID == "" {
+		t.Fatal("缺少命令标识")
+	}
+	if cmd.Type == "extension_ui_response" && (cmd.ID != "req" || !cmd.Canceled) {
+		t.Fatal("未取消权限请求")
+	}
+	if cmd.Persist != nil || cmd.Type == "set_model" && (cmd.Provider != "other" || cmd.ModelID != "local") ||
+		cmd.Type == "set_thinking_level" && cmd.Level != "high" {
+		t.Fatal("选模参数错误或持久化了配置")
+	}
+	return map[string]string{"type": cmd.Type, "id": cmd.ID, "name": cmd.Name, "message": cmd.Message}
 }
 
 func (s *piStub) serve(t *testing.T, calls *os.File) {
@@ -360,25 +396,15 @@ func (s *piStub) serve(t *testing.T, calls *os.File) {
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(nil, 1<<20)
 	for sc.Scan() {
-		var cmd struct {
-			Type     string `json:"type"`
-			ID       string `json:"id"`
-			Name     string `json:"name"`
-			Message  string `json:"message"`
-			Canceled bool   `json:"cancelled"` //nolint:misspell // 核对 Pi 实际接受的字段名。
-		}
-		if sonic.Unmarshal(sc.Bytes(), &cmd) != nil || cmd.ID == "" {
-			t.Fatal("缺少命令标识")
-		}
-		req := map[string]string{"type": cmd.Type, "id": cmd.ID, "name": cmd.Name, "message": cmd.Message}
+		req := piCommand(t, sc.Bytes())
 		if _, err := calls.WriteString(req["type"] + " "); err != nil {
 			t.Fatal(err)
 		}
-		if cmd.Type == "extension_ui_response" {
-			if cmd.ID != "req" || !cmd.Canceled {
-				t.Fatal("未取消权限请求")
-			}
+		if req["type"] == "extension_ui_response" {
 			continue
+		}
+		if req["type"] == "get_available_models" && s.mode == "disconnect" {
+			return
 		}
 		for _, line := range s.response(t, req) {
 			frame := strings.NewReplacer("@id", req["id"], "@prompt", req["message"], "@name", s.name).Replace(line)
@@ -389,7 +415,7 @@ func (s *piStub) serve(t *testing.T, calls *os.File) {
 		switch s.mode {
 		case "blocked":
 			<-time.After(30 * time.Second)
-		case "accepted", "retry":
+		case "accepted", "retry", "unsettled", "terminatingUnsettled":
 			if req["type"] == "prompt" {
 				return
 			}
@@ -405,7 +431,12 @@ func (s *piStub) response(t *testing.T, req map[string]string) []string {
 			// 改名已经写入，另一个终端在 get_state 返回前追加一轮完整问答。
 			s.external(t, "j")
 		}
+		if s.modelsEnabled() {
+			return []string{strings.NewReplacer("@provider", s.provider, "@level", s.level).Replace(s.frames["selection"][0])}
+		}
 		return s.frames["state"]
+	case "get_available_models", "get_available_thinking_levels", "set_model", "set_thinking_level":
+		return s.selection(t, req["type"])
 	case "get_commands":
 		return s.frames["commands"]
 	case "set_session_name":
@@ -416,6 +447,7 @@ func (s *piStub) response(t *testing.T, req map[string]string) []string {
 		if s.mode != "no_title" {
 			piAppend(t, s.path, strings.ReplaceAll(s.frames["title"][0], "@parent", s.parent))
 		}
+		s.afterName(t)
 		if s.mode == "stale_title" {
 			s.name = "原名"
 		}
@@ -423,6 +455,9 @@ func (s *piStub) response(t *testing.T, req map[string]string) []string {
 	case "abort":
 		return s.frames["abort"]
 	case "prompt":
+		if s.modelsEnabled() {
+			return s.structured(t)
+		}
 		lines := s.frames["generate"]
 		switch s.mode {
 		case "approval":
@@ -576,7 +611,7 @@ func piBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.target.DirInfo = nil
-	if err := f.run(t, false); err != nil || !slices.Equal(f.events[0].Messages, msg) {
+	if err := f.run(t, false); err != nil || !reflect.DeepEqual(f.events[0].Messages, msg) {
 		t.Fatal(err)
 	}
 }

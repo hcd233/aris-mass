@@ -18,15 +18,18 @@ import (
 
 // Outbox 只服务一个原生任务。适配器顺序调用 Emit，独立发送方直到确认后才归还额度。
 type Outbox struct {
-	ctx      context.Context
-	input    wire.EventInput
-	event    func(context.Context, wire.EventInput) (wire.EventResult, error)
-	bind     func(string) error
-	pending  chan queuedEvent
-	budget   *semaphore.Weighted
-	seq      int64
-	terminal bool
-	failure  wire.Event
+	ctx         context.Context
+	input       wire.EventInput
+	event       func(context.Context, wire.EventInput) (wire.EventResult, error)
+	bind        func(string) error
+	pending     chan queuedEvent
+	budget      *semaphore.Weighted
+	seq         int64
+	replayBytes int
+	allowRoute  bool
+	routedModel string
+	terminal    bool
+	failure     wire.Event
 }
 
 type queuedEvent struct {
@@ -54,21 +57,62 @@ func (o *Outbox) Emit(event wire.Event) error {
 	if o.terminal || event.Seq != 0 || event.Type == enum.AgentEventError {
 		return native.ErrNative
 	}
+	if event.Type == enum.AgentEventPart {
+		if event.Part == nil {
+			return native.ErrNative
+		}
+		return native.EmitPart(
+			event.MessageID,
+			event.Op,
+			*event.Part,
+			o.enqueue,
+		)
+	}
 	if event.Type == enum.AgentEventBound {
 		if err := o.bind(event.SessionID); err != nil {
 			return err
 		}
 	}
+	if o.allowRoute && event.Type == enum.AgentEventDone {
+		if event.RoutedModel != "" {
+			o.routedModel = native.SafeModelName(event.RoutedModel)
+		}
+		event.RoutedModel = o.routedModel
+	} else {
+		event.RoutedModel = ""
+	}
+	return o.enqueue(event)
+}
+
+func (o *Outbox) enqueue(event wire.Event) error {
 	event.Seq = o.seq + 1
-	raw, err := sonic.Marshal(event)
+	remaining := maxTaskBytes - o.replayBytes
+	if !isTerminal(event) {
+		if event.Seq >= maxTaskRecords {
+			return native.ErrOutputLimit
+		}
+		remaining -= terminalReserve
+	}
+	// 回放按包含 taskId 的帧计量。批次使用同一保守上界，额外预留一个分隔符。
+	limit := min(remaining, constant.AgentMaxPageBytes-envelopeReserve-1)
+	encode := func() ([]byte, error) {
+		return sonic.Marshal(wire.StreamEvent{TaskID: o.input.TaskID, Event: event})
+	}
+	raw, err := encode()
+	// JSON 转义后即使仍有 64 KiB 也可能放不下两份详情，先尝试只保留工具状态或思考占位。
+	hasDetail := event.Part != nil && event.Part.Type != enum.AgentPartText
+	if err == nil && hasDetail && (remaining < detailReserve || len(raw) > limit) {
+		p := native.OmitDetail(*event.Part)
+		event.Part = &p
+		raw, err = encode()
+	}
 	if err != nil {
 		return native.ErrNative
 	}
-	// 每项额外预留一个分隔符，计入等待确认中的批次。
-	n := len(raw) + 1
-	if n+envelopeReserve > constant.AgentMaxPageBytes {
+	if len(raw) > limit {
 		return native.ErrOutputLimit
 	}
+	n := len(raw) + 1
 	ctx, cancel := context.WithTimeout(o.ctx, backpressure)
 	defer cancel()
 	if err := o.budget.Acquire(ctx, int64(n)); err != nil {
@@ -79,6 +123,7 @@ func (o *Outbox) Emit(event wire.Event) error {
 	select {
 	case o.pending <- queuedEvent{event: event, size: n, at: time.Now()}:
 		o.seq = event.Seq
+		o.replayBytes += len(raw)
 		o.terminal = isTerminal(event)
 		return nil
 	case <-ctx.Done():
@@ -100,7 +145,7 @@ func isTerminal(e wire.Event) bool {
 
 func (o *Outbox) finish(reason string) {
 	if !o.terminal {
-		o.failure = wire.Event{Type: enum.AgentEventError, Reason: reason, Seq: o.seq + 1}
+		o.failure = wire.Event{Type: enum.AgentEventError, Reason: reason, Seq: o.seq + 1, RoutedModel: o.routedModel}
 	}
 	close(o.pending)
 }
@@ -126,7 +171,7 @@ func (o *Outbox) batch(first queuedEvent) (eventBatch, queuedEvent) {
 		if first.size == 0 {
 			// close 只在适配器返回后发生。已有 done 时不会再走到这里。
 			first.event = o.failure
-			first.size = envelopeReserve
+			first.size = terminalReserve
 		}
 		if size+first.size > constant.AgentMaxPageBytes {
 			return b, first
