@@ -37,16 +37,11 @@ func (f *dispatchFixture) subscribe(t *testing.T, store port.Store, after int64)
 }
 
 func (f *dispatchFixture) waitBlocked(ctx context.Context) error {
-	tick := time.Tick(5 * time.Millisecond)
-	for {
-		info, err := f.client.Info(ctx, "clients").Result()
-		if err != nil {
-			return err
-		}
-		if strings.Contains(info, "blocked_clients:1\r\n") {
-			return nil
-		}
-		<-tick
+	select {
+	case <-f.blocked:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
@@ -419,14 +414,17 @@ func TestAgentReplay(t *testing.T) {
 			}
 			// 恢复归档前的事件流，模拟撤销索引后尚未来得及清理正文。
 			key := dispatchPrefix + "events:" + f.send.TaskID
-			data, err := f.client.Dump(ctx, key).Result()
-			if err != nil {
-				t.Fatal(err)
+			snapshot := key + ":snapshot"
+			if n, err := f.client.Copy(ctx, key, snapshot, 0, false).Result(); err != nil || n != 1 {
+				t.Fatal("未复制归档前的事件流", n, err)
 			}
 			f.deliver(t, archive)
 			f.ack(t, archive.TaskID, wire.Event{Seq: 1, Type: "done", SessionID: archive.SessionID, Title: "旧标题"})
-			if err := f.client.Restore(ctx, key, time.Minute, data).Err(); err != nil {
-				t.Fatal(err)
+			if ok, err := f.client.RenameNX(ctx, snapshot, key).Result(); err != nil || !ok {
+				t.Fatal("未恢复归档前的事件流", err)
+			}
+			if ok, err := f.client.Expire(ctx, key, time.Minute).Result(); err != nil || !ok {
+				t.Fatal("未设置恢复后事件流的过期时间", err)
 			}
 			return nil
 		}))
@@ -543,13 +541,15 @@ func TestAgentReplay(t *testing.T) {
 		if err := f.waitBlocked(ctx); err != nil {
 			t.Fatal(err)
 		}
+		if stats := f.client.PoolStats(); stats.TotalConns != stats.IdleConns+1 {
+			t.Fatal("取消前应有一个阻塞读占用连接", stats)
+		}
 		cancel()
 		wg.Wait()
-		alive := t.Context()
-		info, err := f.client.Info(alive, "clients").Result()
-		if err != nil || !strings.Contains(info, "blocked_clients:0\r\n") {
-			t.Fatal(info, err)
+		if stats := f.client.PoolStats(); stats.TotalConns != stats.IdleConns {
+			t.Fatal("取消后仍有连接被占用", stats)
 		}
+		alive := t.Context()
 		got, err := f.store.Task(alive, f.owner, id)
 		if err != nil || got.State != "running" || got.LastSeq != 0 {
 			t.Fatal(got, err)

@@ -60,7 +60,6 @@ func TestComputeToolChecksum_PairComparison(t *testing.T) {
 	}
 
 	for _, caseName := range pairCases {
-		caseName := caseName
 		tc := findCase(t, allCases, caseName)
 		if len(tc.Tools) < 2 {
 			t.Fatalf("case %q requires at least 2 tools, got %d", caseName, len(tc.Tools))
@@ -97,7 +96,6 @@ func TestComputeToolChecksum_SingleToolCases(t *testing.T) {
 	}
 
 	for _, caseName := range singleCases {
-		caseName := caseName
 		tc := findCase(t, allCases, caseName)
 
 		t.Run(caseName, func(t *testing.T) {

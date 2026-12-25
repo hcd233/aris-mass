@@ -35,6 +35,8 @@ export const PORTAL_CLIENTS: readonly PortalEntity[] = [
   { id: "opencode", icon: "opencode", label: "OpenCode" },
   { id: "pi", icon: "pi", label: "Pi" },
   { id: "deepseek-harness", icon: "deepseek", label: "DeepSeek Harness" },
+  { id: "qoder", icon: "qoder", label: "Qoder" },
+  { id: "minimax-code", icon: "minimax", label: "MiniMax Code" },
 ];
 
 export const PORTAL_VENDORS: readonly PortalEntity[] = [
@@ -180,7 +182,7 @@ export const PORTAL_TTY_LINES: readonly PortalTtyLine[] = [
   { kind: "cmd", text: "aris model export", ms: 400 },
   {
     kind: "ask",
-    text: "Targets  ◉ Claude Code  ◉ Codex  ○ OpenCode  ○ Pi  ○ DeepSeek Harness",
+    text: "Targets  ○ OpenCode  ○ Pi  ◉ Codex  ◉ Claude Code  ○ DSH  ○ Qoder  ○ MiniMax Code",
     ms: 650,
   },
   { kind: "ok", text: "6 models → ~/.claude/settings.json  (.bak saved)", ms: 450 },

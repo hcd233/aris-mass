@@ -11,6 +11,7 @@ import Claude from "@lobehub/icons/es/Claude/components/Mono";
 import ClaudeCode from "@lobehub/icons/es/ClaudeCode/components/Mono";
 import Codex from "@lobehub/icons/es/Codex/components/Mono";
 import OpenCode from "@lobehub/icons/es/OpenCode/components/Mono";
+import Qoder from "@lobehub/icons/es/Qoder/components/Mono";
 import Pi from "@lobehub/icons/es/Pi/components/Mono";
 import Azure from "@lobehub/icons/es/Azure/components/Mono";
 import Aws from "@lobehub/icons/es/Aws/components/Mono";
@@ -64,6 +65,7 @@ const providerMap: Record<ProviderKey, IconComponent> = {
   claude: Claude,
   codex: Codex,
   opencode: OpenCode,
+  qoder: Qoder,
   pi: Pi,
   deepseek: DeepSeek,
   google: Google,

@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -48,10 +49,8 @@ func assertErrorCode(t *testing.T, body []byte, allowedCodes ...int) {
 	if rsp.Error == nil {
 		t.Fatalf("response carries no error structure: %s", string(body))
 	}
-	for _, c := range allowedCodes {
-		if rsp.Error.Code == c {
-			return
-		}
+	if slices.Contains(allowedCodes, rsp.Error.Code) {
+		return
 	}
 	t.Fatalf("error code %d not in allowed %v, body=%s", rsp.Error.Code, allowedCodes, string(body))
 }

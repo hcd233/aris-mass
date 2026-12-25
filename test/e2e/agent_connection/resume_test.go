@@ -392,10 +392,9 @@ func checkAgentBoot(t *testing.T) {
 
 func checkAgentUnavailable(t *testing.T) {
 	t.Helper()
-	s := startAgentStack(t, "codex")
-	if err := s.client.ShutdownNoSave(t.Context()).Err(); err != nil {
-		t.Fatal(err)
-	}
+	client, server := startAgentRedis(t)
+	s := newAgentStack(t, "codex", client, buildAgentCLI(t))
+	server.Close()
 	for _, a := range []*agentHTTP{s.a, s.b} {
 		agentRejected(t, a.web(t, "/task", agentJSON(t, s.task)), http.StatusOK, 10000)
 	}

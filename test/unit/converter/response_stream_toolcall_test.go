@@ -24,17 +24,17 @@ func parseSSEEvents(t *testing.T, raw string) []struct {
 		Event string
 		Data  map[string]any
 	}
-	for _, line := range strings.Split(raw, "\n") {
+	for line := range strings.SplitSeq(raw, "\n") {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "event: ") {
-			ev := strings.TrimPrefix(line, "event: ")
+		if after, ok := strings.CutPrefix(line, "event: "); ok {
+			ev := after
 			events = append(events, struct {
 				Event string
 				Data  map[string]any
 			}{Event: ev})
 		}
-		if strings.HasPrefix(line, "data: ") {
-			dataStr := strings.TrimPrefix(line, "data: ")
+		if after, ok := strings.CutPrefix(line, "data: "); ok {
+			dataStr := after
 			var data map[string]any
 			if err := sonic.UnmarshalString(dataStr, &data); err != nil {
 				t.Fatalf("failed to parse SSE data: %v\nraw: %s", err, dataStr)

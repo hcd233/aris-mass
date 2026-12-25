@@ -59,7 +59,7 @@ const (
 	LintFailedMessage         = "lint checks failed"
 	// GolangciLintMissingMessage golangci-lint 缺失时直接失败（而非静默跳过），
 	// 否则 govet/staticcheck 覆盖会被悄悄绕过，直到 CI 才暴露。
-	GolangciLintMissingMessage = "[lintstatic] golangci-lint not found in PATH or $(go env GOPATH)/bin. Install with: go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest"
+	GolangciLintMissingMessage = "[lintstatic] golangci-lint not found in PATH or $(go env GOPATH)/bin. Install with: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2"
 	GoEnvCommand               = "env"
 	GoEnvKeyGOPATH             = "GOPATH"
 	GobinEnvKey                = "GOBIN"

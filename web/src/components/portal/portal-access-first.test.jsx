@@ -8,6 +8,7 @@ import LoginPage from "@/app/login/page";
 import { AuthProvider } from "@/lib/auth-context";
 import { I18nProvider } from "@/lib/i18n";
 import { ThemeProvider } from "@/lib/theme";
+import { FEATURE_ART } from "./feature-art";
 import { PortalGetStarted } from "./portal-get-started";
 import { PortalHeader, PortalHero } from "./portal-hero";
 import { Reveal } from "./reveal";
@@ -53,6 +54,11 @@ describe("portal access", () => {
       "default",
     );
     expect(page.querySelector('.portal-rise a[href="/login"]')).toBeNull();
+  });
+
+  it("reports all seven export targets in the feature card", () => {
+    const ExportArt = FEATURE_ART.export_cli;
+    expect(render(<ExportArt />).text).toContain("Configs written for 7 clients");
   });
 
   it("opens step one and keeps other step controls legible", () => {

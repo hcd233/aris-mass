@@ -1125,7 +1125,7 @@
   "portal.feature.art.chat_user": "Add unit tests for this handler",
   "portal.feature.art.chat_ai": "Done. Added 12 cases, all passing.",
   "portal.feature.art.session_saved": "Saved as a session, 38 messages",
-  "portal.feature.art.export_done": "Configs written for 5 clients",
+  "portal.feature.art.export_done": "Configs written for {count} clients",
   "portal.feature.art.tokens": "Tokens",
   "portal.feature.art.cost": "Est. cost",
   "portal.feature.art.success": "Success",

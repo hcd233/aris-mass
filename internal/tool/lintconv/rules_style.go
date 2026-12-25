@@ -139,7 +139,7 @@ func (c *checker) checkLocalConst(file SourceFile) {
 	if !isUnder(file.Path, convCheckPathInternal) && !isUnder(file.Path, convCheckPathCMD) {
 		return
 	}
-	if isUnder(file.Path, convCheckPathConstant) || isUnder(file.Path, convCheckPathEnum) || isUnder(file.Path, convCheckPathCommonEnum) {
+	if isUnder(file.Path, convCheckPathConstant) || isUnder(file.Path, convCheckPathCommonEnum) {
 		return
 	}
 	inspectFile(file, func(node ast.Node) {
@@ -162,10 +162,6 @@ func hasExportedName(decl *ast.GenDecl) bool {
 	return false
 }
 
-func isEnumPackage(path string) bool {
-	return isUnder(path, convCheckPathEnum) || isUnder(path, convCheckPathCommonEnum)
-}
-
 func isVOPackage(path string) bool {
 	return strings.Contains(slashPath(path), convCheckVOSep)
 }
@@ -174,7 +170,7 @@ func (c *checker) checkTypeAlias(file SourceFile) {
 	if !isUnder(file.Path, convCheckPathInternal) || strings.HasSuffix(file.Path, convCheckSuffixTestGo) {
 		return
 	}
-	if isEnumPackage(file.Path) || isVOPackage(file.Path) || isUnder(file.Path, convCheckPathDTO) {
+	if isUnder(file.Path, convCheckPathCommonEnum) || isVOPackage(file.Path) || isUnder(file.Path, convCheckPathDTO) {
 		return
 	}
 	for _, decl := range file.File.Decls {

@@ -202,7 +202,7 @@ func TestUpstreamList_KeywordAggregatesWholeGroup(t *testing.T) {
 	aliasB := fmt.Sprintf("e2e-upk-bb-%d", stamp)
 
 	status, data := doJSON(t, http.MethodPost, baseURL+"/api/web/v1/endpoint", token,
-		[]byte(fmt.Sprintf(`{"name":%q,"apiKey":"sk-e2e","openaiBaseURL":"https://o.example.com/v1","supportOpenAIChatCompletion":true}`, epName)))
+		fmt.Appendf(nil, `{"name":%q,"apiKey":"sk-e2e","openaiBaseURL":"https://o.example.com/v1","supportOpenAIChatCompletion":true}`, epName))
 	if status != http.StatusOK {
 		t.Fatalf("create endpoint: status=%d body=%s", status, data)
 	}
@@ -244,7 +244,7 @@ func TestUpstreamList_NestedUserObject(t *testing.T) {
 	epName := fmt.Sprintf("e2e-upu-ep-%d", stamp)
 
 	status, data := doJSON(t, http.MethodPost, baseURL+"/api/web/v1/endpoint", token,
-		[]byte(fmt.Sprintf(`{"name":%q,"apiKey":"sk-e2e","openaiBaseURL":"https://o.example.com/v1","supportOpenAIChatCompletion":true}`, epName)))
+		fmt.Appendf(nil, `{"name":%q,"apiKey":"sk-e2e","openaiBaseURL":"https://o.example.com/v1","supportOpenAIChatCompletion":true}`, epName))
 	if status != http.StatusOK {
 		t.Fatalf("create endpoint: status=%d body=%s", status, data)
 	}
@@ -282,14 +282,14 @@ func TestUpstreamList_ScopeIsolationAndCascadingDelete(t *testing.T) {
 	alias := fmt.Sprintf("e2e-ups-m-%d", stamp)
 
 	status, data := doJSON(t, http.MethodPost, baseURL+"/api/web/v1/endpoint", token,
-		[]byte(fmt.Sprintf(`{"name":%q,"apiKey":"sk-e2e","openaiBaseURL":"https://o.example.com/v1","supportOpenAIChatCompletion":true}`, epName)))
+		fmt.Appendf(nil, `{"name":%q,"apiKey":"sk-e2e","openaiBaseURL":"https://o.example.com/v1","supportOpenAIChatCompletion":true}`, epName))
 	if status != http.StatusOK {
 		t.Fatalf("create endpoint: status=%d body=%s", status, data)
 	}
 
 	epID := mustEndpointIDByName(t, baseURL, token, epName)
 	status, data = doJSON(t, http.MethodPost, baseURL+"/api/web/v1/model", token,
-		[]byte(fmt.Sprintf(`{"alias":%q,"upstreamModel":"up-%d","endpointID":%d}`, alias, stamp, epID)))
+		fmt.Appendf(nil, `{"alias":%q,"upstreamModel":"up-%d","endpointID":%d}`, alias, stamp, epID))
 	if status != http.StatusOK {
 		t.Fatalf("create model: status=%d body=%s", status, data)
 	}

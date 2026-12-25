@@ -2,6 +2,7 @@ package lintconv
 
 import (
 	"go/ast"
+	"path"
 	"strconv"
 	"strings"
 
@@ -10,22 +11,24 @@ import (
 
 func (c *checker) checkTesting() {
 	for _, file := range c.files {
-		if strings.HasSuffix(file.Path, convCheckSuffixTestGo) && isUnder(file.Path, convCheckPathInternal) {
-			c.report(file, file.File, enum.SeverityError, ruleTestingInternalFile, convCheckMsgTestingInternal)
-		}
-		if strings.HasSuffix(file.Path, convCheckSuffixTestGo) && strings.HasPrefix(file.Path, convCheckPrefixTest) && strings.Count(strings.TrimPrefix(file.Path, convCheckPrefixTest), convCheckSeparatorSlash) == 0 {
-			c.report(file, file.File, enum.SeverityError, ruleTestingRootFile, convCheckMsgTestingRoot)
+		isTestFile := strings.HasSuffix(file.Path, convCheckSuffixTestGo)
+		if isTestFile {
+			c.checkTestLocation(file)
 		}
 		for _, imp := range file.File.Imports {
-			path, err := strconv.Unquote(imp.Path.Value)
+			importPath, err := strconv.Unquote(imp.Path.Value)
 			if err != nil {
 				continue
 			}
-			if strings.HasPrefix(path, convCheckPrefixTestify) {
+			switch {
+			case isPackageOrSubpackage(importPath, convCheckImportTestify):
 				c.report(file, imp, enum.SeverityError, ruleTestingTestify, convCheckMsgTestingTestify)
+			case isPackageOrSubpackage(importPath, convCheckImportGoMock),
+				isPackageOrSubpackage(importPath, convCheckImportUberGoMock):
+				c.report(file, imp, enum.SeverityError, ruleTestingGoMock, convCheckMsgTestingGoMock)
 			}
 		}
-		if !strings.HasPrefix(file.Path, convCheckPrefixTest) {
+		if !isTestFile && !isUnder(file.Path, convCheckPathTest) {
 			continue
 		}
 		inspectFile(file, func(node ast.Node) {
@@ -39,4 +42,18 @@ func (c *checker) checkTesting() {
 			}
 		})
 	}
+}
+
+func (c *checker) checkTestLocation(file SourceFile) {
+	dir := path.Dir(file.Path)
+	rule := ruleTestingLocation
+	switch {
+	case isUnder(dir, convCheckPathTestUnit), isUnder(dir, convCheckPathTestE2E):
+		return
+	case isUnder(file.Path, convCheckPathInternal):
+		rule = ruleTestingInternalFile
+	case dir == convCheckPathTest, dir == convCheckPathTestUnit, dir == convCheckPathTestE2E:
+		rule = ruleTestingRootFile
+	}
+	c.report(file, file.File, enum.SeverityError, rule, convCheckMsgTestingLocation)
 }

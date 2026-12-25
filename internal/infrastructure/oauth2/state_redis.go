@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"strconv"
 	"time"
 
@@ -57,16 +58,16 @@ func (sm *RedisStateManager) GenerateState(platform string) (string, error) {
 func (sm *RedisStateManager) VerifyState(state string) error {
 	key := constant.RedisOAuthStateKeyPrefix + state
 
-	val, err := sm.client.Eval(context.Background(), constant.RedisOAuthStateVerifyScript, []string{key}).Result()
+	val, err := sm.client.Eval(context.Background(), constant.RedisOAuthStateVerifyScript, []string{key}).Text()
+	// Lua 返回 nil 时，go-redis 用 redis.Nil 表示缺失，不是存储故障。
+	if errors.Is(err, redis.Nil) {
+		return ierr.New(ierr.ErrUnauthorized, "oauth state not found")
+	}
 	if err != nil {
 		return ierr.Wrap(ierr.ErrInternal, err, "verify oauth state")
 	}
 
-	if val == nil {
-		return ierr.New(ierr.ErrUnauthorized, "oauth state not found")
-	}
-
-	createdAtUnix, err := strconv.ParseInt(val.(string), constant.DecimalBase10, constant.BitSize64)
+	createdAtUnix, err := strconv.ParseInt(val, constant.DecimalBase10, constant.BitSize64)
 	if err != nil {
 		return ierr.Wrap(ierr.ErrInternal, err, "parse oauth state timestamp")
 	}

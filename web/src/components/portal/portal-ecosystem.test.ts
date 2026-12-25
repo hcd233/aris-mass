@@ -42,6 +42,8 @@ describe("兼容生态分框", () => {
       "OpenCode",
       "Pi",
       "DeepSeek Harness",
+      "Qoder",
+      "MiniMax Code",
     ]);
     expect(panels[1]?.rows.flat()).toEqual([
       "OpenAI",

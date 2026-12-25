@@ -493,11 +493,9 @@ func TestRequestCompressionSaturationAndRelease(t *testing.T) {
 	var wg sync.WaitGroup
 	results := make(chan transport.RequestCompressionResult, constant.RequestCompressionMaxConcurrent)
 	for range constant.RequestCompressionMaxConcurrent {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			results <- c.Compress(t.Context(), cand)
-		}()
+		})
 	}
 	for range constant.RequestCompressionMaxConcurrent {
 		select {

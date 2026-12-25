@@ -2,11 +2,11 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Share2 } from "lucide-react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
+import type { SessionSummary } from "@/lib/types";
 import { SessionActionButton } from "../../../../components/session-action-button";
 
 const source = readFileSync(new URL("../page.tsx", import.meta.url), "utf8");
-const types = readFileSync(new URL("../../../../lib/types.ts", import.meta.url), "utf8");
 const dialog = readFileSync(
   new URL("../../../../components/share/share-dialog.tsx", import.meta.url),
   "utf8",
@@ -21,8 +21,7 @@ describe("会话列表分享入口", () => {
   });
 
   it("列表数据直接提供分享 ID，打开时无需再请求详情", () => {
-    const summary = types.slice(types.indexOf("interface SessionSummary"));
-    expect(summary).toContain("shareID?: string");
+    expectTypeOf<Pick<SessionSummary, "shareID">>().toEqualTypeOf<{ shareID?: string }>();
     expect(source).toContain("existingShareID: s.shareID");
     expect(source).not.toContain("api.getSessionMetadata(s.id)");
   });

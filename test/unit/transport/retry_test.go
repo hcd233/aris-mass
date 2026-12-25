@@ -91,7 +91,7 @@ func TestCalculateBackoff(t *testing.T) {
 		base := initial * 2
 		lo := time.Duration(float64(base) * (1 - jitterFactor))
 		hi := time.Duration(float64(base) * (1 + jitterFactor))
-		for i := 0; i < 100; i++ {
+		for range 100 {
 			got := transport.CalculateBackoff(1, initial, maxBackoff, jitterFactor)
 			if got < lo || got > hi {
 				t.Errorf("backoff out of jitter range: got=%v lo=%v hi=%v", got, lo, hi)

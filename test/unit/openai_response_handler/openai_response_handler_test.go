@@ -73,7 +73,6 @@ func TestCreateResponse_HandlesModeledFields(t *testing.T) {
 	cases := loadHandlerCases(t)
 
 	for _, tc := range cases {
-		tc := tc
 		t.Run(tc.Name, func(t *testing.T) {
 			t.Parallel()
 			req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, tc.Path, strings.NewReader(string(tc.RequestBody)))

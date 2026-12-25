@@ -106,7 +106,6 @@ func TestProxyConfig_ModelListAssembly(t *testing.T) {
 
 	tests := []string{"basic_openai_model", "multi_provider_model", "multiple_models_and_keys"}
 	for _, caseName := range tests {
-		caseName := caseName
 		t.Run(caseName, func(t *testing.T) {
 			t.Parallel()
 			tc := findCase(t, allCases, caseName)
@@ -230,7 +229,6 @@ func TestProxyConfig_APIKeyLookup(t *testing.T) {
 	}
 
 	for _, lt := range tc.KeyLookupTests {
-		lt := lt
 		t.Run(lt.Key, func(t *testing.T) {
 			t.Parallel()
 			name, found := apiKeyMap[lt.Key]

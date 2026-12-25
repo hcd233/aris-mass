@@ -14,7 +14,7 @@ import (
 func TestOpenAICreateDecisionRequest_DTOFollowsHumaBodyConvention(t *testing.T) {
 	t.Parallel()
 
-	reqType := reflect.TypeOf(dto.OpenAICreateDecisionRequest{})
+	reqType := reflect.TypeFor[dto.OpenAICreateDecisionRequest]()
 	bodyField, ok := reqType.FieldByName("Body")
 	if !ok {
 		t.Fatal("OpenAICreateDecisionRequest must have a Body field for huma JSON body binding")
@@ -26,7 +26,7 @@ func TestOpenAICreateDecisionRequest_DTOFollowsHumaBodyConvention(t *testing.T) 
 		t.Error("OpenAICreateDecisionRequest must NOT have top-level Model field; it belongs in OpenAICreateDecisionReq")
 	}
 
-	bodyType := reflect.TypeOf(dto.OpenAICreateDecisionReq{})
+	bodyType := reflect.TypeFor[dto.OpenAICreateDecisionReq]()
 	for _, name := range []string{"Model", "Input", "Questions", "SafetyIdentifier"} {
 		if _, ok := bodyType.FieldByName(name); !ok {
 			t.Errorf("OpenAICreateDecisionReq must have %s field", name)

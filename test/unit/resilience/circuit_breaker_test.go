@@ -59,11 +59,11 @@ func TestBreaker_OpenWhenErrorRateExceedsThreshold(t *testing.T) {
 	t.Parallel()
 	b := resilience.NewBreaker("k", cfg(), nil)
 	// 2 次成功 + 3 次失败：失败率 60% ≥ 50%，且总数 5 ≥ 3
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		b.Allow()
 		b.Report(true)
 	}
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		b.Allow()
 		b.Report(false)
 	}
@@ -93,7 +93,7 @@ func TestBreaker_NotOpenBelowMinRequests(t *testing.T) {
 func TestBreaker_NotOpenBelowThreshold(t *testing.T) {
 	t.Parallel()
 	b := resilience.NewBreaker("k", cfg(), nil)
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		b.Allow()
 		b.Report(true)
 	}
@@ -108,7 +108,7 @@ func TestBreaker_HalfOpenProbeSuccessCloses(t *testing.T) {
 	t.Parallel()
 	b := resilience.NewBreaker("k", cfg(), nil)
 	openAt := time.Now()
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		b.Allow()
 		b.Report(false)
 	}
@@ -135,7 +135,7 @@ func TestBreaker_HalfOpenProbeFailureReopens(t *testing.T) {
 	t.Parallel()
 	b := resilience.NewBreaker("k", cfg(), nil)
 	openAt := time.Now()
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		b.Allow()
 		b.Report(false)
 	}
@@ -154,7 +154,7 @@ func TestBreaker_HalfOpenLimitsProbes(t *testing.T) {
 	t.Parallel()
 	b := resilience.NewBreaker("k", cfg(), nil)
 	openAt := time.Now()
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		b.Allow()
 		b.Report(false)
 	}
@@ -171,7 +171,7 @@ func TestBreaker_WindowSlides(t *testing.T) {
 	t.Parallel()
 	b := resilience.NewBreaker("k", cfg(), nil)
 	openAt := time.Now()
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		b.Allow()
 		b.Report(false) // 3 失败，达到阈值触发 Open
 	}

@@ -21,4 +21,7 @@ func TestRun_MissingGolangciLintFails(t *testing.T) {
 	if !strings.Contains(result.Output, "golangci-lint not found") {
 		t.Fatalf("Output = %q, want golangci-lint missing hint", result.Output)
 	}
+	if !strings.Contains(result.Output, "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.") {
+		t.Fatalf("expected a pinned v2 install command, got %q", result.Output)
+	}
 }

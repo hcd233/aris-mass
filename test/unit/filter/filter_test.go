@@ -224,7 +224,6 @@ func TestRangeCondition_InvalidValue(t *testing.T) {
 	t.Parallel()
 	cases := []string{"abc", "10-5", "-1-10", "10", "1-2-3", "10-"}
 	for _, v := range cases {
-		v := v
 		t.Run(v, func(t *testing.T) {
 			t.Parallel()
 			criteria := &commonfilter.FilterCriteria{

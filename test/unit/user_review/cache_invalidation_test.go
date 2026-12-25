@@ -2,6 +2,7 @@ package user_review
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 
@@ -25,12 +26,7 @@ func (r *recordInvalidations) invalidate(_ context.Context, userID uint) {
 func (r *recordInvalidations) contains(userID uint) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for _, id := range r.ids {
-		if id == userID {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(r.ids, userID)
 }
 
 // TestApproveUser_InvalidatesJWTUserCache 审批成功后必须失效目标用户缓存。

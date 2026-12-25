@@ -1125,7 +1125,7 @@
   "portal.feature.art.chat_user": "帮我给这个接口补上单测",
   "portal.feature.art.chat_ai": "好的，已新增 12 个用例，全部通过。",
   "portal.feature.art.session_saved": "已存为会话，38 条消息",
-  "portal.feature.art.export_done": "已写入 5 个客户端的配置",
+  "portal.feature.art.export_done": "已写入 {count} 个客户端的配置",
   "portal.feature.art.tokens": "Token",
   "portal.feature.art.cost": "估算费用",
   "portal.feature.art.success": "成功率",

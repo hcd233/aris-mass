@@ -202,7 +202,7 @@ func (c *checker) checkSensitiveZapString(file SourceFile, call *ast.CallExpr) {
 	if containsMaskSecret(call.Args[1]) {
 		return
 	}
-	c.report(file, call, enum.SeverityWarning, ruleLoggingSensitive, convCheckMsgUseMaskSecret)
+	c.report(file, call, enum.SeverityError, ruleLoggingSensitive, convCheckMsgUseMaskSecret)
 }
 
 func isLoggerMethod(method string) bool {

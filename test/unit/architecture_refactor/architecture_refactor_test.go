@@ -1,99 +1,67 @@
 package architecture_refactor
 
 import (
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-func repoRoot(t *testing.T) string {
-	t.Helper()
-	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return root
-}
-
-func TestLLMProxyUsecaseDoesNotImportInfrastructureTransport(t *testing.T) {
+// 校验实际导入，而不是文件名：重命名或拆分文件不改变依赖方向。
+func TestPackageBoundaries(t *testing.T) {
 	t.Parallel()
-	root := repoRoot(t)
-	usecaseDir := filepath.Join(root, "internal", "application", "llmproxy", "usecase")
-	forbidden := "github.com/hcd233/aris-mass/internal/infrastructure/transport"
-
-	var violations []string
-	err := filepath.WalkDir(usecaseDir, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.IsDir() || filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		content, readErr := os.ReadFile(path)
-		if readErr != nil {
-			return readErr
-		}
-		if strings.Contains(string(content), forbidden) {
-			rel, relErr := filepath.Rel(root, path)
-			if relErr != nil {
-				rel = path
+	const internal = "github.com/hcd233/aris-mass/internal/"
+	const proxy = internal + "application/llmproxy/"
+	for dir, forbidden := range map[string][]string{
+		"application/llmproxy/usecase":   {internal + "infrastructure/transport"},
+		"application/llmproxy/converter": {proxy + "usecase", internal + "infrastructure"},
+		"application/llmproxy/util":      {proxy + "converter", proxy + "usecase", internal + "api"},
+		"api/response":                   {internal + "handler", internal + "router", proxy + "usecase"},
+		"util":                           {internal + "application", internal + "api", internal + "dto", "github.com/danielgtaylor/huma/v2", "github.com/gofiber/fiber/v3"},
+	} {
+		t.Run(dir, func(t *testing.T) {
+			t.Parallel()
+			root := filepath.Join("..", "..", "..", "internal", dir)
+			files := 0
+			err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				if entry.IsDir() || filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
+					return nil
+				}
+				files++
+				return checkImports(t, path, forbidden)
+			})
+			if err != nil {
+				t.Fatal(err)
 			}
-			violations = append(violations, rel)
-		}
-		return nil
-	})
+			if files == 0 {
+				t.Fatalf("no production files under %s", dir)
+			}
+		})
+	}
+}
+
+func checkImports(t *testing.T, path string, forbidden []string) error {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
-	if len(violations) > 0 {
-		t.Fatalf("llmproxy usecase must depend on application ports, not infrastructure transport: %s", strings.Join(violations, ", "))
-	}
-}
-
-func TestProtocolUtilitiesMovedOutOfInternalUtil(t *testing.T) {
-	t.Parallel()
-	root := repoRoot(t)
-	movedFiles := []string{"anthropic.go", "openai.go", "sse.go", "model.go", "openai_stream.go"}
-	for _, name := range movedFiles {
-		if _, err := os.Stat(filepath.Join(root, "internal", "util", name)); err == nil {
-			t.Fatalf("protocol util %s should not remain in internal/util", name)
-		} else if !os.IsNotExist(err) {
-			t.Fatalf("stat old protocol util %s: %v", name, err)
+	for _, spec := range file.Imports {
+		pkg, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			return err
 		}
-		if _, err := os.Stat(filepath.Join(root, "internal", "application", "llmproxy", "util", name)); err != nil {
-			t.Fatalf("protocol util %s should exist in application/llmproxy/util: %v", name, err)
+		for _, prefix := range forbidden {
+			if pkg == prefix || strings.HasPrefix(pkg, prefix+"/") {
+				t.Errorf("%s must not import %s", path, pkg)
+			}
 		}
 	}
-}
-
-func TestHTTPResponseUtilitiesMovedToAPIResponse(t *testing.T) {
-	t.Parallel()
-	root := repoRoot(t)
-	if _, err := os.Stat(filepath.Join(root, "internal", "util", "http.go")); err == nil {
-		t.Fatal("HTTP response util should not remain in internal/util/http.go")
-	} else if !os.IsNotExist(err) {
-		t.Fatalf("stat old HTTP util: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(root, "internal", "api", "response", "http.go")); err != nil {
-		t.Fatalf("HTTP response util should exist in internal/api/response/http.go: %v", err)
-	}
-}
-
-func TestConverterAndUsecaseFilesAreSplitByResponsibility(t *testing.T) {
-	t.Parallel()
-	root := repoRoot(t)
-	files := []string{
-		"internal/application/llmproxy/converter/anthropic_response.go",
-		"internal/application/llmproxy/converter/anthropic_sse.go",
-		"internal/application/llmproxy/converter/openai_sse.go",
-		"internal/application/llmproxy/usecase/anthropic_message.go",
-		"internal/application/llmproxy/usecase/openai_chat.go",
-		"internal/application/llmproxy/usecase/openai_response.go",
-	}
-	for _, file := range files {
-		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(file))); err != nil {
-			t.Fatalf("expected file %s to exist: %v", file, err)
-		}
-	}
+	return nil
 }

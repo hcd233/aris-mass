@@ -591,12 +591,10 @@ func TestE2E_DemoSessionsWhitelistMaskingRateLimit(t *testing.T) {
 	const rateLimitRequests = 60
 	results := make(chan httpResult, rateLimitRequests)
 	var wg sync.WaitGroup
-	for i := 0; i < rateLimitRequests; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range rateLimitRequests {
+		wg.Go(func() {
 			results <- doJSONRaw(client, http.MethodGet, baseURL+"/api/web/v1/session/list?page=1&pageSize=1", demoToken)
-		}()
+		})
 	}
 	wg.Wait()
 	close(results)

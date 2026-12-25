@@ -118,7 +118,6 @@ func TestSessionListKeyword_NoCrash(t *testing.T) {
 	}
 
 	for _, kw := range keywords {
-		kw := kw
 		t.Run(fmt.Sprintf("keyword=%q", kw), func(t *testing.T) {
 			t.Parallel()
 			status, body := doListSessions(t, client, baseURL, jwtToken, kw)

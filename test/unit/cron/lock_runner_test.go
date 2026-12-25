@@ -128,7 +128,7 @@ func TestRunWithLock_RenewFailure_StopsRenewal_KeepsFnRunning(t *testing.T) {
 		TTL:           200 * time.Millisecond,
 		RenewInterval: 30 * time.Millisecond,
 	}, func(ctx context.Context) {
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			select {
 			case <-m.refreshAtCnt:
 			case <-time.After(2 * time.Second):
@@ -307,7 +307,7 @@ func TestTriggerWithLock_CtxAlive_RenewsLock(t *testing.T) {
 			t.Errorf("fn ctx must not be canceled, got %v", ctx.Err())
 		}
 		// 等待至少两次续期，验证 renewLoop 在手动执行期间生效
-		for i := 0; i < 2; i++ {
+		for i := range 2 {
 			select {
 			case <-m.refreshAtCnt:
 			case <-time.After(2 * time.Second):

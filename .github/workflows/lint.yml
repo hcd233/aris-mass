@@ -71,26 +71,28 @@ jobs:
         with:
           version: v2.12.2
 
-      # 测试门禁：与 Makefile test 目标同参数（go test -count=1）。
-      # 范围 = ./cmd/... ./internal/... + test/unit 全量 + 自装配 e2e
-      #（含 Chat→Responses 协议、订阅审计匹配、goroutine_leak 与 model_id）。
-      # 订阅实网及 model_id 的外部用例无 env 时自动 skip。其余 e2e 依赖外部环境或属压测场景；
-      # cross_tenant_reference 有 flaky，暂不进 CI 门禁（见月度 CR 报告）。
+      # 全量单测和离线自装配 E2E；订阅及 model_id 的实网场景另需显式配置。
       - name: Run Go tests
         run: >-
           go test -count=1 ./cmd/... ./internal/... ./test/unit/...
           ./test/e2e/goroutine_leak/... ./test/e2e/model_id/...
           ./test/e2e/chat_to_response/... ./test/e2e/subscription_scheduling/...
+          ./test/e2e/cross_tenant_reference/... ./test/e2e/cross_tenant_session/...
+          ./test/e2e/read_cache/... ./test/e2e/session_list_pagination/...
+          ./test/e2e/endpoint_fallback/... ./test/e2e/playground_attribution/...
 
-      # Agent 子用例在本机缺 Redis 时允许跳过，PR 门禁必须全部实跑。
-      - name: Test Agent API, Redis and recovery across replicas
+      # 使用独立 overlay 注入 EXDEV，不改变默认归档测试的文件系统行为。
+      - name: Test cross-device archive rejection
+        env:
+          ARIS_TEST_PI_EXDEV: "1"
+        run: >-
+          go test -count=1 -overlay test/unit/client/agent/fixtures/pi_exdev.json
+          -run '^TestPiCrossDevice$' ./test/unit/client/agent/
+
+      # Agent 由测试进程自装配，所有非浏览器场景必须实跑。
+      - name: Test Agent API and recovery across replicas
         shell: bash
         run: |
-          if ! command -v redis-server >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y redis-server
-          fi
-          redis-server --version
           set -o pipefail
           go test -v -count=1 -timeout=240s -skip '^TestAgentBrowser(Resume|Models)$' ./test/e2e/agent_connection/ |
             awk '

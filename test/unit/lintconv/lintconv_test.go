@@ -142,6 +142,41 @@ func TestNonClientMagicPaths(t *testing.T) { //nolint:paralleltest // t.Chdir ä¿
 	check(filepath.Dir(abs), true)
 }
 
+func TestRunTestFileLocations(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ path, rule string }{
+		{path: "demo_test.go", rule: "testing.location"},
+		{path: "cmd/demo/demo_test.go", rule: "testing.location"},
+		{path: "internal/demo/demo_test.go", rule: "testing.internal_file"},
+		{path: "test/demo_test.go", rule: "testing.root_file"},
+		{path: "test/unit/demo_test.go", rule: "testing.root_file"},
+		{path: "test/e2e/demo_test.go", rule: "testing.root_file"},
+		{path: "test/integration/demo/demo_test.go", rule: "testing.location"},
+		{path: "test/unitx/demo/demo_test.go", rule: "testing.location"},
+		{path: "test/unit/demo/demo_test.go"},
+		{path: "test/e2e/demo/demo_test.go"},
+		{path: "test/unit/demo/nested/demo_test.go"},
+		{path: "test/e2e/demo/nested/demo_test.go"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			writeModule(t, root)
+			writeFixtureFile(t, root, fixtureFile{Path: tc.path, Content: "package demo\n"})
+			file := filepath.Join(root, tc.path)
+			for _, arg := range []string{root, filepath.Dir(file), file} {
+				got := lintconv.Run([]string{arg}).Diagnostics
+				if tc.rule == "" && len(got) == 0 {
+					continue
+				}
+				if len(got) != 1 || got[0].Rule != tc.rule || got[0].Path != tc.path || got[0].Severity != enum.SeverityError {
+					t.Errorf("Run(%q) = %+v, want %q", arg, got, tc.rule)
+				}
+			}
+		})
+	}
+}
+
 func TestRunReportsExpectedDiagnostics(t *testing.T) {
 	t.Parallel()
 	cases := loadFixtureCases(t)
@@ -155,6 +190,11 @@ func TestRunReportsExpectedDiagnostics(t *testing.T) {
 			}
 
 			result := lintconv.Run([]string{root})
+			for _, d := range result.Diagnostics {
+				if d.Rule == "source.load" || d.Rule == "source.parse" {
+					t.Fatal(d)
+				}
+			}
 			for _, want := range tc.Want {
 				if !hasDiagnostic(result.Diagnostics, want.Rule, enum.Severity(want.Severity)) {
 					t.Fatalf("missing diagnostic rule=%s severity=%s in %#v", want.Rule, want.Severity, result.Diagnostics)

@@ -26,7 +26,7 @@ func TestGenerateShareID_Length(t *testing.T) {
 func TestGenerateShareID_Charset(t *testing.T) {
 	t.Parallel()
 	const samples = 1000
-	for i := 0; i < samples; i++ {
+	for i := range samples {
 		got, err := sessionvo.GenerateShareID(uint(i+1), constant.ShareIDMinLen)
 		if err != nil {
 			t.Fatalf("sample %d error: %v", i, err)
@@ -57,7 +57,7 @@ func TestGenerateShareID_DivergentForSameSession(t *testing.T) {
 	t.Parallel()
 	const samples = 200
 	seen := make(map[string]struct{}, samples)
-	for i := 0; i < samples; i++ {
+	for i := range samples {
 		got, err := sessionvo.GenerateShareID(7, constant.ShareIDMinLen)
 		if err != nil {
 			t.Fatalf("sample %d error: %v", i, err)
@@ -75,7 +75,7 @@ func TestGenerateShareID_DistributionAcrossSessions(t *testing.T) {
 	t.Parallel()
 	const samples = 500
 	seen := make(map[string]struct{}, samples)
-	for i := 0; i < samples; i++ {
+	for i := range samples {
 		got, err := sessionvo.GenerateShareID(uint(i+1), constant.ShareIDMaxLen)
 		if err != nil {
 			t.Fatalf("sample %d error: %v", i, err)

@@ -143,11 +143,11 @@ func TestTriggerService_ConcurrentCheckAndRebuild(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for i := 0; i < 500; i++ {
+		for range 500 {
 			_ = svc.Rebuild(context.Background())
 		}
 	}()
-	for i := 0; i < 2000; i++ {
+	for range 2000 {
 		_ = svc.Check("hello world")
 	}
 	<-done
@@ -188,8 +188,7 @@ func TestTriggerService_StartSync_PubSubRebuilds(t *testing.T) {
 	repo := newHelloRepo()
 	svc := trigger.NewTriggerService(repo, nil, rc)
 	svc.SetSyncIntervalForTest(50 * time.Millisecond)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	svc.StartSync(ctx)
 	defer svc.StopSync()
 
@@ -232,8 +231,7 @@ func TestTriggerService_syncLoop_LowFreqFallback(t *testing.T) {
 	_ = svc.Rebuild(context.Background())
 	svc.ForceRebuildAtForTest(time.Now().Add(-6 * time.Minute)) // 置旧，模拟超时
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	svc.StartSync(ctx)
 	defer svc.StopSync()
 

@@ -323,7 +323,6 @@ func TestEndpointResolver_Resolve(t *testing.T) {
 	ctx := context.Background()
 
 	for _, tc := range loadCases(t) {
-		tc := tc
 		t.Run(tc.Name, func(t *testing.T) {
 			t.Parallel()
 			modelRepo := newStubModelRepo(tc.ModelBehavior)

@@ -221,16 +221,7 @@ linters:
         text: 'of func .(Test[[:alnum:]_]+|callAnthropicStream). is high'
       - path: '^test/unit/(config/resilience_config|converter/converter|llmproxy_usecase/openai_chat_response)_test[.]go$'
         linters: [nestif]
-      # 旧夹具沿用传统循环与标准库写法，新增的 modernize 规则仍生效。
-      - path: *test_file
-        linters: [intrange]
-      - path: *test_file
-        linters: [modernize]
-        text: '^(forvar|rangeint|fmtappendf|reflecttypefor|slicessort|testingcontext|any|waitgroupgo|slicescontains|stringscutprefix|minmax|stringsseq):'
-      # 固定的旧测试夹具，直至范围边界、嵌套断言与未使用字段分别清理。
-      - path: '^test/unit/user_review/fake_repo[.]go$'
-        linters: [modernize]
-        text: '^minmax:'
+      # 旧夹具的嵌套断言与未使用字段仅在以下两个文件放行。
       - path: '^test/unit/converter/converter_test[.]go$'
         linters: [gocritic]
         text: '^nestingReduce:'

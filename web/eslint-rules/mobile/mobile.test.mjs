@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { RuleTester } from "eslint";
+import { ESLint, RuleTester } from "eslint";
 import plugin from "./index.mjs";
 
 RuleTester.describe = describe;
@@ -141,6 +141,95 @@ ruleTester.run("mobile/min-touch-target", rules["min-touch-target"], {
     // 桌面断点上的放大不算
     { code: "<button className='h-5 md:h-9' />", errors: 1 },
   ],
+});
+
+describe("mobile/require-disable-reason", () => {
+  const cwd = join(import.meta.dirname, "../..");
+  const eslint = new ESLint({ cwd });
+  const wide = 'export const table = <div className="w-96" />;';
+  async function lint(code) {
+    const [result] = await eslint.lintText(code, { filePath: "src/mobile-example.tsx" });
+    return result.messages.map(({ ruleId, severity }) => [ruleId, severity]);
+  }
+
+  it("只允许在前一行给出具体豁免理由，不影响其他插件", async () => {
+    expect(await lint(wide)).toEqual([["mobile/no-fixed-overflow-width", 2]]);
+    expect(
+      await lint(
+        `// eslint-disable-next-line mobile/no-fixed-overflow-width -- 表格外层允许横向滚动\n${wide}`,
+      ),
+    ).toEqual([]);
+    expect(
+      await lint(
+        '// eslint-disable-next-line no-native-title/no-native-title\nexport const b = <button title="test" />;',
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    `// eslint-disable-next-line\n${wide}`,
+    `// eslint-disable-next-line mobile/no-fixed-overflow-width\n${wide}`,
+    `/* eslint-disable-next-line mobile/no-fixed-overflow-width --   */\n${wide}`,
+    `// eslint-disable-next-line mobile/no-fixed-overflow-width -- TODO\n${wide}`,
+    `// eslint-disable-next-line mobile/no-fixed-overflow-width -- ...\n${wide}`,
+    `/* eslint-disable mobile/no-fixed-overflow-width -- 表格外层允许横向滚动 */\n${wide}`,
+    `${wide} // eslint-disable-line mobile/no-fixed-overflow-width`,
+    '// eslint-disable-next-line no-native-title/no-native-title, mobile/min-touch-target\nexport const b = <button title="test" className="h-5" />;',
+  ])("阻止无效移动端豁免：%s", async (code) => {
+    expect(await lint(code)).toEqual([["mobile/require-disable-reason", 2]]);
+  });
+
+  it.each(['"off"', '"warn"', "0", "1", '["warn"]', "[0]"])(
+    "不能用文件内联配置将移动端规则降为 %s",
+    async (level) => {
+      const code = `/* eslint "mobile/no-fixed-overflow-width": ${level} */\n${wide}`;
+      expect(await lint(code)).toContainEqual(["mobile/require-disable-reason", 2]);
+    },
+  );
+
+  it("允许保持 error 级别和调整非移动端规则", async () => {
+    const code = `/* eslint "mobile/no-fixed-overflow-width": [2], "mobile/input-font-size": "error", "no-native-title/no-native-title": "off" */
+export const b = <button title="test" />;`;
+    expect(await lint(code)).toEqual([]);
+    expect(await violations(code, "src/test.tsx")).toEqual([]);
+  });
+
+  // 整文件禁用和内联降级可屏蔽检查器本身，独立审计时只解析、不应用内联指令。
+  const audit = new ESLint({ cwd, allowInlineConfig: false });
+  async function violations(code, filePath) {
+    // 内联配置里的规则名可使用 JSON 转义，不能只检查字面量 mobile/。
+    if (
+      !/eslint\s|eslint-disable(?:-next-line|-line)?\s*(?:--|\*\/|$)/m.test(code) &&
+      !code.includes("mobile/")
+    )
+      return [];
+    const [result] = await audit.lintText(code, { filePath });
+    return result.messages.filter((m) => m.ruleId === "mobile/require-disable-reason");
+  }
+
+  it("整文件关闭 ESLint 也不能绕过移动端门禁", async () => {
+    expect(await violations(`/* eslint-disable */\n${wide}`, "src/test.tsx")).toHaveLength(1);
+  });
+
+  it.each([
+    '/* eslint "mobile/require-disable-reason": "off" */',
+    '/* eslint "mobile/require-disable-reason": [1] */',
+    '/* eslint "mobile/require-disable-reason": 0, "mobile/no-fixed-overflow-width": 0 */',
+    String.raw`/* eslint "mobile\u002frequire-disable-reason": "off" */`,
+  ])("独立审计阻止检查器自身被降级：%s", async (directive) => {
+    const errors = await violations(`${directive}\n${wide}`, "src/test.tsx");
+    expect(errors).toContainEqual(expect.objectContaining({ line: 1, severity: 2 }));
+  });
+
+  it("项目里的移动端豁免都有明确范围和理由", async () => {
+    const src = join(cwd, "src");
+    for (const name of readdirSync(src, { recursive: true })) {
+      if (!/\.tsx?$/.test(name)) continue;
+      const file = join(src, name);
+      const code = readFileSync(file, "utf8");
+      expect(await violations(code, file), name).toEqual([]);
+    }
+  });
 });
 
 // MOB-01 的 CSS 侧：ESLint 不扫样式表，这里直接扫 src 下所有 .css
