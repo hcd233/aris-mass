@@ -72,7 +72,9 @@ func activatePlatformService(ctx context.Context, home string) (bool, error) {
 	job := session + launchctlSep + serviceLabel
 	plist := filepath.Join(home, darwinAgentsDir, plistFileName)
 	if exec.CommandContext(ctx, launchctlCommand, launchctlPrint, job).Run() == nil { //nolint:gosec // 固定命令与本机用户会话标识
-		return exec.CommandContext(ctx, launchctlCommand, launchctlKickstart, launchctlKillFlag, job).Run() == nil, nil //nolint:gosec // 固定命令与本机用户会话标识
+		// 普通 start 只唤起作业；-k 会中断运行中的任务，甚至打断已排队的拉起。
+		err := exec.CommandContext(ctx, launchctlCommand, launchctlKickstart, job).Run() //nolint:gosec // 固定命令与本机用户会话标识
+		return err == nil || ctx.Err() != nil, err
 	}
 	if err := exec.CommandContext(ctx, launchctlCommand, launchctlBootstrap, session, plist).Run(); err == nil { //nolint:gosec // 固定命令与私有单元路径
 		return true, nil

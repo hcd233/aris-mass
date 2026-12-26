@@ -14,6 +14,7 @@ func newAgentCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: agentCommand, Short: i18n.Text(agentShortEN, agentShortZH)}
 	cmd.AddCommand(
 		&cobra.Command{Use: startCommand, Short: i18n.Text(agentStartEN, agentStartZH), Args: cobra.NoArgs, RunE: startAgent},
+		&cobra.Command{Use: restartCommand, Short: i18n.Text(agentRestartEN, agentRestartZH), Args: cobra.NoArgs, RunE: startAgent},
 		&cobra.Command{Use: statusCommand, Short: i18n.Text(agentStatusEN, agentStatusZH), Args: cobra.NoArgs, RunE: showAgentStatus},
 		&cobra.Command{Use: stopCommand, Short: i18n.Text(agentStopEN, agentStopZH), Args: cobra.NoArgs, RunE: stopAgent},
 		newAgentLogsCommand(),
@@ -28,7 +29,11 @@ func startAgent(cmd *cobra.Command, _ []string) error {
 	}
 	out := cmd.OutOrStdout()
 	view := agent.NewRenderer(out)
-	status, err := agent.StartWithNotice(
+	start := agent.StartWithNotice
+	if cmd.Name() == restartCommand {
+		start = agent.RestartWithNotice
+	}
+	status, err := start(
 		cmd.Context(),
 		cwd,
 		version,

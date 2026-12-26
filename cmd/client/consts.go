@@ -24,6 +24,7 @@ const (
 const (
 	agentCommand   = "agent"
 	startCommand   = "start"
+	restartCommand = "restart"
 	stopCommand    = "stop"
 	logsCommand    = "logs"
 	tailFlag       = "tail"
@@ -41,6 +42,8 @@ const (
 	agentShortZH     = "管理本机 Agent"
 	agentStartEN     = "Start the Agent in the background and connect to this account"
 	agentStartZH     = "启动后台 Agent 并连接当前账号"
+	agentRestartEN   = "Restart with the installed version after active tasks finish, or start if stopped"
+	agentRestartZH   = "等待当前任务结束后用已安装版本重启，未运行时启动"
 	agentStatusEN    = "Show the local Agent, connection and sync status"
 	agentStatusZH    = "查看本机 Agent 的运行、连接和同步状态"
 	agentStopEN      = "Stop the local Agent and interrupt its tasks"

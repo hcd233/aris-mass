@@ -18,6 +18,10 @@ const (
 	daemonLockName    = "daemon.lock"
 	statusFileName    = "status.json"
 	stopPrefix        = "stop-"
+	restartPrefix     = "restart-"
+	restartCommand    = "restart"
+	restartWorkerEnv  = "ARIS_AGENT_RESTART_BOOT"
+	restartCause      = "agent ready to restart"
 	startTimeout      = 10 * time.Second
 	statusInterval    = 250 * time.Millisecond
 	maxStatusBytes    = 64 << 10
@@ -44,6 +48,14 @@ const (
 )
 
 const (
+	restartedEN           = "Restarted"
+	restartedZH           = "已重启"
+	restartPendingEN      = "Restart scheduled. The Agent will switch after current tasks finish."
+	restartPendingZH      = "已安排重启，当前任务结束后将自动切换。"
+	servicePendingEN      = "Waiting for the background Agent to register. Check aris agent status."
+	servicePendingZH      = "正在等待后台 Agent 注册，请稍后查看 aris agent status。"
+	restartFailedEN       = "could not restart the Agent; check aris agent status and aris agent logs"
+	restartFailedZH       = "无法重启 Agent，请检查 aris agent status 和 aris agent logs"
 	startErrorEN          = "cannot start the Agent; check the local configuration and file permissions"
 	startErrorZH          = "无法启动 Agent，请检查本机配置和文件权限"
 	initRequiredEN        = "run aris init to configure this device first"
@@ -394,7 +406,6 @@ const (
 	launchctlLoad          = "load"
 	launchctlGUI           = "gui/"
 	launchctlForceFlag     = "-w"
-	launchctlKillFlag      = "-k"
 	systemctlReload        = "daemon-reload"
 	unitQuoteFormat        = "%q"
 	envPathFormat          = "PATH=%s"

@@ -258,6 +258,10 @@ cd web && npm ci && npm run dev   # http://localhost:3000
 3. 在同一账号的控制台打开「Agent → 连接」，依次选择设备、工具和会话。会话按工作目录分组。可在目录旁新建会话，在会话行尾的「…」中改名或确认归档。
 4. 关页后任务继续执行，重新打开可补读回复。运行 `aris agent stop` 会中断本机守护进程执行的任务，重新启动不会自动重发。
 
+**升级与重启**　运行 `aris update` 后，运行中的 Agent 会自动切换到新版本，已停止的 Agent 不会被唤醒。也可以用 `aris agent restart` 手动重启，它使用已安装的版本，不重新下载；未运行时等同于 `aris agent start`。两种切换都会等当前任务结束。看到「已安排重启」后可关闭终端，用 `aris agent status` 查看进度和版本。其间执行 `aris agent stop` 会取消重启。
+
+从不支持自动切换的旧版本（如 v0.3.3）首次升级时，请先暂停派发新任务，在 `aris update` 后用新版 CLI 执行一次 `aris agent restart`。
+
 **授权范围**　启动后，账号可使用本机工具的权限访问已发现会话和启动目录。目录选择不能限制工具访问其他文件。请只连接可信服务。详见[本机授权与归档恢复](docs/superpowers/specs/2026-12-23-agent-connections-cli-design.md)和[三端联调](test/e2e/agent_connection/README.md)。
 
 ## API 概览

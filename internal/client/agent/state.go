@@ -20,22 +20,26 @@ import (
 
 // Status 只持久化本次启动及同步摘要。BootID 非空表示持锁，PID 为零表示仍在注册。
 type Status struct {
-	BootID        string     `json:"bootId"`
-	ConfigID      string     `json:"configId"`
-	PID           int        `json:"pid"`
-	Version       string     `json:"version"`
-	CWD           string     `json:"cwd"`
-	Connected     bool       `json:"connected"`
-	LastHeartbeat time.Time  `json:"lastHeartbeat"`
-	LastSync      time.Time  `json:"lastSync,omitzero"`
-	Active        int        `json:"active"`
-	LastIssue     string     `json:"lastIssue,omitempty"`
-	LogFailed     bool       `json:"logFailed,omitzero"`  // 本批次曾丢失事件，后续写入成功也保留。
-	SyncFailed    bool       `json:"syncFailed,omitzero"` // 至少一个工具的清单上报尚未恢复。
-	Codex         ToolStatus `json:"codex"`
-	Pi            ToolStatus `json:"pi"`
-	Host          string     `json:"-"`
-	Name          string     `json:"-"`
+	BootID         string     `json:"bootId"`
+	ConfigID       string     `json:"configId"`
+	PID            int        `json:"pid"`
+	Version        string     `json:"version"`
+	CWD            string     `json:"cwd"`
+	Connected      bool       `json:"connected"`
+	LastHeartbeat  time.Time  `json:"lastHeartbeat"`
+	LastSync       time.Time  `json:"lastSync,omitzero"`
+	Active         int        `json:"active"`
+	CanRestart     bool       `json:"canRestart,omitzero"`
+	RestartPending bool       `json:"restartPending,omitzero"`
+	StartPending   bool       `json:"-"`
+	Restarted      bool       `json:"-"`
+	LastIssue      string     `json:"lastIssue,omitempty"`
+	LogFailed      bool       `json:"logFailed,omitzero"`  // 本批次曾丢失事件，后续写入成功也保留。
+	SyncFailed     bool       `json:"syncFailed,omitzero"` // 至少一个工具的清单上报尚未恢复。
+	Codex          ToolStatus `json:"codex"`
+	Pi             ToolStatus `json:"pi"`
+	Host           string     `json:"-"`
+	Name           string     `json:"-"`
 }
 
 type ToolStatus struct {
@@ -197,7 +201,11 @@ func ReadStatus(ctx context.Context) (Status, error) {
 	if boot == emptyField {
 		return Status{}, nil
 	}
-	path := filepath.Join(paths.Root, agentDirName, statusFileName)
+	return readBootStatus(paths.Root, boot)
+}
+
+func readBootStatus(root, boot string) (Status, error) {
+	path := filepath.Join(root, agentDirName, statusFileName)
 	file, err := privateFile(path, os.O_RDONLY)
 	if errors.Is(err, os.ErrNotExist) {
 		return Status{BootID: boot}, nil

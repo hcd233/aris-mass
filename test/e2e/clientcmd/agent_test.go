@@ -41,20 +41,27 @@ type agentCLI struct {
 	failPiReport      atomic.Bool
 	offerTask         atomic.Bool
 	blockPoll         atomic.Bool
+	upgraded          atomic.Bool
+	holdEvents        atomic.Bool
+	drainHeartbeat    atomic.Bool
 	registerGate      chan struct{}
+	eventGate         chan struct{}
 }
 
 type localStatus struct {
-	PID        int       `json:"pid"`
-	BootID     string    `json:"bootId"`
-	CWD        string    `json:"cwd"`
-	Connected  bool      `json:"connected"`
-	LogFailed  bool      `json:"logFailed"`
-	SyncFailed bool      `json:"syncFailed"`
-	LastIssue  string    `json:"lastIssue"`
-	Heartbeat  time.Time `json:"lastHeartbeat"`
-	Sync       time.Time `json:"lastSync"`
-	Pi         struct {
+	PID            int       `json:"pid"`
+	Version        string    `json:"version"`
+	Active         int       `json:"active"`
+	RestartPending bool      `json:"restartPending"`
+	BootID         string    `json:"bootId"`
+	CWD            string    `json:"cwd"`
+	Connected      bool      `json:"connected"`
+	LogFailed      bool      `json:"logFailed"`
+	SyncFailed     bool      `json:"syncFailed"`
+	LastIssue      string    `json:"lastIssue"`
+	Heartbeat      time.Time `json:"lastHeartbeat"`
+	Sync           time.Time `json:"lastSync"`
+	Pi             struct {
 		Skipped int `json:"skipped"`
 	} `json:"pi"`
 }
@@ -100,6 +107,11 @@ func TestAgentDaemon(t *testing.T) {
 
 func newAgentCLI(t *testing.T, binary string) *agentCLI {
 	t.Helper()
+	return newAgentWithTransport(t, binary, nil)
+}
+
+func newAgentWithTransport(t *testing.T, binary string, wrap func(http.Handler) http.Handler) *agentCLI {
+	t.Helper()
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -123,7 +135,12 @@ func newAgentCLI(t *testing.T, binary string) *agentCLI {
 		t.Fatal(err)
 	}
 	want.OS, want.Arch = runtime.GOOS, runtime.GOARCH
-	c.server = httptest.NewServer(c.handler(t, want))
+	c.eventGate = make(chan struct{})
+	handler := c.handler(t, want)
+	if wrap != nil {
+		handler = wrap(handler)
+	}
+	c.server = httptest.NewServer(handler)
 	t.Cleanup(c.server.Close)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 12*time.Second)
@@ -149,7 +166,7 @@ func (c *agentCLI) handler(t *testing.T, want wire.RegisterInput) http.Handler {
 		switch r.URL.Path {
 		case "/api/cli/v1/agent/register":
 			c.registered.Add(1)
-			checkRegistration(t, body, want)
+			c.checkRegistration(t, body, want)
 			if c.reject.Load() {
 				http.Error(w, "private-error", http.StatusUnauthorized)
 				return
@@ -168,6 +185,7 @@ func (c *agentCLI) handler(t *testing.T, want wire.RegisterInput) http.Handler {
 			reply = out
 		case "/api/cli/v1/agent/event":
 			checkTaskEvent(t, body)
+			c.waitForAck(r.Context())
 			reply = wire.EventResult{AckSeq: 1, State: "failed"}
 		case "/api/cli/v1/agent/report":
 			var in wire.ReportInput
@@ -211,6 +229,9 @@ func (c *agentCLI) pollResult(t *testing.T, w http.ResponseWriter, r *http.Reque
 		t.Error(err)
 	}
 	out := wire.PollResult{ServerTime: time.Now(), Leases: []wire.Lease{}}
+	if in.Capacity == 0 && slices.Contains(in.ActiveTaskIDs, daemonTestTask) {
+		c.drainHeartbeat.Store(true)
+	}
 	if c.offerTask.Swap(false) {
 		out.Task = &wire.TaskInput{TaskID: daemonTestTask, MachineID: strings.Repeat("a", 64), Harness: "codex",
 			Action: "send", WorkspaceID: strings.Repeat("b", 64), SessionID: strings.Repeat("c", 64), Text: "private-prompt"}
@@ -219,6 +240,22 @@ func (c *agentCLI) pollResult(t *testing.T, w http.ResponseWriter, r *http.Reque
 		out.Leases = append(out.Leases, wire.Lease{TaskID: daemonTestTask, RemainingMs: 60000})
 	}
 	return &out
+}
+
+func (c *agentCLI) waitForAck(ctx context.Context) {
+	if !c.holdEvents.Load() {
+		return
+	}
+	select {
+	case <-ctx.Done():
+	case <-c.eventGate:
+	}
+}
+
+func (c *agentCLI) releaseAck() {
+	if c.holdEvents.Swap(false) {
+		close(c.eventGate)
+	}
 }
 
 func checkTaskEvent(t *testing.T, body []byte) {
@@ -245,8 +282,11 @@ func checkAgentRequest(t *testing.T, r *http.Request) []byte {
 	return body
 }
 
-func checkRegistration(t *testing.T, body []byte, want wire.RegisterInput) {
+func (c *agentCLI) checkRegistration(t *testing.T, body []byte, want wire.RegisterInput) {
 	t.Helper()
+	if c.upgraded.Load() {
+		want.Version = "v1.2.4"
+	}
 	var in wire.RegisterInput
 	if err := sonic.Unmarshal(body, &in); err != nil || !wire.ValidTaskID(in.BootID) {
 		t.Error("invalid boot")
