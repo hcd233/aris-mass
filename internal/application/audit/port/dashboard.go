@@ -77,6 +77,8 @@ type DashboardCacheSavingsItem struct {
 	Name                   string
 	Success                int64
 	Comparable             int64
+	CacheReadTokens        int64
+	PromptTokens           int64
 	InputCostMicro         int64
 	CacheReadCostMicro     int64
 	CacheWriteCostMicro    int64

@@ -1156,6 +1156,8 @@ export interface DashboardCacheSavingsItem {
   netSavings: number;
   /** 0-1；无缓存基准时省略 */
   savingsRate?: number;
+  /** 可比样本的缓存读取占总输入 Token 的比例；无输入时省略 */
+  cacheHitRate?: number;
   /** 0-1；无成功请求时省略 */
   coverage?: number;
 }

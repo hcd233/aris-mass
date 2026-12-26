@@ -46,6 +46,21 @@ function render(currencies: DashboardCacheSavingsCurrency[]) {
 }
 
 describe("CacheSavingsTable", () => {
+  it("逐模型展示缓存命中率，区分零命中与无输入", () => {
+    const html = render([
+      currency([
+        item({ key: "a", name: "model-a", cacheHitRate: 0.625 }),
+        item({ key: "b", name: "model-b", cacheHitRate: 0 }),
+        item({ key: "c", name: "model-c" }),
+      ]),
+    ]);
+    expect(html).toContain("dashboard.kpi.cache_hit");
+    const rows = html.split("<tbody")[1].split("</tr>");
+    expect(rows[0]).toContain(">62.5%</td>");
+    expect(rows[1]).toContain(">0%</td>");
+    expect(rows[2]).toContain(">—</td>");
+  });
+
   it("展示正负净节省与可空比率", () => {
     const html = render([
       currency([

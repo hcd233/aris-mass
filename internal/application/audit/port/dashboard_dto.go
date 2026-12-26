@@ -113,13 +113,16 @@ func ToDashboardEndpointsDTO(rows []*modelcall.DashboardEndpointRow) []*dto.Dash
 	})
 }
 
+func cacheHitRate(cacheReadTokens, promptTokens int64) *float64 {
+	if promptTokens <= 0 {
+		return nil
+	}
+	return lo.ToPtr(ratio(cacheReadTokens, promptTokens))
+}
+
 // ToDashboardTopDTO 排行 → DTO（命中率分母为 0 时省略；占比分母为 0 时为 0）
 func ToDashboardTopDTO(top *DashboardTop) *dto.DashboardTop {
 	items := lo.Map(top.Items, func(it *DashboardTopItem, _ int) *dto.DashboardTopItem {
-		var hitRate *float64
-		if it.PromptTokens > 0 {
-			hitRate = lo.ToPtr(ratio(it.CacheReadTokens, it.PromptTokens))
-		}
 		var outputSpeed *float64
 		if it.StreamDurationMs > 0 {
 			outputSpeed = lo.ToPtr(ratio(it.StreamOutputTokens*constant.RuntimeMetricsMsPerSecond, it.StreamDurationMs))
@@ -129,7 +132,7 @@ func ToDashboardTopDTO(top *DashboardTop) *dto.DashboardTop {
 			Name:                  it.Name,
 			Requests:              it.Requests,
 			Tokens:                it.Tokens,
-			CacheHitRate:          hitRate,
+			CacheHitRate:          cacheHitRate(it.CacheReadTokens, it.PromptTokens),
 			OutputTokensPerSecond: outputSpeed,
 			Cost:                  dto.PriceDisplayFromMicro(it.CostMicro),
 			CostShare:             ratio(it.CostMicro, top.TotalCostMicro),
@@ -165,6 +168,7 @@ func toCacheSavingsItem(item *DashboardCacheSavingsItem) *dto.DashboardCacheSavi
 		UncachedInputCost: dto.PriceDisplayFromMicro(item.UncachedInputCostMicro),
 		NetSavings:        dto.PriceDisplayFromMicro(item.NetSavingsMicro),
 		SavingsRate:       item.SavingsRate,
+		CacheHitRate:      cacheHitRate(item.CacheReadTokens, item.PromptTokens),
 		Coverage:          item.Coverage,
 	}
 }

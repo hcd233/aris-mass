@@ -134,6 +134,7 @@ export function CacheSavingsTable({
                   onSort={() => setDirection(direction === "asc" ? "desc" : "asc")}
                 />
                 <TableHead className="text-right">{t("audit.cache_savings.rate")}</TableHead>
+                <TableHead className="text-right">{t("dashboard.kpi.cache_hit")}</TableHead>
                 <TableHead className="text-right">{t("audit.cache_savings.uncached")}</TableHead>
                 <TableHead className="text-right">{t("audit.cache_savings.actual")}</TableHead>
                 <TableHead className="text-right">{t("audit.cache_savings.samples")}</TableHead>
@@ -150,6 +151,7 @@ export function CacheSavingsTable({
                     {signedCost(item, currency)}
                   </TableCell>
                   <TableCell className="text-right">{formatRate(item.savingsRate)}</TableCell>
+                  <TableCell className="text-right">{formatRate(item.cacheHitRate)}</TableCell>
                   <TableCell className="text-right">
                     {formatCost(item.uncachedInputCost, currency)}
                   </TableCell>

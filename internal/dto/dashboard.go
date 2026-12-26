@@ -249,6 +249,7 @@ type DashboardCacheSavingsItem struct {
 	UncachedInputCost float64  `json:"uncachedInputCost" doc:"无缓存输入基准"`
 	NetSavings        float64  `json:"netSavings" doc:"净节省 = 基准 − 三项输入费用，允许负值"`
 	SavingsRate       *float64 `json:"savingsRate,omitempty" doc:"区间节省率 0-1；分母为零时省略"`
+	CacheHitRate      *float64 `json:"cacheHitRate,omitempty" doc:"可比样本的缓存读取占总输入 Token 的比例；无输入时省略"`
 	Coverage          *float64 `json:"coverage,omitempty" doc:"样本覆盖率 0-1；无成功请求时省略"`
 }
 

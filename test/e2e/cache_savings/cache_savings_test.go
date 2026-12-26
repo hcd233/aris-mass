@@ -8,6 +8,8 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/hcd233/aris-mass/internal/application/audit/port"
+	"github.com/hcd233/aris-mass/internal/application/audit/query"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/infrastructure/cache"
 	dbmodel "github.com/hcd233/aris-mass/internal/infrastructure/database/model"
@@ -27,12 +29,15 @@ func TestCacheSavingsAggregation(t *testing.T) {
 	at := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
 	rows := []*dbmodel.ModelCallAudit{
 		{APIKeyID: 1, ModelID: "gpt", Endpoint: "ep-a", CreatedAt: at, UpstreamStatusCode: 200, PricingCurrency: "USD",
+			InputTokens: 20, CacheReadInputTokens: 60, CacheCreationInputTokens: 10, OutputTokens: 40,
 			InputCostMicro: ptr(6_000), CacheReadCostMicro: ptr(1_200), CacheCreationCostMicro: ptr(2_500),
 			UncachedInputCostMicro: ptr(20_000), CacheCostStatus: strPtr("comparable")},
 		{APIKeyID: 1, ModelID: "gpt", Endpoint: "ep-a", CreatedAt: at, UpstreamStatusCode: 200, PricingCurrency: "USD",
-			InputCostMicro: ptr(0), CacheReadCostMicro: ptr(0), CacheCreationCostMicro: ptr(5_000),
+			CacheCreationInputTokens: 10,
+			InputCostMicro:           ptr(0), CacheReadCostMicro: ptr(0), CacheCreationCostMicro: ptr(5_000),
 			UncachedInputCostMicro: ptr(2_000), CacheCostStatus: strPtr("comparable")},
-		{APIKeyID: 2, ModelID: "gpt", Endpoint: "ep-b", CreatedAt: at, UpstreamStatusCode: 200, PricingCurrency: "USD"},
+		{APIKeyID: 2, ModelID: "gpt", Endpoint: "ep-b", CreatedAt: at, UpstreamStatusCode: 200, PricingCurrency: "USD",
+			CacheReadInputTokens: 900},
 		{APIKeyID: 2, ModelID: "gpt", Endpoint: "ep-b", CreatedAt: at, UpstreamStatusCode: 500, PricingCurrency: "USD"},
 	}
 	rows = append(rows, &dbmodel.ModelCallAudit{
@@ -62,6 +67,18 @@ func TestCacheSavingsAggregation(t *testing.T) {
 	}
 	if row.InputCostMicro != 6_000 || row.CacheReadCostMicro != 1_200 || row.CacheWriteCostMicro != 7_500 {
 		t.Fatalf("unexpected costs: %+v", row)
+	}
+
+	// 两条可比调用合计命中 60/100，旧记录、输出和单次百分比均不参与计算。
+	svc := query.NewDashboardService(repo, nil, nil, nil)
+	admin := port.DashboardScope{Permission: enum.PermissionAdmin}
+	savings, err := svc.CacheSavings(t.Context(), admin, start, end, enum.CacheSavingsGroupModel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bucket := port.ToDashboardCacheSavingsDTO(savings)[0]
+	if rate := bucket.Groups[0].CacheHitRate; rate == nil || *rate != 0.6 {
+		t.Fatalf("model cache hit rate = %v, want 0.6", rate)
 	}
 
 	all, err := repo.QueryCacheSavings(t.Context(), nil, start, end, enum.CacheSavingsGroupEndpoint)

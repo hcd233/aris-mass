@@ -160,6 +160,9 @@ const (
 	DashboardCacheSavingsSelect = " AS group_key, pricing_currency, " +
 		"COUNT(*)" + dashboardSuccessFilter + " AS success, " +
 		"COUNT(*) FILTER (WHERE" + dashboardCacheComparableFilter + ") AS comparable, " +
+		"COALESCE(SUM(cache_read_input_tokens) FILTER (WHERE" + dashboardCacheComparableFilter + "), 0) AS cache_read_tokens, " +
+		"COALESCE(SUM(input_tokens + cache_read_input_tokens + cache_creation_input_tokens)" +
+		" FILTER (WHERE" + dashboardCacheComparableFilter + "), 0) AS prompt_tokens, " +
 		"COALESCE(SUM(input_cost_micro) FILTER (WHERE" + dashboardCacheComparableFilter + "), 0) AS input_cost_micro, " +
 		"COALESCE(SUM(cache_read_cost_micro) FILTER (WHERE" + dashboardCacheComparableFilter + "), 0) AS cache_read_cost_micro, " +
 		"COALESCE(SUM(cache_creation_cost_micro) FILTER (WHERE" + dashboardCacheComparableFilter + "), 0) AS cache_write_cost_micro, " +
@@ -169,7 +172,7 @@ const (
 	// DashboardGroupKeyEndpoint 端点名称快照分组键
 	DashboardGroupKeyEndpoint = "endpoint"
 	// ReadCachePurposeDashboardCacheSavings 缓存净节省读缓存用途
-	ReadCachePurposeDashboardCacheSavings = "dashboard:cache-savings"
+	ReadCachePurposeDashboardCacheSavings = "dashboard:cache-savings:v2"
 	ReadCachePurposeDashboardHarness      = "dashboard:harness:v1"
 	DashboardHarnessTimeout               = 10 * time.Second
 )

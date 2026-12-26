@@ -183,6 +183,8 @@ type DashboardCacheSavingsRow struct {
 	Currency               string `gorm:"column:pricing_currency"`
 	Success                int64  `gorm:"column:success"`
 	Comparable             int64  `gorm:"column:comparable"`
+	CacheReadTokens        int64  `gorm:"column:cache_read_tokens"`
+	PromptTokens           int64  `gorm:"column:prompt_tokens"`
 	InputCostMicro         int64  `gorm:"column:input_cost_micro"`
 	CacheReadCostMicro     int64  `gorm:"column:cache_read_cost_micro"`
 	CacheWriteCostMicro    int64  `gorm:"column:cache_write_cost_micro"`

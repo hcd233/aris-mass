@@ -461,6 +461,8 @@ func cacheSavingsItem(row *modelcall.DashboardCacheSavingsRow) *port.DashboardCa
 		Name:                   row.Group,
 		Success:                row.Success,
 		Comparable:             row.Comparable,
+		CacheReadTokens:        row.CacheReadTokens,
+		PromptTokens:           row.PromptTokens,
 		InputCostMicro:         row.InputCostMicro,
 		CacheReadCostMicro:     row.CacheReadCostMicro,
 		CacheWriteCostMicro:    row.CacheWriteCostMicro,
@@ -476,6 +478,8 @@ func cacheSavingsItem(row *modelcall.DashboardCacheSavingsRow) *port.DashboardCa
 func mergeCacheSavings(item, total *port.DashboardCacheSavingsItem) {
 	total.Success += item.Success
 	total.Comparable += item.Comparable
+	total.CacheReadTokens += item.CacheReadTokens
+	total.PromptTokens += item.PromptTokens
 	total.InputCostMicro += item.InputCostMicro
 	total.CacheReadCostMicro += item.CacheReadCostMicro
 	total.CacheWriteCostMicro += item.CacheWriteCostMicro
