@@ -4,6 +4,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -63,6 +64,8 @@ func installPlatformService(home, exe string, pathDirs []string) error {
 		if err := os.Remove(link); err != nil {
 			return err
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	return os.Symlink(unitWantsTarget, link)
 }
@@ -71,5 +74,6 @@ func activatePlatformService(ctx context.Context, _ string) (bool, error) {
 	if err := exec.CommandContext(ctx, systemctlCommand, systemctlUserFlag, systemctlReload).Run(); err != nil {
 		return false, err
 	}
-	return exec.CommandContext(ctx, systemctlCommand, systemctlUserFlag, startCommand, serviceUnitName).Run() == nil, nil
+	cmd := exec.CommandContext(ctx, systemctlCommand, systemctlUserFlag, startCommand, serviceUnitName)
+	return requestServiceStart(ctx, cmd)
 }

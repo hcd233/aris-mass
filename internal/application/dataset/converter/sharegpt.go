@@ -22,14 +22,16 @@ type ShareGPTConversation struct {
 
 // ShareGPTMessage ShareGPT 对话消息
 type ShareGPTMessage struct {
-	From         string            `json:"from"`
-	Value        string            `json:"value"`
-	FunctionCall *ShareGPTFuncCall `json:"function_call,omitempty"`
-	Name         string            `json:"name,omitempty"`
+	From          string             `json:"from"`
+	Value         string             `json:"value"`
+	FunctionCall  *ShareGPTFuncCall  `json:"function_call,omitempty"`
+	FunctionCalls []ShareGPTFuncCall `json:"function_calls,omitempty"`
+	Name          string             `json:"name,omitempty"`
 }
 
 // ShareGPTFuncCall ShareGPT 工具调用
 type ShareGPTFuncCall struct {
+	ID        string `json:"id,omitempty"`
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"`
 }
@@ -96,15 +98,21 @@ func convertMessage(m *vo.UnifiedMessage, resolve func(part *vo.UnifiedContentPa
 		Value: value,
 	}
 
-	if len(m.ToolCalls) > 0 && m.Role == enum.RoleAssistant {
-		tc := m.ToolCalls[0]
-		msg.FunctionCall = &ShareGPTFuncCall{
-			Name:      tc.Name,
-			Arguments: tc.Arguments,
+	// 单调用沿用原字段；并行调用保留在同一轮，按调用 ID 而不是回传顺序匹配。
+	if m.Role == enum.RoleAssistant {
+		for _, tc := range m.ToolCalls {
+			if tc != nil {
+				msg.FunctionCalls = append(msg.FunctionCalls, ShareGPTFuncCall{ID: tc.ID, Name: tc.Name, Arguments: tc.Arguments})
+			}
+		}
+		if len(msg.FunctionCalls) == 1 {
+			msg.FunctionCall = &msg.FunctionCalls[0]
+			msg.FunctionCalls = nil
 		}
 	}
 
-	if m.Role == enum.RoleTool {
+	if m.Role == enum.RoleTool || m.Role == enum.RoleFunction || (m.Role == enum.RoleUser && m.ToolCallID != "") {
+		msg.From = constant.ShareGPTFromFunction
 		msg.Name = m.ToolCallID
 	}
 

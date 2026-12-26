@@ -274,12 +274,12 @@ func (u *anthropicUseCase) storeAnthropicHistory(ctx context.Context, req *dto.A
 	hist := req.Body.Messages[:lastIdx]
 	unified := make([]*convvo.UnifiedMessage, 0, len(hist))
 	for _, msg := range hist {
-		um, err := converter.FromAnthropicMessage(msg)
+		converted, err := converter.FromAnthropicMessageForStore(msg)
 		if err != nil {
 			logger.WithCtx(ctx).Warn("[TriggerCapture] Skip message conversion in history", logger.ErrorFields(err)...)
 			continue
 		}
-		unified = append(unified, um)
+		unified = append(unified, converted...)
 	}
 	tools := lo.Map(req.Body.Tools, func(tool *dto.AnthropicTool, _ int) *convvo.UnifiedTool {
 		return converter.FromAnthropicTool(tool)

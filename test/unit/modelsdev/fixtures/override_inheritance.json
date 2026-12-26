@@ -1,0 +1,81 @@
+{"openai":{"models":{
+  "cross": {"type":"chat","recommended_api":"responses","limit":{"context":500000},"cost":{"text":{
+    "input":{"price":8,"cache":{"read":0.4,"write":{"30m":10,"12h":20}},"overrides":[
+      {"when":{"context":{"gte":100000}},"price":12},
+      {"when":{"context":{"gte":200000}},"cache":{"read":0.8}},
+      {"when":{"context":{"gte":300000}},"cache":{"write":{"30m":0,"12h":0}}}
+    ]},
+    "output":{"price":40,"overrides":[{"when":{"context":{"gt":149999}},"price":60}]}
+  }}},
+  "reverse": {"limit":{"context":500000},"cost":{"text":{
+    "input":{"price":8,"overrides":[
+      {"when":{"context":{"gte":200000}},"price":22,"cache":{"read":0.8}},
+      {"when":{"context":{"gte":100000}},"price":0}
+    ]},
+    "output":{"price":40,"overrides":[
+      {"when":{"context":{"gte":200000}},"price":90},
+      {"when":{"context":{"gte":100000}},"price":60}
+    ]}
+  }}},
+  "same-bound": {"limit":{"context":500000},"cost":{"text":{
+    "input":{"price":8,"overrides":[
+      {"when":{"context":{"gte":100000}},"price":12},
+      {"when":{"context":{"gte":200000}},"price":22},
+      {"when":{"context":{"gt":99999}},"price":12}
+    ]},
+    "output":{"price":40}
+  }}},
+  "equal": {"limit":{"context":500000},"cost":{"text":{
+    "input":{"price":8,"cache":{"read":0.4,"explicit":{"read":0.4,"write":5}},"overrides":[
+      {"when":{"context":{"gte":100000}},"cache":{"read":0,"explicit":{"read":0}}},
+      {"when":{"context":{"gte":200000}},"cache":{"explicit":{"write":0}}}
+    ]},
+    "output":{"price":40,"reasoning":40,"overrides":[
+      {"when":{"context":{"gte":100000}},"price":60,"reasoning":60},
+      {"when":{"context":{"gte":200000}},"reasoning":60}
+    ]}
+  }}},
+  "explicit-read": {"limit":{"context":500000},"cost":{"text":{
+    "input":{"price":8,"cache":{"read":0.4,"explicit":{"read":0.4}},"overrides":[
+      {"when":{"context":{"gte":100000}},"cache":{"explicit":{"read":0.8}}}
+    ]},"output":{"price":40}
+  }}},
+  "ordinary-read": {"limit":{"context":500000},"cost":{"text":{
+    "input":{"price":8,"cache":{"explicit":{"read":0}},"overrides":[
+      {"when":{"context":{"gte":100000}},"cache":{"read":0.4}}
+    ]},"output":{"price":40}
+  }}},
+  "explicit-write": {"limit":{"context":500000},"cost":{"text":{
+    "input":{"price":8,"overrides":[
+      {"when":{"context":{"gte":100000}},"cache":{"write":10}},
+      {"when":{"context":{"gte":200000}},"cache":{"explicit":{"write":0}}}
+    ]},"output":{"price":40}
+  }}},
+  "write-shape": {"limit":{"context":500000},"cost":{"text":{
+    "input":{"price":8,"overrides":[
+      {"when":{"context":{"gte":100000}},"cache":{"write":{"5m":10,"1h":20}}},
+      {"when":{"context":{"gte":200000}},"cache":{"write":{"5m":15}}}
+    ]},"output":{"price":40}
+  }}},
+  "reasoning": {"limit":{"context":500000},"cost":{"text":{
+    "input":{"price":8},"output":{"price":40,"overrides":[
+      {"when":{"context":{"gte":100000}},"price":60,"reasoning":60},
+      {"when":{"context":{"gte":200000}},"price":90}
+    ]}
+  }}},
+  "dup-cache": {"limit":{"context":500000},"cost":{"text":{"input":{"price":8,"cache":{"write":10},"cache":{"write":0}},"output":{"price":40}}}},
+  "dup-override-cache": {"limit":{"context":500000},"cost":{"text":{"input":{"price":8,"overrides":[{"when":{"context":{"gte":100000}},"cache":{"write":10},"cache":{"write":0}}]},"output":{"price":40}}}},
+  "dup-price": {"limit":{"context":500000},"cost":{"text":{"input":{"price":8,"price":0},"output":{"price":40}}}},
+  "dup-override-price": {"limit":{"context":500000},"cost":{"text":{"input":{"price":8},"output":{"price":40,"overrides":[{"when":{"context":{"gte":100000}},"price":90,"price":0}]}}}},
+  "dup-reasoning": {"limit":{"context":500000},"cost":{"text":{"input":{"price":8},"output":{"price":40,"reasoning":80,"reasoning":40}}}},
+  "dup-override-reasoning": {"limit":{"context":500000},"cost":{"text":{"input":{"price":8},"output":{"price":40,"overrides":[{"when":{"context":{"gte":100000}},"reasoning":90,"reasoning":40}]}}}},
+  "dup-when": {"limit":{"context":500000},"cost":{"text":{"input":{"price":8,"overrides":[{"when":{"context":{"gte":100000}},"when":{"context":{"gte":200000}},"price":0}]},"output":{"price":40}}}},
+  "dup-overrides": {"limit":{"context":500000},"cost":{"text":{"input":{"price":8,"overrides":[{"when":{"context":{"gte":100000}},"price":0}],"overrides":[]},"output":{"price":40}}}},
+  "dup-bound": {"limit":{"context":500000},"cost":{"text":{"input":{"price":8,"overrides":[{"when":{"context":{"gte":100000,"gte":200000}},"price":0}]},"output":{"price":40}}}},
+  "dup-unit": {"limit":{"context":500000},"cost":{"text":{"input":{"price":8,"unit":"character","unit":"token"},"output":{"price":40}}}},
+  "dup-batch": {"limit":{"context":500000},"cost":{"text":{"input":{"price":8,"overrides":[{"when":{"batch":{"equals":false,"equals":true}},"price":0}]},"output":{"price":40}}}},
+  "dup-region": {"limit":{"context":500000},"cost":{"text":{"input":{"price":8},"output":{"price":40}},"multipliers":[{"when":{"not":{"region":{"equals":"us","equals":"global"}}},"factor":2}]}},
+  "dup-multiplier": {"limit":{"context":500000},"cost":{"text":{"input":{"price":8},"output":{"price":40}},"multipliers":[{"when":{"batch":{"equals":false}},"when":{"batch":{"equals":true}},"factor":2}]}},
+  "dup-input": {"limit":{"context":500000},"cost":{"text":{"input":{"price":8},"input":{"price":0},"output":{"price":40}}}},
+  "dup-cost": {"limit":{"context":500000},"cost":{"text":{"input":{"price":8},"output":{"price":40}}},"cost":{"text":{"input":{"price":0},"output":{"price":0}}}}
+}}}

@@ -163,11 +163,117 @@ func TestAgentRollingCatalog(t *testing.T) {
 		if _, err := f.store.Catalog(ctx, f.owner, query); !errors.Is(err, ierr.ErrResourceLocked) {
 			t.Fatal("重报前不得读取过期清单", err)
 		}
+		if out, err := f.store.Report(ctx, f.device, f.catalog); !errors.Is(err, ierr.ErrResourceLocked) || out.Committed {
+			t.Fatal("无完整暂存页时应要求重扫", out, err)
+		}
 		f.publish(t)
 		query.CatalogID = f.machine(t).Harnesses[0].CatalogID
 		if page, err := f.store.Catalog(ctx, f.owner, query); err != nil || len(page.Sessions) != len(f.catalog.Sessions) {
 			t.Fatal("重报成功后清单仍不可读", err)
 		}
+	})
+	t.Run("过期目录心跳修订后不得确认旧代次", func(t *testing.T) {
+		t.Parallel()
+		f := newDispatch(t)
+		ctx := t.Context()
+		f.submit(t, f.send)
+		f.db.HSet(dispatchPrefix+"machine:"+f.device.MachineID, "codex:stale", "1")
+		got, err := f.store.Poll(ctx, f.device, f.pollInput(1))
+		if err != nil || got.Task != nil || got.CatalogRevisions["codex"] != 13 {
+			t.Fatal("过期目录应拒绝领取并触发重报", got, err)
+		}
+		if _, err := f.store.Report(ctx, f.device, f.catalog); !errors.Is(err, ierr.ErrResourceLocked) {
+			t.Fatal("心跳修订后仍接受旧基线", err)
+		}
+		f.catalog.BaseRevision = got.CatalogRevisions["codex"]
+		f.publish(t)
+		f.visible(t)
+	})
+	t.Run("旧副本换批未写过期标记也不能读取上一批次", func(t *testing.T) {
+		t.Parallel()
+		f := newDispatch(t)
+		ctx := t.Context()
+		old := f.visible(t)
+		q := wire.CatalogQuery{MachineID: f.device.MachineID, Harness: "codex", CatalogID: old.CatalogID}
+		machine := dispatchPrefix + "machine:" + f.device.MachineID
+		// 804815e7 换批只重置代次和状态，保留原指针、内容摘要，不写 stale。
+		f.reg.BootID = uuid.NewString()
+		f.catalog.BootID = f.reg.BootID
+		f.db.HSet(machine, "boot", f.reg.BootID, "codex:status", "degraded")
+		for _, field := range []string{"codex:generation", "codex:committed", "codex:digest"} {
+			f.db.HDel(machine, field)
+		}
+		checkOld := func() {
+			t.Helper()
+			if _, err := f.store.Catalog(ctx, f.owner, q); !errors.Is(err, ierr.ErrResourceLocked) {
+				t.Error("旧目录跨批次可读", err)
+			}
+		}
+		checkOld()
+		degraded := f.catalog
+		degraded.Status, degraded.Workspaces, degraded.Sessions = "degraded", []wire.Workspace{}, []wire.Session{}
+		if _, err := f.store.Report(ctx, f.device, degraded); err != nil {
+			t.Fatal(err)
+		}
+		checkOld()
+		f.publish(t)
+		// 旧副本也能在当前批次完整发布，但没有新版的目录批次字段。
+		f.db.HDel(machine, "codex:catalogBoot")
+		current := f.visible(t)
+		if current.CatalogID == old.CatalogID {
+			t.Fatal("新批次复用了上一批次的目录")
+		}
+		degraded.Generation = f.catalog.Generation + 1
+		if _, err := f.store.Report(ctx, f.device, degraded); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.visible(t); got.CatalogID != current.CatalogID {
+			t.Fatal("同批次降级丢失完整目录")
+		}
+	})
+	t.Run("旧副本发布丢回执后同代重试恢复可读性", func(t *testing.T) {
+		t.Parallel()
+		f := newDispatch(t)
+		ctx := t.Context()
+		// 804815e7 发布后仍保留暂存页。复制真实暂存，模拟旧副本发布后遗留的状态。
+		stage := dispatchPrefix + "stage:" + f.device.MachineID + ":codex"
+		f.afterReply(t, "ok", func() {
+			if n, err := f.client.Copy(ctx, stage, stage+":old", 0, false).Result(); err != nil || n != 1 {
+				t.Fatal(n, err)
+			}
+		})
+		f.catalog.Sessions[0].Title = "旧副本发布"
+		f.publish(t)
+		if err := f.client.Rename(ctx, stage+":old", stage).Err(); err != nil {
+			t.Fatal(err)
+		}
+		machine := dispatchPrefix + "machine:" + f.device.MachineID
+		f.db.HSet(machine, "codex:stale", "1")
+		f.db.HDel(machine, "codex:catalogBoot")
+		if f.machine(t).Harnesses[0].Status == "ready" {
+			t.Error("不可读的目录仍对外宣称就绪")
+		}
+		create := f.send
+		create.TaskID, create.Action, create.SessionID = uuid.NewString(), "create", ""
+		if _, err := f.store.Submit(ctx, f.owner, create); !errors.Is(err, ierr.ErrResourceLocked) {
+			t.Error("过期目录仍可提交", err)
+		}
+		bad := f.catalog
+		bad.Version = "changed"
+		if _, err := f.store.Report(ctx, f.device, bad); !errors.Is(err, ierr.ErrResourceLocked) {
+			t.Fatal("同代重试未核对摘要", err)
+		}
+		if out, err := f.store.Report(ctx, f.device, f.catalog); err != nil || !out.Committed {
+			t.Fatal(out, err)
+		}
+		got := f.visible(t)
+		if len(got.Sessions) != 1 || got.Sessions[0].Title != "旧副本发布" || f.db.Exists(stage) {
+			t.Fatal("同代重试后目录不完整或未回收暂存")
+		}
+		if _, err := f.store.Report(ctx, f.device, f.catalog); err != nil || f.visible(t).CatalogID != got.CatalogID {
+			t.Fatal("再次重试更换了已发布版本", err)
+		}
+		f.deliver(t, create)
 	})
 	t.Run("旧副本暂存第一页后新版可继续", func(t *testing.T) {
 		t.Parallel()

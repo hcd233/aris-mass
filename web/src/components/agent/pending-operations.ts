@@ -3,7 +3,7 @@ import { BusinessErrorCode } from "@/lib/api-errors";
 import type { AgentSelection, AgentTarget, AgentTaskInput, AgentTaskSummary } from "@/lib/types";
 import { canSubmit } from "./catalog";
 import { errorCode, isGeneration, isRunning, matchesTask, waitForRetry } from "./recovery";
-import { sameTarget, savePending, targetKey } from "./selection";
+import { sameTarget, savePending, targetKey, type PendingLocator } from "./selection";
 import type { AgentSessionView } from "./use-agent-session";
 
 // 重开后只能从摘要恢复操作及目标，没有重命名时输入的标题。
@@ -13,7 +13,7 @@ export type Management = AgentTarget & {
   title?: string;
 };
 export type PendingInput = AgentTaskInput | Management;
-type Pending = PendingInput | { machineId: string | null; action?: never };
+type Pending = (PendingInput & { historyUpdatedAt?: string }) | PendingLocator;
 
 export function pendingReason(error: unknown) {
   return errorCode(error) === BusinessErrorCode.NotFound ? "inspect" : "verifying";
@@ -54,7 +54,7 @@ interface PendingEffects {
   refreshMachines(): Promise<boolean>;
 }
 
-/** 原请求只留在标签页内存中。重开时按设备核实原 ID，查摘要后才能判断所属行。 */
+/** 原请求只留在标签页内存中。重开时按设备核实原 ID，归档行消失时仍保留其定位。 */
 export function createPendingOperations(userId: number, effects: PendingEffects) {
   const operations = new Map<string, Pending>();
   const submissions = new Map<
@@ -103,16 +103,24 @@ export function createPendingOperations(userId: number, effects: PendingEffects)
     return request;
   }
 
-  function restore(saved?: ReadonlyMap<string, string | null>) {
+  function restore(saved?: ReadonlyMap<string, PendingLocator>) {
     operations.clear();
-    saved?.forEach((machineId, id) => operations.set(id, { machineId }));
+    saved?.forEach((locator, id) => operations.set(id, locator));
   }
 
-  function record(input: AgentTaskInput) {
-    operations.set(input.taskId, input);
+  function record(input: AgentTaskInput, historyUpdatedAt?: string) {
+    operations.set(
+      input.taskId,
+      input.action === "history" ? { ...input, historyUpdatedAt } : input,
+    );
     // 历史只在本页携带原窗口核实；重开走最新生成和原生历史，不跨页阻塞写入。
     if (input.action !== "history" && effects.isCurrent())
-      savePending(userId, input.taskId, input.machineId);
+      savePending(
+        userId,
+        input.taskId,
+        input.machineId,
+        input.action === "archive" ? input : undefined,
+      );
   }
 
   function complete(id: string) {
@@ -140,7 +148,7 @@ export function createPendingOperations(userId: number, effects: PendingEffects)
   async function verifyOtherRow(input: PendingInput, signal: AbortSignal) {
     try {
       const task = await query(input.taskId, signal, false);
-      signal.throwIfAborted();
+      if (signal.aborted || operations.get(input.taskId) !== input) return;
       checkReceipt(input, task);
       if ((input.action === "rename" || input.action === "archive") && isRunning(task)) {
         effects.issue(input, "verifying");
@@ -149,7 +157,7 @@ export function createPendingOperations(userId: number, effects: PendingEffects)
       complete(input.taskId);
       effects.resolved(task, input);
     } catch (error) {
-      if (signal.aborted) return;
+      if (signal.aborted || operations.get(input.taskId) !== input) return;
       if (input.action === "history") {
         // 切走已丢失翻页窗口。只读任务查无结果时，无需人工核对本机写入。
         if (errorCode(error) === BusinessErrorCode.NotFound) complete(input.taskId);
@@ -176,7 +184,7 @@ export function createPendingOperations(userId: number, effects: PendingEffects)
   async function verify(view: AgentSessionView, following: boolean, signal: AbortSignal) {
     const posting = new Set(Array.from(submissions.values(), (s) => s.taskId));
     let verified: AgentTaskSummary | undefined;
-    let history: { task: AgentTaskSummary; input: AgentTaskInput } | undefined;
+    let history: { task: AgentTaskSummary; input: AgentTaskInput; updatedAt?: string } | undefined;
     let resetHistory = false;
     // 只有仍可核实的人工确认才能独占刷新，其他设备的 ID 继续保留。
     if (inspectId && !pendingHere(inspectId, view)) inspectId = undefined;
@@ -214,7 +222,7 @@ export function createPendingOperations(userId: number, effects: PendingEffects)
           input?.action === "history" &&
           (input.before === undefined || input.before === view.transcript?.before)
         ) {
-          history = { task, input };
+          history = { task, input, updatedAt: input.historyUpdatedAt };
           continue;
         }
         resetHistory = true;

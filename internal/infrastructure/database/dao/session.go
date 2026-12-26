@@ -52,33 +52,41 @@ func (dao *SessionDAO) FindAllForPurge(db *gorm.DB, softDeleted bool) ([]Session
 	return views, nil
 }
 
-// GroupForUpdateQuery 构造同组会话的行锁查询（不执行）
-//
-//		组键是「归属 API Key + 首条消息 ID」：历史消息按 checksum 全局去重复用行
-//		（messages 表没有归属列），两个用户的首条消息相同即共享同一 message 行，只按首条
-//		消息 ID 分组会把不同租户的快照并进同一组。查询结果不含 MessageIDs 为空的行
-//		（'[]' 的 ->>0 为 NULL），与去重算法跳过空 MessageIDs 的语义一致。
-//
-//	  - firstMessageID：组键（首条消息 ID）
-//	  - apiKeyID：组键（归属 API Key ID）
-func (dao *SessionDAO) GroupForUpdateQuery(db *gorm.DB, firstMessageID, apiKeyID uint) *gorm.DB {
-	return db.Select(constant.SessionRepoFieldsDedup).
+// SessionPrefixQuery 只取同一 Key 下具备相同开头的活跃候选。首列保留表达式索引，
+// 其余列用于隔离共用系统提示的分叉；短于过滤条件的旧快照仍须由前缀算法复核。
+func (dao *SessionDAO) SessionPrefixQuery(db *gorm.DB, apiKeyID uint, ids []uint) *gorm.DB {
+	query := db.Model(&dbmodel.Session{}).
 		Where(constant.DBConditionDeletedAtZero).
-		Where(constant.WhereAPIKeyIDEquals, apiKeyID).
-		Where(constant.SessionFirstMessageIDCondition, strconv.FormatUint(uint64(firstMessageID), 10)).
+		Where(constant.WhereAPIKeyIDEquals, apiKeyID)
+	if len(ids) == 0 {
+		return query.Where(constant.SessionNoCandidates)
+	}
+	first, second := constant.SessionFirstMessageIDCondition, constant.SessionSecondMessageIDCondition
+	if db.Name() == constant.SQLiteDialectName {
+		first, second = constant.SQLiteSessionFirstMessage, constant.SQLiteSessionSecondMessage
+	}
+	query = query.Where(first, strconv.FormatUint(uint64(ids[0]), 10))
+	if len(ids) > 1 {
+		query = query.Where(second, strconv.FormatUint(uint64(ids[1]), 10))
+	}
+	return query
+}
+
+// GroupForUpdateQuery 统一锁顺序，避免并发续写在共享前缀上逆序持锁。
+func (dao *SessionDAO) GroupForUpdateQuery(db *gorm.DB, ids []uint, apiKeyID uint) *gorm.DB {
+	return dao.SessionPrefixQuery(db, apiKeyID, ids).
+		Select(constant.SessionRepoFieldsDedup).
+		Order(constant.FieldID).
 		Clauses(clause.Locking{Strength: constant.DBLockStrengthUpdate})
 }
 
-// FindGroupForUpdate 锁定并返回同组（同归属 Key + 首条消息 ID 相同）的全部活跃会话
-//
-//		FOR UPDATE 串行化同组并发写入（插入路径去重与多副本并发）。
-//		::jsonb 为 PG 专有语法，sqlite 不可用，行为由 e2e 覆盖。
-//
-//	  - firstMessageID：组键
-//	  - apiKeyID：归属组键
-func (dao *SessionDAO) FindGroupForUpdate(db *gorm.DB, firstMessageID, apiKeyID uint) ([]*dbmodel.Session, error) {
+// FindGroupForUpdate 仅锁定可能互为前缀的同租户候选。
+func (dao *SessionDAO) FindGroupForUpdate(db *gorm.DB, ids []uint, apiKeyID uint) ([]*dbmodel.Session, error) {
 	var models []*dbmodel.Session
-	if err := dao.GroupForUpdateQuery(db, firstMessageID, apiKeyID).Find(&models).Error; err != nil {
+	if len(ids) == 0 {
+		return models, nil
+	}
+	if err := dao.GroupForUpdateQuery(db, ids, apiKeyID).Find(&models).Error; err != nil {
 		return nil, err
 	}
 	return models, nil

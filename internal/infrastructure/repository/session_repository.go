@@ -120,22 +120,18 @@ func (r *sessionRepository) UpdateScore(ctx context.Context, id uint, score vo.S
 			updates[constant.FieldScoredAt] = *at
 		}
 	}
-	if err := r.dao.Update(db, &dbmodel.Session{ID: id}, updates); err != nil {
+	// 评分使用独立的 scored_at，不推进用于评测和续写的内容时间 updated_at。
+	if err := db.Model(&dbmodel.Session{}).
+		Where(constant.WhereIDEquals, id).
+		Where(constant.DBConditionDeletedAtZero).
+		UpdateColumns(updates).Error; err != nil {
 		return ierr.Wrap(ierr.ErrDBUpdate, err, "update session score")
 	}
 	return nil
 }
 
 func (r *sessionRepository) DeleteScore(ctx context.Context, id uint) error {
-	db := r.db.WithContext(ctx)
-	updates := map[string]any{
-		constant.FieldScore:    nil,
-		constant.FieldScoredAt: nil,
-	}
-	if err := r.dao.Update(db, &dbmodel.Session{ID: id}, updates); err != nil {
-		return ierr.Wrap(ierr.ErrDBUpdate, err, "delete session score")
-	}
-	return nil
+	return r.UpdateScore(ctx, id, vo.SessionScore{})
 }
 
 // ==================== CQRS 读模型实现 ====================

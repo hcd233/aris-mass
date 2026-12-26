@@ -526,6 +526,14 @@ func (s *piStub) save(t *testing.T, prompt string) {
 	case "concurrent":
 		// 另一轮也从旧叶分叉，当前分支的可见内容仍与 RPC 完全一致。
 		s.external(t, s.parent)
+	case "largeBranch":
+		for i := range 9 {
+			line := strings.Replace(s.frames["session"][4], `"id":"d"`, `"id":"side-`+strconv.Itoa(i)+`"`, 1)
+			piAppend(t, s.path, strings.Replace(line, "工具结果", strings.Repeat("x", 4<<20), 1))
+		}
+	case "badBranch":
+		line := strings.Replace(s.frames["session"][2], `"id":"b"`, `"id":"bad"`, 1)
+		piAppend(t, s.path, strings.Replace(line, `[{"type":"text","text":"放弃的分支"}]`, `42`, 1))
 	case "rewrite":
 		// 旧标题被等长替换，追加的行数和本轮消息都正常。
 		prior := strings.Replace(strings.Join(s.frames["session"], "\n"), "原名", "改名", 1)
@@ -1001,6 +1009,145 @@ func piCommands(t *testing.T) {
 	if err := f.run(t, false); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// 保留原来的活动分支，在旁支填充若干条小于单行限制的工具结果。
+func piBudgetCase(t *testing.T, extra int) *piCase {
+	t.Helper()
+	f := newPiCase(t, "send", "")
+	lines := f.lines["session"]
+	left := (32 << 20) + extra
+	for _, line := range lines {
+		var entry struct {
+			Message struct {
+				Role    string                 `json:"role"`
+				Content sonic.NoCopyRawMessage `json:"content"`
+			} `json:"message"`
+		}
+		if err := sonic.UnmarshalString(line, &entry); err != nil {
+			t.Fatal(err)
+		}
+		switch entry.Message.Role {
+		case "user", "assistant", "toolResult":
+			left -= len(entry.Message.Content)
+		}
+	}
+	f.replace(t, strings.Join(lines[:4], "\n")+"\n")
+	for i := 0; left > 0; i++ {
+		size := min(4<<20, left)
+		line := strings.Replace(lines[4], `"id":"d"`, `"id":"tool-`+strconv.Itoa(i)+`"`, 1)
+		piAppend(t, f.path, strings.Replace(line, "工具结果", strings.Repeat("x", size-2), 1))
+		left -= size
+	}
+	piAppend(t, f.path, strings.Join(lines[4:], "\n"))
+	return f
+}
+
+func TestPiMetadataStructure(t *testing.T) {
+	t.Parallel()
+	for _, action := range []string{"rename", "archive"} {
+		for _, content := range []string{"42", `{}`, `[{"type":"text","text":7}]`} {
+			t.Run(action+content, func(t *testing.T) {
+				t.Parallel()
+				f := newPiCase(t, action, "")
+				body := strings.Join(f.lines["session"], "\n") + "\n"
+				f.replace(t, strings.Replace(body, `[{"type":"text","text":"放弃的分支"}]`, content, 1))
+				if s := f.scan(t); len(s.Sessions) != 0 || s.Skipped != 1 {
+					t.Error("旁支结构损坏仍发布会话")
+				}
+				if err := f.run(t, false); !errors.Is(err, native.ErrTargetChanged) || !f.target.CheckFile() {
+					t.Fatalf("损坏会话不得更改：%v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestPiWriteBranchBudget(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"largeBranch", "badBranch"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			f := newPiCase(t, "send", mode)
+			var published bool
+			f.target.RecordWrite = func(os.FileInfo) { published = true }
+			err := f.run(t, false)
+			if published || strings.Count(f.calls(t), "prompt") != 1 {
+				t.Fatal("并发追加后不得更新快照或重发 prompt")
+			}
+			if mode == "badBranch" {
+				if !errors.Is(err, native.ErrTargetChanged) {
+					t.Fatal("不能忽略新旁支的结构损坏", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal("无关旁支不应耗尽已写入回复的回读预算", err)
+			}
+			f.check(t, "history,user,delta,delta,done")
+		})
+	}
+}
+
+func TestPiTextBudget(t *testing.T) {
+	t.Parallel()
+	t.Run("超限仍可核实元数据和归档", func(t *testing.T) {
+		t.Parallel()
+		f := piBudgetCase(t, 1)
+		s := f.scan(t).Sessions[0]
+		if !slices.Equal(s.Capabilities, []string{"rename", "archive"}) {
+			t.Errorf("超限不能承诺历史或续聊，实际能力：%v", s.Capabilities)
+		}
+		locked, err := os.Open(f.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = locked.Close() }()
+		if err := syscall.Flock(int(locked.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+			t.Fatal(err)
+		}
+		if busy := f.scan(t).Sessions[0]; !busy.Busy || len(busy.Capabilities) != 0 {
+			t.Fatal("缓存命中不能忽略外部写锁或恢复超限能力", busy.Capabilities)
+		}
+		if err := syscall.Flock(int(locked.Fd()), syscall.LOCK_UN); err != nil {
+			t.Fatal(err)
+		}
+		f.target.FileInfo = s.FileInfo
+		if err := f.run(t, false); !errors.Is(err, native.ErrOutputLimit) || strings.Contains(f.calls(t), "prompt") {
+			t.Fatalf("旧清单不能绕过发送前预算检查：%v，调用：%s", err, f.calls(t))
+		}
+		f.task.Action, f.task.Text, f.target.Capabilities = "history", "", []string{"history"}
+		if err := f.run(t, false); !errors.Is(err, native.ErrOutputLimit) || len(f.events) != 0 {
+			t.Fatalf("旧清单不能绕过历史预算检查：%v", err)
+		}
+		f.target.Capabilities, f.task.Action, f.task.Title = s.Capabilities, "rename", "新名"
+		if err := f.run(t, false); err != nil {
+			t.Errorf("元数据改名失败：%v", err)
+		}
+		s = f.scan(t).Sessions[0]
+		f.target.FileInfo = s.FileInfo
+		f.task.Action, f.task.Title = "archive", ""
+		if err := f.run(t, false); err != nil || f.target.CheckFile() {
+			t.Fatalf("归档失败：%v", err)
+		}
+		f.check(t, "done")
+	})
+	t.Run("本轮回复跨过上限不影响已写入回执", func(t *testing.T) {
+		t.Parallel()
+		f := piBudgetCase(t, 0)
+		s := f.scan(t).Sessions[0]
+		if !slices.Contains(s.Capabilities, "send") || !slices.Contains(s.Capabilities, "history") {
+			t.Fatal("恰好达上限仍应能读取和续聊", s.Capabilities)
+		}
+		f.target.FileInfo = s.FileInfo
+		if err := f.run(t, false); err != nil {
+			t.Fatalf("发送失败：%v，调用：%s", err, f.calls(t))
+		}
+		f.check(t, "history,user,delta,delta,done")
+		if caps := f.scan(t).Sessions[0].Capabilities; !slices.Equal(caps, []string{"rename", "archive"}) {
+			t.Error("跨限后重扫未撤回历史和续聊", caps)
+		}
+	})
 }
 
 func piArchive(t *testing.T) {

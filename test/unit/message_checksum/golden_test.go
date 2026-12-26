@@ -7,7 +7,7 @@ import (
 	"github.com/hcd233/aris-mass/internal/common/vo"
 )
 
-// goldenCase 不含托管图片的消息：checksum 必须与图片外置改动前逐字节一致
+// goldenCase 固定存储身份：普通消息保持兼容；工具调用从保留调用 ID 开始使用新摘要
 type goldenCase struct {
 	name    string
 	msg     *vo.UnifiedMessage
@@ -41,12 +41,12 @@ func goldenCases() []goldenCase {
 				{ID: "call_1", Name: "search", Arguments: `{"q":"go"}`},
 			}},
 			modelID: "gpt-4",
-			want:    "a2eb4d08906ac2ddefce1207b92dda616f2765cf4a79849209ab601952c9c46e",
+			want:    "76380e354bb42fb843e19db5abe974e14bf79e8a3d8006a591f392256cca7266",
 		},
 	}
 }
 
-func TestChecksumGoldenUnchanged(t *testing.T) {
+func TestChecksumGolden(t *testing.T) {
 	t.Parallel()
 	for _, tc := range goldenCases() {
 		got := vo.ComputeMessageChecksum(tc.msg, tc.modelID, nil)

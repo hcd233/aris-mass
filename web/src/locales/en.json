@@ -1408,6 +1408,7 @@
   "agent.queued": "Waiting for {name} to pick up the task.",
   "agent.verifying": "Checking whether the task was accepted. Please don’t submit it again.",
   "agent.inspect": "The task may have been accepted. Check the session on your device before trying again.",
+  "agent.inspect_archive": "Check whether this session was archived on your device:",
   "agent.checked": "I checked the device",
   "agent.reconnecting": "Connection lost. Retrieving missed replies…",
   "agent.paused": "Connection lost. The task may still be running on your device.",

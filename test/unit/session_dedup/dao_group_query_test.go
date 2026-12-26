@@ -57,10 +57,12 @@ func TestGroupForUpdateQuery_SQLShape(t *testing.T) {
 	dry := newSQLShapeDB(t)
 
 	var out []*dbmodel.Session
-	q := dao.GetSessionDAO().GroupForUpdateQuery(dry, 42, 7).Find(&out)
+	q := dao.GetSessionDAO().GroupForUpdateQuery(dry, []uint{42, 9}, 7).Find(&out)
 
 	assertSQLContains(t, q.Statement.SQL.String(), []string{
 		"message_ids::jsonb->>0",
+		"message_ids::jsonb->>1 IS NULL OR message_ids::jsonb->>1 =",
+		"ORDER BY id",
 		"api_key_id = ",
 		"FOR UPDATE",
 		"deleted_at = 0",

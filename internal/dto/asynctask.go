@@ -21,6 +21,7 @@ type MessageStoreTask struct {
 	APIKeyID     uint
 	ModelID      string
 	Messages     []*vo.UnifiedMessage // 统一消息格式列表
+	OutputCount  int                  // 本次上游产生的尾部消息数；纯历史采集为零，Responses 可有多条
 	Tools        []*vo.UnifiedTool    // 统一工具格式列表
 	InputTokens  int                  // 上游返回的输入token数
 	OutputTokens int                  // 上游返回的输出token数

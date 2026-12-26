@@ -40,6 +40,7 @@ function looksLikeJSON(text: string): boolean {
 function Turn({ turn }: { turn: ShareGPTTurn }) {
   const t = useT();
   const isTool = turn.from === "function";
+  const calls = turn.functionCalls ?? (turn.functionCall ? [turn.functionCall] : []);
   return (
     <li className="grid gap-x-6 gap-y-1.5 py-4 md:grid-cols-[7rem_minmax(0,1fr)]">
       <div className="min-w-0 font-mono text-xs leading-6">
@@ -69,16 +70,17 @@ function Turn({ turn }: { turn: ShareGPTTurn }) {
               </p>
             </FoldedContent>
           ))}
-        {turn.functionCall && (
+        {calls.map((call, index) => (
           <HighlightedCode
-            title={turn.functionCall.name}
-            code={prettyJSON(turn.functionCall.arguments)}
+            key={`${call.id ?? call.name}:${index}`}
+            title={call.id ? `${call.name} · ${call.id}` : call.name}
+            code={prettyJSON(call.arguments)}
             language="json"
             size="sm"
             wrap
           />
-        )}
-        {!turn.value && !turn.functionCall && !turn.think && (
+        ))}
+        {!turn.value && !calls.length && !turn.think && (
           <p className="text-sm text-muted-foreground">{t("dataset.sample_empty_value")}</p>
         )}
       </div>

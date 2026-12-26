@@ -38,6 +38,7 @@ func (u *anthropicUseCase) storeAnthropicMessages(ctx context.Context, req *dto.
 		APIKeyID:     util.CtxValueUint(ctx, constant.CtxKeyAPIKeyID),
 		ModelID:      modelID,
 		Messages:     unifiedMessages,
+		OutputCount:  1,
 		Tools:        unifiedTools,
 		InputTokens:  inputTokens,
 		OutputTokens: outputTokens,
@@ -51,12 +52,12 @@ func (u *anthropicUseCase) convertAnthropicRequestMessages(ctx context.Context, 
 	log := logger.WithCtx(ctx)
 	messages = make([]*convvo.UnifiedMessage, 0, len(req.Body.Messages)+1)
 	for _, msg := range req.Body.Messages {
-		um, convErr := converter.FromAnthropicMessage(msg)
+		converted, convErr := converter.FromAnthropicMessageForStore(msg)
 		if convErr != nil {
 			log.Error("[AnthropicUseCase] Failed to convert anthropic message", logger.ErrorFields(convErr)...)
 			return nil, nil, 0, 0, convErr
 		}
-		messages = append(messages, um)
+		messages = append(messages, converted...)
 	}
 
 	aiMsg, convErr := converter.FromAnthropicResponse(assistantMsg)

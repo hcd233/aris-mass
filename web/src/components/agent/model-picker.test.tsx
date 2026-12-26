@@ -37,6 +37,41 @@ function composer(changes: Partial<AgentSessionView>) {
   );
 }
 
+it("归档行已消失时核对入口仍显示原任务及其独立的 Trace ID", () => {
+  const currentTrace = "11111111-1111-4111-8111-111111111111";
+  const archiveTrace = "22222222-2222-4222-8222-222222222222";
+  const html = composer({
+    status: "error",
+    requestTraceId: currentTrace,
+    catalogStatus: "ready",
+    catalog: { catalogId: "v", workspaces: [], sessions: [] },
+    rowIssues: new Map([
+      [
+        "missing",
+        {
+          machineId: "m",
+          harness: "pi",
+          reason: "inspect",
+          traceId: archiveTrace,
+          archive: {
+            workspaceId: "other",
+            sessionId: "missing-session",
+            taskId: "original-task",
+            acknowledge: vi.fn(),
+          },
+        },
+      ],
+    ]),
+  });
+  const notices = html.split('<div role="status"');
+  const archive = notices.find((notice) => notice.includes("missing-session"));
+  expect(html).toContain(`>${currentTrace}<`);
+  expect(archive).toContain("original-task");
+  expect(archive).toMatch(/<button[^>]*aria-label="I checked the device[^"<>]*original-task"/);
+  expect(archive).toContain(`>${archiveTrace}<`);
+  expect(archive).not.toContain(currentTrace);
+});
+
 it("已选模型与真实档位在目录和发送键之间；离线保留选择但不可操作", () => {
   const html = composer({
     status: "offline",

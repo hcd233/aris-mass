@@ -30,10 +30,11 @@ func (u *openAIUseCase) storeDecisionSession(ctx context.Context, req *dto.OpenA
 	}
 
 	if err := u.taskSubmitter.SubmitMessageStoreTask(&dto.MessageStoreTask{
-		Ctx:        util.CopyContextValues(ctx),
-		APIKeyName: util.CtxValueString(ctx, constant.CtxKeyAPIKeyName),
-		APIKeyID:   util.CtxValueUint(ctx, constant.CtxKeyAPIKeyID),
-		ModelID:    modelID,
+		Ctx:         util.CopyContextValues(ctx),
+		APIKeyName:  util.CtxValueString(ctx, constant.CtxKeyAPIKeyName),
+		APIKeyID:    util.CtxValueUint(ctx, constant.CtxKeyAPIKeyID),
+		ModelID:     modelID,
+		OutputCount: 1,
 		Messages: []*commonvo.UnifiedMessage{
 			buildDecisionInputMessage(req.Body.Input),
 			{

@@ -149,6 +149,45 @@ export function AgentComposer({ view }: { view: AgentSessionView }): ReactElemen
           </Button>
         </div>
       )}
+      {view.catalogStatus === "ready" &&
+        Array.from(view.rowIssues?.values() ?? [], ({ archive, machineId, harness, traceId }) => {
+          if (
+            !archive ||
+            machineId !== selection.machineId ||
+            harness !== selection.harness ||
+            (archive.workspaceId === selection.workspaceId &&
+              archive.sessionId === selection.sessionId)
+          )
+            return null;
+          const directory = catalog?.workspaces.find((w) => w.workspaceId === archive.workspaceId);
+          const target = [
+            harnessNames[harness],
+            directory?.path ?? archive.workspaceId,
+            archive.sessionId,
+            archive.taskId,
+          ].join(" · ");
+          return (
+            <div
+              key={archive.taskId}
+              role="status"
+              className="flex min-w-0 flex-wrap items-center justify-center gap-2 px-2 pb-2 text-xs text-muted-foreground"
+            >
+              <span className="min-w-0 wrap-anywhere">
+                {t("agent.inspect_archive")} {target}
+                <RequestTrace traceId={traceId} />
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={archive.acknowledge}
+                aria-label={t("agent.checked") + " · " + target}
+              >
+                {t("agent.checked")}
+              </Button>
+            </div>
+          );
+        })}
       {overLimit && (
         <p role="alert" className="pb-2 text-center text-xs text-destructive">
           {t("agent.message_limit")}

@@ -1186,32 +1186,164 @@ describe("恢复与选模的跨刷新边界", () => {
     expect(net.stream.mock.calls.filter(([id]) => id === "r1")).toHaveLength(1);
   });
 
-  it("纯原生会话离线后目录更新，重连仅一次回读新历史", async () => {
-    net.page.mockResolvedValue(native);
-    let text = "旧历史";
-    net.stream.mockImplementation(async function* (taskId) {
-      yield {
-        taskId,
-        type: "history",
-        seq: 1,
-        before: null,
-        messages: [{ messageId: "h", role: "assistant", text, createdAt: time }],
-      };
-      yield { taskId, type: "done", seq: 2, sessionId: "s1" };
-    });
-    const { view, refresh } = open(start);
+  it("归档另一行后行消失且查无任务，重开仍只核对原 ID，不占用当前会话", async () => {
+    const first = open(start);
     await tick();
-    net.list.mockResolvedValueOnce([offline]);
-    await refresh();
-    expect(view().transcript?.history[0].text).toBe("旧历史");
-    text = "本机新历史";
-    publish("c2", native);
-    await refresh();
+    first.view().setDraft("不能保存的正文");
+    net.get.mockRejectedValueOnce(Error("lost")).mockRejectedValue(rejected(10003));
+    const archive = { ...other, action: "archive", taskId: "original" } as const;
+    const lost = expect(first.view().submit(archive)).rejects.toThrow("lost");
+    await tick(1000);
+    await lost;
+    publish("c2", { ...catalog, sessions: [catalog.sessions[0]] });
+    await first.refresh();
+    await tick();
+    const inspect = () => [...(first.view().rowIssues?.values() ?? [])][0]?.archive;
+    expect(inspect()?.taskId).toBe("original");
+    const stale = inspect()!.acknowledge;
+    expect(canSend(first.view())).toBe(true);
+    first.stop();
+    const pendingKey = "aris.agent.pending.v1.7.original";
+    expect(JSON.parse(localStorage.getItem(pendingKey)!)).toStrictEqual(archive);
+    const { view, refresh } = open();
     await tick();
     await refresh();
-    expect(view().transcript?.history[0].text).toBe("本机新历史");
-    expect(net.post.mock.calls.map(([i]) => i.action)).toEqual(["history", "history"]);
+    await tick();
+    stale();
+    expect(view().selection).toEqual(start);
+    expect(view().busy).toBe(false);
+    expect(canSubmit(view(), send)).toBe(true);
+    expect(localStorage.getItem(pendingKey)).not.toBeNull();
+    expect(net.get.mock.calls.map(([id]) => id)).toEqual(Array(4).fill("original"));
+    expect(net.post).toHaveBeenCalledTimes(1);
+    const check = [...view().rowIssues!.values()][0].archive!;
+    expect(check.taskId).toBe("original");
+    const late = Promise.withResolvers<AgentTaskSummary>();
+    net.get.mockReturnValueOnce(late.promise);
+    await refresh();
+    check.acknowledge();
+    late.reject(rejected(10003));
+    await tick();
+    await refresh();
+    expect(localStorage.getItem(pendingKey)).toBeNull();
+    expect(view().rowIssues?.size).toBe(0);
+    expect(view().selection).toEqual(start);
+    expect(net.get).toHaveBeenCalledTimes(5);
+    expect(net.post).toHaveBeenCalledTimes(1);
   });
+
+  it.each(["旧流成功", "旧流报错", "补查旧回执"])(
+    "纯原生会话在线换版，%s 不能覆盖或阻断新版本",
+    async (mode) => {
+      const next = (updatedAt: string) => ({
+        ...native,
+        sessions: [{ ...native.sessions[0], updatedAt }, native.sessions[1]],
+      });
+      const late = Promise.withResolvers<void>();
+      const fresh = Promise.withResolvers<void>();
+      net.page.mockResolvedValue(native);
+      net.stream.mockImplementation(async function* (taskId) {
+        const index = net.post.mock.calls.findIndex(([input]) => input.taskId === taskId);
+        const text = ["旧历史", "迟到历史", "新历史"][index];
+        if (text === "迟到历史") {
+          await late.promise;
+          if (mode === "旧流报错") {
+            yield { taskId, type: "error", seq: 1, reason: "native_error" };
+            return;
+          }
+        }
+        if (text === "新历史") await fresh.promise;
+        yield {
+          taskId,
+          type: "history",
+          seq: 1,
+          before: null,
+          messages: [{ messageId: "h", role: "assistant", text, createdAt: time }],
+        };
+        yield { taskId, type: "done", seq: 2, sessionId: "s1" };
+      });
+      const { view, refresh } = open(start);
+      await tick();
+      view().setDraft("草稿");
+      expect(view().transcript?.history[0].text).toBe("旧历史");
+      if (mode === "补查旧回执") {
+        net.post.mockRejectedValueOnce(Error("timeout"));
+        net.get.mockRejectedValueOnce(Error("timeout"));
+      }
+      publish("c2", next("2026-12-23T15:00:02Z"));
+      await refresh();
+      await tick();
+      expect(net.post).toHaveBeenCalledTimes(2);
+      const c2 = net.post.mock.calls[1][0].taskId;
+      if (mode === "补查旧回执") expect(view().status).toBe("verifying");
+      net.get.mockResolvedValue({
+        ...task,
+        taskId: c2,
+        action: "history",
+        state: mode === "补查旧回执" ? "succeeded" : "running",
+        lastSeq: mode === "补查旧回执" ? 2 : 0,
+      });
+      publish("c3", next("2026-12-23T15:00:03Z"));
+      await refresh();
+      late.resolve();
+      await tick();
+      expect(view().transcript?.history[0].text).toBe("旧历史");
+      if (mode === "补查旧回执") {
+        expect(net.get.mock.calls.map(([id]) => id)).toEqual([c2, c2]);
+        expect(net.stream.mock.calls.some(([id]) => id === c2)).toBe(false);
+      }
+      expect(net.post).toHaveBeenCalledTimes(3);
+      fresh.resolve();
+      await tick();
+      await refresh();
+      expect(view().transcript?.history[0].text).toBe("新历史");
+      expect(view().draft).toBe("草稿");
+      expect(snapshot()).toEqual(start);
+      expect(net.post.mock.calls.map(([input]) => input.action)).toEqual([
+        "history",
+        "history",
+        "history",
+      ]);
+    },
+  );
+
+  it.each(["保持在线", "离线重连"])(
+    "纯原生会话%s后仅一次回读新历史，其他行更新不重读",
+    async (mode) => {
+      net.page.mockResolvedValue(native);
+      let text = "旧历史";
+      net.stream.mockImplementation(async function* (taskId) {
+        yield {
+          taskId,
+          type: "history",
+          seq: 1,
+          before: null,
+          messages: [{ messageId: "h", role: "assistant", text, createdAt: time }],
+        };
+        yield { taskId, type: "done", seq: 2, sessionId: "s1" };
+      });
+      const { view, refresh } = open(start);
+      await tick();
+      if (mode === "离线重连") {
+        net.list.mockResolvedValueOnce([offline]);
+        await refresh();
+      }
+      expect(view().transcript?.history[0].text).toBe("旧历史");
+      text = "本机新历史";
+      const updatedAt = "2026-12-23T15:00:02Z";
+      const changed =
+        mode === "保持在线" ? { ...native.sessions[0], updatedAt } : native.sessions[0];
+      publish("c2", { ...native, sessions: [changed, native.sessions[1]] });
+      await refresh();
+      await tick();
+      expect(view().transcript?.history[0].text).toBe(text);
+      await refresh();
+      publish("c3", { ...native, sessions: [changed, { ...native.sessions[1], updatedAt }] });
+      await refresh();
+      await tick();
+      expect(net.post.mock.calls.map(([input]) => input.action)).toEqual(["history", "history"]);
+    },
+  );
 
   it.each([1, 2])("v2 草稿遇到无枚举的 v%i，只在确知支持时下发显式跟随", async (version) => {
     net.page.mockResolvedValue(withModels);

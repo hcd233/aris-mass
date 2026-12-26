@@ -102,6 +102,13 @@ jobs:
           go test -count=1 -v -run '^TestDashboardHarnessAggregation$' ./test/e2e/dashboard_harness/ |
             awk '{ print } /^--- PASS: TestDashboardHarnessAggregation / { ok=1 } END { exit !ok }'
 
+      - name: Test cache cost aggregation on SQLite
+        shell: bash
+        run: |
+          set -o pipefail
+          go test -count=1 -v -run '^TestCacheSavingsAggregation$' ./test/e2e/cache_savings/ |
+            awk '{ print } /^--- PASS: TestCacheSavingsAggregation / { ok=1 } END { exit !ok }'
+
       # 使用独立 overlay 注入 EXDEV，不改变默认归档测试的文件系统行为。
       - name: Test cross-device archive rejection
         env:

@@ -39,12 +39,12 @@ type sessionEntry struct {
 //  1. 按（归属 API Key, 首个 message ID）分组（同一租户下同一对话的快照集合），
 //     组内按 MessageIDs 长度降序、ID 升序排列
 //
-//  2. 组内扫描并维护 keeper 列表：成员若是某个 keeper 的前缀则判为冗余，
+//  2. 组内按字典序合并连续的前缀区间：成员若是某个 keeper 的前缀则判为冗余，
 //     ToolIDs 并入首个匹配的 keeper；否则自身成为新 keeper（处理对话分叉）
 //
 //     同一对话的所有快照必然共享首个 message ID：每次请求都把完整对话历史按 checksum
 //     去重后落库，历史消息复用同一行，故第 k 轮的 MessageIDs 是第 k+1 轮的前缀。
-//     跨组不可能存在冗余关系，分组把两两比较从 O(N²) 降到 Σ(组内²)。
+//     跨组不可能存在冗余关系；单组排序后只需线性次前缀比较。
 //
 //     归属必须进组键：messages 表按 checksum **全局**去重（表上没有归属列），
 //     两个用户的首条消息内容相同时会复用同一 message 行，只按首条消息 ID 分组
@@ -103,26 +103,39 @@ func groupByOwnerAndFirstMessageID(sessions []*dbmodel.Session) map[sessionGroup
 	return groups
 }
 
-// resolveGroup 处理单个对话组：前缀成员判为冗余并把 ToolIDs 并入首个匹配的 keeper
-//
-//		keepers 按加入顺序（即长度降序、ID 升序）遍历，故「首个匹配的 keeper」
-//		是最长且 ID 最小的容器，与保留较早 Session 的既有语义一致。
-//
-//	  - entries：组内条目，已按长度降序、ID 升序排列
+// resolveGroup 中 entries 的下标即保留优先级（越小越优先）。相同前缀按字典序连续，
+// 同一快照的较早 ID 排在区间末尾。自右向左只访问直接子区间，不逐对比较所有分叉。
 func resolveGroup(entries []sessionEntry, result *MergeResult) {
-	keepers := make([]sessionEntry, 0, len(entries))
-
-	for _, e := range entries {
-		container, found := lo.Find(keepers, func(k sessionEntry) bool {
-			return isPrefix(e.messageIDs, k.messageIDs)
-		})
-		if !found {
-			keepers = append(keepers, e)
+	n := len(entries)
+	if n < 2 {
+		return
+	}
+	order := make([]int, n)
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortFunc(order, func(a, b int) int {
+		return cmp.Or(slices.Compare(entries[a].messageIDs, entries[b].messageIDs), cmp.Compare(b, a))
+	})
+	end := make([]int, n)
+	best := make([]int, n)
+	for i := n - 1; i >= 0; i-- {
+		idx := order[i]
+		best[idx] = idx
+		j := i + 1
+		for j < n && isPrefix(entries[idx].messageIDs, entries[order[j]].messageIDs) {
+			best[idx] = min(best[idx], best[order[j]])
+			j = end[j]
+		}
+		end[i] = j
+	}
+	for i, e := range entries {
+		if best[i] == i {
 			continue
 		}
-
+		keeper := entries[best[i]]
 		result.RedundantIDs = append(result.RedundantIDs, e.id)
-		mergeToolIDsIntoMapping(result.MergeMapping, container.id, container.toolIDs, e.toolIDs)
+		mergeToolIDsIntoMapping(result.MergeMapping, keeper.id, keeper.toolIDs, e.toolIDs)
 	}
 }
 
@@ -204,8 +217,7 @@ func ApplyMergeResult(db *gorm.DB, sessionDAO *dao.SessionDAO, result MergeResul
 	return len(touchedIDs), nil
 }
 
-// applyMergeInTx 在已开启的事务内执行合并写回，不自行开启事务，
-// 供 ApplyMergeResult（自管事务）与 DeduplicateSessionGroup（复用外层事务）共用。
+// applyMergeInTx 在 ApplyMergeResult 已开启的事务内执行合并写回。
 //
 // tool_ids 列为 text 类型（GORM serializer:json），Updates(map) 不触发序列化，
 // 必须显式 sonic.MarshalString 后存 JSON 字符串。
@@ -244,62 +256,57 @@ func applyMergeInTx(tx *gorm.DB, sessionDAO *dao.SessionDAO, result MergeResult)
 // DeduplicateSessionGroup 在单个短事务内锁定同组会话，把本轮快照合并回既有会话
 //
 // 由 session 插入路径在主事务提交后调用（store_pool）：组行 FOR UPDATE 串行化
-// 同组并发写入。续写时把新行的快照字段前滚到既有 keeper 并软删新行，会话 ID、
-// 评分与分享关系因此跨轮保持稳定；首轮与对话分叉保留新行。其余陈旧前缀行仍按
-// 既有规则合并删除。空组竞态下并发首插各留一份，下次同组插入自愈。
+// 同组并发写入。只合并本轮可验证的直系前缀，把最新快照写回唯一评分行或最早行，
+// 保留稳定的会话 ID 与分享；多个评分或续写分叉无法无损归并时保留原行。
 //
 // 组键含归属 API Key：跨 Key 续聊不会命中同组，会各自保留一行（ID 仍是稳定的，
 // 只是不跨 Key 合并），这是为避免 messages 表 checksum 全局去重导致的跨租户合并。
-//
-// ::jsonb 为 PG 专有语法，sqlite 不可用，行为由 e2e 覆盖。
 //
 //   - session：本轮已提交的新行
 //   - 返回 int：软删的冗余会话数
 //   - 返回 []uint：本轮被改写或软删的 Session ID（keeper、合并容器与被删冗余行），调用方据此失效详情缓存
 func DeduplicateSessionGroup(db *gorm.DB, session *dbmodel.Session) (deduped int, touchedIDs []uint, err error) {
+	return DeduplicateCapture(db, session, nil)
+}
+
+// DeduplicateCapture 在提交后补齐乱序轮次的助手归属，再执行会话前缀去重。
+// messages 按 session.MessageIDs 排列；冲突插入后消息结构体的 ID 不可信。
+func DeduplicateCapture(
+	db *gorm.DB,
+	session *dbmodel.Session,
+	messages []*dbmodel.Message,
+) (deduped int, touchedIDs []uint, err error) {
 	if len(session.MessageIDs) == 0 {
 		return 0, nil, nil
 	}
 
 	touchedIDs = []uint{}
 	err = db.Transaction(func(tx *gorm.DB) error {
-		sessions, findErr := dao.GetSessionDAO().FindGroupForUpdate(tx, session.MessageIDs[0], session.APIKeyID)
-		if findErr != nil {
+		capture := captureEvidence{Session: session, messages: messages}
+		group, base, findErr := capture.lockGroup(tx)
+		if findErr != nil || base == nil {
 			return findErr
 		}
-
-		// 新行本身也在组查询结果里，选 keeper 必须排除它，否则最长前缀永远是它自己。
-		// 该列表同时用于后续清理陈旧前缀行；keeper 分支下新行已软删，从内存视图里一并剔除。
-		others := excludeSession(sessions, session.ID)
-		if keeper := FindSessionTarget(others, session.APIKeyID, session.MessageIDs); keeper != nil {
-			if writeErr := writeBackSnapshot(tx, keeper, session); writeErr != nil {
-				return writeErr
-			}
-			if deleteErr := dao.GetSessionDAO().BatchDeleteByField(tx, constant.WhereFieldID, []uint{session.ID}); deleteErr != nil {
-				return deleteErr
-			}
-			touchedIDs = append(touchedIDs, keeper.ID)
-			deduped++
-			// 内存视图同步写回结果，供后续按 keeper 清理其它陈旧前缀行
-			keeper.MessageIDs = session.MessageIDs
-			keeper.ToolIDs = unionIDs(keeper.ToolIDs, session.ToolIDs)
-			sessions = others
-		}
-
-		result := FindRedundantSessions(sessions)
-		if len(result.RedundantIDs) == 0 {
+		chain, latest := captureChain(group, base)
+		if len(chain) < 2 {
 			return nil
 		}
-		deduped += len(result.RedundantIDs)
-
-		mergedIDs, mergeErr := applyMergeInTx(tx, dao.GetSessionDAO(), result)
-		if mergeErr != nil {
-			return mergeErr
+		// 锁查询已按 ID 升序。优先保留唯一评分行，否则保留最早的分享身份。
+		keeper := chain[0]
+		for _, row := range chain[1:] {
+			if row.Score == nil {
+				continue
+			}
+			if keeper.Score != nil {
+				return nil
+			}
+			keeper = row
 		}
-		touchedIDs = append(touchedIDs, mergedIDs...)
-		// 被软删的冗余行同样要失效详情缓存：它们可能已被用户打开过，
-		// 不失效会让删除后的会话在 SessionDetailCacheTTL 内继续可读。
-		touchedIDs = append(touchedIDs, result.RedundantIDs...)
+		if err := capture.writeChain(tx, chain, keeper, latest); err != nil {
+			return err
+		}
+		touchedIDs = lo.Map(chain, func(s *dbmodel.Session, _ int) uint { return s.ID })
+		deduped = len(chain) - 1
 		return nil
 	})
 	if err != nil {
@@ -308,10 +315,44 @@ func DeduplicateSessionGroup(db *gorm.DB, session *dbmodel.Session) (deduped int
 	return deduped, touchedIDs, nil
 }
 
+func (c captureEvidence) writeChain(tx *gorm.DB, chain []*dbmodel.Session, keeper, latest *dbmodel.Session) error {
+	// 只有较短轮的回调先执行且需要前滚时，才回读另一个快照的大列。
+	if len(keeper.MessageIDs) < len(latest.MessageIDs) {
+		source := c.Session
+		if latest.ID != c.ID {
+			var err error
+			source, err = dao.GetSessionDAO().Get(tx, &dbmodel.Session{ID: latest.ID, APIKeyID: c.APIKeyID},
+				[]string{constant.FieldQuestions, constant.FieldMetadata})
+			if err != nil {
+				return err
+			}
+		}
+		latest.Questions, latest.Metadata = source.Questions, source.Metadata
+	}
+	redundant := make([]uint, 0, len(chain)-1)
+	for _, s := range chain {
+		if s != keeper {
+			redundant = append(redundant, s.ID)
+		}
+		if s != latest && s != keeper {
+			latest.ToolIDs = append(latest.ToolIDs, s.ToolIDs...)
+		}
+	}
+	if err := writeBackSnapshot(tx, keeper, latest); err != nil {
+		return err
+	}
+	for batch := range slices.Chunk(redundant, constant.SessionHistoryBatch) {
+		if err := dao.GetSessionDAO().BatchDeleteByField(tx, constant.WhereFieldID, batch); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // writeBackSnapshot 把本轮快照写回既有会话，保留其 ID、评分与创建时间
 //
-// keeper 是本轮快照的前缀。长度相同说明是同一快照的重试，只合并工具引用，
-// 不覆盖既有快照字段；更长则把消息/提问/模型/元数据整体前滚。
+// 等长重试只合并工具；长行自身是 keeper 时还需原位保存补齐的消息及模型引用。
+// 续写到短行则把消息/提问/模型/元数据整体前滚。
 // tool_ids 等列为 text 类型（GORM serializer:json），Updates(map) 不触发序列化，
 // 必须显式 sonic.MarshalString 后存 JSON 字符串。
 //
@@ -321,10 +362,12 @@ func writeBackSnapshot(tx *gorm.DB, keeper, snapshot *dbmodel.Session) error {
 	fields := map[string]any{
 		constant.FieldToolIDs: unionIDs(keeper.ToolIDs, snapshot.ToolIDs),
 	}
-	if len(snapshot.MessageIDs) > len(keeper.MessageIDs) {
+	if keeper == snapshot || len(snapshot.MessageIDs) > len(keeper.MessageIDs) {
 		fields[constant.FieldMessageIDs] = snapshot.MessageIDs
-		fields[constant.FieldQuestions] = snapshot.Questions
 		fields[constant.FieldModelIDs] = snapshot.ModelIDs
+	}
+	if len(snapshot.MessageIDs) > len(keeper.MessageIDs) {
+		fields[constant.FieldQuestions] = snapshot.Questions
 		fields[constant.FieldMetadata] = snapshot.Metadata
 	}
 
@@ -344,9 +387,4 @@ func unionIDs(lists ...[]uint) []uint {
 	merged := lo.Uniq(slices.Concat(lists...))
 	slices.Sort(merged)
 	return merged
-}
-
-// excludeSession 过滤掉指定会话
-func excludeSession(sessions []*dbmodel.Session, sessionID uint) []*dbmodel.Session {
-	return lo.Filter(sessions, func(s *dbmodel.Session, _ int) bool { return s.ID != sessionID })
 }

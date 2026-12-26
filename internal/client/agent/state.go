@@ -22,6 +22,7 @@ import (
 type Status struct {
 	BootID         string     `json:"bootId"`
 	ConfigID       string     `json:"configId"`
+	GrantID        string     `json:"grantId,omitempty"`
 	PID            int        `json:"pid"`
 	Version        string     `json:"version"`
 	CWD            string     `json:"cwd"`
@@ -93,6 +94,7 @@ func lockDaemon(dir *os.File, boot string) (*daemonLock, error) {
 		closeFile(lock)
 		return nil, err
 	}
+	previous := lockBoot(lock)
 	if _, err := lock.WriteString(boot); err != nil {
 		closeFile(lock)
 		return nil, err
@@ -101,14 +103,19 @@ func lockDaemon(dir *os.File, boot string) (*daemonLock, error) {
 		closeFile(lock)
 		return nil, err
 	}
-	return &daemonLock{file: lock, dir: dir, boot: boot, marker: filepath.Join(dir.Name(), stopPrefix+boot)}, nil
+	return &daemonLock{
+		file: lock, dir: dir, boot: boot, marker: filepath.Join(dir.Name(), stopPrefix+boot),
+		previous: previous, grant: readAutostart(dir.Name()),
+	}, nil
 }
 
 type daemonLock struct {
-	file   *os.File
-	dir    *os.File
-	boot   string
-	marker string
+	file     *os.File
+	dir      *os.File
+	boot     string
+	marker   string
+	grant    string
+	previous string
 }
 
 // flock 锁定的是已打开的文件。路径或文件内的批次被替换后，旧进程不再拥有本机控制权。
@@ -129,7 +136,8 @@ func lockBoot(lock *os.File) string {
 }
 
 func (l *daemonLock) valid() bool {
-	return lockBoot(l.file) == l.boot && !stopRequested(l.marker)
+	// 即使 stop 读到的是 exec 前的旧 BootID，交接后的新批次也必须响应同一次撤权。
+	return lockBoot(l.file) == l.boot && !stopRequested(l.marker) && readAutostart(l.dir.Name()) == l.grant
 }
 
 // 信号或认证失败退出时也标记收尾，不能把等待下线的旧批次当作启动成功。
@@ -222,7 +230,8 @@ func readBootStatus(root, boot string) (Status, error) {
 	if status.BootID != boot {
 		return Status{BootID: boot}, nil
 	}
-	if time.Since(status.LastHeartbeat) >= constant.AgentOfflineSeconds*time.Second {
+	staleGrant := status.GrantID != emptyField && status.GrantID != grantID(readAutostart(filepath.Dir(path)))
+	if staleGrant || time.Since(status.LastHeartbeat) >= constant.AgentOfflineSeconds*time.Second {
 		status.Connected = false
 	}
 	return status, nil
@@ -240,22 +249,12 @@ func StopWithResult(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, ierr.New(ierr.ErrInternal, i18n.Text(stopFailedEN, stopFailedZH))
 	}
-	boot, err := activeBoot(paths.Root)
+	boot, err := requestStop(ctx, paths)
 	if err != nil {
-		return false, ierr.New(ierr.ErrInternal, i18n.Text(statusReadEN, statusReadZH))
+		return false, ierr.New(ierr.ErrInternal, i18n.Text(stopFailedEN, stopFailedZH))
 	}
 	if boot == emptyField {
-		if err := disableAutostart(paths); err != nil {
-			return false, ierr.New(ierr.ErrInternal, i18n.Text(stopFailedEN, stopFailedZH))
-		}
 		return false, nil
-	}
-	if err := disableAutostart(paths); err != nil {
-		return false, ierr.New(ierr.ErrInternal, i18n.Text(stopFailedEN, stopFailedZH))
-	}
-	marker := filepath.Join(paths.Root, agentDirName, stopPrefix+boot)
-	if err := atomicfile.Write(marker, nil, privateFileMode); err != nil {
-		return false, ierr.New(ierr.ErrInternal, i18n.Text(stopFailedEN, stopFailedZH))
 	}
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
@@ -279,6 +278,27 @@ func StopWithResult(ctx context.Context) (bool, error) {
 		}
 		return false, ierr.New(ierr.ErrInternal, i18n.Text(stopTimeoutEN, stopTimeoutZH))
 	}
+}
+
+// 只在确定批次并撤权时与 start 互斥。等待退出期间不得再次清除用户的新授权。
+func requestStop(ctx context.Context, paths config.Paths) (string, error) {
+	if _, err := os.Lstat(filepath.Join(paths.Root, agentDirName)); errors.Is(err, os.ErrNotExist) {
+		return emptyField, nil
+	}
+	guard, err := lockAutostart(ctx, paths)
+	if err != nil {
+		return emptyField, err
+	}
+	defer closeFile(guard)
+	boot, err := activeBoot(paths.Root)
+	if err != nil {
+		return emptyField, err
+	}
+	if err := disableAutostart(paths); err != nil || boot == emptyField {
+		return emptyField, err
+	}
+	marker := filepath.Join(paths.Root, agentDirName, stopPrefix+boot)
+	return boot, atomicfile.Write(marker, nil, privateFileMode)
 }
 
 func stopRequested(path string) bool {

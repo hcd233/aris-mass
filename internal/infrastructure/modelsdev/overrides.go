@@ -2,6 +2,7 @@ package modelsdev
 
 import (
 	"bytes"
+	"cmp"
 	"maps"
 	"slices"
 	"strconv"
@@ -13,6 +14,12 @@ import (
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 )
+
+type basePrices struct {
+	input, output float64
+	reasoning     mo.Option[float64]
+	cache         cachePrice
+}
 
 type priceOverride struct {
 	start     int64
@@ -117,7 +124,8 @@ func affectsStandard(multipliers []sonic.NoCopyRawMessage) bool {
 }
 
 func parseOverrides(side textPrice, base cachePrice) ([]priceOverride, enum.PrefillPricingIssue) {
-	byStart := make(map[int64]priceOverride)
+	out := []priceOverride{}
+	writeShape := base.write().shape
 	for _, raw := range side.Overrides {
 		var v conditionalPrice
 		if sonic.Unmarshal(raw, &v) != nil {
@@ -134,28 +142,34 @@ func parseOverrides(side textPrice, base cachePrice) ([]priceOverride, enum.Pref
 		if !tokenUnit(v.Unit) {
 			return nil, enum.PrefillUnsupportedUnit
 		}
-		// 覆盖档未声明推理价时，仍须与基础档的独立推理价比较。
-		if len(v.Reasoning) == 0 {
-			v.Reasoning = side.Reasoning
-		}
-		o, issue := parseOverride(start, v, base)
+		o, issue := parseOverride(start, v)
 		if issue != "" {
 			return nil, issue
 		}
-		if prev, ok := byStart[start]; ok && prev != o {
+		if shape := o.cache.write().shape; shape != "" {
+			if writeShape != "" && shape != writeShape {
+				return nil, enum.PrefillUnsupportedCache
+			}
+			writeShape = shape
+		}
+		// 同阈定义冲突仍拒绝；重复的相同定义必须保留最后一次出现的位置。
+		idx := slices.IndexFunc(out, func(p priceOverride) bool { return p.start == start })
+		if idx >= 0 {
+			if out[idx] != o {
+				return nil, enum.PrefillInvalidTiers
+			}
+			out = slices.Delete(out, idx, idx+1)
+		}
+		if len(out) >= constant.PricingMaxRules {
 			return nil, enum.PrefillInvalidTiers
 		}
-		byStart[start] = o
-	}
-	out := make([]priceOverride, 0, len(byStart))
-	for _, start := range slices.Sorted(maps.Keys(byStart)) {
-		out = append(out, byStart[start])
+		out = append(out, o)
 	}
 	return out, ""
 }
 
-// 每侧仅应用当前命中的覆盖，不能把上一个同侧覆盖的字段残留到下一档。
-func mergeTiers(base port.PricingTier, input, output []priceOverride) ([]port.PricingTier, enum.PrefillPricingIssue) {
+// 只对下界排序。每档从基础价重新按源顺序应用所有命中的嵌套覆盖。
+func mergeTiers(base basePrices, input, output []priceOverride) ([]port.PricingTier, enum.PrefillPricingIssue) {
 	bounds := map[int64]bool{0: true}
 	for _, o := range input {
 		bounds[o.start] = true
@@ -167,22 +181,30 @@ func mergeTiers(base port.PricingTier, input, output []priceOverride) ([]port.Pr
 		return nil, enum.PrefillInvalidTiers
 	}
 	tiers := make([]port.PricingTier, 0, len(bounds))
-	var in, out priceOverride
 	for _, start := range slices.Sorted(maps.Keys(bounds)) {
-		if len(input) > 0 && input[0].start == start {
-			in, input = input[0], input[1:]
+		tier := port.PricingTier{ContextMin: start, Input: base.input, Output: base.output}
+		cache := base.cache
+		for _, in := range input {
+			if in.start <= start {
+				tier.Input = in.price.OrElse(tier.Input)
+				cache.standard.overlay(in.cache.standard)
+				cache.explicit.overlay(in.cache.explicit)
+			}
 		}
-		if len(output) > 0 && output[0].start == start {
-			out, output = output[0], output[1:]
+		if !cache.compatible() {
+			return nil, enum.PrefillUnsupportedCache
 		}
-		tier := base
-		tier.ContextMin = start
-		tier.Input = in.price.OrElse(base.Input)
-		tier.Output = out.price.OrElse(base.Output)
-		if out.reasoning.OrElse(tier.Output) != tier.Output {
+		cache.apply(&tier)
+		reasoning := base.reasoning
+		for _, out := range output {
+			if out.start <= start {
+				tier.Output = out.price.OrElse(tier.Output)
+				reasoning = cmp.Or(out.reasoning, reasoning)
+			}
+		}
+		if reasoning.OrElse(tier.Output) != tier.Output {
 			return nil, enum.PrefillUnsupportedCondition
 		}
-		in.cache.apply(&tier)
 		tiers = append(tiers, tier)
 	}
 	return tiers, ""
@@ -198,7 +220,7 @@ type conditionalPrice struct {
 	When sonic.NoCopyRawMessage `json:"when"`
 }
 
-func parseOverride(start int64, v conditionalPrice, base cachePrice) (priceOverride, enum.PrefillPricingIssue) {
+func parseOverride(start int64, v conditionalPrice) (priceOverride, enum.PrefillPricingIssue) {
 	var issue enum.PrefillPricingIssue
 	o := priceOverride{start: start}
 	if len(v.Price) > 0 {
@@ -216,12 +238,5 @@ func parseOverride(start int64, v conditionalPrice, base cachePrice) (priceOverr
 		o.reasoning = mo.Some(price)
 	}
 	o.cache, issue = parseCache(v.Cache)
-	if issue != "" {
-		return priceOverride{}, issue
-	}
-	shape := o.cache.write.shape
-	if shape != "" && base.write.shape != "" && shape != base.write.shape {
-		return priceOverride{}, enum.PrefillUnsupportedCache
-	}
-	return o, ""
+	return o, issue
 }

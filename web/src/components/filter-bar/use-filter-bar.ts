@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { migrateLegacyTokens, serializeTokens, type FilterToken } from "./filter-dsl";
 import type { FacetDef, FilterBarQueryParams } from "./types";
@@ -80,35 +80,35 @@ export function useFilterBar(opts: UseFilterBarOptions): UseFilterBarReturn {
   }, []);
   /* eslint-enable react-hooks/exhaustive-deps */
 
-  // 每个范围使用独立缓存，旧请求即使晚到也只能写回原来的 Map。
-  const optionsCacheRef = useRef(new Map<string, string[]>());
-  const prevCacheKeyRef = useRef(opts.optionsCacheKey);
-  useEffect(() => {
-    if (prevCacheKeyRef.current !== opts.optionsCacheKey) {
-      prevCacheKeyRef.current = opts.optionsCacheKey;
-      optionsCacheRef.current = new Map();
-    }
-  }, [opts.optionsCacheKey]);
-
-  const [loadingKey, setLoadingKey] = useState<string | null>(null);
-
-  const loadOptions = useCallback(async (facet: FacetDef): Promise<string[]> => {
-    if (!facet.options) return [];
-    if (Array.isArray(facet.options)) return facet.options;
-    const cache = optionsCacheRef.current;
-    const cached = cache.get(facet.key);
-    if (cached) return cached;
-    setLoadingKey(facet.key);
-    try {
-      const items = (await facet.options()) ?? [];
-      cache.set(facet.key, items);
-      return items;
-    } catch {
-      return [];
-    } finally {
-      setLoadingKey(null);
-    }
-  }, []);
+  // 保留挂载的草稿会在子组件的 effect 内重新取数，在此之前切换缓存。
+  const { optionsCacheKey } = opts;
+  const cacheRef = useRef(new Map<string, string[]>());
+  useLayoutEffect(() => {
+    cacheRef.current = new Map();
+  }, [optionsCacheKey]);
+  const [loading, setLoading] = useState<{ key: string; scope?: string } | null>(null);
+  const loadingKey = loading && loading.scope === optionsCacheKey ? loading.key : null;
+  const loadOptions = useCallback(
+    async (facet: FacetDef): Promise<string[]> => {
+      if (!facet.options) return [];
+      if (Array.isArray(facet.options)) return facet.options;
+      const cache = cacheRef.current;
+      const cached = cache.get(facet.key);
+      if (cached) return cached;
+      const request = { key: facet.key, scope: optionsCacheKey };
+      setLoading(request);
+      try {
+        const items = (await facet.options()) ?? [];
+        cache.set(facet.key, items);
+        return items;
+      } catch {
+        return [];
+      } finally {
+        setLoading((active) => (active === request ? null : active));
+      }
+    },
+    [optionsCacheKey],
+  );
 
   const addToken = useCallback(
     (token: FilterToken) => {

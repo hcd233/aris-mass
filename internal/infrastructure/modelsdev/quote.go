@@ -8,6 +8,7 @@ import (
 
 	"github.com/bytedance/sonic"
 	"github.com/bytedance/sonic/ast"
+	"github.com/samber/mo"
 
 	"github.com/hcd233/aris-mass/internal/application/model/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
@@ -32,42 +33,60 @@ type modelCost struct {
 }
 
 // 只检查文本定价涉及的键。cache 内部和 TTL 档位由 parseCache 按原文单独校验。
-func uniquePricingKeys(node *ast.Node) bool {
+func pricingKeyIssue(node *ast.Node) enum.PrefillPricingIssue {
 	switch node.TypeSafe() {
 	case ast.V_ARRAY:
 		it, err := node.Values()
 		if err != nil {
-			return false
+			return enum.PrefillInvalidPrice
 		}
 		var value ast.Node
 		for it.Next(&value) {
-			if !uniquePricingKeys(&value) {
-				return false
+			if issue := pricingKeyIssue(&value); issue != "" {
+				return issue
 			}
 		}
 	case ast.V_OBJECT:
 		it, err := node.Properties()
 		if err != nil {
-			return false
+			return enum.PrefillInvalidPrice
 		}
 		seen := make(map[string]bool)
 		var field ast.Pair
 		for it.Next(&field) {
 			key := strings.ToLower(field.Key)
-			switch key {
-			case textField, multipliersField, inputField, outputField, unitField, priceField, cacheField, reasoningField,
-				overridesField, factorField, whenField, contextField, greaterThan, atLeast, batchField, serviceTierField,
-				regionField, negatedField, equalsField, inField:
-			default:
+			duplicate := duplicatePricingIssue(key)
+			switch {
+			case duplicate == "":
 				continue
-			}
-			if seen[key] || (key != cacheField && !uniquePricingKeys(&field.Value)) {
-				return false
+			case seen[key]:
+				return duplicate
 			}
 			seen[key] = true
+			if key == cacheField {
+				continue
+			}
+			if issue := pricingKeyIssue(&field.Value); issue != "" {
+				return issue
+			}
 		}
 	}
-	return true
+	return ""
+}
+
+func duplicatePricingIssue(key string) enum.PrefillPricingIssue {
+	switch key {
+	case cacheField:
+		return enum.PrefillUnsupportedCache
+	case greaterThan, atLeast:
+		return enum.PrefillInvalidTiers
+	case whenField, contextField, batchField, serviceTierField, regionField, negatedField, equalsField, inField:
+		return enum.PrefillUnsupportedCondition
+	case textField, multipliersField, inputField, outputField, unitField, priceField,
+		reasoningField, overridesField, factorField:
+		return enum.PrefillInvalidPrice
+	}
+	return ""
 }
 
 func readPrice(raw sonic.NoCopyRawMessage) (float64, enum.PrefillPricingIssue) {
@@ -121,8 +140,7 @@ func buildV2Quote(raw sonic.NoCopyRawMessage) (port.PricingQuote, enum.PrefillPr
 	if issue != "" {
 		return port.PricingQuote{}, issue
 	}
-	base := port.PricingTier{Input: input, Output: output}
-	cache.apply(&base)
+	base := basePrices{input: input, output: output, cache: cache}
 	if affectsStandard(cost.Multipliers) {
 		return port.PricingQuote{}, enum.PrefillUnsupportedCondition
 	}
@@ -131,6 +149,7 @@ func buildV2Quote(raw sonic.NoCopyRawMessage) (port.PricingQuote, enum.PrefillPr
 		if code != "" || reason != output {
 			return port.PricingQuote{}, enum.PrefillUnsupportedCondition
 		}
+		base.reasoning = mo.Some(reason)
 	}
 	inputs, issue := parseOverrides(in, cache)
 	if issue != "" {

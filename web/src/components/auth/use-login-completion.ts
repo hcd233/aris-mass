@@ -13,7 +13,15 @@ type Phase = "idle" | "processing" | "completed" | "retry" | "failed";
 type Tokens = { accessToken?: string; refreshToken?: string };
 
 export function useLoginCompletion() {
-  const { handleCallback, retryUser, user, accessToken, profileTraceId } = useAuth();
+  const {
+    handleCallback,
+    retryUser,
+    user,
+    accessToken,
+    profileTraceId,
+    sessionVersion,
+    isLoading,
+  } = useAuth();
   const t = useT();
   // URL 清理后仍按最初的回调处理，避免切换语言或凭据更新触发旧账号跳转。
   const [callback] = useState(() =>
@@ -84,11 +92,14 @@ export function useLoginCompletion() {
     if (!returnToLoginPage()) completeOAuth(callback);
   }, [callback, completeOAuth]);
 
-  const completed = phase === "completed" && !!(user && accessToken);
-  const profileFailed = phase === "retry" || (phase === "completed" && !completed);
+  // 跨标签复核保留原用户以恢复草稿，只有已确认的身份才能交给滑块。
+  const rechecking = phase === "completed" && isLoading;
+  const completed =
+    phase === "completed" && !isLoading && sessionVersion !== null && !!(user && accessToken);
+  const profileFailed = phase === "retry" || (phase === "completed" && !rechecking && !completed);
   return {
     hasCallback: callback.kind !== "none",
-    processing: phase === "processing",
+    processing: phase === "processing" || rechecking,
     completeOAuth,
     completed,
     traceId: profileFailed ? profileTraceId : traceId,

@@ -10,7 +10,14 @@ export function useModelPrefill() {
   const [guard] = useState(createPrefillGuard);
   const [busy, setBusy] = useState(false);
   const [hint, setHint] = useState<{ key: string; provider?: string }>();
-  useLayoutEffect(() => () => guard.invalidate(), [guard]);
+  useLayoutEffect(
+    () => () => {
+      guard.invalidate();
+      // Activity 隐藏后会保留 state，旧请求的 finally 已不能解除忙碌。
+      setBusy(false);
+    },
+    [guard],
+  );
   const invalidate = () => {
     guard.invalidate();
     setBusy(false);
