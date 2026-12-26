@@ -33,8 +33,17 @@ func TestCatalogDiff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"lost": "missing", "us.lost": "new", "moved": "provider", "rejected": "rejected"}
+	want := map[string]string{
+		"lost": "missing", "us.lost": "new", "moved": "provider", "rejected": "rejected",
+		"noCostRejected": "rejected", "noCostPaid": "changed",
+	}
 	for _, row := range rows {
+		if row.ID == "noCostRejected" && !slices.Contains(row.Details, "missing_price") {
+			t.Errorf("missing rejection reason: %+v", row)
+		}
+		if row.ID == "noCostPaid" && !slices.Contains(row.Details, "price@0") {
+			t.Errorf("missing zero-price baseline: %+v", row)
+		}
 		if want[row.ID] != row.Kind {
 			t.Errorf("unexpected: %+v", row)
 		}
@@ -64,7 +73,8 @@ type oldModel struct {
 		Type   string   `json:"type"`
 		Values []string `json:"values"`
 	} `json:"reasoning_options"`
-	Cost *struct {
+	// v1 将缺失的 cost 解为零值，仍会生成一条免费基础档。
+	Cost struct {
 		legacyPrice
 		Tiers []struct {
 			legacyPrice
@@ -107,12 +117,6 @@ func specChanged(before oldModel, now port.ModelSpec) bool {
 }
 
 func priceChanges(old oldModel, now *port.PrefillSpecResult) []string {
-	if old.Cost == nil {
-		if len(now.Rules) > 0 {
-			return []string{"new price"}
-		}
-		return nil
-	}
 	if now.PricingIssue != "" {
 		return []string{string(now.PricingIssue)}
 	}
@@ -196,7 +200,7 @@ func compareCatalogs(ctx context.Context, v1, v2 []byte) ([]catalogDelta, error)
 			switch {
 			case p != spec.SourceProvider:
 				d.Kind = "provider"
-			case before.Cost != nil && result.PricingIssue != "":
+			case result.PricingIssue != "":
 				d.Kind = "rejected"
 			case len(d.Details) > 0:
 				d.Kind = "changed"

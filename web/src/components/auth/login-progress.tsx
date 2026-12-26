@@ -10,6 +10,7 @@ import { navigateWithSweep } from "@/lib/motion/login-transition";
 import { sweepColorsForTheme } from "@/lib/motion/sweep-palette";
 import { DASHBOARD_HOME_PATH } from "@/lib/nav";
 import { useTheme } from "@/lib/theme";
+import { getSessionVersion } from "@/lib/token-store";
 import { EnterSlide } from "./enter-slide";
 
 export function LoginProgress({
@@ -20,7 +21,7 @@ export function LoginProgress({
   onEnteredChange?: (entered: boolean) => void;
 }) {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, sessionVersion } = useAuth();
   const t = useT();
   const { theme } = useTheme();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -47,15 +48,19 @@ export function LoginProgress({
   }, [completed, router]);
 
   const confirm = useCallback(() => {
+    if (!ready || sessionVersion !== getSessionVersion()) return;
     const slider = rootRef.current?.querySelector<Element>('[role="slider"]') ?? null;
     return navigateWithSweep({
       control: slider,
       slide: true,
       href: DASHBOARD_HOME_PATH,
       colors: sweepColorsForTheme(theme),
-      navigate: () => router.replace(DASHBOARD_HOME_PATH),
+      navigate: () => {
+        // 转场可能晚于另一标签的凭据变更。
+        if (sessionVersion === getSessionVersion()) router.replace(DASHBOARD_HOME_PATH);
+      },
     });
-  }, [router, theme]);
+  }, [ready, sessionVersion, router, theme]);
 
   return (
     <div className="page-surface relative flex min-h-dvh items-center justify-center overflow-x-clip px-5 py-20">

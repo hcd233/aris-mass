@@ -3,10 +3,33 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { stubLocalStorage } from "../../test/render-hook";
+import { useModelPrefill } from "@/app/(dashboard)/upstream/use-model-prefill";
+import { LoginProgress } from "./auth/login-progress";
+import { useLoginCompletion } from "./auth/use-login-completion";
 import { PermissionGuard } from "./permission-guard";
 
 const replace = vi.hoisted(() => vi.fn());
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace, prefetch: vi.fn() }) }));
+vi.mock("@/lib/theme", () => ({ useTheme: () => ({ theme: "anthropic" }) }));
+vi.mock("@/components/preference-controls", () => ({ PreferenceControls: () => null }));
+let confirm: (() => void) | undefined;
+let navigate: () => void;
+vi.mock("@/lib/motion/login-transition", () => ({
+  navigateWithSweep: (options: { navigate: () => void }) => {
+    navigate = options.navigate;
+  },
+}));
+vi.mock("./auth/enter-slide", () => ({
+  EnterSlide: ({ onConfirm }: { onConfirm: () => void }) => {
+    useLayoutEffect(() => {
+      confirm = onConfirm;
+      return () => {
+        confirm = undefined;
+      };
+    }, [onConfirm]);
+    return null;
+  },
+}));
 vi.mock("@/lib/i18n", () => ({
   useT: () => (key: string) => key,
   translate: (key: string) => key,
@@ -63,12 +86,21 @@ beforeEach(async () => {
       ownerDocument: doc,
       setAttribute() {},
       removeAttribute() {},
+      querySelector: () => null,
       appendChild() {},
       removeChild() {},
       classList: { add() {}, remove() {} },
     });
   }
-  vi.stubGlobal("document", Object.assign(doc, { body: element("body"), createElement: element }));
+  vi.stubGlobal(
+    "document",
+    Object.assign(doc, {
+      body: element("body"),
+      createElement: element,
+      createElementNS: (_: string, name: string) => element(name),
+      createTextNode: (text: string) => ({ nodeType: 3, nodeValue: text }),
+    }),
+  );
   stubLocalStorage().set("access_token", "first");
   vi.stubGlobal("fetch", fetchMock.mockReset().mockResolvedValueOnce(profile(1)));
   root = createRoot(element("div") as unknown as Element);
@@ -97,6 +129,115 @@ async function rotate(token: string) {
     await vi.runOnlyPendingTimersAsync();
   });
 }
+
+it.each(["同号", "换号", "失败"])(
+  "登录确认中跨标签复核（%s），暂停滑块，旧转场不能跳转",
+  async (outcome) => {
+    vi.stubGlobal("history", { replaceState() {} });
+    let login!: ReturnType<typeof useLoginCompletion>;
+    function Login() {
+      const state = useLoginCompletion();
+      useLayoutEffect(() => {
+        login = state;
+      });
+      return <LoginProgress completed={state.completed} />;
+    }
+    await act(async () =>
+      root.render(
+        <AuthProvider>
+          <Login />
+        </AuthProvider>,
+      ),
+    );
+    fetchMock
+      .mockResolvedValueOnce(Response.json({ accessToken: "demo", refreshToken: "refresh" }))
+      .mockResolvedValueOnce(profile(1));
+    await act(async () => login.demoLogin());
+    expect(login.completed).toBe(true);
+    const previous = confirm!;
+    previous();
+    const pending = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(pending.promise);
+    await rotate("renewed");
+    expect(login.processing).toBe(true);
+    expect(login.error).toBeNull();
+    expect(confirm).toBeUndefined();
+    await act(async () =>
+      pending.resolve(
+        outcome === "失败"
+          ? new Response(null, { status: 503 })
+          : profile(outcome === "换号" ? 2 : 1),
+      ),
+    );
+    navigate();
+    previous();
+    navigate();
+    expect(replace).not.toHaveBeenCalled();
+    if (outcome === "失败") {
+      expect(login.error).toBe("login.profile_failed");
+      expect(login.retry).toBeTypeOf("function");
+      expect(confirm).toBeUndefined();
+    } else {
+      expect(confirm).not.toBe(previous);
+      confirm!();
+      navigate();
+      expect(replace).toHaveBeenCalledOnce();
+    }
+  },
+);
+
+it("同账号复核恢复后可重新预填，旧请求和手动编辑前的请求都不能覆盖表单", async () => {
+  let prefill!: ReturnType<typeof useModelPrefill>;
+  function Form() {
+    const state = useModelPrefill();
+    useLayoutEffect(() => {
+      prefill = state;
+    });
+    return null;
+  }
+  await act(() =>
+    root.render(
+      <AuthProvider>
+        <PermissionGuard allowDemo>
+          <Form />
+        </PermissionGuard>
+      </AuthProvider>,
+    ),
+  );
+  const old = Promise.withResolvers<Response>();
+  const retry = Promise.withResolvers<Response>();
+  const result = () => Response.json({ found: true, sourceProvider: "test", contextLength: 20 });
+  fetchMock
+    .mockReturnValueOnce(old.promise)
+    .mockResolvedValueOnce(profile(1))
+    .mockReturnValueOnce(retry.promise);
+  let value = 1;
+  const run = () =>
+    prefill.run("model", (rsp) => {
+      value = rsp.contextLength!;
+      return "filled";
+    });
+  await act(async () => {
+    void run();
+  });
+  expect(prefill.busy).toBe(true);
+  await rotate("renewed");
+  expect(prefill.busy).toBe(false);
+  await act(async () => {
+    void run();
+  });
+  await act(async () => old.resolve(result()));
+  expect(prefill.busy).toBe(true);
+  expect(value).toBe(1);
+  await act(() => prefill.invalidate());
+  value = 8;
+  await act(async () => retry.resolve(result()));
+  expect(value).toBe(8);
+  expect(prefill.message).toBe("");
+  fetchMock.mockResolvedValueOnce(result());
+  await act(run);
+  expect(value).toBe(20);
+});
 
 it("仅有 refresh 凭据的冷启暂时失败后，重试采用另一标签刚写入的凭据版本", async () => {
   localStorage.removeItem("access_token");

@@ -1,6 +1,13 @@
 package modelsdev
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+
+	"github.com/samber/lo"
+
+	"github.com/hcd233/aris-mass/internal/application/model/port"
+)
 
 func TestCatalogStandardScope(t *testing.T) {
 	t.Parallel()
@@ -37,6 +44,66 @@ func TestCatalogMergeTiers(t *testing.T) {
 	v := s.Quote.Tiers
 	if len(v) != 3 || v[1].ContextMin != 10 || v[1].Output != 40 || v[2].ContextMin != 20 || v[2].Output != 60 || v[2].CacheRead != .5 || v[2].CacheCreation1h != 2 {
 		t.Fatalf("asymmetric: %+v", s)
+	}
+}
+
+func TestCatalogOverridesInSourceOrder(t *testing.T) {
+	t.Parallel()
+	for id, want := range map[string][]port.PricingTier{
+		"cross": {
+			{Input: 8, Output: 40, CacheRead: 0.4, CacheCreation: 10,
+				CacheCreation30m: lo.ToPtr(10.0), CacheCreation12h: lo.ToPtr(20.0)},
+			{ContextMin: 100000, Input: 12, Output: 40, CacheRead: 0.4, CacheCreation: 10,
+				CacheCreation30m: lo.ToPtr(10.0), CacheCreation12h: lo.ToPtr(20.0)},
+			{ContextMin: 150000, Input: 12, Output: 60, CacheRead: 0.4, CacheCreation: 10,
+				CacheCreation30m: lo.ToPtr(10.0), CacheCreation12h: lo.ToPtr(20.0)},
+			{ContextMin: 200000, Input: 12, Output: 60, CacheRead: 0.8, CacheCreation: 10,
+				CacheCreation30m: lo.ToPtr(10.0), CacheCreation12h: lo.ToPtr(20.0)},
+			{ContextMin: 300000, Input: 12, Output: 60, CacheRead: 0.8,
+				CacheCreation30m: lo.ToPtr(0.0), CacheCreation12h: lo.ToPtr(0.0)},
+		},
+		"reverse": {
+			{Input: 8, Output: 40},
+			{ContextMin: 100000, Input: 0, Output: 60},
+			{ContextMin: 200000, Input: 0, Output: 60, CacheRead: 0.8},
+		},
+		"same-bound": {
+			{Input: 8, Output: 40},
+			{ContextMin: 100000, Input: 12, Output: 40},
+			{ContextMin: 200000, Input: 12, Output: 40},
+		},
+		"equal": {
+			{Input: 8, Output: 40, CacheRead: 0.4, CacheCreation: 5},
+			{ContextMin: 100000, Input: 8, Output: 60, CacheCreation: 5},
+			{ContextMin: 200000, Input: 8, Output: 60},
+		},
+	} {
+		s := describe(t, "override_inheritance", id)
+		if s.PricingIssue != "" || !reflect.DeepEqual(s.Quote.Tiers, want) {
+			t.Errorf("%s: %+v", id, s)
+		}
+	}
+}
+
+func TestCatalogRejectsAmbiguousOverrides(t *testing.T) {
+	t.Parallel()
+	for issue, ids := range map[string][]string{
+		"unsupported_cache": {
+			"explicit-read", "ordinary-read", "explicit-write", "write-shape", "dup-cache", "dup-override-cache",
+		},
+		"unsupported_condition": {"reasoning", "dup-when", "dup-batch", "dup-region", "dup-multiplier"},
+		"invalid_tiers":         {"dup-bound"},
+		"invalid_price": {
+			"dup-price", "dup-override-price", "dup-reasoning", "dup-override-reasoning",
+			"dup-overrides", "dup-input", "dup-cost", "dup-unit",
+		},
+	} {
+		for _, id := range ids {
+			s := describe(t, "override_inheritance", id)
+			if string(s.PricingIssue) != issue || len(s.Quote.Tiers) != 0 || s.ContextLength != 500000 {
+				t.Errorf("%s: %+v", id, s)
+			}
+		}
 	}
 }
 

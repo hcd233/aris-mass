@@ -1,9 +1,14 @@
 {
   "v1": {
-    "old": {"models": {"same":{"modalities":{"input":["image","text"]},"cost":{"input":1,"output":2}},"moved":{"cost":{"input":1,"output":2}},"lost":{},"rejected":{"cost":{"input":1,"output":2}}}}
+    "old": {"models": {"same":{"modalities":{"input":["image","text"]},"cost":{"input":1,"output":2}},"moved":{"cost":{"input":1,"output":2}},"lost":{},"rejected":{"cost":{"input":1,"output":2}},
+      "noCostRejected":{},"noCostFree":{},"noCostPaid":{}}}
   },
   "v2": {
-    "old":{"models":{"same":{"type":"chat","recommended_api":"messages","modalities":{"input":["text","image/jpeg"]},"cost":{"text":{"input":{"price":1},"output":{"price":2}}}},"us.lost":{},"rejected":{"cost":{"text":{"input":{"price":1},"output":{"price":2,"reasoning":4}}}}}},
+    "old":{"models":{"same":{"type":"chat","recommended_api":"messages","modalities":{"input":["text","image/jpeg"]},"cost":{"text":{"input":{"price":1},"output":{"price":2}}}},"us.lost":{},
+      "noCostRejected":{},
+      "noCostFree":{"cost":{"text":{"input":{"price":0},"output":{"price":0}}}},
+      "noCostPaid":{"cost":{"text":{"input":{"price":1},"output":{"price":2}}}},
+      "rejected":{"cost":{"text":{"input":{"price":1},"output":{"price":2,"reasoning":4}}}}}},
     "openai":{"models":{"moved":{"cost":{"text":{"input":{"price":1},"output":{"price":2}}}}}}
   }
 }

@@ -26,13 +26,29 @@ export function selectionIds(value: AgentSelection): AgentSelection {
   return { machineId, harness, workspaceId, sessionId, taskId };
 }
 
-function pendingValue(taskId: string, machineId: string | null) {
+// 归档后目录里可能再也找不到原行。只保存其定位标识，不保存任何请求正文或标题。
+export type PendingLocator =
+  | { machineId: string | null; action?: never }
+  | (AgentTarget & { action: "archive"; taskId: string });
+
+function pendingValue(taskId: string, machineId: string | null, archive?: AgentTarget) {
+  if (archive) {
+    const { harness, workspaceId, sessionId } = archive;
+    return JSON.stringify({
+      taskId,
+      machineId,
+      harness,
+      workspaceId,
+      sessionId,
+      action: "archive",
+    });
+  }
   return machineId ? JSON.stringify({ taskId, machineId }) : taskId;
 }
 
 export function readSelection(userId: number) {
   let selection = emptySelection;
-  const pending = new Map<string, string | null>();
+  const pending = new Map<string, PendingLocator>();
   try {
     const prefix = agentPendingPrefix(userId);
     for (const key of agentPendingKeys(userId)) {
@@ -40,11 +56,16 @@ export function readSelection(userId: number) {
       const value = localStorage.getItem(key);
       if (!isId(id) || value === null) continue;
       // 旧版独立键只保存任务 ID；损坏的归属不能让其他任务丢失，也不能猜设备。
-      pending.set(id, null);
+      pending.set(id, { machineId: null });
       if (value === id) continue;
       try {
         const saved = JSON.parse(value);
-        if (saved?.taskId === id && isId(saved.machineId)) pending.set(id, saved.machineId);
+        if (saved?.taskId !== id || !isId(saved.machineId)) continue;
+        const archive = saved.action === "archive" && asTarget(selectionIds(saved));
+        pending.set(
+          id,
+          archive ? { ...archive, taskId: id, action: "archive" } : { machineId: saved.machineId },
+        );
       } catch {
         // 只保留可从键名确认的 ID。
       }
@@ -57,10 +78,14 @@ export function readSelection(userId: number) {
         const legacy = value.pendingTaskIds.filter(isId);
         for (const id of legacy) {
           const owner = value.pendingMachines?.[id];
-          pending.set(id, pending.get(id) ?? (isId(owner) ? owner : null));
+          if (!pending.get(id)?.machineId)
+            pending.set(id, { machineId: isId(owner) ? owner : null });
         }
-        for (const id of legacy)
-          localStorage.setItem(prefix + id, pendingValue(id, pending.get(id)!));
+        for (const id of legacy) {
+          const locator = pending.get(id)!;
+          if (!locator.action)
+            localStorage.setItem(prefix + id, pendingValue(id, locator.machineId));
+        }
         saveSelection(userId, selection);
       }
     }
@@ -79,11 +104,16 @@ export function saveSelection(userId: number, selection: AgentSelection) {
 }
 
 // 每个任务独占一个键。另一页切换选择、确认其他任务时都不必读改写整张表。
-export function savePending(userId: number, taskId: string, machineId: string | null) {
+export function savePending(
+  userId: number,
+  taskId: string,
+  machineId: string | null,
+  archive?: AgentTarget,
+) {
   if (!isId(taskId)) return;
   const key = agentPendingPrefix(userId) + taskId;
   try {
-    if (machineId) localStorage.setItem(key, pendingValue(taskId, machineId));
+    if (machineId) localStorage.setItem(key, pendingValue(taskId, machineId, archive));
     else localStorage.removeItem(key);
   } catch {
     // 禁用存储时仍在本页内存核对。

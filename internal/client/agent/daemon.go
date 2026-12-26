@@ -117,7 +117,7 @@ func StartWithNotice(ctx context.Context, cwd, version string, notice, warn func
 	if notice != nil {
 		notice(in.origin)
 	}
-	if err := in.enableAutostart(); err != nil {
+	if err := in.enableAutostart(ctx, emptyField); err != nil {
 		return Status{}, startError()
 	}
 	return in.startAuthorized(ctx, warn)
@@ -129,10 +129,9 @@ func (s startup) startAuthorized(ctx context.Context, warn func(string)) (Status
 	} else {
 		before := s.lastBoot()
 		activation, cancel := context.WithTimeout(ctx, startTimeout)
-		activated, err := activateService(activation, s.paths)
-		timedOut := errors.Is(activation.Err(), context.DeadlineExceeded)
+		requested, err := activateService(activation, s.paths)
 		cancel()
-		if activated || timedOut {
+		if requested {
 			return s.waitForService(ctx, emptyField, before)
 		}
 		if err != nil {
@@ -250,7 +249,7 @@ func (s startup) await(ctx context.Context, ready, confirm *os.File, pid int) (S
 		return Status{}, ierr.New(ierr.ErrValidation, i18n.Text(configChangedEN, configChangedZH))
 	case started:
 		status, err := ReadStatus(ctx)
-		if err != nil || status.PID != pid || !s.sameDirectory() {
+		if err != nil || status.PID != pid || !s.sameDirectory() || !s.currentGrant(status) {
 			return Status{}, startError()
 		}
 		if _, err := confirm.Write(code[:]); err != nil {
@@ -282,6 +281,9 @@ func (s startup) waitRegistered(ctx context.Context) (Status, error) {
 		if status.PID != pendingPID {
 			if !s.sameConfig(ctx) || status.ConfigID != s.configID(status.BootID) {
 				return Status{}, ierr.New(ierr.ErrValidation, i18n.Text(activeConfigChangedEN, activeConfigChangedZH))
+			}
+			if !s.currentGrant(status) {
+				return Status{}, ierr.New(ierr.ErrValidation, i18n.Text(stoppingEN, stoppingZH))
 			}
 			return status, nil
 		}
@@ -328,7 +330,7 @@ func (s startup) child(parent context.Context) error {
 		return err
 	}
 	defer closeFile(lock.file)
-	if !s.autostartEnabled() {
+	if !s.bindGrant(ctx, lock) {
 		return notifyFailure(ready, configChanged)
 	}
 	defer func() { _ = os.Remove(lock.marker) }() //nolint:errcheck // 信号或鉴权失败退出时没有停止标志。
@@ -354,9 +356,9 @@ func notifyFailure(ready readySink, code byte) error {
 	return err
 }
 
-// 设备文件锁可能等待很久。注册前再次核对运行批次、目录与当前常驻授权。
+// 设备锁可能等待很久。注册、握手确认和换版前都要复核目录、守护批次和同一份有效授权。
 func (s startup) canRegister(lock *daemonLock) bool {
-	return lock.valid() && s.sameDirectory() && s.autostartEnabled()
+	return lock.valid() && s.sameDirectory() && s.matchesGrant(lock.grant)
 }
 
 func (s startup) serveOnce(ctx context.Context, lock *daemonLock, ready readySink, accepted <-chan struct{}) (result serveOutcome) {
@@ -435,7 +437,7 @@ func (s startup) serveOnce(ctx context.Context, lock *daemonLock, ready readySin
 	}
 	d.status = Status{
 		BootID: boot, PID: os.Getpid(), Version: s.version, CWD: s.cwd, Connected: true, LastHeartbeat: time.Now(),
-		ConfigID: s.configID(boot), CanRestart: true,
+		ConfigID: s.configID(boot), GrantID: grantID(lock.grant), CanRestart: true,
 		Codex: initialTool(enum.AgentHarnessCodex), Pi: initialTool(enum.AgentHarnessPi), LogFailed: events.Failed(),
 	}
 	if err := d.status.save(ctx, lock); err != nil {
@@ -452,7 +454,7 @@ func (s startup) serveOnce(ctx context.Context, lock *daemonLock, ready readySin
 	case <-ctx.Done():
 		return serveOutcome{err: ctx.Err()}
 	case <-accepted:
-		if ctx.Err() != nil || !lock.valid() || !s.sameDirectory() {
+		if ctx.Err() != nil || !s.canRegister(lock) {
 			return serveOutcome{err: context.Canceled}
 		}
 		events.Record(LogEntry{

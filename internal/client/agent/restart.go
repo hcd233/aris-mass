@@ -49,7 +49,14 @@ func RestartWithNotice(ctx context.Context, cwd, version string, notice, warn fu
 	if status.ConfigID != s.configID(status.BootID) {
 		return Status{}, ierr.New(ierr.ErrValidation, i18n.Text(activeConfigChangedEN, activeConfigChangedZH))
 	}
-	if !s.autostartEnabled() || stopRequested(s.marker(stopPrefix, status.BootID)) {
+	authorized := s.currentGrant(status)
+	if status.GrantID == emptyField {
+		authorized = s.autostartEnabled()
+	}
+	if !authorized && worker == emptyField && status.GrantID == emptyField {
+		authorized = s.enableAutostart(ctx, status.BootID) == nil
+	}
+	if !authorized || stopRequested(s.marker(stopPrefix, status.BootID)) {
 		return Status{}, ierr.New(ierr.ErrValidation, i18n.Text(stoppingEN, stoppingZH))
 	}
 	if !status.CanRestart {
@@ -131,7 +138,7 @@ func (s startup) serve(ctx context.Context, lock *daemonLock, ready readySink, a
 	if !outcome.reload {
 		return outcome
 	}
-	if ctx.Err() != nil || !lock.valid() || !s.autostartEnabled() || !s.sameDirectory() {
+	if ctx.Err() != nil || !s.canRegister(lock) {
 		return serveOutcome{}
 	}
 	if !s.restartRequested(lock) {
@@ -150,13 +157,38 @@ func (s startup) serve(ctx context.Context, lock *daemonLock, ready readySink, a
 }
 
 // exec 只传旧批次号。新进程拿锁后用私有状态校验身份，不能将原授权用于刚刚改写的账号。
-func (s startup) acceptHandover() bool {
+func (s startup) acceptHandover(ctx context.Context, lock *daemonLock) bool {
 	boot := os.Getenv(restartWorkerEnv)
 	if boot == emptyField {
 		return true
 	}
+	if os.Unsetenv(restartWorkerEnv) != nil || boot != lock.previous {
+		return false
+	}
 	old, err := readBootStatus(s.paths.Root, boot)
-	return os.Unsetenv(restartWorkerEnv) == nil && err == nil && old.ConfigID == s.configID(boot)
+	if err != nil || old.PID != os.Getpid() || old.ConfigID != s.configID(boot) {
+		return false
+	}
+	if !old.CanRestart || !old.RestartPending || stopRequested(s.marker(stopPrefix, boot)) {
+		return false
+	}
+	if s.matchesGrant(lock.grant) {
+		return old.GrantID == emptyField || old.GrantID == grantID(lock.grant)
+	}
+	// v0.3.4 原地 exec 只留下旧批次状态和空标记；普通监督启动不能走这条迁移路径。
+	if old.GrantID != emptyField || lock.grant != emptyField {
+		return false
+	}
+	guard, err := lockAutostart(ctx, s.paths)
+	if err != nil {
+		return false
+	}
+	defer closeFile(guard)
+	if !s.sameConfig(ctx) || stopRequested(s.marker(stopPrefix, boot)) || !s.canMigrateGrant(lock.boot) {
+		return false
+	}
+	lock.grant, err = s.writeGrant()
+	return err == nil
 }
 
 // 首次升级时旧 Agent 不识别重启标记。用原批次的停止协议过渡，不撤销或重新授予自启权限。

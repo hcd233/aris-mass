@@ -8,6 +8,7 @@ import (
 
 	"github.com/bytedance/sonic"
 	"github.com/bytedance/sonic/encoder"
+	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/samber/lo"
 )
@@ -27,17 +28,35 @@ type messageChecksumWire struct {
 	Refusal          string             `json:"refusal,omitempty"`
 }
 
-// ComputeMessageChecksum 计算统一消息校验和
+type storedMessageWire struct {
+	Owner   uint           `json:"owner"`
+	Model   string         `json:"model"`
+	Message UnifiedMessage `json:"message"`
+}
+
+// ComputeStoredMessageChecksum 将持久化身份与语义规范化分开。旧助手摘要曾丢失工具
+// 编号、默认参数与推理形态，不能拿它直接复用原文。未归属的历史还要按 Key 隔离。
+func ComputeStoredMessageChecksum(msg *UnifiedMessage, modelID string, ownerID uint) string {
+	if msg.Role != enum.RoleAssistant && len(msg.ToolCalls) == 0 {
+		return ComputeMessageChecksum(msg, modelID, nil)
+	}
+	if modelID != "" {
+		ownerID = 0
+	}
+	payload := *msg
+	payload.Content = normalizeImageParts(msg.Content)
+	wire := storedMessageWire{Owner: ownerID, Model: modelID, Message: payload}
+	hash := sha256.Sum256(lo.Must1(encoder.Encode(wire, encoder.SortMapKeys)))
+	return constant.StoredAssistantPrefix + hex.EncodeToString(hash[:])
+}
+
+// ComputeMessageChecksum 计算语义校验和。含工具参数时不能代替原始消息的持久化身份。
 //
 // 对 UnifiedMessage 做规范化处理，确保语义相同但表示不同的消息产生相同的 checksum：
 //
 //   - 纳入 modelID：相同内容由不同模型生成时产生不同 checksum
 //
-//   - 兼容 Content / ReasoningContent 空值：当 Content 为空且 ReasoningContent 非空时，
-//     将 ReasoningContent 视为 Content；两者均非空时保持区分
-//
-//   - 清除 ToolCalls 中的 ID（上游分配的标识符，不影响消息语义，
-//     且同一条消息在流式和非流式路径中可能产生不同的 ID 格式）
+//   - 不在正文与推理内容间转移文本。工具编号属于这次调用，不能被全局内容去重抹去。
 //
 //   - 保留 ToolCallID（工具结果消息中引用的调用 ID，用于区分不同的工具调用结果）
 //
@@ -51,22 +70,20 @@ type messageChecksumWire struct {
 func ComputeMessageChecksum(msg *UnifiedMessage, modelID string, toolSchemas ToolSchemaMap) string {
 	normalized := *msg
 
-	// 规范化 Content / ReasoningContent：
-	// 当 Content 为空且 ReasoningContent 非空时，将 ReasoningContent 视为 Content。
-	if isUnifiedContentEmpty(normalized.Content) && normalized.ReasoningContent != "" {
-		normalized.Content = &UnifiedContent{Text: normalized.ReasoningContent}
-		normalized.ReasoningContent = ""
-	}
 	normalized.Content = normalizeImageParts(normalized.Content)
 
 	if len(normalized.ToolCalls) > 0 {
 		cleanedCalls := make([]*UnifiedToolCall, len(normalized.ToolCalls))
 		for i, tc := range normalized.ToolCalls {
+			if tc == nil {
+				continue
+			}
 			var schema *JSONSchemaProperty
 			if toolSchemas != nil {
 				schema = toolSchemas[tc.Name]
 			}
 			cleanedCalls[i] = &UnifiedToolCall{
+				ID:        tc.ID,
 				Name:      tc.Name,
 				Arguments: normalizeArgumentsWithSchema(tc.Arguments, schema),
 			}
@@ -117,14 +134,6 @@ func normalizeImageParts(content *UnifiedContent) *UnifiedContent {
 		return content
 	}
 	return &UnifiedContent{Text: content.Text, Parts: parts}
-}
-
-// isUnifiedContentEmpty 判断 UnifiedContent 是否为空
-func isUnifiedContentEmpty(content *UnifiedContent) bool {
-	if content == nil {
-		return true
-	}
-	return content.Text == "" && len(content.Parts) == 0
 }
 
 // normalizeArgumentsWithSchema 根据 tool schema 规范化 arguments JSON 字符串

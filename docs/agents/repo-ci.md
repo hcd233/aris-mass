@@ -4,7 +4,7 @@
 
 ## CI 与仓库
 
-- `.github/workflows/lint.yml`：PR 到 `master` 不按路径过滤，保留 `go-lint`、`web-lint` 两个 required check。Go 除 golangci-lint 外还运行 `make lint-conv` 全仓项目规范、Go 单测和指定自装配 E2E；基础设施门禁运行 `make lint-infra`，不依赖开发机 hook。Web 运行 ESLint、Prettier、类型检查和 Vitest。
+- `.github/workflows/lint.yml`：PR 到 `master` 不按路径过滤，保留 `go-lint`、`web-lint` 两个 required check。Go 除 golangci-lint 外还运行 `make lint-conv` 全仓项目规范、Go 单测和指定自装配 E2E；Harness 聚合使用独立的 PostgreSQL 18 服务和事务临时表，缓存成本聚合使用 SQLite，两个测试必须实际执行并通过；基础设施门禁运行 `make lint-infra`，不依赖开发机 hook。Web 运行 ESLint、Prettier、类型检查和 Vitest。
 - `.github/workflows/build-and-publish.yml`：构建前复用同一份 lint 工作流，检查未通过不会推镜像、预拉或发布。镜像按 digest 部署；只在 `master` 的 push 或手动触发时部署。生产脚本使用本轮检查过的提交，只跳过已被生产检出版本超越的旧提交，远端只追加文档不会漏发应用版本。PR 不构建镜像。
 - 影响构建的 path filter 包含 `internal/**`、`docker/**`、`cmd/**`、`web/**`、`k8s/**`、`script/**`、workflow 自身、`go.mod`、`go.sum`。
 - 本地 hook 可通过 `bash .githooks/setup.sh` 安装；除非用户明确要求，不要绕过 hook。

@@ -54,6 +54,7 @@ func (u *openAIUseCase) storeOpenAIChatMessages(ctx context.Context, req *dto.Op
 		APIKeyID:     util.CtxValueUint(ctx, constant.CtxKeyAPIKeyID),
 		ModelID:      modelID,
 		Messages:     unifiedMessages,
+		OutputCount:  1,
 		Tools:        unifiedTools,
 		InputTokens:  inputTokens,
 		OutputTokens: outputTokens,
@@ -136,7 +137,7 @@ func (u *openAIUseCase) storeResponseFromRsp(ctx context.Context, req *dto.OpenA
 		outputTokens = rsp.Usage.OutputTokens
 	}
 
-	submitResponseMessageStoreTask(ctx, u.taskSubmitter, req, modelID, unifiedMessages, inputTokens, outputTokens)
+	submitResponseMessageStoreTask(ctx, u.taskSubmitter, req, modelID, unifiedMessages, len(outputMsgs), inputTokens, outputTokens)
 }
 
 // convertResponseOutput 将 Response API 响应输出项转换为统一消息格式
@@ -199,7 +200,7 @@ func buildResponseRequestUnifiedMessages(ctx context.Context, req *dto.OpenAICre
 }
 
 // submitResponseMessageStoreTask Response API 路径统一的消息存储投递
-func submitResponseMessageStoreTask(ctx context.Context, submitter TaskSubmitter, req *dto.OpenAICreateResponseRequest, modelID string, messages []*vo.UnifiedMessage, inputTokens, outputTokens int) {
+func submitResponseMessageStoreTask(ctx context.Context, submitter TaskSubmitter, req *dto.OpenAICreateResponseRequest, modelID string, messages []*vo.UnifiedMessage, outputCount, inputTokens, outputTokens int) {
 	log := logger.WithCtx(ctx)
 	if err := submitter.SubmitMessageStoreTask(&dto.MessageStoreTask{
 		Ctx:          util.CopyContextValues(ctx),
@@ -207,6 +208,7 @@ func submitResponseMessageStoreTask(ctx context.Context, submitter TaskSubmitter
 		APIKeyID:     util.CtxValueUint(ctx, constant.CtxKeyAPIKeyID),
 		ModelID:      modelID,
 		Messages:     messages,
+		OutputCount:  outputCount,
 		Tools:        converter.FromResponseAPITools(req.Body.Tools),
 		InputTokens:  inputTokens,
 		OutputTokens: outputTokens,

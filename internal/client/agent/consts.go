@@ -54,6 +54,8 @@ const (
 	restartPendingZH      = "已安排重启，当前任务结束后将自动切换。"
 	servicePendingEN      = "Waiting for the background Agent to register. Check aris agent status."
 	servicePendingZH      = "正在等待后台 Agent 注册，请稍后查看 aris agent status。"
+	manualStartEN         = "Cannot verify the Agent handover; run aris agent start manually."
+	manualStartZH         = "无法核实 Agent 交接授权，请手动执行 aris agent start。"
 	restartFailedEN       = "could not restart the Agent; check aris agent status and aris agent logs"
 	restartFailedZH       = "无法重启 Agent，请检查 aris agent status 和 aris agent logs"
 	startErrorEN          = "cannot start the Agent; check the local configuration and file permissions"
@@ -390,7 +392,10 @@ const (
 const (
 	autostartFileName      = "autostart"
 	autostartVersion       = "autostart-v1:"
+	autostartVersion2      = "autostart-v2:"
+	autostartMaxBytes      = len(autostartVersion2) + 36 + len(digestSeparator) + 64
 	autostartProbeByte     = 1 // 多读一字节，拒绝带额外内容的授权文件。
+	autostartLockName      = "autostart.lock"
 	serviceLabel           = "top.lvlvko.aris.agent"
 	serviceUnitName        = "aris-agent.service"
 	darwinAgentsDir        = "Library/LaunchAgents"

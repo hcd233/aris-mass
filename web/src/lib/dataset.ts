@@ -6,13 +6,20 @@
 /** 直方图的桶：0 = 未评分，1–5 = 评分 */
 export const SCORE_BUCKETS = [0, 1, 2, 3, 4, 5] as const;
 
+interface SampleCall {
+  id?: string;
+  name: string;
+  arguments: string;
+}
+
 export interface ShareGPTTurn {
   from: string;
   /** 去掉 <think> 段落后的正文 */
   value: string;
   /** <think>…</think> 中的推理内容 */
   think: string;
-  functionCall?: { name: string; arguments: string };
+  functionCall?: SampleCall;
+  functionCalls?: SampleCall[];
   /** function 角色的 tool_call_id */
   name?: string;
 }
@@ -28,6 +35,16 @@ const THINK_RE = /^\s*<think>([\s\S]*?)<\/think>\s*/;
 
 function asString(v: unknown): string {
   return typeof v === "string" ? v : "";
+}
+
+function sampleCall(raw: unknown): SampleCall | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+  const call = raw as Record<string, unknown>;
+  return {
+    id: asString(call.id) || undefined,
+    name: asString(call.name),
+    arguments: asString(call.arguments),
+  };
 }
 
 /** 解析一行 ShareGPT JSON；不是合法对象或缺 conversations 时返回 null */
@@ -46,15 +63,15 @@ export function parseShareGPTLine(line: string): ShareGPTSample | null {
     const m = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
     const value = asString(m.value);
     const match = THINK_RE.exec(value);
-    const fc = m.function_call as Record<string, unknown> | undefined;
+    const batch = Array.isArray(m.function_calls)
+      ? m.function_calls.map(sampleCall).filter((call) => call !== undefined)
+      : [];
     return {
       from: asString(m.from),
       value: match ? value.slice(match[0].length) : value,
       think: match ? match[1].trim() : "",
-      functionCall:
-        fc && typeof fc === "object"
-          ? { name: asString(fc.name), arguments: asString(fc.arguments) }
-          : undefined,
+      functionCall: batch.length ? undefined : sampleCall(m.function_call),
+      functionCalls: batch.length ? batch : undefined,
       name: asString(m.name) || undefined,
     };
   });

@@ -50,6 +50,7 @@ interface RowIssue extends Pick<AgentTarget, "machineId" | "harness"> {
   traceId?: string;
   reason: "target_changed" | "history_changed" | "verifying" | "inspect";
   catalogId?: string;
+  archive?: { workspaceId: string; sessionId: string; taskId: string; acknowledge(): void };
 }
 
 const maxGenerationOrigins = 64;
@@ -169,8 +170,8 @@ export function createAgentSession(userId: number) {
     acknowledge,
   };
 
-  function catalogSession(selection: AgentSelection) {
-    return view.catalog?.sessions.find(
+  function catalogSession(selection: AgentSelection, catalog = view.catalog) {
+    return catalog?.sessions.find(
       (s) => s.workspaceId === selection.workspaceId && s.sessionId === selection.sessionId,
     );
   }
@@ -251,7 +252,7 @@ export function createAgentSession(userId: number) {
   }
 
   function setRowIssue(
-    target: AgentTarget,
+    target: AgentTarget | Management,
     cause?: AgentTaskReason | "inspect" | "verifying",
     sourceCatalogId = matchesCatalog(target) ? view.catalog?.catalogId : undefined,
     traceId?: string,
@@ -267,11 +268,41 @@ export function createAgentSession(userId: number) {
         : undefined;
     const catalogId =
       reason === "target_changed" || reason === "history_changed" ? sourceCatalogId : undefined;
+    const taskId =
+      reason === "inspect" && "action" in target && target.action === "archive"
+        ? target.taskId
+        : undefined;
     const old = view.rowIssues?.get(key);
-    if (old?.reason === reason && old?.catalogId === catalogId && old?.traceId === traceId) return;
+    if (
+      old?.reason === reason &&
+      old?.catalogId === catalogId &&
+      old?.traceId === traceId &&
+      old?.archive?.taskId === taskId
+    )
+      return;
     const rowIssues = new Map(view.rowIssues);
-    const { machineId, harness } = target;
-    if (reason) rowIssues.set(key, { machineId, harness, reason, catalogId, traceId });
+    const { machineId, harness, workspaceId, sessionId } = target;
+    const archive = taskId
+      ? {
+          workspaceId,
+          sessionId,
+          taskId,
+          acknowledge() {
+            if (
+              !notify ||
+              version !== getSessionVersion() ||
+              view.catalogStatus !== "ready" ||
+              !matchesCatalog(target) ||
+              sameTarget(view.selection, target) ||
+              view.rowIssues?.get(key)?.archive !== archive
+            )
+              return;
+            pending.complete(taskId);
+            setRowIssue(target);
+          },
+        }
+      : undefined;
+    if (reason) rowIssues.set(key, { machineId, harness, reason, catalogId, traceId, archive });
     else rowIssues.delete(key);
     update({ rowIssues });
   }
@@ -443,6 +474,15 @@ export function createAgentSession(userId: number) {
   }
 
   function publishCatalog(catalog: AgentCatalog) {
+    // 目录还会因其他会话变化而换版。只让当前目标的旧窗口失效，失败仍需手动重试。
+    if (
+      reader.historyRequest === "requested" &&
+      catalogSession(view.selection, catalog)?.updatedAt !==
+        catalogSession(view.selection)?.updatedAt
+    ) {
+      reader.historyRequest = "idle";
+      if (reading) delete reading.history;
+    }
     const rowIssues = new Map(view.rowIssues);
     let { reason } = view;
     for (const [key, issue] of rowIssues) {
@@ -562,9 +602,11 @@ export function createAgentSession(userId: number) {
         return;
       }
       if (checked?.history) {
-        const { task, input } = checked.history;
+        const { task, input, updatedAt } = checked.history;
         pending.complete(task.taskId);
-        if (!machine?.activeTasks.some((t) => isGeneration(t) && matchesTask(selection, t))) {
+        // 回执只证明旧任务已受理，不能让旧版本的读取重新占用当前窗口。
+        if (updatedAt !== catalogSession(selection)?.updatedAt) reader.historyRequest = "idle";
+        else if (!machine?.activeTasks.some((t) => isGeneration(t) && matchesTask(selection, t))) {
           const state = createTranscript(input, transcript);
           reader.start(task.action, readOnly);
           void follow(task, state, signal).catch((error) => failed(signal, error));
@@ -718,6 +760,13 @@ export function createAgentSession(userId: number) {
       }),
     );
     signal.throwIfAborted();
+    if (history && reader.historyRequest === "idle") {
+      // 回读期间目标已更新，不能发布旧页，也不能绕过 latest 直接提交下一次回读。
+      reader.following = false;
+      void refresh(reader.manualReconnect);
+      // 旧流的失败也已失效，不能再由 execute 将新窗口标记为 failed。
+      return state;
+    }
     if (!result.reason && result.target.sessionId) confirmCreation(task, result.target.sessionId);
     if (generation) publish(result, task);
     const target = asTarget(view.selection);
@@ -789,7 +838,10 @@ export function createAgentSession(userId: number) {
   async function post(input: AgentTaskInput, signal: AbortSignal, selected: boolean) {
     const generation = input.action === "send" || input.action === "create";
     const previous = view.selection;
-    pending.record(input);
+    pending.record(
+      input,
+      input.action === "history" ? catalogSession(previous)?.updatedAt : undefined,
+    );
     if (generation) {
       // 离开目标时保留尚未收到终态的提交来源；长期不再打开的任务按提交顺序淘汰。
       const submitted = { ...previous, taskId: input.taskId };

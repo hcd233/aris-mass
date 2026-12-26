@@ -1,6 +1,7 @@
 package modelsdev
 
 import (
+	"cmp"
 	"strings"
 
 	"github.com/bytedance/sonic"
@@ -17,8 +18,30 @@ type writePrice struct {
 	short, long float64
 }
 type cachePrice struct {
+	standard, explicit cacheRate
+}
+
+type cacheRate struct {
 	read  mo.Option[float64]
 	write writePrice
+}
+
+func (r *cacheRate) overlay(next cacheRate) {
+	r.read = cmp.Or(next.read, r.read)
+	r.write = cmp.Or(next.write, r.write)
+}
+
+// 两种缓存各自继承；只有同一维度的有效价格一致时才能合为一价。
+func (c cachePrice) compatible() bool {
+	a, b := c.standard, c.explicit
+	if a.read.IsPresent() && b.read.IsPresent() && a.read != b.read {
+		return false
+	}
+	return a.write.shape == "" || b.write.shape == "" || a.write == b.write
+}
+
+func (c cachePrice) write() writePrice {
+	return cmp.Or(c.standard.write, c.explicit.write)
 }
 
 type cacheFields struct {
@@ -27,8 +50,8 @@ type cacheFields struct {
 }
 
 func (c cachePrice) apply(t *port.PricingTier) {
-	t.CacheRead = c.read.OrElse(t.CacheRead)
-	w := c.write
+	t.CacheRead = c.standard.read.OrElse(c.explicit.read.OrEmpty())
+	w := c.write()
 	if w.shape == "" {
 		return
 	}
@@ -75,25 +98,30 @@ func parseCache(raw sonic.NoCopyRawMessage) (cachePrice, enum.PrefillPricingIssu
 	if len(wire.Explicit) > 0 && (!uniqueCacheKeys(wire.Explicit) || sonic.Unmarshal(wire.Explicit, &explicit) != nil) {
 		return cachePrice{}, enum.PrefillUnsupportedCache
 	}
-	var result cachePrice
-	for _, fields := range []cacheFields{wire.cacheFields, explicit} {
-		if len(fields.Read) > 0 {
-			read, issue := readPrice(fields.Read)
-			if issue != "" || result.read.OrElse(read) != read {
-				return cachePrice{}, enum.PrefillUnsupportedCache
-			}
-			result.read = mo.Some(read)
-		}
-		if len(fields.Write) == 0 {
-			continue
-		}
-		write, issue := parseWrite(fields.Write)
-		if issue != "" || (result.write.shape != "" && result.write != write) {
-			return cachePrice{}, enum.PrefillUnsupportedCache
-		}
-		result.write = write
+	standard, issue := parseCacheRate(wire.cacheFields)
+	if issue != "" {
+		return cachePrice{}, issue
+	}
+	explicitRate, issue := parseCacheRate(explicit)
+	result := cachePrice{standard: standard, explicit: explicitRate}
+	if issue != "" || !result.compatible() {
+		return cachePrice{}, enum.PrefillUnsupportedCache
 	}
 	return result, ""
+}
+
+func parseCacheRate(fields cacheFields) (cacheRate, enum.PrefillPricingIssue) {
+	var rate cacheRate
+	if len(fields.Read) > 0 {
+		read, issue := readPrice(fields.Read)
+		if issue != "" {
+			return cacheRate{}, enum.PrefillUnsupportedCache
+		}
+		rate.read = mo.Some(read)
+	}
+	write, issue := parseWrite(fields.Write)
+	rate.write = write
+	return rate, issue
 }
 
 // v1 取源对象首个 TTL。按原文迭代，避免 map 乱序或吞掉重复键。

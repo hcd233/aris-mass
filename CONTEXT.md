@@ -131,7 +131,7 @@ _Avoid_: model features, model flags
 模型可接受的推理强度档位集合，持久化为 `Model` 表 `reasoning_efforts` 列（text 列 + serializer:json，默认 `[]`），成员为已知枚举 `ReasoningEffort`（`none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`，枚举序即由弱到强的规范输出序，保存时去重并按此排序）。空集合表示**未配置**（不等于「不支持推理」）。来源：「从 models.dev 获取规格」一并导入 v2 模型级 `capabilities.reasoning.effort`（toggle / budget_tokens 不消费），也可在模型弹窗以七枚 chips 手选；不批量回填存量模型。`aris model export` 仅在已配置时写入：OpenCode 写 `reasoning: true` + 每档一个 `variants.<effort>.reasoningEffort`，并把内置变体（low/medium/high/max）中不支持的标 `disabled`；Pi 写 `reasoning: true` + `thinkingLevelMap`（支持档同名透传、其余 `null` 隐藏，`off` 仅在支持 `none` 时映射为 `none`）；DSH 覆盖 `reasoningEfforts`（`off` 恒在首位，支持 `none` 时为 `none`、否则 `null` 即不传参），未配置时保留手写值；Codex / Claude Code 只有全局推理强度，不写。
 
 **ModelPricing（模型定价）**:
-挂在 Model 上的计费配置：币种（固定 USD，空=未计价）+ 定价规则表。价格单位为「每 1M tokens 的微单位」（1e-6 货币单位，int64 入账，禁浮点）。`currency` 为空 ⇔ 规则为空 ⇔ 未计价（审计 cost 记 NULL）；`currency` 非空且四价全 0 ⇔ 免费模型（审计 cost 记 0）。计价只覆盖 LLM 代理成功调用（失败不计费）。
+挂在 Model 上的计费配置：币种（固定 USD，空=未计价）+ 定价规则表。价格单位为「每 1M tokens 的微单位」（1e-6 货币单位，int64 入账，禁浮点）。`currency` 为空 ⇔ 规则为空 ⇔ 未计价（审计 cost 记 NULL）；`currency` 非空且四价全 0 ⇔ 免费模型（审计 cost 记 0）。已计价模型的成功调用按用量估算费用；原生 OpenAI Chat 断流且已有用量时也保留估价，仍记为失败。无价或缺少可计量数据不能视为免费。
 _Avoid_: price config, billing config, rate card
 
 **PricingRule（定价规则）**:
@@ -155,7 +155,7 @@ _Avoid_: token fields, usage mapping
 _Avoid_: cost, billing amount, charge
 
 **SpecPrefill（模型规格导入）**:
-按 `upstream_model` 去除首尾空白、区分大小写精确匹配 models.dev v2 全量目录。`GET /model/spec/prefill` 返回唯一来源及可用规格（上下文、最大输出、输入模态、推理强度），独立返回标准文本价。`specIssues` 中的项保留原值。缓存写价仅使用明示的数字或 5m/1h、30m/12h，短档兼作通用价。上下文 `gt N` 从 N+1 起、`gte N` 从 N 起，按输入输出下界并集展开连续区间，末界取规格。无法表达或缺价时整组省略 `pricing` 并提供 `pricingIssue`，不跨渠道补价。两个按钮只更新各自草稿，须另行保存；未命中和服务不可用均不覆盖。
+按 `upstream_model` 去除首尾空白、区分大小写精确匹配 models.dev v2 全量目录。`GET /model/spec/prefill` 返回唯一来源及可用规格（上下文、最大输出、输入模态、推理强度），独立返回标准文本价。`specIssues` 中的项保留原值。缓存写价仅使用明示的数字或 5m/1h、30m/12h，短档兼作通用价。上下文 `gt N` 从 N+1 起、`gte N` 从 N 起，按输入输出下界并集展开连续区间，末界取规格。每档按源顺序逐字段应用所有命中的覆盖；普通和显式缓存各自继承后再核对。重复定价键、冲突或无法无损表示的价格拒绝导入。无法表达或缺价时整组省略 `pricing` 并提供 `pricingIssue`，不跨渠道补价。两个按钮只更新各自草稿，须另行保存；未命中和服务不可用均不覆盖。
 _Avoid_: price import, auto pricing, autofill
 
 **ConfigMissing（配置缺失检测）**:
@@ -216,7 +216,7 @@ _Avoid_: client type, agent name, source tag
 _Avoid_: harness mapping, client rule, ua rule
 
 **Message（消息）**:
-一次 LLM 请求/响应中的单条消息。含 Role（user / assistant / tool / system）、Content（UnifiedMessage）、上游模型名、校验和。基于内容寻址去重（`checksum`），不可变（无 Update 接口）。存储在 `messages` 表，内容为 JSON 列。
+一次 LLM 请求/响应中的单条消息。`messages` 按内容寻址，捕获时不覆盖已存正文。新助手记录使用 `a2:` 存储摘要，保留工具编号、参数原文和推理形态；未归属历史按 API Key 隔离。只有实际输出使用本轮模型，历史在同一 Key 的连续前缀中核实，旧摘要需复查正文，无法确认则留空。纯历史采集没有本轮输出。
 _Avoid_: chat message, prompt, response
 
 **UnifiedMessage（统一消息体）**:
@@ -236,7 +236,7 @@ LLM 发起的工具（函数）调用记录。含 ToolCallID、调用参数、�
 _Avoid_: function call, tool use, tool result
 
 **SessionScore（会话评分）**:
-用户对会话的人工评分（1-5 整数），nil 表示未评分。带评分时间。幂等：重复评分覆盖之前的值。由 Session 聚合的 `UpdateScore` 方法管理。
+用户对会话的人工评分（1-5 整数），nil 表示未评分。评分时间由 `scored_at` 单独记录，修改或删除评分不推进会话 `updated_at`，不改变 Harness 的历史截止窗口。幂等：重复评分覆盖之前的值。由 Session 聚合的 `UpdateScore` 方法管理。
 _Avoid_: quality score, rating, feedback score
 
 **SessionShare（分享链接）**:
@@ -334,7 +334,7 @@ _Avoid_: data pipeline, etl, data processing
 _Avoid_: data export, dataset generation, training data extraction
 
 **ShareGPT Conversation（ShareGPT 对话记录）**:
-一条 JSONL 行对应的训练样本格式。`conversations` 数组包含多轮对话（system/user/assistant/function 角色），assistant 消息的 `value` 以 `<think>{reasoning}</think>\n\n{content}` 格式嵌入推理内容，工具调用映射为 `function_call` 字段，工具响应对应 `function` 角色消息。`tools` 数组包含工具定义。
+一条 JSONL 行对应的训练样本格式。`conversations` 数组包含多轮对话（system/user/assistant/function 角色），assistant 消息的 `value` 以 `<think>{reasoning}</think>\n\n{content}` 格式嵌入推理内容，单工具调用映射为 `function_call`；并行批次用扩展字段 `function_calls` 数组保留每条调用的 `id`、名称和参数，不拆散原始轮次。工具回执对应 `function` 角色，`name` 保留原调用编号，不能以返回顺序配对。读取方需要支持这个扩展才能还原并行调用。`tools` 数组包含工具定义。
 _Avoid_: training sample, sft record, conversation entry
 
 **DatasetPreview（数据集预览）**:
@@ -359,10 +359,10 @@ _Avoid_: cron mutex, scheduled lock, scheduler lock
 定时 cron 任务，遍历被软删除的 Session，提取引用的 Message/Tool IDs，与活跃 Session 引用的 IDs 计算差集后硬删除孤儿记录。避免多 Session 共享 Message/Tool 时误删。使用 `lo.Difference` 做集合运算。
 
 **SessionDedup（会话续写合并）**:
-每次 LLM 请求都会把完整对话历史落库并插入一条 Session 快照，历史 Message 按 checksum 复用同一行，因此第 k 轮的 MessageIDs 必然是第 k+1 轮的**前缀**。快照插入事务提交后，在独立短事务内按**（归属 API Key, 首条 Message ID）**分组（同一租户下同一对话的快照集合）做续写合并：`FindSessionTarget` 取组内「新快照的前缀」且最长者（等长取 ID 最小）作为 keeper，把新行的 MessageIDs/Questions/ModelIDs/Metadata 前滚到 keeper、并入 ToolIDs，再软删新行——**会话 ID、评分与分享关系因此跨轮保持稳定**。首轮与对话分叉（组内无前缀关系）保留新行；重试/补发旧轮次（新快照是既有会话的前缀）只并工具、不覆盖更长快照。组行 `FOR UPDATE` 串行化同组并发写入；失败仅记日志，残留由下次同组插入自愈；本轮被改写过的会话（keeper 与被合并 tool_ids 的容器）统一失效 `session:meta:v2:{id}`。算法与写回在 `repository.DeduplicateSessionGroup` / `FindSessionTarget` / `FindRedundantSessions`。
+网关把本次可见历史和实际输出保存为一条 Session 快照。在可以确认来源且消息连续时，复用历史 Message ID；分叉或来源有歧义时不强行关联。快照插入事务提交后，在独立短事务内按**（归属 API Key, 首条 Message ID）**分组（同一租户下同一对话的快照集合）做续写合并：`DeduplicateCapture` 核实当前快照与同一直系前缀链；优先保留唯一已评分行，未评分时保留最早 ID。链中两行都有独立评分时不自动合并。将最新快照的 MessageIDs、Questions、ModelIDs、Metadata 前滚到保留行，合并工具并软删冗余行，保留原创建时间和首轮客户端。首轮与对话分叉（组内无前缀关系）保留新行；重试/补发旧轮次（新快照是既有会话的前缀）只并工具、不覆盖更长快照。用第二条消息进一步缩小候选，保留短前缀；需要核对迟到的助手来源时才扩展到同一 Key 的相关候选。按 ID 顺序锁定，只在核实的单一路径中前滚，不删除无关分叉。快照合并失败保留原记录；写回和软删的所有会话（包括刚插入的新行）均失效元信息缓存。
 _Avoid_: session merge, snapshot cleanup
 
-> **为什么归属进分组键**：`messages` 表按 checksum **全局**去重（表上无归属列），两个用户的首条消息内容+模型+工具相同时复用同一 message 行。只按首条 Message ID 分组会把不同租户的快照判成同一段对话，续写时把本轮内容写进他人的会话行。归属进键后，换 API Key 续聊各自成组、各留一行（ID 仍稳定，只是不跨 Key 合并）。
+> **为什么归属进分组键**：`messages` 表可能跨会话共享相同正文（表上无归属列），两个用户的首条消息内容+模型+工具相同时复用同一 message 行。只按首条 Message ID 分组会把不同租户的快照判成同一段对话，续写时把本轮内容写进他人的会话行。归属进键后，换 API Key 续聊各自成组、各留一行（ID 仍稳定，只是不跨 Key 合并）。
 
 **TerminalCleanup（终态清理）**:
 每小时 cron（`SessionTerminalCleanupCron`），扫描最近 24 小时内末条消息为 assistant 且带 tool_calls 的会话（对话在工具调用处中断，属不完整分支）并删除。不做前缀解析——前缀冗余由插入时去重实时处理；被删会话的 Message/Tool 引用由 SoftDeletePurge 按保留期处理。
@@ -459,7 +459,7 @@ _Avoid_: agent message, execution event, agent update
 `aris agent start` 在连接前告知服务器地址、账号可见范围、本机工具权限及后台持续运行的影响。仅完成注册并保存状态后确认连接，重复启动显示已有实例。`aris agent status` 以守护锁和启动批次判断已停止、注册中或运行中；连接、清单同步、工具扫描与最近任务异常是相互独立的状态。正在重连不等于进程已停止，最近清单同步时间不代表所有工具都已恢复。`aris agent stop` 只请求停止原批次，未运行时也成功，等待超时不报成功。它不同于普通 `aris status` 的客户端检查和服务端 Agent Runtime。
 
 **本机 Agent 开机自启与自愈（Local Agent Autostart）**
-`aris agent start` 会写入私有、带版本的 `~/.aris/agent/autostart` 授权标记，绑定规范化服务地址、配置来源及凭据身份，不保存明文密钥。改用另一份配置、更换凭据，或从旧空标记升级后，都须显式执行一次 `aris agent start`。该命令会幂等安装用户级服务（macOS `~/Library/LaunchAgents/top.lvlvko.aris.agent.plist`、Linux `~/.config/systemd/user/aris-agent.service`），并尽力立即激活；激活不可用时降级为原后台模式并告警。服务以 `ARIS_AGENT_FOREGROUND=1 aris agent start` 前台运行守护进程，服务单元携带经过过滤的绝对 PATH 目录，不含密钥。意外退出、注册网络失败与崩溃由 OS 监督者按节流重启；显式停止、认证失败、配置变更、设备或配置异常以退出码 0 结束，不触发重启循环。`aris agent stop` 删除 `autostart` 标记并写停止标志，跨重启保持停止直到再次 `start`。Linux 未登录时自启需用户自行执行 `loginctl enable-linger "$USER"`。
+`aris agent start` 会写入私有、带版本的 `~/.aris/agent/autostart` 授权标记，绑定规范化服务地址、配置来源、凭据身份及授权世代，不保存明文密钥。已有绑定配置的 v1 标记在持锁核实后迁移。改用另一份配置或更换凭据须重新授权。普通自启拒绝旧空标记；不能证明原进程同身份交接时，须显式执行 `aris agent start`。该命令会幂等安装用户级服务（macOS `~/Library/LaunchAgents/top.lvlvko.aris.agent.plist`、Linux `~/.config/systemd/user/aris-agent.service`），并尽力立即激活；激活不可用时降级为原后台模式并告警。服务以 `ARIS_AGENT_FOREGROUND=1 aris agent start` 前台运行守护进程，服务单元携带经过过滤的绝对 PATH 目录，不含密钥。意外退出、注册网络失败与崩溃由 OS 监督者按节流重启；显式停止、认证失败、配置变更、设备或配置异常以退出码 0 结束，不触发重启循环。`aris agent stop` 删除 `autostart` 标记并写停止标志，跨重启保持停止直到再次 `start`。Linux 未登录时自启需用户自行执行 `loginctl enable-linger "$USER"`。
 
 **本机 Agent 换版与重启（Local Agent Restart）**
 
@@ -493,4 +493,4 @@ Codex 或 Pi 在本机保存的对话。用户通过 `aris agent start` 启动�
 网页已按顺序合入当前任务内容的最后一条事件序号。API 的 `lastSeq` 表示已保存进度，`ackSeq` 供守护进程核对连续写入。网页只在对应内容仍在内存时使用非零 `after`。
 
 **在线读取边界**
-显式下线或满 60 秒没有心跳即离线。机器列表仍提供身份和最后在线时间，不返回工具目录和活动任务；清单、任务、回放和历史都不再允许新增读取，包括已打开的流。清单续期 7 天和任务回放保留期都不是离线读取授权。当前启动批次发布完整目录前，不能复用上一批次的目录。
+显式下线或满 60 秒没有心跳即离线。机器列表仍提供身份和最后在线时间，不返回工具目录和活动任务；清单、任务、回放和历史都不再允许新增读取，包括已打开的流。清单续期 7 天和任务回放保留期都不是离线读取授权。当前启动批次发布完整目录前，不能复用上一批次的目录。读页与派单均核对清单归属；旧副本遗留的过期清单必须完成有效重报。

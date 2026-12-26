@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -44,6 +45,15 @@ func activateService(ctx context.Context, paths config.Paths) (bool, error) {
 		return false, nil
 	}
 	return activatePlatformService(ctx, home)
+}
+
+// 只有启动命令已执行后超时才可能已交给监督者，不能再并行拉起后台实例。
+func requestServiceStart(ctx context.Context, cmd *exec.Cmd) (bool, error) {
+	if err := cmd.Start(); err != nil {
+		return false, err
+	}
+	err := cmd.Wait()
+	return err == nil || ctx.Err() != nil, err
 }
 
 func writeServiceFile(path string, content []byte) error {

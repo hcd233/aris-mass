@@ -1408,6 +1408,7 @@
   "agent.queued": "等待 {name} 接收",
   "agent.verifying": "正在核实提交结果，请勿重复操作。",
   "agent.inspect": "无法确认任务是否受理。请先核对本机会话，避免重复操作。",
+  "agent.inspect_archive": "无法确认会话是否已归档。请在设备上核对：",
   "agent.checked": "已核对本机",
   "agent.reconnecting": "连接中断，正在补取回复",
   "agent.paused": "连接中断，任务可能仍在本机运行。",

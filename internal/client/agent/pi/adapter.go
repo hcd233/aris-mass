@@ -200,15 +200,38 @@ type operation struct {
 }
 
 func (op *operation) read(ctx context.Context, file *os.File) (*session, error) {
-	var prefix int64
+	options := readOptions{
+		readText: op.input.Action != enum.AgentActionArchive && op.input.Action != enum.AgentActionRename,
+	}
+	var meta *session
+	if op.input.Action == enum.AgentActionCreate || op.input.Action == enum.AgentActionSend && op.before.FileInfo != nil {
+		// 必须先看到最终叶子才能区分本轮与并发追加的旁支；复用同一只读句柄，不缓存整份正文。
+		var err error
+		meta, err = readSession(ctx, file, readOptions{})
+		if err != nil {
+			return nil, err
+		}
+		if _, err := file.Seek(noPrefix, io.SeekStart); err != nil {
+			return nil, native.ErrNative
+		}
+		base := op.before.leaf
+		if op.input.Action == enum.AgentActionCreate {
+			base = emptyField
+		}
+		options.required = meta.turnMessages(base)
+	}
 	if op.target.FileInfo != nil && (op.target.RecordWrite != nil || op.target.Model != nil) {
-		prefix = op.target.FileInfo.Size()
+		options.prefix = op.target.FileInfo.Size()
 	}
-	s, err := readSession(ctx, file, true, prefix)
-	if err == nil {
-		s.Busy = s.Busy || s.waiting(op.terminatedAt)
+	s, err := readSession(ctx, file, options)
+	if err != nil {
+		return nil, err
 	}
-	return s, err
+	if meta != nil && (s.leaf != meta.leaf || s.FileInfo.Size() != meta.FileInfo.Size() || !s.UpdatedAt.Equal(meta.UpdatedAt)) {
+		return nil, native.ErrBusy
+	}
+	s.Busy = s.Busy || s.waiting(op.terminatedAt)
+	return s, nil
 }
 
 func (op *operation) load(ctx context.Context, file *os.File) error {

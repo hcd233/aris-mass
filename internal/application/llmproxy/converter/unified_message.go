@@ -144,8 +144,61 @@ func convertOpenAIContentPart(p *dto.OpenAIChatCompletionContentPart) (*vo.Unifi
 
 // ==================== Conversion: Anthropic -> Unified ====================
 
+func emptyAnthropicBlock(block *dto.AnthropicContentBlock) bool {
+	return block == nil || block.Type == ""
+}
+
+// FromAnthropicMessageForStore 将每个 tool_result 单独存储，连续的普通用户块仍组成一条消息。
+func FromAnthropicMessageForStore(msg *dto.AnthropicMessageParam) ([]*vo.UnifiedMessage, error) {
+	var blocks []*dto.AnthropicContentBlock
+	if msg != nil && msg.Role == enum.RoleUser && msg.Content != nil {
+		blocks = msg.Content.Blocks
+	}
+	isResult := func(block *dto.AnthropicContentBlock) bool {
+		return block != nil && block.Type == enum.AnthropicContentBlockTypeToolResult
+	}
+	if len(blocks) < 2 || !slices.ContainsFunc(blocks, isResult) {
+		um, err := FromAnthropicMessage(msg)
+		if err != nil {
+			return nil, err
+		}
+		return []*vo.UnifiedMessage{um}, nil
+	}
+
+	messages := make([]*vo.UnifiedMessage, 0, len(blocks))
+	for len(blocks) > 0 {
+		um := &vo.UnifiedMessage{Role: msg.Role}
+		end := slices.IndexFunc(blocks, func(block *dto.AnthropicContentBlock) bool {
+			if emptyAnthropicBlock(block) {
+				return false
+			}
+			return block.Type != enum.AnthropicContentBlockTypeText && block.Type != enum.AnthropicContentBlockTypeImage
+		})
+		if end < 0 {
+			end = len(blocks)
+		}
+		if end > 0 {
+			um.Content = anthropicTextAndImages(blocks[:end])
+			blocks = blocks[end:]
+			if um.Content == nil {
+				continue
+			}
+		} else {
+			if err := extractAnthropicBlocks(um, blocks[:1]); err != nil {
+				return nil, ierr.Wrap(ierr.ErrDTOConvert, err, "extract anthropic blocks from request")
+			}
+			blocks = blocks[1:]
+		}
+		messages = append(messages, um)
+	}
+	return messages, nil
+}
+
 // FromAnthropicMessage 从 Anthropic 请求消息转换为 UnifiedMessage
 func FromAnthropicMessage(msg *dto.AnthropicMessageParam) (*vo.UnifiedMessage, error) {
+	if msg == nil {
+		return nil, ierr.New(ierr.ErrDTOConvert, "nil anthropic message")
+	}
 	um := &vo.UnifiedMessage{
 		Role: msg.Role,
 	}
@@ -199,7 +252,12 @@ func extractAnthropicBlocks(um *vo.UnifiedMessage, blocks []*dto.AnthropicConten
 		toolResultContent *vo.UnifiedContent
 	)
 
+	var hasBlock bool
 	for i, block := range blocks {
+		if emptyAnthropicBlock(block) {
+			continue
+		}
+		hasBlock = true
 		switch block.Type {
 		case enum.AnthropicContentBlockTypeText:
 			if block.Text != nil {
@@ -241,6 +299,9 @@ func extractAnthropicBlocks(um *vo.UnifiedMessage, blocks []*dto.AnthropicConten
 		}
 	}
 
+	if !hasBlock {
+		return ierr.New(ierr.ErrDTOConvert, "empty anthropic content blocks")
+	}
 	if len(thinkingParts) > 0 {
 		um.ReasoningContent = strings.Join(thinkingParts, "\n")
 	}
@@ -291,23 +352,35 @@ func extractToolResultContent(block *dto.AnthropicContentBlock) (toolUseID strin
 		content = &vo.UnifiedContent{Text: block.Content.Text}
 		return
 	}
-	if len(block.Content.Blocks) > 0 {
-		nestedTexts := lo.FilterMap(block.Content.Blocks, func(nested *dto.AnthropicContentBlock, _ int) (string, bool) {
-			if nested.Type != enum.AnthropicContentBlockTypeText || nested.Text == nil {
-				return "", false
-			}
-			return *nested.Text, true
-		})
-		nestedImages := lo.FilterMap(block.Content.Blocks, func(nested *dto.AnthropicContentBlock, _ int) (*vo.UnifiedContentPart, bool) {
-			if nested.Type != enum.AnthropicContentBlockTypeImage {
-				return nil, false
-			}
-			part := anthropicImagePart(nested)
-			return part, part != nil
-		})
-		content = buildPartsContent(nestedTexts, nestedImages)
-	}
+	content = anthropicTextAndImages(block.Content.Blocks)
 	return
+}
+
+// anthropicTextAndImages 保留图文顺序；首张图片之前的文本仍按原格式合并，兼容纯文本校验和。
+func anthropicTextAndImages(blocks []*dto.AnthropicContentBlock) *vo.UnifiedContent {
+	var texts []string
+	var parts []*vo.UnifiedContentPart
+	for _, block := range blocks {
+		if block == nil {
+			continue
+		}
+		switch block.Type {
+		case enum.AnthropicContentBlockTypeText:
+			if block.Text == nil {
+				continue
+			}
+			if len(parts) == 0 {
+				texts = append(texts, *block.Text)
+				continue
+			}
+			parts = append(parts, &vo.UnifiedContentPart{Type: enum.ContentPartTypeText, Text: *block.Text})
+		case enum.AnthropicContentBlockTypeImage:
+			if part := anthropicImagePart(block); part != nil {
+				parts = append(parts, part)
+			}
+		}
+	}
+	return buildPartsContent(texts, parts)
 }
 
 // anthropicImagePart 将 Anthropic image 块转为统一图片部分；source 缺失或类型未知时返回 nil
@@ -328,21 +401,21 @@ func anthropicImagePart(block *dto.AnthropicContentBlock) *vo.UnifiedContentPart
 	return &vo.UnifiedContentPart{Type: enum.ContentPartTypeImageURL, ImageURL: url}
 }
 
-// buildPartsContent 合并文本与图片：无图时保持 Text 形态（保证纯文本消息 checksum 不变），
-// 有图时文本合并为首个 text 部分、图片按序在后；两者皆空返回 nil
-func buildPartsContent(texts []string, images []*vo.UnifiedContentPart) *vo.UnifiedContent {
+// buildPartsContent 合并开头的文本与后续多模态部分；两者皆空时返回 nil。
+func buildPartsContent(texts []string, rest []*vo.UnifiedContentPart) *vo.UnifiedContent {
 	text := strings.Join(texts, "\n")
-	if len(images) == 0 {
+	if len(rest) == 0 {
 		if text == "" {
 			return nil
 		}
 		return &vo.UnifiedContent{Text: text}
 	}
-	parts := make([]*vo.UnifiedContentPart, 0, len(images)+1)
-	if text != "" {
-		parts = append(parts, &vo.UnifiedContentPart{Type: enum.ContentPartTypeText, Text: text})
+	if text == "" {
+		return &vo.UnifiedContent{Parts: rest}
 	}
-	return &vo.UnifiedContent{Parts: append(parts, images...)}
+	parts := make([]*vo.UnifiedContentPart, 0, len(rest)+1)
+	parts = append(parts, &vo.UnifiedContentPart{Type: enum.ContentPartTypeText, Text: text})
+	return &vo.UnifiedContent{Parts: append(parts, rest...)}
 }
 
 // appendImages 把顶层图片追加到 tool_result 内容末尾

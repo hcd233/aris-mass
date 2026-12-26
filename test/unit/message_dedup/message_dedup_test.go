@@ -120,14 +120,17 @@ func TestMessageStoreTask_MapsExistingAndNewChecksumsInOrder(t *testing.T) {
 
 func TestMessageStoreTask_DeduplicatesEquivalentMessagesInsideBatch(t *testing.T) {
 	t.Parallel()
+	calls := equivalentToolCallMessages()
+	calls[1].ToolCalls[0].ID = calls[0].ToolCalls[0].ID
 	db := newTestDB(t)
 	pm := pool.NewPoolManager(db, nil, nil, nil, nil)
 	task := &dto.MessageStoreTask{
-		Ctx:        context.Background(),
-		APIKeyName: "test-key",
-		ModelID:    "deepseek-v4-pro",
-		Messages:   equivalentToolCallMessages(),
-		Metadata:   map[string]string{},
+		Ctx:         context.Background(),
+		APIKeyName:  "test-key",
+		ModelID:     "deepseek-v4-pro",
+		Messages:    calls,
+		OutputCount: len(calls),
+		Metadata:    map[string]string{},
 	}
 
 	if err := pm.SubmitMessageStoreTask(task); err != nil {

@@ -24,6 +24,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// 节点长期持有 ID、角色等短字段，不能让这些字符串连带保留整行正文。
+var sessionJSON = sonic.Config{CopyString: true}.Froze()
+
 type entry struct {
 	Type     string                 `json:"type"`
 	Version  int                    `json:"version"`
@@ -73,7 +76,13 @@ type session struct {
 	readOnly bool
 }
 
-func (s *session) add(e entry, readText bool) error {
+type readOptions struct {
+	readText bool
+	required map[string]bool
+	prefix   int64
+}
+
+func (s *session) add(e entry, options readOptions) error {
 	if e.ID == emptyField || e.Time.IsZero() || e.Type == emptyField {
 		return native.ErrTargetChanged
 	}
@@ -103,7 +112,7 @@ func (s *session) add(e entry, readText bool) error {
 			s.titleID = e.ID
 		}
 	case sessionMessage:
-		if err := s.addMessage(&n, e, readText); err != nil {
+		if err := s.addMessage(&n, e, options); err != nil {
 			return err
 		}
 	case modelChange:
@@ -123,7 +132,7 @@ func (s *session) add(e entry, readText bool) error {
 	return nil
 }
 
-func (s *session) addMessage(n *node, e entry, readText bool) error {
+func (s *session) addMessage(n *node, e entry, options readOptions) error {
 	m := e.Message
 	// 新格式仍可提取已知角色的历史，但无法确认整份文件可安全改写。
 	switch m.Role {
@@ -139,8 +148,23 @@ func (s *session) addMessage(n *node, e entry, readText bool) error {
 	}
 	n.stop, n.at = m.Stop, m.Timestamp
 	n.visible = wire.Message{MessageID: e.ID, Role: m.Role, CreatedAt: e.Time}
-	if !readText {
+	if m.Role != roleUser && m.Role != roleAssistant && m.Role != roleToolResult {
 		return nil
+	}
+	needed := options.required == nil || options.required[e.ID]
+	if needed {
+		s.bytes += len(m.Content)
+	}
+	// 即使只读元数据或略过旁支，也要逐行核实正文结构，不能把损坏的文件交给写操作。
+	if !options.readText || !needed {
+		if m.Role == roleToolResult {
+			return nil
+		}
+		_, err := m.blocks()
+		return err
+	}
+	if s.bytes > maxText {
+		return native.ErrOutputLimit
 	}
 	var err error
 	switch m.Role {
@@ -150,14 +174,24 @@ func (s *session) addMessage(n *node, e entry, readText bool) error {
 		n.body, err = m.project()
 	case roleToolResult:
 		n.result = m.outcome()
-	default:
-		return nil
-	}
-	s.bytes += len(m.Content)
-	if s.bytes > maxText {
-		return native.ErrOutputLimit
 	}
 	return err
+}
+
+// 只有本轮活动分支上的用户、成功回复及其工具结果需要正文；其余节点仍参加结构和追加校验。
+func (s *session) turnMessages(base string) map[string]bool {
+	required := map[string]bool{}
+	for id := s.leaf; id != base && id != emptyField; {
+		n := s.nodes[id]
+		switch n.visible.Role {
+		case roleUser, roleToolResult:
+			required[id] = true
+		case roleAssistant:
+			required[id] = successful(n.stop)
+		}
+		id = n.parent
+	}
+	return required
 }
 
 // 保留无换行的末尾供下次扫描。显式 parentId 必须指向已读条目或为 null。
@@ -174,7 +208,7 @@ func (s *session) appended(before *session, count int) bool {
 	return len(s.prefix) > noPrefix && bytes.Equal(s.prefix, before.digest) && len(s.nodes) == len(before.nodes)+count
 }
 
-func readSession(ctx context.Context, file *os.File, readText bool, prefix int64) (*session, error) {
+func readSession(ctx context.Context, file *os.File, options readOptions) (*session, error) {
 	before, err := file.Stat()
 	if err != nil {
 		return nil, native.ErrNative
@@ -182,7 +216,7 @@ func readSession(ctx context.Context, file *os.File, readText bool, prefix int64
 	s := &session{nodes: map[string]node{}}
 	var source io.Reader = file
 	var digest, full hash.Hash
-	if prefix > noPrefix {
+	if prefix := options.prefix; prefix > noPrefix {
 		// 两次读取只对同样长度的原文件计算摘要，避免另开文件或缓存正文。
 		digest = sha256.New()
 		source = io.MultiReader(io.TeeReader(io.LimitReader(file, prefix), digest), file)
@@ -203,10 +237,10 @@ func readSession(ctx context.Context, file *os.File, readText bool, prefix int64
 			return nil, native.ErrOutputLimit
 		}
 		var e entry
-		if !utf8.Valid(sc.Bytes()) || sonic.Unmarshal(sc.Bytes(), &e) != nil {
+		if !utf8.Valid(sc.Bytes()) || sessionJSON.Unmarshal(sc.Bytes(), &e) != nil {
 			return nil, native.ErrTargetChanged
 		}
-		if err := s.add(e, readText); err != nil {
+		if err := s.add(e, options); err != nil {
 			return nil, err
 		}
 	}
@@ -228,7 +262,7 @@ func readSession(ctx context.Context, file *os.File, readText bool, prefix int64
 			s.digest = full.Sum(nil)
 		}
 	}
-	if readText {
+	if options.readText {
 		s.linkResults()
 	}
 	return s, nil
@@ -307,8 +341,9 @@ type Index struct {
 
 type fileMetadata struct {
 	native.Session
-	changed  unix.Timespec
-	readOnly bool
+	changed      unix.Timespec
+	readOnly     bool
+	isOverBudget bool
 }
 
 // 原生进程可能正追加半条记录，只沿用已确认的句柄和同一文件的标题，不授予新能力。
@@ -433,14 +468,16 @@ func (a *adapter) metadata(
 	}
 	prior := cached.FileInfo
 	if !os.SameFile(prior, info) || cached.changed != stat.Ctim || prior.Size() != info.Size() || !prior.ModTime().Equal(info.ModTime()) {
-		parsed, err := readSession(ctx, file, false, noPrefix)
+		parsed, err := readSession(ctx, file, readOptions{})
 		if err != nil {
 			return native.Session{}, err
 		}
 		parsed.selection()
 		// JSONL 不保存工具 terminate 或 agent_settled，独立扫描不能据此授权写操作。
 		parsed.Busy = parsed.Busy || parsed.waiting(unsetTimestamp)
-		*cached = fileMetadata{Session: parsed.Session, changed: stat.Ctim, readOnly: parsed.readOnly}
+		*cached = fileMetadata{
+			Session: parsed.Session, changed: stat.Ctim, readOnly: parsed.readOnly, isOverBudget: parsed.bytes > maxText,
+		}
 	}
 	// 锁和工具版本可能独立于文件变化；只修改本轮副本的能力。
 	s := cached.Session
@@ -452,6 +489,11 @@ func (a *adapter) metadata(
 		} else {
 			s.Busy = errors.Is(err, native.ErrBusy)
 		}
+	}
+	if cached.isOverBudget {
+		s.Capabilities = slices.DeleteFunc(s.Capabilities, func(action string) bool {
+			return action == enum.AgentActionHistory || action == enum.AgentActionSend
+		})
 	}
 	return s, nil
 }

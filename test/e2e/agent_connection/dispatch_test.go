@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/alicebob/miniredis/v2/server"
 	"github.com/bytedance/sonic"
 	"github.com/google/uuid"
@@ -25,6 +26,7 @@ const dispatchPrefix = "aris:agent:{u:1}:"
 
 type dispatchFixture struct {
 	client        *redis.Client
+	db            *miniredis.Miniredis
 	blocked       chan struct{}
 	store         port.Store
 	device, owner port.Actor
@@ -50,7 +52,7 @@ func newDispatch(t *testing.T) *dispatchFixture {
 	t.Helper()
 	client, db := startAgentRedis(t)
 	f := &dispatchFixture{
-		client: client, blocked: make(chan struct{}), owner: port.Actor{UserID: 1},
+		client: client, db: db, blocked: make(chan struct{}), owner: port.Actor{UserID: 1},
 		send: sendFixture(t), catalog: catalogFixture(t),
 	}
 	// miniredis 的 INFO 不提供 blocked_clients；在服务端观察首条阻塞读，仍由它执行命令。
@@ -118,6 +120,109 @@ func (f *dispatchFixture) advance(t *testing.T, taskID string, d time.Duration) 
 	t.Helper()
 	if err := f.client.ZIncrBy(t.Context(), dispatchPrefix+"active:"+f.device.MachineID, -float64(d.Milliseconds()), taskID).Err(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAgentPollReceiptExpiry(t *testing.T) {
+	t.Parallel()
+	for name, empty := range map[string]bool{"已派任务": false, "空回执": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			f := newDispatch(t)
+			p := f.pollInput(1)
+			if empty {
+				// 已不在活动集的任务使这轮立即结束，仍保留正容量。
+				p.ActiveTaskIDs = []string{uuid.NewString()}
+			} else {
+				f.submit(t, f.send)
+			}
+			first := f.poll(t, p)
+			if (first.Task == nil) != empty {
+				t.Fatal(first)
+			}
+			// miniredis 的键 TTL 和 Redis TIME 独立推进。重连只恢复心跳，不开始下一轮。
+			const elapsed = 121 * time.Second
+			f.db.FastForward(elapsed)
+			f.db.SetTime(first.ServerTime.Add(elapsed))
+			receipt := dispatchPrefix + "poll:" + f.device.MachineID + ":" + p.BootID + ":" + p.PollID
+			if f.db.Exists(receipt) {
+				t.Fatal("短期回执未过期")
+			}
+			if _, err := f.store.Register(ctx, f.device, f.reg); err != nil {
+				t.Fatal(err)
+			}
+			next := f.send
+			next.TaskID = uuid.NewString()
+			f.submit(t, next)
+			original := p
+			p.ReceiptOnly = true // 排空保留原 PollID、容量与活动任务，只查询回执。
+			wrong := f.device
+			wrong.APIKeyID++
+			if _, err := f.store.Poll(ctx, wrong, p); !errors.Is(err, ierr.ErrNoPermission) {
+				t.Fatal("重试绕过设备密钥", err)
+			}
+			other := f.device
+			other.UserID++
+			if _, err := f.store.Poll(ctx, other, p); !errors.Is(err, ierr.ErrDataNotExists) {
+				t.Fatal("重试绕过租户隔离", err)
+			}
+			var wg sync.WaitGroup
+			for range 4 {
+				wg.Go(func() {
+					got, err := f.store.Poll(ctx, f.device, p)
+					if err != nil || got.Task != nil || len(got.Leases) != 0 {
+						t.Errorf("过期后重试不能再次领取：%v %v", got, err)
+					}
+				})
+			}
+			wg.Wait()
+			if got := f.poll(t, original); got.Task != nil || len(got.Leases) != 0 {
+				t.Fatal("迟到的原请求重复领取", got)
+			}
+			changed := p
+			changed.Capacity = 0
+			if _, err := f.store.Poll(ctx, f.device, changed); !errors.Is(err, ierr.ErrDataExists) {
+				t.Fatal("过期后同一轮询未校验摘要", err)
+			}
+			if got := f.submit(t, next); got.State != "queued" {
+				t.Fatal("后续任务已被重复领取", got.State)
+			}
+			if got := f.poll(t, f.pollInput(1)); got.Task == nil || *got.Task != next {
+				t.Fatal("新轮询未拿到待派任务", got)
+			}
+		})
+	}
+}
+
+func TestAgentPollReceiptEviction(t *testing.T) {
+	t.Parallel()
+	f := newDispatch(t)
+	f.submit(t, f.send)
+	p := f.pollInput(1)
+	f.poll(t, p)
+	f.advance(t, f.send.TaskID, 20*time.Second)
+	// 原租约仍有效。排空时只重取已派任务，不续租，不领取下一项。
+	p.ReceiptOnly = true
+	next := f.send
+	next.TaskID, next.Action, next.SessionID = uuid.NewString(), "create", ""
+	f.submit(t, next)
+	got := f.poll(t, p)
+	if got.Task == nil || *got.Task != f.send {
+		t.Fatal("未返回已派任务", got)
+	}
+	if len(got.Leases) != 1 || got.Leases[0].RemainingMs > 40000 {
+		t.Fatal("重试延长了原租约", got)
+	}
+	f.db.Del(dispatchPrefix + "poll:" + f.device.MachineID + ":" + p.BootID + ":" + p.PollID)
+	if got := f.poll(t, p); got.Task != nil || len(got.Leases) != 0 {
+		t.Fatal("短回执被逐出后不应领取新任务", got)
+	}
+	if err := f.db.Set(dispatchPrefix+"revoked:2", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Poll(t.Context(), f.device, p); !errors.Is(err, ierr.ErrNoPermission) {
+		t.Fatal("回执重取未检查撤权", err)
 	}
 }
 

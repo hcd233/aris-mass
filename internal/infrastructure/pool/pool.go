@@ -109,7 +109,8 @@ func checksumIDsInOrder(checksums []string, idByChecksum map[string]uint) ([]uin
 //	使用 IN 查询一次性获取已存在的消息，批量创建不存在的消息，保持原始顺序返回 ID 列表。
 //	插入挂 ON CONFLICT DO NOTHING：并发下被跳过的行不会出现在 RETURNING 结果里，
 //	GORM 回填的 ID 可能与结构体顺序错位，因此插入后按 checksum 统一重新查询映射。
-func (pm *PoolManager) deduplicateAndStoreMessages(tx *gorm.DB, messages []*dbmodel.Message) ([]uint, error) {
+func (pm *PoolManager) deduplicateAndStoreMessages(tx *gorm.DB, history captureHistory) ([]uint, error) {
+	messages := history.messages
 	if len(messages) == 0 {
 		return []uint{}, nil
 	}
@@ -120,6 +121,13 @@ func (pm *PoolManager) deduplicateAndStoreMessages(tx *gorm.DB, messages []*dbmo
 	existingMap, err := loadMessageIDsByChecksum(tx, messageDAO, checksums)
 	if err != nil {
 		return nil, err
+	}
+
+	if err := history.restore(tx, existingMap); err != nil {
+		return nil, err
+	}
+	for i, m := range messages {
+		checksums[i] = m.CheckSum
 	}
 
 	newMessages := lo.UniqBy(lo.Filter(messages, func(m *dbmodel.Message, _ int) bool {

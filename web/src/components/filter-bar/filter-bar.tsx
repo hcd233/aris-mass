@@ -86,7 +86,11 @@ export function FilterBar({
   const highlighted = useRef<SuggestionRow | undefined>(undefined);
   const [input, setInput] = useState("");
   const [open, setOpen] = useState(false);
-  const [valueOptions, setValueOptions] = useState<string[]>([]);
+  const [options, setOptions] = useState<{
+    key: string;
+    load: typeof loadOptions;
+    items: string[];
+  }>();
   const [glassShell, setGlassShell] = useState(false);
 
   const glass = useGlassKit(open || glassShell);
@@ -97,23 +101,18 @@ export function FilterBar({
     draft?.valueQuery.trim() ?? "",
   );
 
-  // 值编辑态变化时解析该 facet 的选项（静态直接给，异步经 loadOptions 缓存）
-  /* eslint-disable react-hooks/set-state-in-effect -- 值建议选项随 draft facet 切换而解析，与 sessions 页 options 加载同模式 */
   useEffect(() => {
-    if (!draft || draft.facet.searchOptions) {
-      setValueOptions([]);
-      return;
-    }
+    highlighted.current = undefined;
+    if (!draft || draft.facet.searchOptions) return;
     let cancelled = false;
     void loadOptions(draft.facet).then((items) => {
-      if (!cancelled) setValueOptions(items);
+      if (!cancelled) setOptions({ key: draft.facet.key, load: loadOptions, items });
     });
     return () => {
       cancelled = true;
     };
-    /* eslint-disable-next-line react-hooks/exhaustive-deps -- 仅 draft facet 切换驱动；loadOptions 引用稳定 */
-  }, [draftKey]);
-  /* eslint-enable react-hooks/set-state-in-effect */
+    /* eslint-disable-next-line react-hooks/exhaustive-deps -- facet 每次渲染都会重建，仅在维度或选项范围变化时取数 */
+  }, [draftKey, loadOptions]);
 
   const { heading, rows } = useMemo((): { heading: string; rows: SuggestionRow[] } => {
     if (draft) {
@@ -127,6 +126,8 @@ export function FilterBar({
         return { heading, rows };
       }
       const q = draft.valueQuery.toLowerCase();
+      const valueOptions =
+        options?.load === loadOptions && options.key === draft.facet.key ? options.items : [];
       const candidates = valueOptions
         .filter((v) => !q || v.toLowerCase().includes(q))
         .filter((v) => !tokens.some((tk) => tk.key === draft.facet.key && tk.value === v));
@@ -146,9 +147,9 @@ export function FilterBar({
       heading: t("filter_bar.suggest_facets"),
       rows: matched.map((f) => ({ kind: "facet", facet: f })),
     };
-  }, [draft, valueOptions, tokens, facets, input, t, remote]);
+  }, [draft, options, loadOptions, tokens, facets, input, t, remote]);
 
-  const loading = draft?.facet.searchOptions ? remote.loading : loadingKey !== null && !!draft;
+  const loading = draft?.facet.searchOptions ? remote.loading : !!draft && loadingKey === draftKey;
   const popupOpen = open && (rows.length > 0 || loading || !!draft);
   // 值建议弹层打开期间保留玻璃外壳到退场动画结束；切回维度/关键词建议时立即撤下。
   if (glass && draft && popupOpen && !glassShell) setGlassShell(true);

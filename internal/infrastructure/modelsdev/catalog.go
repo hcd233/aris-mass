@@ -126,8 +126,11 @@ func modelQuote(record string) (port.PricingQuote, enum.PrefillPricingIssue) {
 			continue
 		}
 		raw, err := pair.Value.Raw()
-		if err != nil || cost != nil || !uniquePricingKeys(&pair.Value) {
+		if err != nil || cost != nil {
 			return port.PricingQuote{}, enum.PrefillInvalidPrice
+		}
+		if issue := pricingKeyIssue(&pair.Value); issue != "" {
+			return port.PricingQuote{}, issue
 		}
 		cost = sonic.NoCopyRawMessage(raw)
 	}

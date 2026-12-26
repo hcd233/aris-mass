@@ -47,7 +47,7 @@ if op == 'page' then
     if not online then return {'conflict'} end
     local h = ARGV[3]..':'
     if get(h..'catalog') == '' then return {'missing'} end
-    if get(h..'stale') == '1' or get(h..'catalog') ~= KEYS[3] then return {'conflict'} end
+    if get(h..'catalog') ~= KEYS[3] or not catalogVisible(h) then return {'conflict'} end
     local page = redis.call('HGET',KEYS[3],'page:'..ARGV[4])
     if not page then return {'invalid'} end
     return {'ok',page}
@@ -65,11 +65,14 @@ local high = get(h..'generation')
 if #gen < #high or (#gen == #high and gen < high) then return {'conflict'} end
 if get(h..'committed') == gen then
     if get(h..'digest') ~= digest then return {'conflict'} end
-    -- 同一末页可由多个副本并发构建。仅回收败者的独立候选，保留原请求重放的已发布版本。
-    if op == 'publish' and ARGV[11] == 'ready' and KEYS[4] ~= get(h..'catalog') then
-        redis.call('UNLINK',KEYS[4])
+    if get(h..'status') ~= 'ready' or catalogVisible(h) then
+        -- 同一末页可由多个副本并发构建。仅回收败者的独立候选，保留原请求重放的已发布版本。
+        if op == 'publish' and ARGV[11] == 'ready' and KEYS[4] ~= get(h..'catalog') then
+            redis.call('UNLINK',KEYS[4])
+        end
+        return {'committed'}
     end
-    return {'committed'}
+    -- 旧副本发布未清 stale。同代重试须从完整暂存重建，否则返回冲突要求重扫。
 end
 
 if op == 'stage' then
@@ -96,11 +99,9 @@ if op == 'stage' then
     -- 每页定长摘要按顺序拼接；重复页已在上面返回，不重复计入。
     local content = (redis.call('HGET',stage,'content') or '')..ARGV[15]
     local catalog = get(h..'catalog')
-    -- 旧副本可能缺少摘要，或已写新指纹却未清除上一批次的过期标记。
-    if part+1 == parts and #content == parts * #ARGV[15] and get(h..'status') == 'ready'
-        and get(h..'stale') ~= '1'
-        and get(h..'contentKey') == catalog and content == get(h..'content')
-        and catalog ~= '' and redis.call('EXISTS',catalog) == 1 then
+    -- 首段指纹包含 BootID；缺页或指针不匹配时也不能复用。
+    if part+1 == parts and #content == parts * #ARGV[15] and catalogStatus(h) == 'ready'
+        and get(h..'contentKey') == catalog and content == get(h..'content') then
         redis.call('HSET',m,h..'committed',gen,h..'digest',digest)
         redis.call('UNLINK',stage)
         return {'committed'}
@@ -120,7 +121,7 @@ if status == 'ready' then
     local old = get(h..'catalog')
     if old ~= '' then redis.call('UNLINK',old) end
     redis.call('PEXPIRE',KEYS[4],redis.call('PTTL',m))
-    redis.call('HSET',m,h..'catalog',KEYS[4],h..'summary',summary,
+    redis.call('HSET',m,h..'catalog',KEYS[4],h..'catalogBoot',boot,h..'summary',summary,
         h..'contentKey',KEYS[4],h..'content',redis.call('HGET',stage,'content') or '')
     redis.call('HDEL',m,h..'stale')
 elseif get(h..'catalog') == '' then

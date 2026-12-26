@@ -140,7 +140,7 @@ func TestComputeMessageChecksum_DifferentKeyOrder(t *testing.T) {
 	}
 }
 
-func TestComputeMessageChecksum_ToolCallIDIgnored(t *testing.T) {
+func TestComputeMessageChecksumKeepsCallID(t *testing.T) {
 	t.Parallel()
 	cases := loadCases(t)
 
@@ -155,8 +155,8 @@ func TestComputeMessageChecksum_ToolCallIDIgnored(t *testing.T) {
 	t.Logf("checksumA (ID=call_001): %s", checksumA)
 	t.Logf("checksumB (ID=call_999): %s", checksumB)
 
-	if checksumA != checksumB {
-		t.Errorf("ComputeMessageChecksum() should ignore ToolCall ID: got %s and %s", checksumA, checksumB)
+	if checksumA == checksumB {
+		t.Errorf("ComputeMessageChecksum() should preserve ToolCall ID: got %s and %s", checksumA, checksumB)
 	}
 }
 
@@ -346,7 +346,7 @@ func TestComputeMessageChecksum_SchemaMultipleDefaultsRemoved(t *testing.T) {
 	}
 }
 
-func TestComputeMessageChecksum_ReasoningContentSwap(t *testing.T) {
+func TestComputeMessageChecksumSeparatesReasoning(t *testing.T) {
 	t.Parallel()
 
 	msgA := &vo.UnifiedMessage{
@@ -366,8 +366,8 @@ func TestComputeMessageChecksum_ReasoningContentSwap(t *testing.T) {
 	t.Logf("checksumA (rc=a, c=empty): %s", checksumA)
 	t.Logf("checksumB (rc=empty, c=a): %s", checksumB)
 
-	if checksumA != checksumB {
-		t.Errorf("ComputeMessageChecksum should swap reasoning_content into empty content: got %s and %s", checksumA, checksumB)
+	if checksumA == checksumB {
+		t.Errorf("reasoning and ordinary content must stay distinct: got %s and %s", checksumA, checksumB)
 	}
 }
 

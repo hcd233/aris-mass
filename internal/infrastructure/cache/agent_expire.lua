@@ -21,9 +21,22 @@ local function revoked()
     return redis.call('EXISTS',KEYS[#KEYS]) == 1
 end
 
+-- 旧副本换批清除 committed 并降级，但不写 stale。只有本批次完整发布过的目录才可降级查看。
+local function catalogVisible(h)
+    if get(h..'stale') == '1' or get(h..'committed') == '' then return false end
+    local catalog = get(h..'catalog')
+    if catalog == '' or redis.call('EXISTS',catalog) == 0 then return false end
+    if get(h..'catalogBoot') ~= boot then
+        -- 旧副本发布不记录批次，只有换批后重新提交 ready 才能补记。
+        if get(h..'status') ~= 'ready' then return false end
+        redis.call('HSET',m,h..'catalogBoot',boot)
+    end
+    return true
+end
+
 local function catalogStatus(h)
     local status = get(h..'status')
-    if status == 'ready' and get(h..'stale') == '1' then return 'degraded' end
+    if status == 'ready' and not catalogVisible(h) then return 'degraded' end
     return status
 end
 

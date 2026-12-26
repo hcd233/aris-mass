@@ -9,6 +9,17 @@ import {
 } from "./dataset";
 
 describe("parseShareGPTLine", () => {
+  it("preserves one parallel batch and the IDs of same-name calls", () => {
+    const calls = [
+      { id: "a", name: "read", arguments: "x" },
+      { id: "b", name: "read", arguments: "y" },
+    ];
+    const sample = parseShareGPTLine(
+      JSON.stringify({ conversations: [{ from: "assistant", function_calls: calls }] }),
+    );
+    expect(sample?.turns).toHaveLength(1);
+    expect(sample?.turns[0].functionCalls).toEqual(calls);
+  });
   it("splits <think> out of the value and keeps function calls", () => {
     const sample = parseShareGPTLine(
       JSON.stringify({

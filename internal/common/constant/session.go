@@ -4,6 +4,8 @@ import "time"
 
 const (
 	SessionDetailCacheTTL = 60 * time.Minute
+	StoredAssistantPrefix = "a2:"
+	SessionHistoryBatch   = 500
 
 	CronModuleSessionTerminalCleanup = "SessionTerminalCleanupCron"
 
