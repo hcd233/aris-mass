@@ -1033,7 +1033,7 @@
   "harness.description": "User-Agent でクライアントを識別し、ツールの呼び出しと結果の返却状況を比較します。",
   "harness.rules": "照合ルール",
   "harness.subtitle": "一致する最長の User-Agent 接頭辞でクライアント名が決まります。変更は過去のセッションにも即時に反映されます。",
-  "harness.evaluation.title": "ツール分析",
+  "harness.evaluation.title": "Harness 分析",
   "harness.evaluation.by_client": "初回のクライアント別に比較",
   "harness.evaluation.hint": "初回のクライアント別に、期間内に作成し終了前に最終更新した、記録が揃った会話を集計。連続する質問を1区間とし、応答のある区間だけ集計します。1つの応答での呼び出しは1バッチです。並列実行を意味しません。",
   "harness.evaluation.activity": "ツール利用",

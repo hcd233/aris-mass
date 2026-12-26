@@ -850,7 +850,7 @@ test("Harness 与审计页签", async (t) => {
     );
     const ua = page.getByLabel("UA 预览");
     await ua.fill("claude-cli/2.1");
-    await page.getByRole("tab", { name: "Agent 工具分析" }).tap();
+    await page.getByRole("tab", { name: "Harness 分析" }).tap();
     await page.getByText("所选时间内没有可评测的会话").waitFor();
     assert.equal(
       await page.getByRole("button", { name: "新增规则" }).count(),

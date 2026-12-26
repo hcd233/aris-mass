@@ -1033,7 +1033,7 @@
   "harness.description": "Identify clients by User-Agent and compare how they use tools.",
   "harness.rules": "Match rules",
   "harness.subtitle": "The longest matching User-Agent prefix determines the client name. Changes take effect immediately, including for past sessions.",
-  "harness.evaluation.title": "Agent tool metrics",
+  "harness.evaluation.title": "Harness analysis",
   "harness.evaluation.by_client": "Tool usage by originating client",
   "harness.evaluation.hint": "Grouped by the first client. Includes complete sessions created in the window and last updated before its end. Consecutive questions form a segment. Only answered segments count. Calls in one assistant message form a batch, not necessarily parallel.",
   "harness.evaluation.activity": "Tool activity",

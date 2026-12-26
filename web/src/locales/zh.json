@@ -1033,7 +1033,7 @@
   "harness.description": "按 User-Agent 识别客户端，对比不同客户端的工具调用和回传情况。",
   "harness.rules": "匹配规则",
   "harness.subtitle": "客户端名称取自匹配到的最长 User-Agent 前缀。修改规则后立即生效，历史会话也会重新归类。",
-  "harness.evaluation.title": "Agent 工具分析",
+  "harness.evaluation.title": "Harness 分析",
   "harness.evaluation.by_client": "按会话首轮客户端对比",
   "harness.evaluation.hint": "按会话首轮客户端分组，统计区间内新建、截止前更新且消息完整的会话。相邻提问合为一段，只统计有助手回复的输入段。同一条回复中的工具调用算一批，不代表并行执行。",
   "harness.evaluation.activity": "工具调用行为",
