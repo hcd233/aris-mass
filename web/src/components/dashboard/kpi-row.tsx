@@ -24,7 +24,6 @@ import {
 import type { DashboardStats, DashboardStatsPoint } from "@/lib/types";
 import { MetricCell, MetricStrip, type Metric } from "@/components/dashboard/metric-strip";
 import { useOverview } from "@/components/dashboard/overview-context";
-import { CacheSavingsDialog } from "@/components/dashboard/cache-savings-panel";
 import type { DashboardRange } from "@/components/dashboard/use-dashboard-range";
 
 const TONE_CLASS: Record<DeltaTone, string> = {
@@ -186,7 +185,6 @@ export function KpiRow({ range }: { range: DashboardRange }) {
           }
           spec={spec}
           loading={isLoading}
-          action={spec.kind === "cacheHitRate" ? <CacheSavingsDialog range={range} /> : undefined}
         />
       ))}
     </MetricStrip>

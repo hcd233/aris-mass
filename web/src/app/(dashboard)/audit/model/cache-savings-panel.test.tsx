@@ -1,8 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { DashboardCacheSavingsCurrency, DashboardCacheSavingsItem } from "@/lib/types";
-import { CacheSavingsDialog, CacheSavingsTable, sortCacheSavings } from "./cache-savings-panel";
-import type { DashboardRange } from "./use-dashboard-range";
+import { CacheSavingsTable, sortCacheSavings } from "./cache-savings-panel";
 
 vi.mock("@/lib/i18n", () => ({
   useT: () => (key: string, fallback?: string) => fallback ?? key,
@@ -43,7 +42,7 @@ function currency(groups: DashboardCacheSavingsItem[], total?: DashboardCacheSav
 }
 
 function render(currencies: DashboardCacheSavingsCurrency[]) {
-  return renderToStaticMarkup(<CacheSavingsTable currencies={currencies} />);
+  return renderToStaticMarkup(<CacheSavingsTable currencies={currencies} groupBy="model" />);
 }
 
 describe("CacheSavingsTable", () => {
@@ -64,6 +63,8 @@ describe("CacheSavingsTable", () => {
         }),
       ]),
     ]);
+    expect(html).toContain("audit.cache_savings.actual");
+    expect(html).toContain("$0.0097");
     expect(html).toContain("+$0.0103");
     expect(html).toContain("$-0.003");
     expect(html).toContain("text-destructive");
@@ -85,36 +86,12 @@ describe("CacheSavingsTable", () => {
       ]),
     ]);
     expect(html).toContain("0/1");
+    expect(html).not.toContain("+$0");
     expect(html).toContain("\u2014");
   });
 
   it("无样本时展示空态", () => {
-    expect(render([])).toContain("dashboard.cache_savings.empty");
-  });
-});
-
-describe("CacheSavingsDialog", () => {
-  it("入口是整行 CTA，使用新文案且不再引用旧文案", () => {
-    const range: DashboardRange = {
-      key: "7d",
-      customStart: "",
-      customEnd: "",
-      startTime: "2026-12-07T00:00:00Z",
-      endTime: "2026-12-14T00:00:00Z",
-      granularity: "day",
-      spanDays: 7,
-      scope: "7d",
-      refreshToken: 0,
-      refreshIntervalMs: 0,
-      refreshCycle: 0,
-      setRefreshIntervalMs: () => {},
-      setRange: () => {},
-      refresh: () => {},
-    };
-    const html = renderToStaticMarkup(<CacheSavingsDialog range={range} />);
-    expect(html).toMatch(/<button[^>]*class="[^"]*w-full/);
-    expect(html).toContain("dashboard.cache_savings.cta");
-    expect(html).not.toContain("dashboard.cache_savings.open");
+    expect(render([])).toContain("audit.cache_savings.empty");
   });
 });
 

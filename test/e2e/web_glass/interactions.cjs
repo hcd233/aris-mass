@@ -806,6 +806,186 @@ test("登录转场与滑块", async (t) => {
   });
 });
 
+test("Harness 与审计页签", async (t) => {
+  const browser = await chromium.launch({
+    channel: process.env.CHROME_CHANNEL || "chrome",
+  });
+  t.after(() => browser.close());
+  const harness = "audit/stats/dashboard/harness/list";
+  const cache = "audit/stats/dashboard/cache/list";
+
+  await t.test("管理员默认管理匹配规则，打开分析才查询工具指标", async (t) => {
+    const queries = [];
+    const { page } = await open(t, browser, "harness/", {
+      touch: true,
+      reducedMotion: "reduce",
+      respond(key, req) {
+        if (key === "harness/rule/list")
+          return {
+            json: {
+              rules: [{ id: 1, pattern: "claude-cli/", name: "Claude Code" }],
+            },
+          };
+        if (key === harness) {
+          queries.push(new URL(req.url()).searchParams);
+          return { json: { data: { items: [] } } };
+        }
+      },
+    });
+    await page.getByRole("heading", { name: "Harness", exact: true }).waitFor();
+    const rules = page.getByRole("tab", { name: "匹配规则" });
+    assert.equal(await rules.getAttribute("aria-selected"), "true");
+    assert.equal(queries.length, 0);
+    assert.equal(await page.getByRole("radio").count(), 0);
+    await page.setViewportSize({ width: 320, height: 812 });
+    const remove = page.getByRole("button", { name: "删除规则" });
+    await remove.waitFor();
+    const box = await remove.boundingBox();
+    const table = await page.getByRole("table").boundingBox();
+    assert.ok(
+      box &&
+        table &&
+        box.x + box.width <= table.x + table.width &&
+        table.x + table.width <= 320,
+    );
+    const ua = page.getByLabel("UA 预览");
+    await ua.fill("claude-cli/2.1");
+    await page.getByRole("tab", { name: "Agent 工具分析" }).tap();
+    await page.getByText("所选时间内没有可评测的会话").waitFor();
+    assert.equal(
+      await page.getByRole("button", { name: "新增规则" }).count(),
+      0,
+    );
+    assert.equal(queries.length, 1);
+    assert.deepEqual([...queries[0].keys()].sort(), ["endTime", "startTime"]);
+    const changed = page.waitForResponse((r) => r.url().includes(harness));
+    await page.getByRole("radio", { name: "最近 1 小时" }).tap();
+    await changed;
+    assert.equal(
+      Date.parse(queries[1].get("endTime")) -
+        Date.parse(queries[1].get("startTime")),
+      3600000,
+    );
+    await rules.tap();
+    await page.getByRole("button", { name: "新增规则" }).waitFor();
+    assert.equal(await ua.inputValue(), "claude-cli/2.1");
+    assert.equal(queries.length, 2);
+  });
+
+  await t.test("普通用户直达分析，不请求规则列表", async (t) => {
+    const calls = [];
+    const { page } = await open(t, browser, "harness/", {
+      respond(key) {
+        if (key === "user/current")
+          return { json: { user: { ...user, permission: "user" } } };
+        calls.push(key);
+        if (key === harness) return { json: { data: { items: [] } } };
+      },
+    });
+    await page.getByText("所选时间内没有可评测的会话").waitFor();
+    await page.getByRole("link", { name: "Harness", exact: true }).waitFor();
+    assert.equal(await page.getByRole("tab").count(), 0);
+    assert.equal(
+      await page.getByRole("button", { name: "新增规则" }).count(),
+      0,
+    );
+    assert.equal(
+      calls.some((key) => key.startsWith("harness/rule")),
+      false,
+    );
+  });
+
+  await t.test("缓存费用按模型或端点查询，切换分组不改变区间", async (t) => {
+    const queries = [];
+    const { page } = await open(t, browser, "audit/model/", {
+      theme: "anthropic",
+      respond(key, req) {
+        if (key !== cache) return;
+        const params = new URL(req.url()).searchParams;
+        queries.push(params);
+        if (queries.length === 1)
+          return { status: 500, json: { message: "test" } };
+        const row = {
+          success: 2,
+          comparable: 1,
+          coverage: 0.5,
+          inputCost: 3,
+          cacheReadCost: 1,
+          cacheWriteCost: 2,
+          uncachedInputCost: 5,
+          netSavings: -1,
+          savingsRate: -0.2,
+        };
+        const name =
+          params.get("groupBy") === "model" ? "model-A" : "endpoint-B";
+        return {
+          json: {
+            data: [
+              {
+                currency: "USD",
+                total: row,
+                groups: [{ ...row, key: name, name }],
+              },
+            ],
+          },
+        };
+      },
+    });
+    assert.equal(queries.length, 0);
+    const search = page.getByLabel("按 TraceID 或模型搜索...");
+    const filtered = () =>
+      page.waitForResponse(
+        (r) => new URL(r.url()).searchParams.get("query") === "test-model",
+      );
+    const searched = filtered();
+    await search.fill("test-model");
+    await search.press("Enter");
+    await searched;
+    await search.press("Escape");
+    await page.getByRole("tab", { name: "调用记录" }).focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "重试" }).click();
+    await page.getByRole("cell", { name: "model-A" }).waitFor();
+    await page.getByRole("radio", { name: "按端点" }).click();
+    await page.getByRole("cell", { name: "endpoint-B" }).waitFor();
+    assert.deepEqual(
+      queries.map((q) => q.get("groupBy")),
+      ["model", "model", "endpoint"],
+    );
+    for (const key of ["startTime", "endTime"])
+      assert.equal(new Set(queries.map((q) => q.get(key))).size, 1);
+    assert.ok(queries.every((q) => !q.has("query")));
+    await page.getByRole("radio", { name: "最近 1 小时" }).click();
+    await page.getByRole("cell", { name: "endpoint-B" }).waitFor();
+    const returning = filtered();
+    await page.getByRole("tab", { name: "调用记录" }).click();
+    const applied = new URL((await returning).url()).searchParams;
+    assert.equal(
+      Date.parse(applied.get("endTime")) - Date.parse(applied.get("startTime")),
+      3600000,
+    );
+    assert.equal(
+      await page.getByRole("cell", { name: "endpoint-B" }).count(),
+      0,
+    );
+  });
+
+  await t.test("演示账号不能直接打开 Harness", async (t) => {
+    const calls = [];
+    const { page } = await open(t, browser, "harness/", {
+      respond(key) {
+        if (key === "user/current")
+          return { json: { user: { ...user, permission: "demo" } } };
+        if (key === harness || key.startsWith("harness/rule")) calls.push(key);
+      },
+    });
+    await page.getByText("该模块未对演示账户开放", { exact: false }).waitFor();
+    assert.equal(await page.getByRole("tab").count(), 0);
+    assert.deepEqual(calls, []);
+  });
+});
+
 test("窄屏排版和键盘操作", async (t) => {
   const browser = await chromium.launch({
     channel: process.env.CHROME_CHANNEL || "chrome",
@@ -1025,6 +1205,13 @@ test("窄屏排版和键盘操作", async (t) => {
       setup: () => localStorage.setItem("locale", "ja"),
     });
     await page.setViewportSize({ width: 320, height: 812 });
+    const client = page.getByRole("radio", { name: "クライアント", exact: true });
+    await client.tap();
+    assert.equal(await client.getAttribute("aria-checked"), "true");
+    const ranking = page.locator('[data-slot="card"]').filter({ has: client });
+    assert.equal(await ranking.count(), 1);
+    assert.equal(await ranking.locator('[aria-haspopup="dialog"]').count(), 0);
+    assert.equal(await page.locator("dl button").count(), 0);
     const range = page.locator('header [role="radiogroup"]').first();
     assert.ok(
       await range.evaluate(

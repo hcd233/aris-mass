@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { api } from "@/lib/api-client";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
+import { RecordTabs } from "@/components/shared/record-tabs";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Item, ItemGroup } from "@/components/ui/item";
@@ -32,7 +33,7 @@ import {
   TooltipTrigger,
   TooltipContent,
 } from "@/components/ui/tooltip";
-import { TimeRangePicker } from "@/components/ui/time-range-picker";
+import { CacheSavingsPanel } from "./cache-savings-panel";
 import { FilterBar } from "@/components/filter-bar/filter-bar";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { TruncatedText } from "@/components/truncated-text";
@@ -118,20 +119,21 @@ export default function AuditPage() {
 
   return (
     <PermissionGuard module="audit">
-      <div className="space-y-8">
+      <div className="flex flex-col gap-5 md:gap-6">
         <PageHeader
           title={t("audit.model_page_title")}
           description={t("audit.model_page_subtitle")}
         />
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="font-display">{t("audit.logs_title")}</CardTitle>
-          </CardHeader>
-          <CardContent className="@container">
-            {/* Filters — faceted bar */}
-            <div className="@container/filters mb-4 flex flex-wrap items-center gap-3">
-              <TimeRangePicker {...timeRange} />
+        <Card className="pt-4">
+          <RecordTabs
+            label={t("audit.model_page_title")}
+            recordsLabel={t("audit.logs_title")}
+            analysisLabel={t("audit.cache_savings.title")}
+            timeRange={timeRange}
+            analysis={(range) => <CacheSavingsPanel range={range} />}
+          >
+            <div className="mb-4 flex">
               <FilterBar {...filterBar} />
             </div>
             {filterBar.tokens.length > 0 && (
@@ -593,7 +595,7 @@ export default function AuditPage() {
               onChange={onPageChange}
               totalLabel={t("pagination.logs")}
             />
-          </CardContent>
+          </RecordTabs>
         </Card>
       </div>
     </PermissionGuard>

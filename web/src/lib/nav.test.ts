@@ -112,6 +112,7 @@ describe("resolveNavGroups", () => {
     expect(byHref["/sessions/"]).toBe(true);
     // 没有 demoModule 的页面对 demo 一律锁定
     expect(byHref["/apikeys/"]).toBe(true);
+    expect(byHref["/harness/"]).toBe(true);
   });
 
   it.each([false, true])("preserves the original order outside demo mode (admin=%s)", (isAdmin) => {
@@ -125,7 +126,7 @@ describe("resolveNavGroups", () => {
     expect(groups.find((g) => g.key === "gateway")?.items.map((i) => i.href)).toEqual(
       isAdmin
         ? ["/apikeys/", "/upstream/", "/trigger/", "/harness/", "/playground/"]
-        : ["/apikeys/", "/upstream/", "/playground/"],
+        : ["/apikeys/", "/upstream/", "/harness/", "/playground/"],
     );
     if (isAdmin) {
       expect(groups.find((g) => g.key === "ops")?.items.map((i) => i.href)).toEqual([

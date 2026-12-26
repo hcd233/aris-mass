@@ -97,7 +97,7 @@ export const NAV_GROUPS: NavGroup[] = [
         adminOnly: true,
         demoModule: "trigger",
       },
-      { labelKey: "nav.harness", href: "/harness/", icon: Bot, adminOnly: true },
+      { labelKey: "nav.harness", href: "/harness/", icon: Bot },
       { labelKey: "nav.playground", href: "/playground/", icon: Play },
     ],
   },

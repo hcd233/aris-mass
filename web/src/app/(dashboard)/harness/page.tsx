@@ -6,13 +6,15 @@ import { toast } from "sonner";
 
 import { api } from "@/lib/api-client";
 import { showErrorToast } from "@/lib/api-error-handler";
+import { useAuth } from "@/lib/auth-context";
 import { useT } from "@/lib/i18n";
 import type { HarnessRuleItem } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
 import { PermissionGuard } from "@/components/permission-guard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { RecordTabs } from "@/components/shared/record-tabs";
+import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -41,6 +43,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
+import { HarnessEvaluation } from "./harness-evaluation";
+
 interface RuleDraft {
   id?: number;
   pattern: string;
@@ -49,7 +53,7 @@ interface RuleDraft {
 
 const EMPTY_DRAFT: RuleDraft = { pattern: "", name: "" };
 
-function HarnessPageContent() {
+function HarnessRules() {
   const t = useT();
   const [rules, setRules] = useState<HarnessRuleItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -127,103 +131,111 @@ function HarnessPageContent() {
   }, [previewUA]);
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title={t("harness.title")}
-        description={t("harness.subtitle")}
-        actions={
-          <Button size="sm" className="gap-1.5" onClick={() => setDraft({ ...EMPTY_DRAFT })}>
-            <Plus className="size-3.5" />
-            {t("harness.add")}
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="min-w-0 flex-1 basis-64 text-sm leading-relaxed text-muted-foreground">
+          {t("harness.subtitle")}
+        </p>
+        <Button size="sm" onClick={() => setDraft({ ...EMPTY_DRAFT })}>
+          <Plus data-icon="inline-start" />
+          {t("harness.add")}
+        </Button>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="harness-preview">{t("harness.preview")}</Label>
+        <div className="flex flex-col gap-2 @xs:flex-row @xs:items-center">
+          <Input
+            id="harness-preview"
+            value={previewUA}
+            onChange={(e) => setPreviewUA(e.target.value)}
+            placeholder={t("harness.preview_placeholder")}
+            className="font-mono"
+          />
+          <Button
+            variant="outline"
+            onClick={() => void preview()}
+            disabled={previewing || !previewUA.trim()}
+          >
+            {t("harness.preview_action")}
           </Button>
-        }
-      />
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-sm">{t("harness.preview")}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Input
-              value={previewUA}
-              onChange={(e) => setPreviewUA(e.target.value)}
-              placeholder={t("harness.preview_placeholder")}
-              className="font-mono"
-            />
-            <Button size="sm" onClick={() => void preview()} disabled={previewing}>
-              {t("harness.preview_action")}
-            </Button>
+        </div>
+        {previewResult && (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <Badge variant={previewResult.harness === "Other" ? "outline" : "secondary"}>
+              {previewResult.harness}
+            </Badge>
+            <span className="wrap-anywhere">
+              {previewResult.rule
+                ? `${t("harness.preview_hit")} ${previewResult.rule.pattern} → ${previewResult.rule.name}`
+                : t("harness.preview_other")}
+            </span>
           </div>
-          {previewResult && (
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <Badge variant={previewResult.harness === "Other" ? "outline" : "secondary"}>
-                {previewResult.harness}
-              </Badge>
-              <span>
-                {previewResult.rule
-                  ? `${t("harness.preview_hit")} ${previewResult.rule.pattern} → ${previewResult.rule.name}`
-                  : t("harness.preview_other")}
-              </span>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+        )}
+      </div>
 
-      <Card>
-        <CardContent className="pt-6">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("harness.pattern")}</TableHead>
-                <TableHead>{t("harness.name")}</TableHead>
-                <TableHead className="w-[104px] sr-only">{t("harness.actions")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rules.map((rule) => (
-                <TableRow key={rule.id}>
-                  <TableCell className="font-mono text-xs">{rule.pattern}</TableCell>
-                  <TableCell>{rule.name}</TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-1">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={t("harness.edit")}
-                        onClick={() =>
-                          setDraft({
-                            id: rule.id,
-                            pattern: rule.pattern,
-                            name: rule.name,
-                          })
-                        }
-                      >
-                        <Pencil className="size-4" />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={t("harness.delete")}
-                        onClick={() => setDeleting(rule)}
-                      >
-                        <Trash2 className="size-4" />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-              {!loading && rules.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={3} className="text-center text-sm text-muted-foreground">
-                    {t("harness.empty")}
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+      <Table fit>
+        <TableHeader>
+          <TableRow>
+            <TableHead>
+              <span className="@sm:hidden">{t("harness.name")} / </span>
+              {t("harness.pattern")}
+            </TableHead>
+            <TableHead className="hidden w-36 @sm:table-cell @xl:w-56 @3xl:w-80">
+              {t("harness.name")}
+            </TableHead>
+            <TableHead className="w-24">
+              <span className="sr-only">{t("harness.actions")}</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rules.map((rule) => (
+            <TableRow key={rule.id}>
+              <TableCell className="whitespace-normal wrap-anywhere">
+                <div className="font-medium @sm:hidden">{rule.name}</div>
+                <span className="font-mono text-xs">{rule.pattern}</span>
+              </TableCell>
+              <TableCell className="hidden whitespace-normal wrap-anywhere @sm:table-cell">
+                {rule.name}
+              </TableCell>
+              <TableCell>
+                <div className="flex items-center gap-1">
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label={t("harness.edit")}
+                    onClick={() =>
+                      setDraft({
+                        id: rule.id,
+                        pattern: rule.pattern,
+                        name: rule.name,
+                      })
+                    }
+                  >
+                    <Pencil className="size-4" />
+                  </Button>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label={t("harness.delete")}
+                    onClick={() => setDeleting(rule)}
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+          {!loading && rules.length === 0 && (
+            <TableRow>
+              <TableCell colSpan={3} className="text-center text-sm text-muted-foreground">
+                {t("harness.empty")}
+              </TableCell>
+            </TableRow>
+          )}
+        </TableBody>
+      </Table>
 
       <Dialog open={draft !== null} onOpenChange={(open) => !open && setDraft(null)}>
         <DialogContent>
@@ -285,12 +297,25 @@ function HarnessPageContent() {
   );
 }
 
-// Harness 规则是 admin-only 能力：导航已隐藏入口，但直接输入 URL 仍需页面级守卫，
-// 否则普通用户/demo 能打开页面并发起 admin 接口请求。
 export default function HarnessPage() {
+  const t = useT();
+  const { isAdmin } = useAuth();
+
   return (
-    <PermissionGuard adminOnly>
-      <HarnessPageContent />
+    <PermissionGuard>
+      <div className="flex flex-col gap-5 md:gap-6">
+        <PageHeader title={t("harness.title")} description={t("harness.description")} />
+        <Card className="pt-4">
+          <RecordTabs
+            label={t("harness.title")}
+            recordsLabel={t("harness.rules")}
+            analysisLabel={t("harness.evaluation.title")}
+            analysis={(range) => <HarnessEvaluation range={range} />}
+          >
+            {isAdmin() && <HarnessRules />}
+          </RecordTabs>
+        </Card>
+      </div>
     </PermissionGuard>
   );
 }

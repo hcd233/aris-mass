@@ -30,14 +30,10 @@ const range: DashboardRange = {
 };
 
 describe("KpiRow", () => {
-  it("缓存成本按钮放在迷你曲线之前，使各卡曲线贴底对齐", () => {
+  it("六项指标只展示数据和曲线，不再嵌入操作按钮", () => {
     const html = renderToStaticMarkup(<KpiRow range={range} />);
-    const cards = html.split("<dt").slice(1);
-    expect(cards).toHaveLength(6);
-    const cacheCard = cards.find((card) => card.includes("dashboard.cache_savings.cta")) as string;
-    expect(cacheCard).toBeDefined();
-    const ctaIndex = cacheCard.indexOf("dashboard.cache_savings.cta");
-    const sparklineIndex = cacheCard.indexOf('class="h-6');
-    expect(sparklineIndex).toBeGreaterThan(ctaIndex);
+    expect(html.split("<dt").slice(1)).toHaveLength(6);
+    expect(html).toContain("dashboard.kpi.cache_hit");
+    expect(html).not.toContain("<button");
   });
 });

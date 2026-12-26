@@ -24,17 +24,15 @@ export function MetricStrip({ loading, children }: { loading: boolean; children:
   );
 }
 
-// 同一排共享四条基线；译文换行或有额外操作时，曲线仍贴在同一水平线上。
+// 同一排共享四条基线；译文换行时，曲线仍贴在同一水平线上。
 export function MetricCell({
   spec,
   loading,
   delta,
-  action,
 }: {
   spec: Metric;
   loading: boolean;
   delta?: ReactNode;
-  action?: ReactNode;
 }) {
   return (
     <div className="row-span-4 -mr-px -mb-px grid min-w-0 grid-rows-subgrid gap-y-1.5 border-r border-b border-border/80 px-3 py-3 2xl:px-4">
@@ -47,7 +45,6 @@ export function MetricCell({
           <dd className="flex flex-col gap-1.5">
             <Skeleton className="h-3 w-full" />
             <Skeleton className="h-3 w-3/4" />
-            {action}
           </dd>
           <dd>
             <Skeleton className="h-6 w-full" />
@@ -70,7 +67,6 @@ export function MetricCell({
                 {detail}
               </span>
             ))}
-            {action}
           </dd>
           <dd aria-hidden="true">
             <Sparkline values={spec.series} previous={spec.previous} className={spec.lineClass} />
