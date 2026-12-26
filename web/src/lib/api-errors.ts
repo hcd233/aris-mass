@@ -53,7 +53,15 @@ export type ErrorSeverity = "critical" | "error" | "warning" | "info";
 
 // ── 结构化错误 ────────────────────────────────────────────────────────────────
 
+export function validTraceId(value: unknown): string | undefined {
+  return typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value)
+    ? value
+    : undefined;
+}
+
 export interface StructuredError {
+  traceId?: string;
   /** 业务错误码，0 表示非业务层错误（如网络断开、HTTP 5xx 等） */
   code: number;
   /** 用户可读的错误描述（兜底文本，可能未本地化） */
@@ -163,33 +171,14 @@ export function parseError(err: unknown): StructuredError {
 
   if (err && typeof err === "object" && "name" in err && (err as Error).name === "ApiError") {
     // ApiError（HTTP 层错误）
-    const apiErr = err as unknown as { status: number; body: string; message: string };
-    let bodyObj: { code?: number; message?: string } | null = null;
-    try {
-      bodyObj = JSON.parse(apiErr.body);
-    } catch {
-      // body 不是 JSON，使用原始文本
-    }
-
-    if (bodyObj?.code && bodyObj?.message) {
-      return {
-        code: bodyObj.code,
-        message: bodyObj.message,
-        severity:
-          ERROR_CODE_SEVERITY[bodyObj.code as BusinessErrorCode] ??
-          httpStatusSeverity(apiErr.status),
-        messageKey: ERROR_I18N_KEY[bodyObj.code as BusinessErrorCode],
-        httpStatus: apiErr.status,
-        rawBody: apiErr.body,
-      };
-    }
-
+    const apiErr = err as unknown as { status: number; body: string; traceId?: string };
     const fallback = HTTP_FALLBACK[apiErr.status];
     return {
       code: 0,
-      message: fallback?.message ?? apiErr.message,
+      message: fallback?.message ?? "发生未知错误",
       severity: httpStatusSeverity(apiErr.status),
-      messageKey: fallback?.key,
+      messageKey: fallback?.key ?? "error.unknown",
+      traceId: validTraceId(apiErr.traceId),
       httpStatus: apiErr.status,
       rawBody: apiErr.body,
     };

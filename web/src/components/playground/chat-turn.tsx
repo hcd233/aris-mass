@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { RequestTrace } from "@/components/request-trace";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Marker, MarkerContent } from "@/components/ui/marker";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
@@ -244,6 +245,7 @@ export function ChatTurn({
             <AlertDescription className="break-words">
               {meta.error.status ? `${meta.error.status} · ` : ""}
               {meta.error.message}
+              <RequestTrace traceId={meta.error.traceId} />
             </AlertDescription>
             <AlertAction>
               <Button type="button" size="sm" variant="outline" onClick={() => onRetry(index)}>

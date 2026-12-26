@@ -2,6 +2,7 @@
 
 import { useRef, type ReactElement } from "react";
 import { ArrowUp, Folder } from "lucide-react";
+import { RequestTrace } from "@/components/request-trace";
 import { TruncatedText } from "@/components/truncated-text";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,8 +29,10 @@ function TaskNotice({ view }: { view: AgentSessionView }) {
   );
   const workspace = catalog?.workspaces.find((w) => w.workspaceId === selection.workspaceId);
   let message: string;
+  let traceId: string | undefined;
   let action: ReactElement | undefined;
   if (status === "paused" || status === "verifying" || status === "inspect") {
+    traceId = view.requestTraceId;
     const inspect = status === "inspect";
     message = t("agent." + status);
     action = (
@@ -57,6 +60,7 @@ function TaskNotice({ view }: { view: AgentSessionView }) {
   } else if (view.modelIssue && catalogStatus === "ready" && !view.busy) {
     message = t("agent." + view.modelIssue);
   } else if (status === "error" || catalogStatus === "error") {
+    traceId = catalogStatus === "error" ? view.catalogTraceId : view.requestTraceId;
     message = t(
       catalogStatus === "error" && catalog ? "agent.catalog_stale" : "agent.action_failed",
     );
@@ -88,6 +92,7 @@ function TaskNotice({ view }: { view: AgentSessionView }) {
       className="flex min-w-0 flex-wrap items-center justify-center gap-2 px-2 pb-2 text-xs break-words text-muted-foreground"
     >
       {message}
+      <RequestTrace traceId={traceId} />
       {action}
     </div>
   );

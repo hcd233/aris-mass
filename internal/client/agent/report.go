@@ -182,6 +182,7 @@ func (c *Catalog) updateSync(tool *toolCatalog, err error) {
 	entry := LogEntry{Level: enum.AgentLogInfo, Event: enum.AgentLogSyncRecovered, Tool: tool.summary.Harness}
 	if failed {
 		entry.Level, entry.Event, entry.Reason = enum.AgentLogWarn, enum.AgentLogSyncFailed, systemReason(err)
+		entry.TraceID = api.TraceID(err)
 	}
 	c.input.Events.Record(entry)
 }

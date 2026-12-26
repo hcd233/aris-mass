@@ -4,7 +4,7 @@ import type {
   DatasetPreviewRsp,
   DatasetRecipe,
 } from "../types";
-import { API_BASE, API_PREFIX, ApiError, fetchWithAuth, request } from "./core";
+import { API_BASE, API_PREFIX, ApiError, fetchWithAuth, request, responseTraceId } from "./core";
 
 export const datasetApi = {
   async previewDataset(params: DatasetRecipe): Promise<DatasetPreviewRsp> {
@@ -46,8 +46,9 @@ export const datasetApi = {
       (headers) => fetch(`${API_BASE}${API_PREFIX}/dataset/export?${sp}`, { headers, signal }),
       "application/x-ndjson",
     );
-    if (!res.body) throw new ApiError(500, "No response body");
+    const traceId = responseTraceId(res);
+    if (!res.body) throw new ApiError(500, "", traceId);
 
-    return { body: res.body, total: Number(res.headers.get("X-Total-Sessions") ?? 0) };
+    return { body: res.body, traceId, total: Number(res.headers.get("X-Total-Sessions") ?? 0) };
   },
 };

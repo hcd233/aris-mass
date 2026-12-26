@@ -28,12 +28,17 @@ const (
 	minIntervalSeconds = 1
 	firstAckSeq        = 1
 	firstByteIndex     = 0
+	singleTraceHeader  = 1
+	traceIDLength      = 36
+	traceIDVersion     = 4
 	overflowProbeBytes = 1
 
 	invalidAgentOriginEN = "agent requires https or loopback http"
 	invalidAgentOriginZH = "Agent 需要 HTTPS 地址或本机回环 HTTP 地址"
 	invalidAgentKeyEN    = "invalid agent api key"
 	invalidAgentKeyZH    = "Agent 的 API 密钥无效"
+	agentFailureEN       = "Agent request failed"
+	agentFailureZH       = "Agent 请求失败"
 	agentRejectedEN      = "agent request rejected with status %d"
 	agentRejectedZH      = "Agent 请求被拒绝，HTTP 状态码 %d"
 
@@ -46,6 +51,8 @@ const (
 	sendRequestZH   = "无法发送%s请求，请检查网络和服务器地址"
 	rejectedEN      = "%s rejected with status %d"
 	rejectedZH      = "%s请求被拒绝，HTTP 状态码 %d"
+	listRejectedEN  = "model list request rejected"
+	listRejectedZH  = "获取模型列表请求被拒绝"
 	readModelsEN    = "failed to read the model list response"
 	readModelsZH    = "读取模型列表响应失败"
 	decodeModelsEN  = "invalid model list response"

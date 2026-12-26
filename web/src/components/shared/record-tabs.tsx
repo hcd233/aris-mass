@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import type { DashboardQuery } from "@/components/dashboard/use-dashboard-query";
+import { RequestTrace } from "@/components/request-trace";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useT } from "@/lib/i18n";
@@ -117,7 +118,7 @@ export function AnalysisPanel({
 }: {
   range: AnalysisRange;
   heading: ReactNode;
-  query: Pick<DashboardQuery<unknown>, "loading" | "error" | "retry">;
+  query: Pick<DashboardQuery<unknown>, "loading" | "error" | "retry" | "traceId">;
   children: ReactNode;
 }) {
   const t = useT();
@@ -140,6 +141,7 @@ export function AnalysisPanel({
       ) : query.error ? (
         <div className="flex flex-col items-center gap-2 py-6 text-xs">
           <span role="alert">{t("charts.failed_to_load")}</span>
+          <RequestTrace traceId={query.traceId} />
           <Button size="sm" variant="outline" onClick={query.retry}>
             {t("charts.retry")}
           </Button>

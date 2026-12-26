@@ -27,6 +27,7 @@ const (
 
 const (
 	errorSeparator         = ": "
+	traceIDPrefix          = " traceID="
 	commandFailedEN        = "Command failed."
 	commandFailedZH        = "命令执行失败。"
 	rowGap                 = " "

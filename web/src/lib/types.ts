@@ -951,6 +951,7 @@ export interface DatasetRecipe {
 }
 
 export interface DatasetExportResult {
+  traceId?: string;
   body: ReadableStream<Uint8Array>;
   total: number;
 }

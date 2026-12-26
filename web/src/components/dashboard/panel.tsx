@@ -8,12 +8,15 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 
+import { RequestTrace } from "@/components/request-trace";
+
 export interface PanelProps {
   title: ReactNode;
   action?: ReactNode;
   footer?: ReactNode;
   loading?: boolean;
   error?: boolean;
+  traceId?: string;
   empty?: boolean;
   /** 空态文案；缺省为「暂无数据」（Monitor 等实时页用「正在采集…」） */
   emptyLabel?: ReactNode;
@@ -33,6 +36,7 @@ export function Panel({
   footer,
   loading,
   error,
+  traceId,
   empty,
   emptyLabel,
   onRetry,
@@ -58,6 +62,7 @@ export function Panel({
             <span role="alert" className="text-negative">
               {t("charts.failed_to_load")}
             </span>
+            <RequestTrace traceId={traceId} />
             {onRetry && (
               <Button variant="outline" size="xs" onClick={onRetry}>
                 <RotateCw />

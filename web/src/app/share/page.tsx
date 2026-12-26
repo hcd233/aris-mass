@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Share2, Wrench } from "lucide-react";
 
+import { RequestTrace } from "@/components/request-trace";
 import { api } from "@/lib/api-client";
 import { BusinessErrorCode, parseError } from "@/lib/api-error-handler";
 import type { ShareSessionMetadata, MessageItem } from "@/lib/types";
@@ -27,11 +28,12 @@ import { ReadingLayout } from "@/components/shared/reading-layout";
 import { PreferenceControls } from "@/components/preference-controls";
 import { useI18n } from "@/lib/i18n";
 
-type ShareError =
+type ShareError = { traceId?: string } & (
   | { kind: "missing-id" }
   | { kind: "rate-limited" }
   | { kind: "not-found" }
-  | { kind: "unknown"; message: string };
+  | { kind: "unknown"; messageKey?: string }
+);
 
 function ShareErrorView({ error }: { error: ShareError }) {
   const { t } = useI18n();
@@ -55,7 +57,7 @@ function ShareErrorView({ error }: { error: ShareError }) {
       default:
         return {
           title: t("share.load_error"),
-          description: error.message,
+          description: t(error.messageKey ?? "share_page.network_error"),
         };
     }
   })();
@@ -71,6 +73,7 @@ function ShareErrorView({ error }: { error: ShareError }) {
           {title}
         </h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">{description}</p>
+        <RequestTrace traceId={error.traceId} />
       </div>
     </div>
   );
@@ -94,6 +97,10 @@ function ShareLoading() {
 function SharedSessionView() {
   const searchParams = useSearchParams();
   const shareID = searchParams.get("id") ?? "";
+  return <ShareContent key={shareID} shareID={shareID} />;
+}
+
+function ShareContent({ shareID }: { shareID: string }) {
   const isMobile = useIsMobile();
   const { t, locale } = useI18n();
 
@@ -132,19 +139,20 @@ function SharedSessionView() {
       // 必须按业务码分流，否则过期链接会被误报成系统错误。
       const parsed = parseError(err);
       if (parsed.code === BusinessErrorCode.NotFound) {
-        setError({ kind: "not-found" });
+        setError({ kind: "not-found", traceId: parsed.traceId });
       } else if (parsed.code === BusinessErrorCode.RateLimitExceeded || parsed.httpStatus === 429) {
-        setError({ kind: "rate-limited" });
+        setError({ kind: "rate-limited", traceId: parsed.traceId });
       } else {
         setError({
           kind: "unknown",
-          message: parsed.message || t("share_page.network_error"),
+          traceId: parsed.traceId,
+          messageKey: parsed.messageKey,
         });
       }
     } finally {
       setLoading(false);
     }
-  }, [shareID, t]);
+  }, [shareID]);
 
   /* eslint-disable react-hooks/set-state-in-effect -- Data fetching requires setting state from async effects on mount */
   useEffect(() => {
@@ -297,6 +305,7 @@ function SharedSessionView() {
         messages={messages}
         hasMore={hasMore}
         failed={failed}
+        traceId={messagesList.traceId}
         lastPageEmpty={messagesList.lastPageEmpty}
         loading={messagesList.loading}
         onLoadMore={loadMore}

@@ -2,6 +2,7 @@ import { api } from "@/lib/api-client";
 import type { AgentAction, AgentTaskSummary } from "@/lib/types";
 import { canSubmit, selectedMachine } from "./catalog";
 import {
+  CatalogUnavailable,
   isRunning,
   matchesTask,
   readTask,
@@ -107,8 +108,8 @@ export class SessionReader {
     task: AgentTaskSummary,
     state: TranscriptState,
     publish: (next: TranscriptState, summary: AgentTaskSummary) => void,
-    statusChanged: (status: AgentSessionView["status"]) => void,
-    verifyOnline: () => Promise<boolean>,
+    statusChanged: (status: AgentSessionView["status"], traceId?: string) => void,
+    verifyOnline: () => Promise<{ ready: boolean; traceId?: string }>,
   ) {
     const { signal } = this;
     const history = task.action === "history";
@@ -123,9 +124,9 @@ export class SessionReader {
         publish(next, summary);
         statusChanged(history ? "history" : "following");
       },
-      reconnect: async (pause) => {
+      reconnect: async (pause, traceId) => {
         if (pause) {
-          statusChanged("paused");
+          statusChanged("paused", traceId);
           await new Promise<void>((resolve, reject) => {
             const cancel = () => reject(signal.reason);
             signal.addEventListener("abort", cancel, { once: true });
@@ -140,7 +141,10 @@ export class SessionReader {
         signal.throwIfAborted();
         statusChanged("reconnecting");
         // EOF 也可能是设备离线导致的断流，核实在线和目录后才读取原任务。
-        if (!pause && !(await verifyOnline())) throw new Error("Agent catalog unavailable");
+        if (!pause) {
+          const result = await verifyOnline();
+          if (!result.ready) throw new CatalogUnavailable(result.traceId);
+        }
       },
     });
   }

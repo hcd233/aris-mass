@@ -36,7 +36,7 @@ export function LatencyPanel({ range }: { range: DashboardRange }) {
   const colors = useChartSeriesColors();
   const status = useStatusColors();
   const motion = useChartMotion();
-  const { data, scope, loading, error, retry } = useOverview();
+  const { data, scope, loading, error, traceId, retry } = useOverview();
 
   const config = useMemo<ChartConfig>(
     () => ({
@@ -91,6 +91,7 @@ export function LatencyPanel({ range }: { range: DashboardRange }) {
       title={t("dashboard.panel.latency")}
       loading={loading}
       error={error}
+      traceId={traceId}
       empty={!data}
       onRetry={retry}
       footer={

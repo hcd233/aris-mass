@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, Ellipsis, Pencil, Trash2, X } from "lucide-react";
-import { toast } from "sonner";
+import { RequestTrace } from "@/components/request-trace";
+import { showErrorToast } from "@/lib/api-error-handler";
+import { targetKey } from "./selection";
 import { DeleteConfirmDialog } from "@/components/delete-confirm-dialog";
 import { TruncatedText } from "@/components/truncated-text";
 import { Button } from "@/components/ui/button";
@@ -47,6 +49,7 @@ export function SessionRow({
         {t(
           issue === "inspect" || issue === "verifying" ? "agent." + issue : "agent.reason_" + issue,
         )}
+        <RequestTrace traceId={view.rowIssues?.get(targetKey(selection))?.traceId} />
       </span>
       <Button type="button" size="xs" variant="outline" onClick={() => void view.refresh()}>
         {t("common.refresh")}
@@ -106,7 +109,9 @@ export function SessionRow({
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") return;
       const reason = AGENT_TASK_REASONS.find((r) => error instanceof Error && error.message === r);
-      toast.error(t(reason ? "agent.reason_" + reason : "agent.action_failed"));
+      showErrorToast(error, {
+        description: t(reason ? "agent.reason_" + reason : "agent.action_failed"),
+      });
     } finally {
       setPending(false);
     }

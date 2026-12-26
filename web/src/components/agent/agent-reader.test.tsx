@@ -66,6 +66,30 @@ function reader(parts: AgentPart[], done = true) {
   );
 }
 
+it("只给当前失败的请求或目录展示编号，不关联原生任务失败", () => {
+  const a = "11111111-1111-4111-8111-111111111111";
+  const b = "22222222-2222-4222-9222-222222222222";
+  const view = {
+    ...createAgentSession(1).getSnapshot(),
+    selection,
+    requestTraceId: a,
+    catalogTraceId: b,
+  };
+  const html = (props: Partial<typeof view>) =>
+    renderToStaticMarkup(
+      <I18nProvider>
+        <ThemeProvider>
+          <AgentReader view={{ ...view, ...props }} />
+        </ThemeProvider>
+      </I18nProvider>,
+    );
+  expect(html({ status: "error" })).toContain(a);
+  expect(html({ status: "idle", catalogStatus: "error" })).toContain(b);
+  const native = html({ status: "idle", reason: "native_error" });
+  expect(native).not.toContain(a);
+  expect(native).not.toContain(b);
+});
+
 describe("agent reader", () => {
   it("原序渲染 Markdown、默认折叠的思考摘要和工具，不执行工具 HTML", () => {
     const html = reader([

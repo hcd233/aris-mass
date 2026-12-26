@@ -110,7 +110,7 @@ export function TopRankingPanel({ range }: { range: DashboardRange }) {
     },
     [startTime, endTime, dimension, sortBy],
   );
-  const { data, loading, error, retry } = useDashboardQuery(
+  const { data, loading, error, traceId, retry } = useDashboardQuery(
     `${startTime}|${endTime}|${dimension}|${sortBy}|${refreshToken}`,
     fetcher,
   );
@@ -121,6 +121,7 @@ export function TopRankingPanel({ range }: { range: DashboardRange }) {
       title={t("dashboard.panel.top")}
       loading={loading}
       error={error}
+      traceId={traceId}
       empty={!data || data.items.length === 0}
       onRetry={retry}
       bodyClassName="@container overflow-y-auto px-1.5"

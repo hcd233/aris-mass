@@ -30,7 +30,7 @@ type RunnerInput struct {
 	Config  config.Config
 	Source  string
 	Poll    func(context.Context, wire.PollInput) (wire.PollResult, error)
-	Event   func(context.Context, wire.EventInput) (wire.EventResult, error)
+	Event   func(context.Context, wire.EventInput) (api.EventReceipt, error)
 }
 
 type Runner struct {
@@ -325,6 +325,10 @@ func (r *Runner) execute(ctx context.Context, in wire.TaskInput, l *lease, busy 
 		reason = enum.AgentReasonOutputLimit
 	} else if sendErr != nil && reason == emptyField {
 		reason = enum.AgentReasonInterrupted
+		entry.TraceID = api.TraceID(sendErr)
+	} else if reason == enum.AgentReasonInterrupted && context.Cause(ctx) == sendErr {
+		// 发送失败可能先取消正在执行的原生任务；不要把其他任务的失败算到这一条。
+		entry.TraceID = api.TraceID(sendErr)
 	}
 	refresh = reason == emptyField && in.Action != enum.AgentActionHistory
 	if reason != emptyField {

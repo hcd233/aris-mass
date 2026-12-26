@@ -3,6 +3,7 @@
 import { useMemo, type ReactNode, type Ref } from "react";
 import { MessagesSquare } from "lucide-react";
 import type { AgentHarness, MessageItem } from "@/lib/types";
+import { RequestTrace } from "@/components/request-trace";
 import { useT } from "@/lib/i18n";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ interface SessionTranscriptProps {
   assistantHarness?: AgentHarness;
   hasMore: boolean;
   failed: boolean;
+  traceId?: string;
   loading: boolean;
   lastPageEmpty: boolean;
   onLoadMore: () => void;
@@ -39,6 +41,7 @@ export function SessionTranscript({
   assistantHarness,
   hasMore,
   failed,
+  traceId,
   loading,
   lastPageEmpty,
   onLoadMore,
@@ -111,6 +114,7 @@ export function SessionTranscript({
       {failed ? (
         <Alert className="mx-auto flex w-fit flex-wrap items-center justify-center gap-3">
           <AlertTitle>{t("charts.failed_to_load")}</AlertTitle>
+          <RequestTrace traceId={traceId} />
           <Button variant="outline" size="sm" onClick={onLoadMore}>
             {t("common.retry")}
           </Button>

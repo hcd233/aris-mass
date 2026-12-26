@@ -161,9 +161,23 @@ export default function DatasetPage() {
       if (pendingFile) {
         const writer = pendingFile;
         pendingFile = null;
-        size = await writeDatasetDownload(result.body, result.total, writer, onProgress, signal);
+        size = await writeDatasetDownload(
+          result.body,
+          result.total,
+          writer,
+          onProgress,
+          signal,
+          result.traceId,
+        );
       } else {
-        const blob = await collectDatasetDownload(result.body, result.total, onProgress, signal);
+        const blob = await collectDatasetDownload(
+          result.body,
+          result.total,
+          onProgress,
+          signal,
+          undefined,
+          result.traceId,
+        );
         signal.throwIfAborted();
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");

@@ -49,7 +49,7 @@ export async function waitForShortTask(task: AgentTaskSummary, signal: AbortSign
 
 interface PendingEffects {
   isCurrent(): boolean;
-  issue(target: AgentTarget, reason: "verifying" | "inspect"): void;
+  issue(target: AgentTarget, reason: "verifying" | "inspect", error?: unknown): void;
   resolved(task: AgentTaskSummary, input?: PendingInput): void;
   refreshMachines(): Promise<boolean>;
 }
@@ -153,7 +153,7 @@ export function createPendingOperations(userId: number, effects: PendingEffects)
       if (input.action === "history") {
         // 切走已丢失翻页窗口。只读任务查无结果时，无需人工核对本机写入。
         if (errorCode(error) === BusinessErrorCode.NotFound) complete(input.taskId);
-      } else if (input.action !== "create") effects.issue(input, pendingReason(error));
+      } else if (input.action !== "create") effects.issue(input, pendingReason(error), error);
       if (errorCode(error) === BusinessErrorCode.ResourceLocked) await effects.refreshMachines();
     }
   }

@@ -51,6 +51,37 @@ func TestAgentTransport(t *testing.T) {
 	})
 }
 
+func TestAgentTraceClassification(t *testing.T) {
+	t.Parallel()
+	const id = "33333333-3333-4333-a333-333333333333"
+	for _, tc := range []struct {
+		status int
+		body   string
+		kind   error
+		retry  bool
+	}{
+		{status: http.StatusUnauthorized, body: "private-body", kind: ierr.ErrUnauthorized},
+		{status: http.StatusTooManyRequests, kind: ierr.ErrTooManyRequests, retry: true},
+		{status: http.StatusOK, body: `{"error":{"code":10002,"message":"private-text"}}`, kind: ierr.ErrNoPermission},
+		{status: http.StatusOK, body: `{"task":null}`, kind: ierr.ErrProxyResponse},
+		{status: http.StatusOK, body: `private-malformed`, kind: ierr.ErrProxyResponse},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("X-Trace-Id", id)
+			w.WriteHeader(tc.status)
+			_, _ = io.WriteString(w, tc.body)
+		}))
+		t.Cleanup(server.Close)
+		_, err := transportClient(t, server.URL).Poll(t.Context(), wire.PollInput{BootID: transportBoot})
+		if !errors.Is(err, tc.kind) || api.IsAgentRetryable(err) != tc.retry {
+			t.Errorf("wrong classification for status %d", tc.status)
+		}
+		if api.TraceID(err) != id || strings.Contains(err.Error(), "private") {
+			t.Errorf("unsafe or missing trace for status %d", tc.status)
+		}
+	}
+}
+
 func TestAgentProtocolRejected(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()

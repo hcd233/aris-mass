@@ -66,6 +66,12 @@ type localStatus struct {
 	} `json:"pi"`
 }
 
+const (
+	registrationTrace = "11111111-1111-4111-8111-111111111111"
+	pollTrace         = "22222222-2222-4222-9222-222222222222"
+	syncTrace         = "33333333-3333-4333-a333-333333333333"
+)
+
 func TestAgentDaemon(t *testing.T) {
 	t.Parallel()
 	binary := buildClient(t, projectRoot(t), "-X main.version=v1.2.3")
@@ -168,6 +174,7 @@ func (c *agentCLI) handler(t *testing.T, want wire.RegisterInput) http.Handler {
 			c.registered.Add(1)
 			c.checkRegistration(t, body, want)
 			if c.reject.Load() {
+				w.Header().Set("X-Trace-Id", registrationTrace)
 				http.Error(w, "private-error", http.StatusUnauthorized)
 				return
 			}
@@ -193,6 +200,7 @@ func (c *agentCLI) handler(t *testing.T, want wire.RegisterInput) http.Handler {
 				t.Error(err)
 			}
 			if in.Harness == "pi" && c.failPiReport.Load() {
+				w.Header().Set("X-Trace-Id", syncTrace)
 				http.Error(w, "private-sync-error", http.StatusServiceUnavailable)
 				return
 			}
@@ -217,6 +225,7 @@ func (c *agentCLI) pollResult(t *testing.T, w http.ResponseWriter, r *http.Reque
 	t.Helper()
 	c.polls.Add(1)
 	if c.disconnect.Load() {
+		w.Header().Set("X-Trace-Id", pollTrace)
 		http.Error(w, "private-error", http.StatusServiceUnavailable)
 		return nil
 	}
@@ -435,6 +444,7 @@ func agentSyncFailure(t *testing.T, c *agentCLI) {
 	})
 	c.run(t, "stop", true)
 	got := c.events(t)
+	assertAgentText(t, c.run(t, "logs", true), syncTrace)
 	failed, recovered := slices.Index(got, "sync_failed:pi:network"), slices.Index(got, "sync_recovered:pi")
 	if failed < 0 || recovered <= failed || len(got) != 7 {
 		t.Fatalf("single-tool sync failure: %v", got)
@@ -548,7 +558,7 @@ func agentLifecycle(t *testing.T, c *agentCLI) {
 	assertAgentText(t, c.run(t, "stop", true), "未运行", "aris agent start")
 	assertAgentText(t, c.run(t, "status", true), "已停止", "aris agent logs")
 	logs := c.run(t, "logs", true)
-	assertAgentText(t, logs, "disconnected", "reconnected", "task_failed", "unsupported", "stopped", `"pid": `)
+	assertAgentText(t, logs, "disconnected", pollTrace, "reconnected", "task_failed", "unsupported", "stopped", `"pid": `)
 	for line := range strings.SplitSeq(logs, "\n") {
 		if strings.Contains(line, "task_") {
 			assertAgentText(t, line, `"action": "send"`)
@@ -607,13 +617,15 @@ func agentDenied(t *testing.T, c *agentCLI) {
 	c.reject.Store(true)
 	out := c.run(t, "start", false)
 	assertAgentText(t, out, "[1/2]", c.server.URL, "[2/2]", "启动失败", "认证")
-	if strings.Contains(out, "已连接") || c.registered.Load() != 1 {
+	assertAgentText(t, out, "aris agent logs")
+	if strings.Contains(out, registrationTrace) || strings.Contains(out, "已连接") || c.registered.Load() != 1 {
 		t.Fatal("wrong register result")
 	}
 	assertAgentText(t, c.run(t, "status", true), "已停止")
 	if got := c.events(t); !slices.Equal(got, []string{"started", "registration_failed:auth", "stopped"}) {
 		t.Fatal(got)
 	}
+	assertAgentText(t, c.run(t, "logs", true), "registration_failed", registrationTrace)
 	c.assertStartRejectedEN(t, "authentication", "aris init")
 	if got := c.events(t); len(got) != 6 || got[4] != "registration_failed:auth" {
 		t.Fatal(got)

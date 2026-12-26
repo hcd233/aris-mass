@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import { errorDescription } from "../api-error-handler";
 import { detectBrowserLocale, translate } from "@/lib/i18n";
 import { LOGIN_PATH, withBasePath } from "@/lib/routes";
 import {
@@ -8,7 +9,7 @@ import {
   getSessionVersion,
   saveTokens,
 } from "@/lib/token-store";
-import { BusinessErrorCode, type StructuredError, parseError } from "../api-error-handler";
+import { BusinessErrorCode, type StructuredError, parseError, validTraceId } from "../api-errors";
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "";
 
@@ -25,7 +26,12 @@ const AUTH_TOAST_DURATION_MS = 10_000;
  */
 export const AUTH_EXPIRED_EVENT = "aris:session-expired";
 
+export function responseTraceId(res: Response): string | undefined {
+  return validTraceId(res.headers.get("X-Trace-Id"));
+}
+
 export class ApiError extends Error {
+  readonly traceId?: string;
   status: number;
   body: string;
   /** 会话失效等错误可能已由请求层显示提示。 */
@@ -33,8 +39,9 @@ export class ApiError extends Error {
   /** 解析得到的结构化错误（可能为空，如果 body 不是合法 JSON） */
   structured?: StructuredError;
 
-  constructor(status: number, body: string) {
-    super(`API error ${status}: ${body}`);
+  constructor(status: number, body: string, traceId?: string) {
+    super(`API error ${status}`);
+    this.traceId = validTraceId(traceId);
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -47,10 +54,12 @@ export class ApiError extends Error {
           parsed.code !== undefined
             ? (parsed as { code: number; message: string })
             : (parsed as { error?: { code?: number; message?: string } }).error;
-        const message =
-          biz?.message ?? (typeof biz?.code === "number" ? translate("error.unknown") : undefined);
-        if (biz?.code !== undefined && message !== undefined) {
-          this.structured = parseError({ code: biz.code, message });
+        if (typeof biz?.code === "number") {
+          // 直接读取 structured.message 的内联提示也不能展示远端正文。
+          this.structured = parseError({ code: biz.code, message: "" });
+          this.structured.messageKey ??= "error.unknown";
+          this.structured.message = translate(this.structured.messageKey);
+          this.structured.traceId = this.traceId;
           this.structured.httpStatus = status;
           this.structured.rawBody = body;
         }
@@ -62,9 +71,15 @@ export class ApiError extends Error {
 }
 
 /** 构造一个文案已本地化的 ApiError（用于本地判定出的失败，如刷新暂时不可用）。 */
-function localizedError(status: number, code: number, messageKey: string): ApiError {
-  const err = new ApiError(status, "");
+function localizedError(
+  status: number,
+  code: number,
+  messageKey: string,
+  traceId?: string,
+): ApiError {
+  const err = new ApiError(status, "", traceId);
   err.structured = {
+    traceId: err.traceId,
     code,
     message: translate(messageKey),
     severity: "warning",
@@ -81,13 +96,23 @@ export function isAbortError(err: unknown): boolean {
 
 // 该异常只代表管理端会话握手失败，不能用上游返回的裸状态码代替。
 class SessionUnauthorized extends ApiError {
-  constructor() {
+  constructor(traceId?: string) {
     super(
       401,
       JSON.stringify({
         error: { code: BusinessErrorCode.Unauthorized, message: translate("error.unauthorized") },
       }),
+      traceId,
     );
+  }
+}
+
+async function readResponseText(res: Response): Promise<string> {
+  try {
+    return await res.text();
+  } catch (err) {
+    if (isAbortError(err)) throw err;
+    throw new ApiError(res.status, "", responseTraceId(res));
   }
 }
 
@@ -129,14 +154,15 @@ export function refreshSession(): Promise<void> {
       !body.accessToken.trim() ||
       (body.refreshToken != null && typeof body.refreshToken !== "string")
     ) {
-      throw new ApiError(res.status, translate("error.unknown"));
+      throw new ApiError(res.status, "", responseTraceId(res));
     }
     // 续期期间若用户已退出或重新登录，不用旧请求覆盖新会话。
     if (version !== getSessionVersion()) throw new SessionUnauthorized();
     saveTokens({ accessToken: body.accessToken, refreshToken: body.refreshToken }, true);
   })()
     .catch((err: unknown) => {
-      if (err instanceof SessionUnauthorized && version === getSessionVersion()) {
+      if (version !== getSessionVersion()) throw new DOMException("Session changed", "AbortError");
+      if (err instanceof SessionUnauthorized) {
         clearAuthAndPromptLogin(err);
       }
       throw err;
@@ -151,18 +177,34 @@ export function refreshSession(): Promise<void> {
 async function withSessionRetry<T>(send: () => Promise<T>, replay = true): Promise<T> {
   const version = getSessionVersion();
   const sentToken = getAccessToken();
+  // 换号后旧请求的错误不能在新用户的全局 Toaster 中出现。
+  const attempt = async () => {
+    try {
+      return await send();
+    } catch (err) {
+      if (version !== getSessionVersion()) throw new DOMException("Session changed", "AbortError");
+      throw err;
+    }
+  };
+  let rejectedTraceId: string | undefined;
   try {
-    return await send();
+    return await attempt();
   } catch (err) {
     if (!(err instanceof SessionUnauthorized) || version !== getSessionVersion()) throw err;
+    rejectedTraceId = err.traceId;
     if (sentToken === getAccessToken()) await refreshSession();
-    if (version !== getSessionVersion()) throw err;
+    if (version !== getSessionVersion()) throw new DOMException("Session changed", "AbortError");
   }
   if (!replay)
-    throw localizedError(401, BusinessErrorCode.Unauthorized, "error.retry_after_refresh");
+    throw localizedError(
+      401,
+      BusinessErrorCode.Unauthorized,
+      "error.retry_after_refresh",
+      rejectedTraceId,
+    );
   const retryToken = getAccessToken();
   try {
-    return await send();
+    return await attempt();
   } catch (err) {
     if (
       err instanceof SessionUnauthorized &&
@@ -181,7 +223,7 @@ function clearAuthAndPromptLogin(err: SessionUnauthorized): void {
   if (!hadCredentials) return;
   err.notified = true;
   toast.error(translate("auth.session_expired"), {
-    description: translate("auth.please_login"),
+    description: errorDescription(translate("auth.please_login"), err.traceId),
     duration: AUTH_TOAST_DURATION_MS,
     action: {
       label: translate("auth.login"),
@@ -229,11 +271,11 @@ export function fetchWithAuth(
     const res = await doFetch(getHeaders());
     const mediaType = res.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
     if (mediaType === streamType) {
-      if (!res.ok) throw new ApiError(res.status, translate("error.unknown"));
+      if (!res.ok) throw new ApiError(res.status, "", responseTraceId(res));
       return res;
     }
     // Playground 会透传上游 HTTP 401：只有明确的管理端错误码才续期；聊天 POST 不自动重发。
-    const text = await res.text();
+    const text = await readResponseText(res);
     const biz = extractBizError(parseBody(text));
     if (
       (res.status === 401 && streamType === "application/x-ndjson") ||
@@ -241,9 +283,9 @@ export function fetchWithAuth(
         biz?.code === BusinessErrorCode.Unauthorized &&
         (streamType === "application/x-ndjson" || biz.message !== undefined))
     ) {
-      throw new SessionUnauthorized();
+      throw new SessionUnauthorized(responseTraceId(res));
     }
-    throw new ApiError(res.status, text || translate("error.unknown"));
+    throw new ApiError(res.status, text, responseTraceId(res));
   }, streamType !== "text/event-stream");
 }
 
@@ -275,8 +317,8 @@ function parseBody(text: string): unknown {
 
 /** 管理 JSON 接口的两种未授权契约；其他 HTTP / 业务错误保留原貌。 */
 export async function resolveResponse(res: Response, invalidCode?: number): Promise<unknown> {
-  if (res.status === 401) throw new SessionUnauthorized();
-  const text = await res.text();
+  if (res.status === 401) throw new SessionUnauthorized(responseTraceId(res));
+  const text = await readResponseText(res);
   const body = parseBody(text);
   const biz = extractBizError(body);
   if (
@@ -284,8 +326,8 @@ export async function resolveResponse(res: Response, invalidCode?: number): Prom
     biz &&
     (biz.code === BusinessErrorCode.Unauthorized || biz.code === invalidCode)
   ) {
-    throw new SessionUnauthorized();
+    throw new SessionUnauthorized(responseTraceId(res));
   }
-  if (biz || !res.ok) throw new ApiError(res.status, text);
+  if (biz || !res.ok) throw new ApiError(res.status, text, responseTraceId(res));
   return body;
 }

@@ -2,6 +2,7 @@ package log_middleware
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,6 +78,47 @@ func TestRequestLogCorrelatesBusinessFailureWithoutPayload(t *testing.T) {
 	}
 	if strings.Contains(entry, "private-") {
 		t.Fatalf("private data reached logs: %s", entry)
+	}
+}
+
+func TestTraceHeaderExposedOnBusinessFailure(t *testing.T) {
+	t.Parallel()
+
+	app := fiber.New()
+	app.Use(middleware.TraceMiddleware(), middleware.LogMiddleware(middleware.LogMiddlewareConfig{}),
+		middleware.CORSMiddleware())
+	app.Get("/api/test", func(c fiber.Ctx) error {
+		c.Type("json")
+		return c.SendString(`{"error":{"code":10006}}`)
+	})
+	for _, origin := range []string{"http://localhost:3000", "https://untrusted.invalid"} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/test", nil)
+		req.Header.Set("Origin", origin)
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := resp.Body.Close(); err != nil {
+			t.Fatal(err)
+		}
+		allowed := resp.Header.Get("Access-Control-Allow-Origin")
+		if origin != "http://localhost:3000" {
+			if allowed != "" {
+				t.Fatalf("unexpected CORS grant: %s", allowed)
+			}
+			continue
+		}
+		if allowed != origin || resp.StatusCode != http.StatusOK {
+			t.Fatalf("origin %q, status %d", allowed, resp.StatusCode)
+		}
+		exposed := map[string]bool{}
+		for name := range strings.SplitSeq(resp.Header.Get("Access-Control-Expose-Headers"), ",") {
+			exposed[strings.ToLower(strings.TrimSpace(name))] = true
+		}
+		if !exposed["content-length"] || !exposed["x-trace-id"] || !exposed["x-total-sessions"] {
+			t.Errorf("exposed headers: %v", exposed)
+		}
+		traceLog(t, resp.Header.Get("X-Trace-Id"), "http.request.finished")
 	}
 }
 

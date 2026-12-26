@@ -1,5 +1,7 @@
 "use client";
 
+import { parseError } from "@/lib/api-errors";
+import { RequestTrace } from "@/components/request-trace";
 import { useT } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth-context";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -58,6 +60,7 @@ export function SessionMetadataFailure({
       <p role="alert" className="text-muted-foreground">
         {t(messageKey)}
       </p>
+      <RequestTrace traceId={result.traceId} />
       <div className="flex flex-wrap justify-center gap-2">
         {result.status === "failed" && <Button onClick={onRetry}>{t("common.retry")}</Button>}
         <Button variant="outline" onClick={onBack}>
@@ -91,7 +94,9 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
   const [headerCompact, setHeaderCompact] = useState(false);
   const headerSentinelRef = useRef<HTMLDivElement | null>(null);
   const messagesScrollRootRef = useRef<HTMLDivElement | null>(null);
-  const [questionList, setQuestionList] = useState<SessionQuestionItem[] | "failed" | null>(null);
+  const [questionList, setQuestionList] = useState<
+    SessionQuestionItem[] | { traceId?: string } | null
+  >(null);
   const [questionAttempt, setQuestionAttempt] = useState(0);
 
   /* eslint-disable react-hooks/set-state-in-effect -- IntersectionObserver callback inherently sets state on visibility changes */
@@ -183,8 +188,15 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
   const messagesList = useSessionMessageWindow(
     fetchMessagesPage,
     valid,
-    useCallback(() => toast.error(t("charts.failed_to_load")), [t]),
-    useCallback(() => toast.error(t("session_detail.question_jump_failed")), [t]),
+    useCallback(
+      (err: unknown) => showErrorToast(err, { description: t("charts.failed_to_load") }),
+      [t],
+    ),
+    useCallback(
+      (err: unknown) =>
+        showErrorToast(err, { description: t("session_detail.question_jump_failed") }),
+      [t],
+    ),
   );
 
   useEffect(() => {
@@ -195,8 +207,8 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
       (rsp) => {
         if (!signal.aborted) setQuestionList(rsp.questions ?? []);
       },
-      () => {
-        if (!signal.aborted) setQuestionList("failed");
+      (err: unknown) => {
+        if (!signal.aborted) setQuestionList({ traceId: parseError(err).traceId });
       },
     );
     return () => controller.abort();
@@ -463,7 +475,7 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
 
           {questionControls.questions.length > 0 && <QuestionMenu {...questionControls} />}
 
-          {questionList === "failed" && (
+          {questionList && !Array.isArray(questionList) && (
             <TooltipRoot>
               <TooltipTrigger
                 render={
@@ -538,10 +550,17 @@ export default function SessionDetailClient({ sessionId }: { sessionId: number }
     />
   ) : (
     <SessionImageProvider loadImage={loadSessionImage}>
+      {questionList && !Array.isArray(questionList) && questionList.traceId && (
+        <div role="alert" className="mx-auto mb-2 w-fit max-w-full text-xs text-muted-foreground">
+          {t("session_detail.questions_retry")}
+          <RequestTrace traceId={questionList.traceId} />
+        </div>
+      )}
       <SessionTranscript
         messages={messagesList.messages}
         hasMore={hasMore}
         failed={failed}
+        traceId={messagesList.traceId}
         lastPageEmpty={lastPageEmpty}
         loading={messagesList.loadingNext || pendingQuestion !== null}
         onLoadMore={loadNext}

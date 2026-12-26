@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError } from "@/lib/api-client";
+import { api } from "@/lib/api-client";
+import { isAbortError } from "@/lib/api/core";
+import { parseError, showErrorToast } from "@/lib/api-error-handler";
 import { PermissionGuard } from "@/components/permission-guard";
 import { useAuth } from "@/lib/auth-context";
 import type { APIKeyItem } from "@/lib/types";
@@ -110,8 +112,7 @@ function PlaygroundPage({ userId, ownerName }: { userId: number; ownerName?: str
       } catch (err) {
         if (!cancelled) {
           setKeyList(null);
-          toast.error(t("playground.load_models_error"));
-          console.error(err);
+          showErrorToast(err, { description: t("playground.load_models_error") });
         }
       }
     })();
@@ -211,8 +212,8 @@ function PlaygroundPage({ userId, ownerName }: { userId: number; ownerName?: str
         abortRef.current = null;
       };
 
+      const controller = new AbortController();
       try {
-        const controller = new AbortController();
         abortRef.current = controller;
         await api.playgroundChatStream(
           params.apiKeyID,
@@ -233,20 +234,21 @@ function PlaygroundPage({ userId, ownerName }: { userId: number; ownerName?: str
         finalize({});
       } catch (err) {
         // 续期已在握手阶段处理；最终拒绝（含上游 401）必须在本轮显示，不能留下空白回复。
-        const aborted = err instanceof DOMException && err.name === "AbortError";
-        if (aborted) {
+        if (controller.signal.aborted || isAbortError(err)) {
           finalize({ interrupted: true });
         } else {
+          const { httpStatus, traceId, messageKey } = parseError(err);
           finalize({
             error: {
-              status: err instanceof ApiError ? err.status : undefined,
-              message: err instanceof Error ? err.message : String(err),
+              status: httpStatus,
+              traceId,
+              message: t(messageKey ?? "error.unknown"),
             },
           });
         }
       }
     },
-    [activeId, models, params, patchActive, persist],
+    [activeId, models, params, patchActive, persist, t],
   );
 
   const handleSend = useCallback(

@@ -4,7 +4,7 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useAutoRefresh } from "@/hooks/use-auto-refresh";
 import { agentSelectionKey } from "@/lib/agent-selection";
 import { api } from "@/lib/api-client";
-import { BusinessErrorCode } from "@/lib/api-errors";
+import { BusinessErrorCode, parseError } from "@/lib/api-errors";
 import { getSessionVersion, isTokenChange } from "@/lib/token-store";
 import type {
   AgentMachine,
@@ -47,6 +47,7 @@ import { lookupReplay, SessionReader } from "./session-reader";
 import { createTranscript, type TranscriptState } from "./transcript";
 
 interface RowIssue extends Pick<AgentTarget, "machineId" | "harness"> {
+  traceId?: string;
   reason: "target_changed" | "history_changed" | "verifying" | "inspect";
   catalogId?: string;
 }
@@ -70,6 +71,8 @@ function confirmsChoice(catalog: AgentCatalog, session: AgentSession, choice: Ag
 
 export interface AgentSessionView extends ModelState {
   rowIssues?: ReadonlyMap<string, RowIssue>;
+  requestTraceId?: string;
+  catalogTraceId?: string;
   selection: AgentSelection;
   machines: AgentMachine[];
   catalog: AgentCatalog | null;
@@ -138,7 +141,8 @@ export function createAgentSession(userId: number) {
   >();
   const pending = createPendingOperations(userId, {
     isCurrent: () => !!notify && version === getSessionVersion(),
-    issue: setRowIssue,
+    issue: (target, reason, error) =>
+      setRowIssue(target, reason, undefined, parseError(error).traceId),
     resolved: resolvePending,
     refreshMachines: afterAction,
   });
@@ -172,6 +176,8 @@ export function createAgentSession(userId: number) {
 
   function update(changes: Partial<AgentSessionView>) {
     view = { ...view, ...changes };
+    if (changes.status || changes.selection) view.requestTraceId = changes.requestTraceId;
+    if (changes.catalogStatus) view.catalogTraceId = changes.catalogTraceId;
     // 重连加载目录时已允许输入，草稿回调不能继续使用离线前的读者。
     if (changes.selection || "catalog" in changes || changes.catalogStatus === "loading") {
       const { selection, catalog } = view;
@@ -222,6 +228,7 @@ export function createAgentSession(userId: number) {
     target: AgentTarget,
     cause?: AgentTaskReason | "inspect" | "verifying",
     sourceCatalogId = matchesCatalog(target) ? view.catalog?.catalogId : undefined,
+    traceId?: string,
   ) {
     const selection = { ...target, taskId: null };
     const key = targetKey(selection);
@@ -235,10 +242,10 @@ export function createAgentSession(userId: number) {
     const catalogId =
       reason === "target_changed" || reason === "history_changed" ? sourceCatalogId : undefined;
     const old = view.rowIssues?.get(key);
-    if (old?.reason === reason && old?.catalogId === catalogId) return;
+    if (old?.reason === reason && old?.catalogId === catalogId && old?.traceId === traceId) return;
     const rowIssues = new Map(view.rowIssues);
     const { machineId, harness } = target;
-    if (reason) rowIssues.set(key, { machineId, harness, reason, catalogId });
+    if (reason) rowIssues.set(key, { machineId, harness, reason, catalogId, traceId });
     else rowIssues.delete(key);
     update({ rowIssues });
   }
@@ -468,7 +475,7 @@ export function createAgentSession(userId: number) {
       } catch (error) {
         signal.throwIfAborted();
         if (!attempt && errorCode(error) === BusinessErrorCode.ResourceLocked) continue;
-        update({ catalogStatus: "error" });
+        update({ catalogStatus: "error", catalogTraceId: parseError(error).traceId });
         return;
       }
     }
@@ -480,8 +487,9 @@ export function createAgentSession(userId: number) {
     try {
       await refreshMachines(read);
       return !read.aborted;
-    } catch {
-      if (!read.aborted) update({ catalogStatus: "error" });
+    } catch (error) {
+      if (!read.aborted)
+        update({ catalogStatus: "error", catalogTraceId: parseError(error).traceId });
       return false;
     }
   }
@@ -588,7 +596,7 @@ export function createAgentSession(userId: number) {
       if (errorCode(error) === BusinessErrorCode.ResourceLocked) {
         await afterAction();
         if (signal.aborted) return;
-      } else update({ catalogStatus: "error" });
+      } else update({ catalogStatus: "error", catalogTraceId: parseError(error).traceId });
       if (!reader.following) failed(signal, error);
     }
   }
@@ -600,6 +608,7 @@ export function createAgentSession(userId: number) {
       const id = submittedId && submittedId !== pending.inspectId ? undefined : pending.inspectId;
       update({
         status: id && pending.has(id) ? "inspect" : "verifying",
+        requestTraceId: parseError(error).traceId,
         acknowledge: () => acknowledge(id),
         busy: true,
       });
@@ -614,7 +623,7 @@ export function createAgentSession(userId: number) {
       update({ task: null, transcript: null, status: "loading", busy: true });
       void refresh(reader.manualReconnect);
     } else {
-      update({ status: "error", busy: false });
+      update({ status: "error", busy: false, requestTraceId: parseError(error).traceId });
     }
   }
 
@@ -662,10 +671,14 @@ export function createAgentSession(userId: number) {
       task,
       state,
       publish,
-      (status) => {
-        if (view.status !== status) update({ status });
+      (status, requestTraceId) => {
+        if (view.status !== status || view.requestTraceId !== requestTraceId)
+          update({ status, requestTraceId });
       },
-      async () => (await afterAction()) && view.catalogStatus === "ready",
+      async () => ({
+        ready: (await afterAction()) && view.catalogStatus === "ready",
+        traceId: view.catalogStatus === "error" ? view.catalogTraceId : undefined,
+      }),
     );
     signal.throwIfAborted();
     if (!result.reason && result.target.sessionId) confirmCreation(task, result.target.sessionId);
@@ -844,7 +857,8 @@ export function createAgentSession(userId: number) {
         if (input.action === "history" && input.before === undefined && !pending.has(input.taskId))
           reader.historyRequest = "failed";
         if (selected) failed(signal, error, input.taskId);
-        else if (row && pending.has(input.taskId)) setRowIssue(input, pendingReason(error));
+        else if (row && pending.has(input.taskId))
+          setRowIssue(input, pendingReason(error), undefined, parseError(error).traceId);
         if (errorCode(error) === BusinessErrorCode.ResourceLocked) void refresh();
       }
       throw error;

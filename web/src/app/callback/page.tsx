@@ -7,6 +7,7 @@ import { DASHBOARD_HOME_PATH } from "@/lib/nav";
 import { LOGIN_PATH, withBasePath } from "@/lib/routes";
 import { useT } from "@/lib/i18n";
 import { resolveCallbackEntry } from "@/lib/motion/login-flow";
+import { RequestTrace } from "@/components/request-trace";
 import { useLoginCompletion } from "@/components/auth/use-login-completion";
 import { Button } from "@/components/ui/button";
 import { PreferenceControls } from "@/components/preference-controls";
@@ -19,7 +20,7 @@ export default function CallbackPage() {
   const router = useRouter();
   const { coverVisible } = useArrivalReveal();
   const t = useT();
-  const { hasCallback, completed, error, retry } = useLoginCompletion();
+  const { hasCallback, completed, error, traceId, retry } = useLoginCompletion();
   const entry = resolveCallbackEntry({
     hasParams: hasCallback,
     isLoading,
@@ -41,6 +42,7 @@ export default function CallbackPage() {
               {t("callback.login_failed")}
             </h1>
             <p className="mt-3 text-sm text-muted-foreground">{displayError}</p>
+            <RequestTrace traceId={traceId} />
             {retry && (
               <Button className="mt-4 w-full" onClick={retry}>
                 {t("common.retry")}

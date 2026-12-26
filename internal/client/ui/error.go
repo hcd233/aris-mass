@@ -11,6 +11,14 @@ import (
 
 // ErrorMessage 仅展示最外层的本地提示。不穿透请求错误去读取机读诊断，也不回显底层原因。
 func ErrorMessage(err error) string {
+	message := safeErrorMessage(err)
+	if id := api.TraceID(err); id != noDetail {
+		return message + traceIDPrefix + id
+	}
+	return message
+}
+
+func safeErrorMessage(err error) string {
 	fallback := i18n.Text(commandFailedEN, commandFailedZH)
 	switch e := err.(type) {
 	case *api.RequestError:

@@ -14,7 +14,8 @@ import { DASHBOARD_HOME_URL } from "@/lib/nav";
 import { useT } from "@/lib/i18n";
 import { api } from "@/lib/api-client";
 import { openLoginPopup } from "@/lib/login-popup";
-import { toast } from "sonner";
+import { RequestTrace } from "@/components/request-trace";
+import { showErrorToast } from "@/lib/api-error-handler";
 import { useLoginCompletion } from "@/components/auth/use-login-completion";
 import { consumeLoginHandoff, markLoginHandoff } from "@/lib/motion/login-flow";
 import { loadSweep } from "@/lib/motion/sweep-loader";
@@ -56,7 +57,7 @@ export default function LoginPage() {
   const { login, accessToken, user } = useAuth();
   const { theme } = useTheme();
   const { coverVisible } = useArrivalReveal();
-  const { hasCallback, completed, processing, error, retry, demoLogin, completeOAuth } =
+  const { hasCallback, completed, processing, error, traceId, retry, demoLogin, completeOAuth } =
     useLoginCompletion();
   const [demoAvailable, setDemoAvailable] = useState(false);
   const [formExited, setFormExited] = useState(false);
@@ -120,15 +121,16 @@ export default function LoginPage() {
       open: true,
     });
     void loadSweep();
-    const url = await login(provider);
-    if (id !== attempt.current) return;
     let target: URL;
     try {
+      const url = await login(provider);
+      if (id !== attempt.current) return;
       target = new URL(url || "", location.href);
       if (!url || !["https:", "http:"].includes(target.protocol)) throw new TypeError();
-    } catch {
+    } catch (err) {
+      if (id !== attempt.current) return;
       closeWindow();
-      toast.error(t("login.failed"));
+      showErrorToast(err, { description: t("login.failed") });
       return;
     }
     if (popup.current) {
@@ -218,6 +220,7 @@ export default function LoginPage() {
               <AlertCircle />
               <AlertDescription>
                 {error}
+                <RequestTrace traceId={traceId} />
                 {retry && (
                   <Button
                     disabled={!!pending}

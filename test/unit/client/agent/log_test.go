@@ -75,6 +75,32 @@ func readLog(t *testing.T, root string, opts agent.LogOptions) (entries []agent.
 	return entries, invalid
 }
 
+const traceForLogs = "11111111-1111-4111-8111-111111111111"
+
+var tracedWarning = strings.Replace(logWarn, `}`, `,"traceID":"`+traceForLogs+`"}`, 1)
+
+func TestAgentTraceReplay(t *testing.T) {
+	t.Parallel()
+	root, path := logPath(t)
+	bad := strings.Replace(tracedWarning, traceForLogs, "private-trace", 1)
+	success := strings.Replace(logStart, `}`, `,"traceID":"`+traceForLogs+`"}`, 1)
+	local := strings.Replace(tracedWarning, "network", "local", 1)
+	native := strings.Replace(logFailure, `}`, `,"traceID":"`+traceForLogs+`"}`, 1)
+	writeLog(t, path+".1", logStart+tracedWarning)
+	writeLog(t, path, bad+success+local+native+logFailure)
+	got, invalid := readLog(t, root, agent.LogOptions{Tail: 10})
+	if len(got) != 3 || invalid != 4 {
+		t.Fatalf("decoded %d valid, %d invalid events", len(got), invalid)
+	}
+	render := agent.Renderer{Width: 24}
+	for i, entry := range got {
+		out := render.Log(entry)
+		if strings.Contains(out, traceForLogs) != (i == 1) || strings.Contains(out, "private-") {
+			t.Fatal("unexpected trace while replaying rotated logs")
+		}
+	}
+}
+
 func TestReadLogs(t *testing.T) {
 	t.Parallel()
 	root, path := logPath(t)
@@ -223,7 +249,7 @@ func TestFollowLogs(t *testing.T) {
 		check("disconnected")
 		appendLog(t, path, "\n"+logStart+strings.Repeat("SECRET", 1<<15))
 		check("task_failed")
-		appendLog(t, path, logFailure+logWarn)
+		appendLog(t, path, logFailure+tracedWarning)
 		if err := os.Rename(path, path+".1"); err != nil {
 			t.Fatal(err)
 		}

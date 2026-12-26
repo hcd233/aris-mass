@@ -12,6 +12,7 @@ import (
 	"github.com/hcd233/aris-mass/internal/client/api"
 	clientconfig "github.com/hcd233/aris-mass/internal/client/config"
 	"github.com/hcd233/aris-mass/internal/client/model"
+	"github.com/hcd233/aris-mass/internal/client/ui"
 )
 
 // Report aris status 全部检查结果
@@ -53,7 +54,7 @@ func Collect(ctx context.Context, paths clientconfig.Paths, hc *http.Client) *Re
 			report.ServerLatency = latency
 			if checkErr != nil {
 				report.ServerErr = api.Diagnostic(checkErr)
-				report.serverDetail = checkErr.Error()
+				report.serverDetail = ui.ErrorMessage(checkErr)
 			} else {
 				report.ServerOK = true
 			}
@@ -61,7 +62,7 @@ func Collect(ctx context.Context, paths clientconfig.Paths, hc *http.Client) *Re
 		wg.Go(func() {
 			if checkErr := client.CheckAPIKey(ctx); checkErr != nil {
 				report.AuthErr = api.Diagnostic(checkErr)
-				report.authDetail = checkErr.Error()
+				report.authDetail = ui.ErrorMessage(checkErr)
 			} else {
 				report.AuthOK = true
 			}

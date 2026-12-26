@@ -12,6 +12,7 @@ import {
 import { flushSync } from "react-dom";
 import { AUTH_EXPIRED_EVENT, api } from "./api-client";
 import { clearAgentSelection } from "./agent-selection";
+import { parseError } from "./api-errors";
 import { refreshSession } from "./api/core";
 import { normalizeDemoModules } from "./demo-modules";
 import {
@@ -29,6 +30,7 @@ interface AuthContextValue {
   accessToken: string | null;
   sessionVersion: number | null;
   isLoading: boolean;
+  profileTraceId?: string;
   login: (provider: OAuth2Provider) => Promise<string | null>;
   handleCallback: (accessToken: string, refreshToken: string) => Promise<boolean>;
   retryUser: () => Promise<boolean>;
@@ -48,6 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<DetailedUser | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(getAccessToken);
   const [isLoading, setIsLoading] = useState(true);
+  const [profileTraceId, setProfileTraceId] = useState<string>();
   const [demoModules, setDemoModules] = useState<DemoModule[] | null>(null);
   const initRan = useRef(false);
 
@@ -60,6 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const version = getSessionVersion();
     session.current = version;
     const current = () => version === session.current && version === getSessionVersion();
+    setProfileTraceId(undefined);
     setIsLoading(true);
     try {
       if (!getAccessToken()) {
@@ -89,7 +93,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(user);
       setDemoModules(modules);
       return true;
-    } catch {
+    } catch (err) {
+      if (current()) setProfileTraceId(parseError(err).traceId);
       // 明确失效由 AUTH_EXPIRED_EVENT 清理；暂时失败时保护区保持暂停，允许原地重试。
       return false;
     } finally {
@@ -104,13 +109,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [fetchUser]);
 
   const login = useCallback(async (provider: OAuth2Provider): Promise<string | null> => {
-    try {
-      const rsp = await api.oauth2Login(provider);
-      return rsp.redirectURL ?? null;
-    } catch (err) {
-      console.error("[Auth] Login error", err);
-      return null;
-    }
+    const rsp = await api.oauth2Login(provider);
+    return rsp.redirectURL ?? null;
   }, []);
 
   const handleCallback = useCallback(
@@ -126,6 +126,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const resetSession = useCallback(() => {
+    setProfileTraceId(undefined);
     session.current = getSessionVersion();
     setSessionVersion(null);
     if (confirmedUser.current !== null) clearAgentSelection(confirmedUser.current);
@@ -158,6 +159,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       session.current = version;
       flushSync(() => {
+        setProfileTraceId(undefined);
         setSessionVersion(null);
         setIsLoading(true);
       });
@@ -215,6 +217,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         accessToken,
         sessionVersion,
         isLoading,
+        profileTraceId,
         login,
         handleCallback,
         retryUser: fetchUser,
