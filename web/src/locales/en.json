@@ -584,7 +584,6 @@
   "audit.cache_savings.rate": "Savings rate",
   "audit.cache_savings.coverage": "Coverage",
   "audit.cache_savings.uncached": "Uncached baseline",
-  "audit.cache_savings.unpriced": "Unpriced",
   "audit.cache_savings.empty": "No comparable samples",
   "audit.cache_savings.hint": "Costs use only samples with complete pricing and usage; reference-priced and legacy rows count toward coverage only.",
   "audit.clear_filters": "Clear filters",

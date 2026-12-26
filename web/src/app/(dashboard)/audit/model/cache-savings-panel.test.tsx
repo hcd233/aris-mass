@@ -71,27 +71,38 @@ describe("CacheSavingsTable", () => {
     expect(html).toContain("33.2%");
   });
 
-  it("零基准与无样本显示破折号而不是 0%", () => {
+  it("隐藏未计价分组和无可比样本的行，保留总覆盖率与零费用行", () => {
+    const zero = item({
+      key: "free",
+      name: "free",
+      inputCost: 0,
+      cacheReadCost: 0,
+      cacheWriteCost: 0,
+      uncachedInputCost: 0,
+      netSavings: 0,
+      savingsRate: undefined,
+    });
+    const legacy = { ...zero, key: "legacy", name: "legacy", comparable: 0, coverage: 0 };
     const html = render([
-      currency([
-        item({
-          key: "legacy",
-          name: "legacy",
-          comparable: 0,
-          uncachedInputCost: 0,
-          netSavings: 0,
-          savingsRate: undefined,
-          coverage: 0,
-        }),
-      ]),
+      { ...currency([item({ name: "unpriced" })]), currency: "" },
+      currency([legacy, zero], { ...zero, success: 2, coverage: 0.5 }),
     ]);
-    expect(html).toContain("0/1");
+    expect(html).not.toContain("unpriced");
+    expect(html).not.toContain("legacy");
+    expect(html).toContain("50% (1/2)");
+    expect(html).toContain("free");
+    expect(html).toContain("$0");
     expect(html).not.toContain("+$0");
-    expect(html).toContain("\u2014");
+    expect(html).toContain("—");
   });
 
-  it("无样本时展示空态", () => {
-    expect(render([])).toContain("audit.cache_savings.empty");
+  it("没有数据或过滤后没有可比样本时只展示空态", () => {
+    const legacy = item({ comparable: 0, coverage: 0 });
+    for (const data of [[], [currency([legacy])], [currency([])]]) {
+      const html = render(data);
+      expect(html).toContain("audit.cache_savings.empty");
+      expect(html).not.toContain("<table");
+    }
   });
 });
 

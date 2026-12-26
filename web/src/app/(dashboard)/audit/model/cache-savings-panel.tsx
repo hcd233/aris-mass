@@ -44,13 +44,12 @@ function actualCost(item: DashboardCacheSavingsItem) {
 }
 
 function signedCost(item: DashboardCacheSavingsItem, currency: string) {
-  if (!item.comparable) return "—";
   const formatted = formatCost(item.netSavings, currency);
   return item.netSavings > 0 ? `+${formatted}` : formatted;
 }
 
 function savingsTone(item: DashboardCacheSavingsItem) {
-  if (!item.comparable || !item.netSavings) return;
+  if (!item.netSavings) return;
   return item.netSavings < 0 ? "text-destructive" : "text-positive";
 }
 
@@ -63,7 +62,12 @@ export function CacheSavingsTable({
 }) {
   const t = useT();
   const [direction, setDirection] = useState<CacheSortDirection>("asc");
-  if (currencies.length === 0) {
+  const visibleCurrencies = currencies.flatMap(({ currency, total, groups }) => {
+    if (!currency || !total.comparable) return [];
+    const rows = (groups ?? []).filter((item) => item.comparable > 0);
+    return rows.length ? [{ currency, total, rows }] : [];
+  });
+  if (visibleCurrencies.length === 0) {
     return (
       <Empty>
         <EmptyDescription>{t("audit.cache_savings.empty")}</EmptyDescription>
@@ -72,7 +76,7 @@ export function CacheSavingsTable({
   }
   return (
     <div className="flex flex-col gap-6">
-      {currencies.map(({ currency, total, groups }) => (
+      {visibleCurrencies.map(({ currency, total, rows }) => (
         <section key={currency} className="flex min-w-0 flex-col gap-4">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-y py-4 tabular-nums @3xl:grid-cols-4">
             {[
@@ -99,13 +103,13 @@ export function CacheSavingsTable({
                     tone,
                   )}
                 >
-                  {total.comparable ? value : "—"}
+                  {value}
                 </dd>
               </div>
             ))}
           </dl>
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <Badge variant="outline">{currency || t("audit.cache_savings.unpriced")}</Badge>
+            <Badge variant="outline">{currency}</Badge>
             <span className="text-muted-foreground tabular-nums">
               {t("audit.cache_savings.coverage")} {formatRate(total.coverage)} (
               {formatInteger(total.comparable)}/{formatInteger(total.success)})
@@ -137,7 +141,7 @@ export function CacheSavingsTable({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {sortCacheSavings(groups ?? [], direction).map((item) => (
+              {sortCacheSavings(rows, direction).map((item) => (
                 <TableRow key={item.key}>
                   <TableCell className="sticky left-0 min-w-24 max-w-32 bg-card whitespace-normal wrap-anywhere @2xl:max-w-64">
                     {item.name || item.key}
@@ -147,10 +151,10 @@ export function CacheSavingsTable({
                   </TableCell>
                   <TableCell className="text-right">{formatRate(item.savingsRate)}</TableCell>
                   <TableCell className="text-right">
-                    {item.comparable ? formatCost(item.uncachedInputCost, currency) : "—"}
+                    {formatCost(item.uncachedInputCost, currency)}
                   </TableCell>
                   <TableCell className="text-right">
-                    {item.comparable ? formatCost(actualCost(item), currency) : "—"}
+                    {formatCost(actualCost(item), currency)}
                   </TableCell>
                   <TableCell className="text-right text-muted-foreground">
                     {formatInteger(item.comparable)}/{formatInteger(item.success)}

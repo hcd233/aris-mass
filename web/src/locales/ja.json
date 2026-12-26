@@ -584,7 +584,6 @@
   "audit.cache_savings.rate": "削減率",
   "audit.cache_savings.coverage": "カバレッジ",
   "audit.cache_savings.uncached": "キャッシュなし基準",
-  "audit.cache_savings.unpriced": "未計価",
   "audit.cache_savings.empty": "比較可能なサンプルがありません",
   "audit.cache_savings.hint": "費用は価格と使用量が揃った比較可能なサンプルのみ。参考価格と旧データはカバレッジのみに算入します。",
   "audit.clear_filters": "フィルターをクリア",

@@ -584,7 +584,6 @@
   "audit.cache_savings.rate": "节省率",
   "audit.cache_savings.coverage": "覆盖率",
   "audit.cache_savings.uncached": "无缓存基准",
-  "audit.cache_savings.unpriced": "未计价",
   "audit.cache_savings.empty": "暂无可比样本",
   "audit.cache_savings.hint": "费用只基于价格与用量完整的可比样本；参考价与旧记录只计入覆盖率。",
   "audit.clear_filters": "清除筛选",

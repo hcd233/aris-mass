@@ -924,7 +924,16 @@ test("Harness 与审计页签", async (t) => {
               {
                 currency: "USD",
                 total: row,
-                groups: [{ ...row, key: name, name }],
+                groups: [
+                  { ...row, key: name, name, success: 1, coverage: 1 },
+                  {
+                    key: "legacy",
+                    name: "legacy",
+                    success: 1,
+                    comparable: 0,
+                    coverage: 0,
+                  },
+                ],
               },
             ],
           },
@@ -947,8 +956,11 @@ test("Harness 与审计页签", async (t) => {
     await page.keyboard.press("Enter");
     await page.getByRole("button", { name: "重试" }).click();
     await page.getByRole("cell", { name: "model-A" }).waitFor();
+    const legacy = page.getByRole("cell", { name: "legacy" });
+    assert.equal(await legacy.count(), 0);
     await page.getByRole("radio", { name: "按端点" }).click();
     await page.getByRole("cell", { name: "endpoint-B" }).waitFor();
+    assert.equal(await legacy.count(), 0);
     assert.deepEqual(
       queries.map((q) => q.get("groupBy")),
       ["model", "model", "endpoint"],
