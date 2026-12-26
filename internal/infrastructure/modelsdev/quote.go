@@ -4,14 +4,18 @@ import (
 	"bytes"
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/bytedance/sonic"
+	"github.com/bytedance/sonic/ast"
+
 	"github.com/hcd233/aris-mass/internal/application/model/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 )
 
 type priceFields struct {
+	Unit      sonic.NoCopyRawMessage `json:"unit"`
 	Price     sonic.NoCopyRawMessage `json:"price"`
 	Cache     sonic.NoCopyRawMessage `json:"cache"`
 	Reasoning sonic.NoCopyRawMessage `json:"reasoning"`
@@ -19,13 +23,51 @@ type priceFields struct {
 
 type textPrice struct {
 	priceFields
-	Unit      sonic.NoCopyRawMessage   `json:"unit"`
 	Overrides []sonic.NoCopyRawMessage `json:"overrides"`
 }
 
 type modelCost struct {
 	Text        textCost                 `json:"text"`
 	Multipliers []sonic.NoCopyRawMessage `json:"multipliers"`
+}
+
+// 只检查文本定价涉及的键。cache 内部和 TTL 档位由 parseCache 按原文单独校验。
+func uniquePricingKeys(node *ast.Node) bool {
+	switch node.TypeSafe() {
+	case ast.V_ARRAY:
+		it, err := node.Values()
+		if err != nil {
+			return false
+		}
+		var value ast.Node
+		for it.Next(&value) {
+			if !uniquePricingKeys(&value) {
+				return false
+			}
+		}
+	case ast.V_OBJECT:
+		it, err := node.Properties()
+		if err != nil {
+			return false
+		}
+		seen := make(map[string]bool)
+		var field ast.Pair
+		for it.Next(&field) {
+			key := strings.ToLower(field.Key)
+			switch key {
+			case textField, multipliersField, inputField, outputField, unitField, priceField, cacheField, reasoningField,
+				overridesField, factorField, whenField, contextField, greaterThan, atLeast, batchField, serviceTierField,
+				regionField, negatedField, equalsField, inField:
+			default:
+				continue
+			}
+			if seen[key] || (key != cacheField && !uniquePricingKeys(&field.Value)) {
+				return false
+			}
+			seen[key] = true
+		}
+	}
+	return true
 }
 
 func readPrice(raw sonic.NoCopyRawMessage) (float64, enum.PrefillPricingIssue) {

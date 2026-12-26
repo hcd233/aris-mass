@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -34,7 +35,7 @@ func (s *AgentStore) Report(ctx context.Context, a port.Actor, in wire.ReportInp
 	digest := sha256.Sum256(raw)
 	prefix := agentPrefix(a.UserID)
 	stage := fmt.Sprintf(constant.AgentStageKeyTemplate, prefix, a.MachineID, in.Harness)
-	keys := append(machineKeys(prefix, a.MachineID), stage)
+	keys := deviceKeys(a, stage)
 	args := []string{agentStage, a.MachineID, in.BootID, strconv.FormatUint(uint64(a.APIKeyID), agentDecimal), in.Harness,
 		strconv.FormatInt(in.BaseRevision, 10), strconv.FormatInt(in.Generation, 10),
 		strconv.Itoa(in.Part), strconv.Itoa(in.Parts), hex.EncodeToString(digest[:])}
@@ -66,16 +67,10 @@ func (s *AgentStore) Report(ctx context.Context, a port.Actor, in wire.ReportInp
 		}
 	}
 	content := sha256.Sum256([]byte(stable + body))
-	out, err := s.agentRun(
-		ctx,
-		catalogScript,
-		keys,
-		append(
-			args,
-			header, body, strconv.Itoa(len(raw)), strconv.Itoa(constant.AgentMaxCatalogBytes),
-			string(content[:]), strconv.FormatBool(requiresV2),
-		),
-	)
+	stageArgs := args
+	stageArgs = append(stageArgs, header, body, strconv.Itoa(len(raw)), strconv.Itoa(constant.AgentMaxCatalogBytes),
+		string(content[:]), strconv.FormatBool(requiresV2))
+	out, err := s.agentRun(ctx, catalogScript, keys, stageArgs)
 	if err != nil {
 		return result, err
 	}
@@ -97,11 +92,14 @@ func (s *AgentStore) Report(ctx context.Context, a port.Actor, in wire.ReportInp
 		h.CatalogID = uuid.NewString()
 		h.Parts = in.Parts
 		candidate := fmt.Sprintf(constant.AgentCatalogKeyTemplate, prefix, a.MachineID, in.Harness, h.CatalogID)
-		keys = append(keys, candidate)
 		size, err = s.buildCatalog(ctx, stage, candidate, out[2], &h)
+		if errors.Is(err, ierr.ErrResourceLocked) {
+			return s.confirmCatalog(ctx, keys, stageArgs, result)
+		}
 		if err != nil {
 			return wire.ReportResult{}, err
 		}
+		keys = deviceKeys(a, stage, candidate)
 	}
 	summary, err := sonic.MarshalString(h)
 	if err != nil {
@@ -110,6 +108,19 @@ func (s *AgentStore) Report(ctx context.Context, a port.Actor, in wire.ReportInp
 	args[0] = agentPublish
 	if _, err = s.agentRun(ctx, catalogScript, keys, append(args, in.Status, summary, strconv.Itoa(size))); err != nil {
 		return wire.ReportResult{}, err
+	}
+	result.Committed = true
+	return result, nil
+}
+
+// 并发末页可能已发布并清理暂存。用原代次和摘要确认该次提交，不能覆盖胜者。
+func (s *AgentStore) confirmCatalog(ctx context.Context, keys, stageArgs []string, result wire.ReportResult) (wire.ReportResult, error) {
+	out, err := s.agentRun(ctx, catalogScript, keys, stageArgs)
+	if err != nil {
+		return wire.ReportResult{}, err
+	}
+	if out[0] != agentCommitted {
+		return wire.ReportResult{}, ierr.ErrResourceLocked
 	}
 	result.Committed = true
 	return result, nil

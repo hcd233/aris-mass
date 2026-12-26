@@ -16,6 +16,7 @@ import (
 	proxyutil "github.com/hcd233/aris-mass/internal/application/llmproxy/util"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
+	"github.com/hcd233/aris-mass/internal/common/model"
 	"github.com/hcd233/aris-mass/internal/config"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/aggregate"
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/vo"
@@ -236,8 +237,12 @@ func (s *openAIChatNativeStream) Read(ctx context.Context, sink port.EventSink) 
 		return sink.WriteEvent("", chunkData)
 	})
 	s.timer.finish()
+	if err == nil && (completion == nil || len(completion.Choices) < max(1, lo.FromPtr(s.req.Body.N))) {
+		err = &model.UpstreamConnectionError{Cause: io.ErrUnexpectedEOF}
+	}
 	if err == nil {
 		if writeErr := sink.WriteEvent("", []byte(constant.SSEDoneSignal)); writeErr != nil {
+			err = writeErr
 			logger.WithCtx(ctx).Debug("[OpenAIUseCase] Failed to write SSE done signal", logger.ErrorFields(writeErr)...)
 		}
 	} else {

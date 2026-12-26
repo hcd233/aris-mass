@@ -61,6 +61,13 @@ func TestAgentProtocol(t *testing.T) {
 	check(in, false)
 	in.Text = strings.Repeat("\x01", 40<<10)
 	check(in, true)
+	// 最长序号、UTC 时间戳与 taskId 均计入回放帧，验证 262015 字节上下界。
+	for _, delta := range []int{-1, 0, 1} {
+		in.Text = strings.Repeat("\x01", 43638) + strings.Repeat("x", 6+delta)
+		check(in, delta <= 0)
+	}
+	in.Text = strings.Repeat("\x01", 43645)
+	check(in, false)
 	in = send
 	in.TaskID = "eb798ed8-1697-1e2a-a055-c71031c34992"
 	check(in, false)

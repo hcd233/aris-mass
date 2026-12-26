@@ -82,6 +82,13 @@ func TestDashboardHarnessAggregation(t *testing.T) {
 	if rows := read([]uint{14}, "v1"); len(rows) != 1 || rows[0].Sessions != 1 || rows[0].Segments != 1 || rows[0].P50 != 0 {
 		t.Errorf("expected only one answered zero-call segment: %+v", rows)
 	}
+	// 同一条消息跨会话复用，软删或缺失的消息使整条会话失效。连续提问不跨会话。
+	if err := tx.Exec("UPDATE pg_temp.messages SET deleted_at = 1 WHERE id = 6").Error; err != nil {
+		t.Fatal(err)
+	}
+	if rows := read([]uint{11}, "deleted"); len(rows) != 1 || rows[0].Sessions != 1 || rows[0].Segments != 2 || rows[0].ToolCalls != 4 {
+		t.Fatalf("unexpected incomplete session aggregation: %+v", rows)
+	}
 	if err := tx.Exec("UPDATE pg_temp.agent_harness_rules SET name = 'new' WHERE pattern = 'pi/'").Error; err != nil {
 		t.Fatal(err)
 	}

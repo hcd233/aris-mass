@@ -79,6 +79,7 @@ const (
 	AgentHeartbeatSeconds   = 15
 	AgentMaxRunning         = 2
 	AgentMaxEventCount      = 64
+	AgentMaxEventRecords    = 16384
 	AgentMaxHistoryCount    = 50
 	AgentMaxHistoryBytes    = 128 * 1024
 	AgentEventReserve       = 128

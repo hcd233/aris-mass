@@ -198,8 +198,8 @@ func TestRevokeAPIKeyHandler_InvalidatesAuthCache(t *testing.T) {
 	var invalidated []string
 	handler := command.NewRevokeAPIKeyHandler(repo, func(_ context.Context, secret string) {
 		invalidated = append(invalidated, secret)
-	}, func(_ context.Context, ownerID, keyID uint) error {
-		if ownerID != 101 || keyID != 1 {
+	}, func(_ context.Context, ownerID, keyID uint, secret string) error {
+		if ownerID != 101 || keyID != 1 || secret != "sk-aris-test" {
 			t.Fatalf("wrong revocation scope: %d/%d", ownerID, keyID)
 		}
 		return nil

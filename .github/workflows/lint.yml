@@ -20,6 +20,16 @@ permissions:
 jobs:
   go-lint:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18.1-alpine
+        env:
+          POSTGRES_PASSWORD: harness-ci
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -70,6 +80,7 @@ jobs:
         uses: golangci/golangci-lint-action@v9
         with:
           version: v2.12.2
+          args: ./cmd/... ./internal/... ./test/...
 
       # 全量单测和离线自装配 E2E；订阅及 model_id 的实网场景另需显式配置。
       - name: Run Go tests
@@ -80,6 +91,16 @@ jobs:
           ./test/e2e/cross_tenant_reference/... ./test/e2e/cross_tenant_session/...
           ./test/e2e/read_cache/... ./test/e2e/session_list_pagination/...
           ./test/e2e/endpoint_fallback/... ./test/e2e/playground_attribution/...
+
+      - name: Test Harness queries on PostgreSQL
+        env:
+          ARIS_TEST_POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
+          PGPASSWORD: harness-ci
+        shell: bash
+        run: |
+          test -n "$ARIS_TEST_POSTGRES_PORT"
+          go test -count=1 -v -run '^TestDashboardHarnessAggregation$' ./test/e2e/dashboard_harness/ |
+            awk '{ print } /^--- PASS: TestDashboardHarnessAggregation / { ok=1 } END { exit !ok }'
 
       # 使用独立 overlay 注入 EXDEV，不改变默认归档测试的文件系统行为。
       - name: Test cross-device archive rejection

@@ -11,10 +11,12 @@ export function createSessionDrafts(
   confirmed: (target: AgentSelection, choice: AgentModelChoice) => boolean,
 ) {
   const drafts = new Map<string, { text: string; from?: string }>();
+  const recoverable = new Map<string, string>();
   const choices = new Map<string, AgentModelChoice>();
 
   function set(selection: AgentSelection, text: string) {
     const key = targetKey(selection);
+    recoverable.delete(key);
     if (text) drafts.set(key, { text });
     else drafts.delete(key);
   }
@@ -68,13 +70,15 @@ export function createSessionDrafts(
   function discard(selection: AgentSelection) {
     const key = targetKey(selection);
     drafts.delete(key);
+    recoverable.delete(key);
     choices.delete(key);
   }
 
   function clear() {
     drafts.clear();
+    recoverable.clear();
     choices.clear();
   }
 
-  return { set, select, observe, accept, discard, clear, choices };
+  return { set, select, observe, accept, discard, clear, choices, recoverable };
 }

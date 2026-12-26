@@ -136,6 +136,19 @@ export function AgentComposer({ view }: { view: AgentSessionView }): ReactElemen
   return (
     <>
       <TaskNotice view={view} />
+      {view.recoverDraft && (
+        <div className="flex justify-center pb-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            disabled={!!draft}
+            onClick={view.recoverDraft}
+          >
+            {t("agent.recover_draft")}
+          </Button>
+        </div>
+      )}
       {overLimit && (
         <p role="alert" className="pb-2 text-center text-xs text-destructive">
           {t("agent.message_limit")}

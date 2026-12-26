@@ -16,7 +16,7 @@ func newConvCommand() *cobra.Command {
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(_ *cobra.Command, args []string) error {
 			if len(args) == 0 {
-				args = []string{constant.GoAllPackagesPattern}
+				args = constant.GoProjectPackages
 			}
 			result := lintconv.Run(args)
 			result.Log()

@@ -3,6 +3,30 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { renderHook } from "../../test/render-hook";
 import { useInfiniteList } from "./use-infinite-list";
 
+it("首屏加载期间哨兵已触发，延时失败后仍能在原偏移手动重试", async () => {
+  const pending = Promise.withResolvers<{ items: number[]; total: number }>();
+  const fetcher = vi
+    .fn()
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce({ items: [1], total: 1 });
+  const list = await renderHook(() =>
+    useInfiniteList<number>({ fetcher, pageSize: 20, enabled: true }),
+  );
+  await act(() => list.current.loadMore());
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    pending.reject(new Error("offline"));
+  });
+  expect(list.current.failed).toBe(true);
+  expect(list.current.loading).toBe(false);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  await act(() => list.current.loadMore());
+  expect(fetcher.mock.calls.map(([offset]) => offset)).toEqual([0, 0]);
+  expect(list.current.items).toEqual([1]);
+  expect(list.current.failed).toBe(false);
+  expect(list.current.hasMore).toBe(false);
+});
+
 it.each([{ firstPage: [] }, { firstPage: [1] }])(
   "consumes sparse pages once and retries the failed page (first page: $firstPage)",
   async ({ firstPage }) => {

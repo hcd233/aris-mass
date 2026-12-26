@@ -7,10 +7,12 @@ if op == 'offline' then
     return {'ok'}
 end
 -- 每次等待重入都要检查，包括原 pollId 的回执重取。检查与出队在同一脚本中。
-if redis.call('EXISTS',KEYS[3]) == 1 then return {'denied'} end
+if revoked() then return {'denied'} end
 if get('offline') == '1' then return {'conflict'} end
 
 local poll,capacity,digest,phase = ARGV[5],tonumber(ARGV[6]),ARGV[7],ARGV[8]
+-- 缺失或仍在等待的回执落为空结果，同时阻止同一轮迟到的原始请求再次出队。
+if phase == 'receipt' then capacity = 0 end
 local receipt = prefix..'poll:'..id..':'..boot..':'..poll
 local saved = redis.call('HMGET',receipt,'digest','result')
 if saved[1] and saved[1] ~= digest then return {'duplicate'} end

@@ -16,6 +16,17 @@ if protocol == '' then protocol = '1' end
 local seen = tonumber(get('seen')) or 0
 local online = get('offline') ~= '1' and now-seen < leaseMs
 
+-- 设备写入的每次重入均在同一脚本内复核。已开始的下线和归档清理仍可完成。
+local function revoked()
+    return redis.call('EXISTS',KEYS[#KEYS]) == 1
+end
+
+local function catalogStatus(h)
+    local status = get(h..'status')
+    if status == 'ready' and get(h..'stale') == '1' then return 'degraded' end
+    return status
+end
+
 local function heartbeat()
     local ttl = machineTTL
     redis.call('HSET',m,'seen',now)
@@ -23,6 +34,11 @@ local function heartbeat()
     redis.call('ZADD',machines,now,id)
     redis.call('EXPIRE',machines,ttl)
     for _,h in ipairs({'codex:', 'pi:'}) do
+        -- 旧副本会写 ready 却未清除新批次的 stale。降级一次，让周期轮询触发完整重报。
+        if get(h..'status') == 'ready' and get(h..'stale') == '1' then
+            redis.call('HSET',m,h..'status','degraded')
+            redis.call('HINCRBY',m,h..'revision',1)
+        end
         local catalog = get(h..'catalog')
         if catalog ~= '' then redis.call('EXPIRE',catalog,ttl) end
     end
@@ -78,7 +94,7 @@ end
 -- 入队和实际交付分别检查可见快照，history 仍受两级能力约束。
 local function targetError(h,w,s,action,input)
     local catalog = get(h..':catalog')
-    if get(h..':status') ~= 'ready' then return 'conflict' end
+    if catalogStatus(h..':') ~= 'ready' then return 'conflict' end
     local available = redis.call('HGET',catalog,'workspace:'..w)
     if not available then return 'missing' end
     local session

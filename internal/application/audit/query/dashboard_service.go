@@ -425,9 +425,6 @@ func (s *dashboardService) CacheSavings(ctx context.Context, scope port.Dashboar
 			byCurrency[row.Currency] = bucket
 		}
 		item := cacheSavingsItem(row)
-		if scope.Permission == enum.PermissionDemo && group == enum.CacheSavingsGroupEndpoint {
-			item.Name = commonutil.MaskSecret(item.Name)
-		}
 		bucket.Groups = append(bucket.Groups, item)
 		if bucket.Total == nil {
 			bucket.Total = &port.DashboardCacheSavingsItem{}
@@ -442,6 +439,13 @@ func (s *dashboardService) CacheSavings(ctx context.Context, scope port.Dashboar
 				cmp.Compare(a.Key, b.Key),
 			)
 		})
+		// 按原始键完成稳定排序后再脱敏。展示名可能重复，行键只在该币种的响应内有效。
+		if scope.Permission == enum.PermissionDemo && group == enum.CacheSavingsGroupEndpoint {
+			for i, item := range bucket.Groups {
+				item.Name = commonutil.MaskSecret(item.Name)
+				item.Key = strconv.Itoa(i + 1)
+			}
+		}
 		if bucket.Total != nil {
 			bucket.Total.SavingsRate = savingsRate(bucket.Total)
 			bucket.Total.Coverage = coverage(bucket.Total)

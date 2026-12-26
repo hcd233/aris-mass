@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"math"
+
 	"github.com/samber/lo"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -27,11 +29,22 @@ func applyAuditKeyword(db *gorm.DB, query string, fields []string) *gorm.DB {
 	return db.Where(match)
 }
 
-// applyAuditSort 适用于无需限定表名的审计列表。
-func applyAuditSort(db *gorm.DB, sort enum.Sort, sortField string) *gorm.DB {
-	if sort == "" || sortField == "" {
-		return db
+// auditOffset 在乘法之前检查范围。缓存的总数可能滞后，不能用它隐藏刚发生的调用。
+func auditOffset(page, size int) (int, bool) {
+	if page < 1 || size < 1 || page-1 > math.MaxInt/size {
+		return 0, false
 	}
-	sortField = util.SafeSortField(sortField)
-	return db.Order(clause.OrderByColumn{Column: clause.Column{Name: sortField}, Desc: sort == enum.SortDesc})
+	return (page - 1) * size, true
+}
+
+// applyAuditSort 用唯一键固定同值记录和未指定排序时的次序。
+func applyAuditSort(db *gorm.DB, sort enum.Sort, sortField string) *gorm.DB {
+	field := util.SafeSortField(sortField)
+	if sort != "" && field != "" {
+		db = db.Order(clause.OrderByColumn{Column: clause.Column{Table: clause.CurrentTable, Name: field}, Desc: sort == enum.SortDesc})
+		if field == constant.FieldID {
+			return db
+		}
+	}
+	return db.Order(clause.OrderByColumn{Column: clause.Column{Table: clause.CurrentTable, Name: constant.FieldID}, Desc: true})
 }

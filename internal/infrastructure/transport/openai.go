@@ -4,12 +4,14 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/bytedance/sonic"
-	"go.uber.org/zap"
+	"github.com/samber/lo"
 
 	proxyutil "github.com/hcd233/aris-mass/internal/application/llmproxy/util"
 	"github.com/hcd233/aris-mass/internal/common/constant"
@@ -20,7 +22,6 @@ import (
 	"github.com/hcd233/aris-mass/internal/domain/llmproxy/vo"
 	"github.com/hcd233/aris-mass/internal/dto"
 	"github.com/hcd233/aris-mass/internal/logger"
-	"github.com/samber/mo"
 
 	usecase "github.com/hcd233/aris-mass/internal/application/llmproxy/usecase"
 )
@@ -73,52 +74,80 @@ func (p *openAIProxy) ReadChatCompletionStream(ctx context.Context, stream io.Re
 	defer func() { _ = stream.Close() }() //nolint:errcheck // ensure stream closed on return
 
 	agg := proxyutil.NewChatCompletionStreamAggregator()
-
 	reader := bufio.NewReader(stream)
 	for {
 		raw, readErr := reader.ReadString('\n')
-		line := strings.TrimRight(raw, constant.NewlineCRLF)
-
-		if readErr != nil {
-			if readErr != io.EOF {
-				log.Warn("[OpenAIProxy] Read upstream sse error", logger.ErrorFields(readErr)...)
-				return nil, &model.UpstreamConnectionError{Cause: readErr}
+		field, data, _ := strings.Cut(raw, ":")
+		payload := strings.TrimSpace(data)
+		switch {
+		case field == constant.SSEEventField && payload == constant.SSEErrorEvent:
+			return agg.Completion(), &model.UpstreamConnectionError{Cause: ierr.New(ierr.ErrProxyRequest, "upstream chat error event")}
+		case field == constant.SSEDataField && payload == constant.SSEDoneSignal:
+			// 标记本身即为终态，不能等上游关闭长连接。
+			return finishChatStream(agg.Completion(), true)
+		case field == constant.SSEDataField && payload != "":
+			chunk, err := decodeChatChunk(payload)
+			// 错误帧仅聚合其中的用量，不向下游透传错误正文。
+			agg.Add(chunk)
+			if err != nil {
+				return agg.Completion(), &model.UpstreamConnectionError{Cause: err}
 			}
-			break
+			if err := onChunk(chunk); err != nil {
+				log.Warn("[OpenAIProxy] OnChunk callback error", logger.ErrorFields(err)...)
+				return agg.Completion(), err
+			}
 		}
-
-		chunk, ok := parseSSEDataLine(ctx, line).Get()
-		if !ok {
-			continue
+		if errors.Is(readErr, io.EOF) {
+			return finishChatStream(agg.Completion(), false)
 		}
-		agg.Add(chunk)
-		if err := onChunk(chunk); err != nil {
-			log.Warn("[OpenAIProxy] OnChunk callback error", logger.ErrorFields(err)...)
-			return nil, err
+		if readErr != nil {
+			log.Warn("[OpenAIProxy] Read upstream sse error", logger.ErrorFields(readErr)...)
+			return agg.Completion(), &model.UpstreamConnectionError{Cause: readErr}
 		}
 	}
-
-	if agg.Count() == 0 {
-		return nil, nil
-	}
-
-	return agg.Completion(), nil
 }
 
-func parseSSEDataLine(ctx context.Context, line string) mo.Option[*dto.OpenAIChatCompletionChunk] {
-	if !strings.HasPrefix(line, constant.SSEDataPrefix) {
-		return mo.None[*dto.OpenAIChatCompletionChunk]()
+// 部分兼容上游只发 finish_reason。等到 EOF 再核对所有选项，以保留后置 usage。
+func finishChatStream(c *dto.OpenAIChatCompletion, done bool) (*dto.OpenAIChatCompletion, error) {
+	if len(c.Choices) == 0 {
+		return c, &model.UpstreamConnectionError{Cause: io.ErrUnexpectedEOF}
 	}
-	payload := line[len(constant.SSEDataPrefix):]
-	if payload == "" || payload == constant.SSEDoneSignal {
-		return mo.None[*dto.OpenAIChatCompletionChunk]()
+	for _, choice := range c.Choices {
+		if choice.Index >= len(c.Choices) || (!done && choice.FinishReason == "") {
+			return c, &model.UpstreamConnectionError{Cause: io.ErrUnexpectedEOF}
+		}
 	}
-	chunk := &dto.OpenAIChatCompletionChunk{}
-	if err := sonic.UnmarshalString(payload, chunk); err != nil {
-		logger.WithCtx(ctx).Warn("[OpenAIProxy] Unmarshal sse chunk error", append(logger.ErrorFields(err), zap.Int("chunkBytes", len(payload)))...)
-		return mo.None[*dto.OpenAIChatCompletionChunk]()
+	return c, nil
+}
+
+type chatStreamFrame struct {
+	dto.OpenAIChatCompletionChunk
+	Error sonic.NoCopyRawMessage `json:"error"`
+}
+
+func decodeChatChunk(payload string) (*dto.OpenAIChatCompletionChunk, error) {
+	var frame chatStreamFrame
+	if err := sonic.UnmarshalString(payload, &frame); err != nil {
+		return nil, ierr.New(ierr.ErrDTOUnmarshal, "invalid upstream chat chunk")
 	}
-	return mo.Some(chunk)
+	if len(frame.Error) > 0 && string(bytes.TrimSpace(frame.Error)) != constant.NullJSONLiteral {
+		return &dto.OpenAIChatCompletionChunk{Usage: frame.Usage}, ierr.New(ierr.ErrProxyRequest, "upstream chat error")
+	}
+	for _, choice := range frame.Choices {
+		if choice == nil || choice.Index < 0 {
+			return nil, ierr.New(ierr.ErrDTOUnmarshal, "invalid upstream chat choice")
+		}
+		if lo.FromPtr(choice.FinishReason) == constant.SSEErrorEvent {
+			return &dto.OpenAIChatCompletionChunk{Usage: frame.Usage}, ierr.New(ierr.ErrProxyRequest, "upstream chat finish error")
+		}
+		if choice.Delta == nil && lo.FromPtr(choice.FinishReason) != "" {
+			choice.Delta = &dto.OpenAIChatCompletionChunkDelta{}
+		}
+		if choice.Delta == nil || slices.Contains(choice.Delta.ToolCalls, nil) {
+			return nil, ierr.New(ierr.ErrDTOUnmarshal, "invalid upstream chat delta")
+		}
+	}
+	return &frame.OpenAIChatCompletionChunk, nil
 }
 
 // doUpstreamRequest 构建并发送上游 HTTP 请求：先过容错守卫（熔断/信号量），再对可重试错误自动重试。

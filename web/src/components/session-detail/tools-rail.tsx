@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/input-group";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PageLoadError } from "./page-load-error";
 import { useInfiniteList } from "@/hooks/use-infinite-list";
 import type { ToolItem } from "@/lib/types";
 import { useT } from "@/lib/i18n";
@@ -53,7 +54,7 @@ export function ToolsRail({ fetchPage, enabled }: ToolsRailProps) {
       fetchPage(Math.floor(offset / limit) + 1, limit, debouncedQuery, signal),
     [fetchPage, debouncedQuery],
   );
-  const { items, loading, hasMore, loadMore, reset } = useInfiniteList<ToolItem>({
+  const { items, loading, failed, traceId, hasMore, loadMore, reset } = useInfiniteList<ToolItem>({
     fetcher,
     pageSize: PAGE_SIZE,
     enabled,
@@ -74,7 +75,7 @@ export function ToolsRail({ fetchPage, enabled }: ToolsRailProps) {
 
   useEffect(() => {
     const sentinel = sentinelRef.current;
-    if (!sentinel || !hasMore) return;
+    if (!sentinel || !hasMore || failed) return;
     const io = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) void loadMore();
@@ -83,7 +84,7 @@ export function ToolsRail({ fetchPage, enabled }: ToolsRailProps) {
     );
     io.observe(sentinel);
     return () => io.disconnect();
-  }, [viewport, hasMore, loadMore]);
+  }, [viewport, hasMore, loadMore, failed]);
 
   const searching = debouncedQuery !== "";
 
@@ -137,15 +138,19 @@ export function ToolsRail({ fetchPage, enabled }: ToolsRailProps) {
                 </li>
               ))}
             </ul>
-            {searching && items.length === 0 && !hasMore && !loading && (
+            {enabled && items.length === 0 && !hasMore && !loading && !failed && (
               <p className="px-2 py-6 text-center text-[12px] text-muted-foreground">
-                {t("tool_sidebar.no_match")}
+                {t(searching ? "tool_sidebar.no_match" : "tool_sidebar.empty")}
               </p>
             )}
-            {hasMore && (
-              <div ref={sentinelRef} className="flex justify-center py-3">
-                <Skeleton className="h-4 w-24" />
-              </div>
+            {failed ? (
+              <PageLoadError traceId={traceId} onRetry={loadMore} />
+            ) : (
+              hasMore && (
+                <div ref={sentinelRef} className="flex justify-center py-3">
+                  <Skeleton className="h-4 w-24" />
+                </div>
+              )
             )}
           </div>
         </ScrollArea>

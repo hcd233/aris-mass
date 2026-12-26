@@ -34,7 +34,7 @@ func (s *AgentStore) Append(ctx context.Context, a port.Actor, in wire.EventInpu
 		return result, err
 	}
 	prefix := agentPrefix(a.UserID)
-	keys := machineKeys(prefix, a.MachineID)
+	keys := deviceKeys(a)
 	args, err := eventArgs(a, in)
 	if err != nil {
 		return result, err
@@ -60,7 +60,7 @@ func (s *AgentStore) Append(ctx context.Context, a port.Actor, in wire.EventInpu
 				}
 				return result, err
 			}
-			keys = append(machineKeys(prefix, a.MachineID), key)
+			keys = deviceKeys(a, key)
 		case agentPrune:
 			args = args[:5]
 			args[0] = agentPrune

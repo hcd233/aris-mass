@@ -8,7 +8,6 @@ import (
 	"syscall"
 
 	"github.com/google/uuid"
-	"github.com/hcd233/aris-mass/internal/client/config"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
 
@@ -44,19 +43,12 @@ func isRestartableRunError(err error) bool {
 // Run 在前台运行守护进程，供 launchd / systemd 直接监督。
 // 显式停止与不可恢复错误返回 nil（exit 0），避免监督者反复重启；可恢复故障返回错误（exit 1）。
 func Run(ctx context.Context, version string) error {
-	paths, err := config.DefaultPaths()
-	if err != nil {
-		return err
-	}
-	if !autostartEnabled(paths) {
-		return nil
-	}
 	cwd, err := os.Getwd()
 	if err != nil {
 		return nil
 	}
 	in, err := newStartup(ctx, cwd, version)
-	if err != nil {
+	if err != nil || !in.autostartEnabled() {
 		return nil
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
@@ -74,7 +66,7 @@ func Run(ctx context.Context, version string) error {
 		return nil
 	}
 	defer closeFile(lock.file)
-	if !autostartEnabled(paths) || !in.acceptHandover() {
+	if !in.acceptHandover() {
 		return nil
 	}
 	defer func() { _ = os.Remove(lock.marker) }() //nolint:errcheck // 信号或鉴权失败退出时没有停止标志。

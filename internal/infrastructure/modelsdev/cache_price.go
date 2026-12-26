@@ -1,6 +1,8 @@
 package modelsdev
 
 import (
+	"strings"
+
 	"github.com/bytedance/sonic"
 	"github.com/bytedance/sonic/ast"
 	"github.com/hcd233/aris-mass/internal/application/model/port"
@@ -52,10 +54,11 @@ func uniqueCacheKeys(raw sonic.NoCopyRawMessage) bool {
 	seen := make(map[string]bool)
 	var field ast.Pair
 	for it.Next(&field) {
-		if seen[field.Key] {
+		key := strings.ToLower(field.Key)
+		if seen[key] {
 			return false
 		}
-		seen[field.Key] = true
+		seen[key] = true
 	}
 	return true
 }

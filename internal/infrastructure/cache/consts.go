@@ -1,6 +1,10 @@
 package cache
 
-import "time"
+import (
+	"time"
+
+	"github.com/hcd233/aris-mass/internal/common/constant"
+)
 
 const (
 	agentLuaLimits = "local leaseMs, maxRunning, stageSeconds, machineLimit = %d, %d, %d, %d\n"
@@ -26,6 +30,7 @@ const (
 	agentPoll          = "poll"
 	agentOffline       = "offline"
 	agentWait          = "wait"
+	agentReceipt       = "receipt"
 	agentFinal         = "final"
 	agentPollCheck     = 500 * time.Millisecond
 	agentMachineBatch  = 16
@@ -36,7 +41,7 @@ const (
 	agentPrune         = "prune"
 	agentLimited       = "limited"
 	agentReplayBytes   = 8 * 1024 * 1024
-	agentReplayCount   = 16384
+	agentReplayCount   = constant.AgentMaxEventRecords
 	agentBudgetBytes   = 64 * 1024 * 1024
 	agentFallbackTitle = "新会话"
 	agentPatchStart    = 8

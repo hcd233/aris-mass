@@ -2,6 +2,7 @@
 package modelsdev
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"github.com/hcd233/aris-mass/internal/application/model/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
+	"github.com/hcd233/aris-mass/internal/util"
 )
 
 // Client models.dev 公开规格查询：拉取公开文档（Redis 缓存原文 24h + 进程内缓存解析结果），
@@ -22,8 +24,9 @@ type Client struct {
 	http   *http.Client
 	redis  redis.UniversalClient // nil = 不缓存
 
-	mu       sync.Mutex // 串行化加载：并发未命中只回源一次
-	catalog  *Catalog   // 解析后的文档：provider → models
+	mu       sync.Mutex
+	loading  *catalogLoad
+	catalog  *Catalog // 解析后的文档：provider → models
 	loadedAt time.Time
 }
 
@@ -44,20 +47,50 @@ func (c *Client) Describe(ctx context.Context, modelID string) (port.ModelSpec, 
 	return catalog.Describe(ctx, modelID)
 }
 
-// loadCatalog 返回解析后的文档：进程内缓存（TTL 内）优先，过期再走 Redis → 回源。
-// 文档数 MB，逐请求反序列化在低 CPU 配额下代价可观，故缓存解析结果而非原文。
+type catalogLoad struct {
+	done    chan struct{}
+	catalog *Catalog
+	err     error
+}
+
+// 同一批未命中共享加载结果（包括失败），首个请求取消不影响其他等待者。
 func (c *Client) loadCatalog(ctx context.Context) (*Catalog, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.catalog != nil && time.Since(c.loadedAt) < constant.PricingModelsDevParsedTTL {
-		return c.catalog, nil
-	}
-	doc, err := c.loadFromSource(ctx)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	c.catalog, c.loadedAt = doc, time.Now()
-	return doc, nil
+	c.mu.Lock()
+	if c.catalog != nil && time.Since(c.loadedAt) < constant.PricingModelsDevParsedTTL {
+		doc := c.catalog
+		c.mu.Unlock()
+		return doc, nil
+	}
+	load := c.loading
+	if load == nil {
+		load = &catalogLoad{done: make(chan struct{})}
+		c.loading = load
+		go c.refreshCatalog(util.CopyContextValues(ctx), load)
+	}
+	c.mu.Unlock()
+
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-load.done:
+		return load.catalog, load.err
+	}
+}
+
+func (c *Client) refreshCatalog(ctx context.Context, load *catalogLoad) {
+	ctx, cancel := context.WithTimeout(ctx, catalogLoadTimeout)
+	defer cancel()
+	load.catalog, load.err = c.loadFromSource(ctx)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if load.err == nil {
+		c.catalog, c.loadedAt = load.catalog, time.Now()
+	}
+	c.loading = nil
+	close(load.done)
 }
 
 // loadFromSource Redis 原文缓存优先（损坏视为未命中）；回源拉取后仅在可完整解析时回填 Redis，
@@ -108,12 +141,18 @@ func (c *Client) fetch(ctx context.Context) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, ierr.New(ierr.ErrInternal, "fetch models.dev pricing failed: "+resp.Status)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, constant.PricingModelsDevMaxDocBytes+1))
-	if err != nil {
-		return nil, ierr.Wrap(ierr.ErrInternal, err, "read models.dev pricing")
-	}
-	if len(body) > constant.PricingModelsDevMaxDocBytes {
+	if resp.ContentLength > constant.PricingModelsDevMaxDocBytes {
 		return nil, ierr.New(ierr.ErrInternal, "models.dev pricing document exceeds size limit")
 	}
-	return body, nil
+	var buf bytes.Buffer
+	if resp.ContentLength > 0 {
+		buf.Grow(int(resp.ContentLength) + bytes.MinRead)
+	}
+	if _, err := buf.ReadFrom(io.LimitReader(resp.Body, constant.PricingModelsDevMaxDocBytes+1)); err != nil {
+		return nil, ierr.Wrap(ierr.ErrInternal, err, "read models.dev pricing")
+	}
+	if buf.Len() > constant.PricingModelsDevMaxDocBytes {
+		return nil, ierr.New(ierr.ErrInternal, "models.dev pricing document exceeds size limit")
+	}
+	return buf.Bytes(), nil
 }

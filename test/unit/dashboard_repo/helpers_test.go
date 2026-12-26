@@ -1,7 +1,7 @@
 // Package dashboard_repo 验证 dashboard 聚合仓储的 SQL 形状、范围守卫与读缓存。
 //
 // 聚合 SQL 使用 PG 专属语法（FILTER / percentile_cont / date_trunc / AT TIME ZONE），
-// sqlite 无法执行；SQL 形状用 PG DryRun 捕获文本断言，可执行性由生产只读 EXPLAIN 验证。
+// sqlite 无法执行；SQL 形状用 PG DryRun 捕获文本断言，Harness 的执行结果另由隔离 PostgreSQL 用例验证。
 package dashboard_repo
 
 import (
@@ -17,6 +17,7 @@ import (
 	gormlogger "gorm.io/gorm/logger"
 
 	"github.com/hcd233/aris-mass/internal/infrastructure/cache"
+	"github.com/hcd233/aris-mass/test/unit/sqlitetest"
 )
 
 var (
@@ -49,7 +50,12 @@ func (c *capturedSQL) lastVars() []any {
 // newDryRunDB 构造不连库的 PG DryRun 会话，并注册 SQL 捕获回调
 func newDryRunDB(t *testing.T) (*gorm.DB, *capturedSQL) {
 	t.Helper()
-	db, err := gorm.Open(postgres.Open("host=127.0.0.1 user=guard dbname=guard port=5432 sslmode=disable"), &gorm.Config{
+	// GORM 的 DryRun 仍会发起事务。内存连接只承接事务，SQL 继续按 PG 方言生成。
+	conn, err := sqlitetest.OpenPrivateMemoryDB(t).DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := gorm.Open(postgres.New(postgres.Config{Conn: conn}), &gorm.Config{
 		Logger:               gormlogger.Default.LogMode(gormlogger.Silent),
 		DisableAutomaticPing: true,
 	})

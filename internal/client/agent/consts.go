@@ -163,7 +163,7 @@ const (
 	// 每项至少包含序号、类型和分隔符。只预分配指针槽，背压由实际编码字节控制。
 	outboxSlots     = outboxLimit / len(`{"seq":1,"type":""},`)
 	envelopeReserve = constant.AgentEventReserve
-	maxTaskRecords  = 16384
+	maxTaskRecords  = constant.AgentMaxEventRecords
 	maxTaskBytes    = 8 << 20
 	detailReserve   = 64 << 10
 	// 含 120 字符改派名的失败终态单独预留空间。
@@ -389,6 +389,8 @@ const (
 
 const (
 	autostartFileName      = "autostart"
+	autostartVersion       = "autostart-v1:"
+	autostartProbeByte     = 1 // 多读一字节，拒绝带额外内容的授权文件。
 	serviceLabel           = "top.lvlvko.aris.agent"
 	serviceUnitName        = "aris-agent.service"
 	darwinAgentsDir        = "Library/LaunchAgents"

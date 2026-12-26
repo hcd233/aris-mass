@@ -1,6 +1,7 @@
 package audit_repo
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -111,5 +112,59 @@ func TestDemoAuditKeywordBeforePagination(t *testing.T) {
 			t.Errorf("query %q page %d expected total %d and ID %d, got %+v and %+v",
 				tc.query, tc.page, tc.total, tc.wantID, page, rows)
 		}
+	}
+}
+
+func TestAuditPageBoundaries(t *testing.T) {
+	t.Parallel()
+	db := sqlitetest.OpenPrivateMemoryDB(t)
+	if err := db.AutoMigrate(&dbmodel.ModelCallAudit{}, &dbmodel.CronCallAudit{}, &dbmodel.DemoAccessAudit{}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for range 4 {
+		if err := db.Create(&dbmodel.ModelCallAudit{APIKeyID: 1, CreatedAt: now}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Create(&dbmodel.CronCallAudit{BaseModel: dbmodel.BaseModel{CreatedAt: now}}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Create(&dbmodel.DemoAccessAudit{BaseModel: dbmodel.BaseModel{CreatedAt: now}}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	models := repository.NewAuditRepository(db, nil)
+	crons := repository.NewCronCallAuditRepository(db, nil)
+	demos := repository.NewDemoAccessAuditRepository(db)
+	var zero time.Time
+	for _, page := range []int{1, 2, 3, math.MaxInt} {
+		var param model.CommonParam
+		param.Page, param.PageSize = page, 2
+		param.SortField, param.Sort = "created_at", enum.SortDesc
+		check := func(name string, info *model.PageInfo, err error, n int, id func(int) uint) {
+			t.Helper()
+			if err != nil || info.Total != 4 || info.Page != page {
+				t.Fatalf("%s page=%d info=%+v err=%v", name, page, info, err)
+			}
+			if page > 2 {
+				if n != 0 {
+					t.Errorf("%s page=%d wrapped to %d rows", name, page, n)
+				}
+				return
+			}
+			want := uint(6 - page*2)
+			if n != 2 || id(0) != want || id(1) != want-1 {
+				t.Errorf("%s page=%d expected IDs %d,%d", name, page, want, want-1)
+			}
+		}
+		a, info, err := models.ListByAPIKeyIDs(t.Context(), []uint{1}, param, zero, zero, nil)
+		check("model", info, err, len(a), func(i int) uint { return a[i].AggregateID() })
+		c, info, err := crons.List(t.Context(), param, zero, zero, "")
+		check("cron", info, err, len(c), func(i int) uint { return c[i].ID })
+		d, info, err := demos.List(t.Context(), param, zero, zero, "")
+		check("demo", info, err, len(d), func(i int) uint { return d[i].ID })
+		param.SortField, param.Sort = "", ""
+		c, info, err = crons.List(t.Context(), param, zero, zero, "")
+		check("cron default", info, err, len(c), func(i int) uint { return c[i].ID })
 	}
 }

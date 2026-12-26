@@ -239,7 +239,7 @@ type DashboardCacheSavingsReq struct {
 
 // DashboardCacheSavingsItem 缓存费用汇总（费用与比率仅基于可比样本）
 type DashboardCacheSavingsItem struct {
-	Key               string   `json:"key" doc:"分组键（模型 ID 或端点名称快照）"`
+	Key               string   `json:"key" doc:"分组键（模型 ID 或端点名称快照，Demo 端点使用本币种内的行号）"`
 	Name              string   `json:"name" doc:"展示名（demo 端点脱敏）"`
 	Success           int64    `json:"success" doc:"成功请求数（覆盖率分母）"`
 	Comparable        int64    `json:"comparable" doc:"可比样本数"`
@@ -248,7 +248,7 @@ type DashboardCacheSavingsItem struct {
 	CacheWriteCost    float64  `json:"cacheWriteCost" doc:"缓存写入费用"`
 	UncachedInputCost float64  `json:"uncachedInputCost" doc:"无缓存输入基准"`
 	NetSavings        float64  `json:"netSavings" doc:"净节省 = 基准 − 三项输入费用，允许负值"`
-	SavingsRate       *float64 `json:"savingsRate,omitempty" doc:"区间节省率 0-1；分母为零时省略"`
+	SavingsRate       *float64 `json:"savingsRate,omitempty" doc:"区间节省率，允许负值，分母为零时省略"`
 	CacheHitRate      *float64 `json:"cacheHitRate,omitempty" doc:"可比样本的缓存读取占总输入 Token 的比例；无输入时省略"`
 	Coverage          *float64 `json:"coverage,omitempty" doc:"样本覆盖率 0-1；无成功请求时省略"`
 }

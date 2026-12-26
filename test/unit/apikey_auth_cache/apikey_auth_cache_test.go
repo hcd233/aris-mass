@@ -10,6 +10,7 @@
 package apikey_auth_cache
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -25,6 +26,7 @@ import (
 	apikeyport "github.com/hcd233/aris-mass/internal/application/apikey/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
+	"github.com/hcd233/aris-mass/internal/domain/apikey"
 	"github.com/hcd233/aris-mass/internal/infrastructure/database/model"
 	"github.com/hcd233/aris-mass/internal/infrastructure/repository"
 	"github.com/hcd233/aris-mass/internal/middleware"
@@ -176,6 +178,55 @@ func TestResolveAPIKeyAuthUnknownToken(t *testing.T) {
 	}
 }
 
+func TestRevokeBlocksDelayedAuthFill(t *testing.T) {
+	t.Parallel()
+	const token = "test-revoke-during-cache-fill"
+	db, client, _ := newFixture(t, token)
+	handler := modules.NewRevokeAPIKeyHandler(repository.NewAPIKeyRepository(db), client)
+	var revoked atomic.Bool
+	if err := db.Callback().Query().After("gorm:query").Register("test:revoke_after_read", func(*gorm.DB) {
+		if revoked.Swap(true) {
+			return
+		}
+		cmd := apikeyport.RevokeAPIKeyCommand{KeyID: 1, RequesterID: 1, RequesterPermission: enum.PermissionUser}
+		if err := handler.Handle(t.Context(), cmd); err != nil {
+			t.Error(err)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := middleware.ResolveAPIKeyAuth(t.Context(), db, client, token); middleware.APIKeyAuthFailureStatus(err) != 401 {
+			t.Errorf("旧鉴权回源不应在撤权后成功或写回缓存，实际错误 %v", err)
+		}
+	}
+}
+
+type failedDeleteRepository struct{ apikey.APIKeyRepository }
+
+func (failedDeleteRepository) Delete(context.Context, uint) error { return gorm.ErrInvalidTransaction }
+
+func TestRevokeDeleteFailureExpiresAuthFence(t *testing.T) {
+	t.Parallel()
+	const token = "test-revoke-delete-failure"
+	db, client, mr := newFixture(t, token)
+	handler := modules.NewRevokeAPIKeyHandler(failedDeleteRepository{repository.NewAPIKeyRepository(db)}, client)
+	cmd := apikeyport.RevokeAPIKeyCommand{KeyID: 1, RequesterID: 1, RequesterPermission: enum.PermissionUser}
+	if err := handler.Handle(t.Context(), cmd); err == nil {
+		t.Fatal("数据库删除失败却报告成功")
+	}
+	if _, err := middleware.ResolveAPIKeyAuth(t.Context(), db, client, token); err == nil {
+		t.Fatal("删除失败不应主动解锁可能被并发吊销的密钥")
+	}
+	mr.FastForward(constant.APIKeyAuthCacheTTL + constant.APIKeyAuthCacheTTLJitter)
+	if _, err := middleware.ResolveAPIKeyAuth(t.Context(), db, client, token); err != nil {
+		t.Fatal("普通鉴权保护已过期，应允许仍在数据库中的密钥重试", err)
+	}
+	if !mr.Exists(fmt.Sprintf(constant.AgentRevokedKeyTemplate, 1, 1)) {
+		t.Fatal("在途设备请求应继续受原有的长轮询撤权窗口保护")
+	}
+}
+
 func TestRevokeRequiresAgentFence(t *testing.T) {
 	t.Parallel()
 	db, client, _ := newFixture(t, "test-revoke-guard")
@@ -196,7 +247,7 @@ func TestRevokeRequiresAgentFence(t *testing.T) {
 	}
 }
 
-// TestRevokeAPIKeyInvalidatesAuthCache 吊销后立即清理 auth:apikey:<sha256>，后续请求不再命中缓存。
+// TestRevokeAPIKeyInvalidatesAuthCache 吊销后立即覆盖旧鉴权缓存，后续请求不得回源。
 func TestRevokeAPIKeyInvalidatesAuthCache(t *testing.T) {
 	t.Parallel()
 
@@ -209,6 +260,7 @@ func TestRevokeAPIKeyInvalidatesAuthCache(t *testing.T) {
 		t.Fatalf("expected auth cache key to be populated, keys=%v", mr.Keys())
 	}
 
+	cacheKey := mr.Keys()[0]
 	var key model.ProxyAPIKey
 	if err := db.Where("key = ?", token).First(&key).Error; err != nil {
 		t.Fatalf("load api key: %v", err)
@@ -222,11 +274,16 @@ func TestRevokeAPIKeyInvalidatesAuthCache(t *testing.T) {
 		t.Fatalf("revoke api key: %v", err)
 	}
 	marker := fmt.Sprintf(constant.AgentRevokedKeyTemplate, key.UserID, key.ID)
-	if keys := mr.Keys(); len(keys) != 1 || keys[0] != marker || mr.TTL(marker) <= 0 {
-		t.Fatalf("expected only the short-lived revocation marker, keys=%v", keys)
+	if keys := mr.Keys(); len(keys) != 2 || mr.TTL(marker) <= 0 || mr.TTL(cacheKey) <= 0 {
+		t.Fatalf("expected short-lived revocation markers, keys=%v", keys)
 	}
-	if _, err := middleware.ResolveAPIKeyAuth(t.Context(), db, rdb, token); err == nil {
-		t.Fatal("revoked api key must not authenticate anymore")
+	queries := countQueries(t, db)
+	if _, err := middleware.ResolveAPIKeyAuth(t.Context(), db, rdb, token); err == nil || queries() != 0 {
+		t.Fatal("revoked api key must be rejected before database lookup")
+	}
+	mr.FastForward(constant.AgentRevokedTTL)
+	if _, err := middleware.ResolveAPIKeyAuth(t.Context(), db, rdb, token); err == nil || queries() != 1 {
+		t.Fatal("expired revocation markers must fall back to the deleted database record")
 	}
 }
 

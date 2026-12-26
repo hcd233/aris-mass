@@ -3,8 +3,12 @@ package dashboard_service
 import (
 	"errors"
 	"math"
+	"strings"
 	"testing"
 
+	"github.com/bytedance/sonic"
+
+	"github.com/hcd233/aris-mass/internal/application/audit/port"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 	commonutil "github.com/hcd233/aris-mass/internal/common/util"
@@ -42,6 +46,42 @@ func TestCacheSavingsSummary(t *testing.T) {
 	// 负节省分组排在最前
 	if len(savings.Currencies[0].Groups) != 3 || savings.Currencies[0].Groups[0].NetSavingsMicro != -3_000 {
 		t.Fatalf("groups must be ordered by net savings: %+v", savings.Currencies[0].Groups)
+	}
+	if rate := savings.Currencies[0].Groups[0].SavingsRate; rate == nil || *rate != -1.5 {
+		t.Fatalf("negative savings rate = %v, want -1.5", rate)
+	}
+}
+
+func TestDemoEndpointKeysDoNotRevealNames(t *testing.T) {
+	t.Parallel()
+	repo := &fakeRepo{savings: []*modelcall.DashboardCacheSavingsRow{
+		{Group: "same-secret-name", Currency: "USD", Success: 2, Comparable: 1, UncachedInputCostMicro: 300},
+		{Group: "same-hidden-name", Currency: "USD", Success: 1, Comparable: 1, UncachedInputCostMicro: 300},
+	}}
+	svc := newService(repo, nil, nil)
+	result, err := svc.CacheSavings(t.Context(), demo, start, end, enum.CacheSavingsGroupEndpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dto := port.ToDashboardCacheSavingsDTO(result)
+	raw, err := sonic.MarshalString(dto)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(raw, "same-secret-name") || strings.Contains(raw, "same-hidden-name") {
+		t.Fatalf("原始端点名出现在响应中 %s", raw)
+	}
+	groups := dto[0].Groups
+	if len(groups) != 2 || groups[0].Name != groups[1].Name || groups[0].Key == "" || groups[1].Key == "" || groups[0].Key == groups[1].Key {
+		t.Fatalf("脱敏重名的分组必须能区分 %s", raw)
+	}
+	full, err := svc.CacheSavings(t.Context(), admin, start, end, enum.CacheSavingsGroupEndpoint)
+	if err != nil || full.Currencies[0].Groups[0].Key != "same-hidden-name" {
+		t.Fatalf("管理员的原始分组键被修改 %v %v", full, err)
+	}
+	total := result.Currencies[0].Total
+	if total.Success != 3 || total.NetSavingsMicro != 600 || total.NetSavingsMicro != full.Currencies[0].Total.NetSavingsMicro {
+		t.Fatalf("端点脱敏改变了合计 %v", total)
 	}
 }
 
@@ -95,8 +135,8 @@ func TestCacheSavingsScope(t *testing.T) {
 	if got := demoSavings.Currencies[0].Groups[0].Name; got != want {
 		t.Fatalf("demo endpoint name = %q, want %q", got, want)
 	}
-	if got := demoSavings.Currencies[0].Groups[0].Key; got != "ep-secret" {
-		t.Fatalf("demo key should stay internal: %q", got)
+	if got := demoSavings.Currencies[0].Groups[0].Key; got == "ep-secret" || got == "" {
+		t.Fatalf("unexpected demo key: %q", got)
 	}
 
 	if _, err := svc.CacheSavings(t.Context(), admin, start, end, enum.CacheSavingsGroup("bad")); !errors.Is(err, ierr.ErrValidation) {

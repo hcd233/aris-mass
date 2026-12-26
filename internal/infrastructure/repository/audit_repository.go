@@ -8,7 +8,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/samber/mo"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/enum"
@@ -332,19 +331,20 @@ func (r *auditRepository) paginate(ctx context.Context, db *gorm.DB, scope []uin
 	}
 	sql = applyAuditKeyword(sql, param.Query, constant.AuditQueryFields)
 
-	// COUNT 必须在 applySort 之前取：带 ORDER BY 的 COUNT 会对全部命中行排序。
-	countSQL := sql
-	sql = r.applySort(sql, param.Sort, param.SortField)
-
-	total, countErr := r.countPaginated(ctx, countSQL, scope, param, startTime, endTime, criteria)
+	// COUNT 必须在 applyAuditSort 之前取：带 ORDER BY 的 COUNT 会对全部命中行排序。
+	total, countErr := r.countPaginated(ctx, sql, scope, param, startTime, endTime, criteria)
 	if countErr != nil {
 		return nil, nil, countErr
 	}
 	pageInfo := &model.PageInfo{Page: param.Page, PageSize: param.PageSize, Total: total}
 
-	limit, offset := param.PageSize, (param.Page-1)*param.PageSize
+	offset, ok := auditOffset(param.Page, param.PageSize)
+	if !ok {
+		return []*aggregate.ModelCallAudit{}, pageInfo, nil
+	}
+	sql = applyAuditSort(sql, param.Sort, param.SortField)
 	var records []*dbmodel.ModelCallAudit
-	if err := sql.Limit(limit).Offset(offset).Find(&records).Error; err != nil {
+	if err := sql.Limit(param.PageSize).Offset(offset).Find(&records).Error; err != nil {
 		return nil, nil, ierr.Wrap(ierr.ErrDBQuery, err, "paginate audit logs")
 	}
 
@@ -441,18 +441,6 @@ func (r *auditRepository) applyFilter(db *gorm.DB, criteria *filter.FilterCriter
 		db = db.Where(filterSQL, filterArgs...)
 	}
 	return db, nil
-}
-
-// applySort 注入排序条件
-func (r *auditRepository) applySort(db *gorm.DB, sort enum.Sort, sortField string) *gorm.DB {
-	if sort == "" || sortField == "" {
-		return db
-	}
-	sortField = util.SafeSortField(sortField)
-	if sortField == constant.FieldCreatedAt {
-		sortField = constant.AuditRepoFieldCreatedAtQualified
-	}
-	return db.Order(clause.OrderByColumn{Column: clause.Column{Name: sortField}, Desc: sort == enum.SortDesc})
 }
 
 // dateTruncSQL 根据粒度返回日期截断 SQL 表达式

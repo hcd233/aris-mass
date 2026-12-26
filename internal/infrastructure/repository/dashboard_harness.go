@@ -2,8 +2,11 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	_ "embed"
 	"time"
+
+	"gorm.io/gorm"
 
 	"github.com/hcd233/aris-mass/internal/common/constant"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
@@ -46,7 +49,14 @@ func (r *dashboardRepository) QueryHarnessEvaluation(
 			sessions = sessions.Where(constant.FieldAPIKeyID+" IN ?", apiKeyIDs)
 		}
 		rows := []*modelcall.DashboardHarnessRow{}
-		if err := db.Raw(dashboardHarnessSQL, sessions).Find(&rows).Error; err != nil {
+		// 避免大窗口的高预估成本触发数秒的即时编译。只在当前只读事务内生效。
+		err := db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Exec(constant.DashboardHarnessDisableJIT).Error; err != nil {
+				return err
+			}
+			return tx.Raw(dashboardHarnessSQL, sessions).Find(&rows).Error
+		}, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
 			return nil, ierr.Wrap(ierr.ErrDBQuery, err, "query dashboard harness evaluation")
 		}
 		return rows, nil

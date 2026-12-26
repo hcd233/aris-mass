@@ -3,9 +3,8 @@
 import { useMemo, type ReactNode, type Ref } from "react";
 import { MessagesSquare } from "lucide-react";
 import type { AgentHarness, MessageItem } from "@/lib/types";
-import { RequestTrace } from "@/components/request-trace";
+import { PageLoadError } from "./page-load-error";
 import { useT } from "@/lib/i18n";
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Marker, MarkerContent } from "@/components/ui/marker";
 import { MessageScrollerItem } from "@/components/ui/message-scroller";
@@ -112,13 +111,7 @@ export function SessionTranscript({
         );
       })}
       {failed ? (
-        <Alert className="mx-auto flex w-fit flex-wrap items-center justify-center gap-3">
-          <AlertTitle>{t("charts.failed_to_load")}</AlertTitle>
-          <RequestTrace traceId={traceId} />
-          <Button variant="outline" size="sm" onClick={onLoadMore}>
-            {t("common.retry")}
-          </Button>
-        </Alert>
+        <PageLoadError traceId={traceId} onRetry={onLoadMore} />
       ) : hasMore && (lastPageEmpty || showLoadMoreButton) ? (
         <div className="flex justify-center py-3">
           <Button variant="outline" size="sm" disabled={loading} onClick={onLoadMore}>

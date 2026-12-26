@@ -530,6 +530,89 @@ describe("恢复与选模的跨刷新边界", () => {
     },
   );
 
+  it.each([
+    ["codex", 2, false],
+    ["pi", 3, false],
+    ["codex", 2, true],
+    ["pi", 3, true],
+  ] as const)("%s 撤档后回读只提供手动取回原文，断流 %s %s", async (harness, seq, retry) => {
+    const dest = { ...start, harness };
+    const input = { ...send, harness, ...choice };
+    net.list.mockResolvedValue([{ ...machine, harnesses: [{ ...machine.harnesses[0], harness }] }]);
+    net.page.mockResolvedValue({ ...withModels, sessions: native.sessions });
+    net.post.mockImplementation(async (input) => ({ ...summary(input), harness }));
+    net.get.mockResolvedValue({
+      ...task,
+      harness,
+      state: "failed",
+      reason: "target_changed",
+      lastSeq: seq,
+    });
+    net.stream.mockImplementation(async function* (taskId, after) {
+      if (taskId !== send.taskId) {
+        yield { type: "history", taskId, seq: 1, messages: [], before: null };
+        yield { type: "done", taskId, seq: 2, sessionId: "s1" };
+        return;
+      }
+      yield* events.slice(after, seq - 1);
+      if (retry && !after) return;
+      yield { type: "error", taskId, reason: "target_changed", seq };
+    });
+    const { view } = open(dest);
+    await tick();
+    view().setModelChoice(choice);
+    view().setDraft(send.text);
+    const rejected = expect(view().submit(input)).rejects.toThrow("target_changed");
+    await tick(2500);
+    await rejected;
+    expect(view().draft).toBe("");
+    expect(view().transcript?.user).toBeNull();
+    expect(view().recoverDraft).toBeTypeOf("function");
+    expect(JSON.stringify([...net.storage])).not.toContain(send.text);
+    const original = view().recoverDraft;
+    view().select({ ...other, harness });
+    await tick();
+    original?.();
+    expect(view().draft).toBe("");
+    expect(view().recoverDraft).toBeUndefined();
+    view().select(dest);
+    await tick();
+    const recover = view().recoverDraft;
+    recover?.();
+    expect(view().draft).toBe(send.text);
+    expect(view().recoverDraft).toBeUndefined();
+    view().setDraft("新稿");
+    recover?.();
+    expect(view().draft).toBe("新稿");
+    expect(net.post.mock.calls.filter(([i]) => i.action === "send")).toHaveLength(1);
+  });
+
+  it.each(["未编辑", "另写", "清空"])(
+    "新建绑定后再拒绝，取回入口尊重正式会话中的操作：%s",
+    async (mode) => {
+      const fresh = { ...directory, sessionId: null, taskId: null };
+      const { view } = open(fresh);
+      await tick();
+      view().setDraft(send.text);
+      net.stream.mockImplementationOnce(async function* (taskId) {
+        yield { type: "bound", taskId, sessionId: target.sessionId, seq: 1 };
+        if (mode !== "未编辑") view().setDraft("下一条");
+        if (mode === "清空") view().setDraft("");
+        yield { type: "error", taskId, reason: "target_changed", seq: 2 };
+      });
+      const input = buildTask(fresh, { action: "create", text: send.text }, "r1");
+      await expect(view().submit(input)).rejects.toThrow("target_changed");
+      expect(view().selection.sessionId).toBe(target.sessionId);
+      expect(view().draft).toBe(mode === "另写" ? "下一条" : "");
+      if (mode === "未编辑") {
+        view().recoverDraft?.();
+        expect(view().draft).toBe(send.text);
+      }
+      expect(view().recoverDraft).toBeUndefined();
+      expect(net.post).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("已收到用户帧后才 target_changed 不恢复或重发提问", async () => {
     const { view } = open(start);
     await tick();
@@ -561,6 +644,56 @@ describe("恢复与选模的跨刷新边界", () => {
     const input = buildTask(dest, { action, text: send.text }, "r1");
     await expect(view().submit(input)).rejects.toThrow("target_changed");
     expect(view().draft).toBe(draft);
+  });
+
+  it("流式回复逐条推进，首字、终态立即显示，后续最多每帧通知一次，后台有最长等待", async () => {
+    let frame: FrameRequestCallback | undefined;
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frame = cb;
+      return 1;
+    });
+    vi.stubGlobal("cancelAnimationFrame", () => {
+      frame = undefined;
+    });
+    const resume = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    net.stream.mockImplementationOnce(async function* (taskId) {
+      yield* events.slice(0, 4);
+      yield { ...events[3], seq: 5 };
+      await resume.promise;
+      yield { ...events[3], seq: 6 };
+      await finish.promise;
+      yield { ...events[3], seq: 7 };
+      yield { taskId, type: "done", seq: 8, sessionId: "s1" };
+    });
+    const session = createAgentSession(7);
+    const view = session.getSnapshot;
+    const seen = new Set<number>();
+    localStorage.setItem(key, JSON.stringify(start));
+    stops.push(
+      session.subscribe(() => {
+        const seq = view().transcript?.lastAppliedSeq;
+        if (seq) seen.add(seq);
+      }),
+    );
+    await tick();
+    view().setDraft(send.text);
+    const sent = view().submit(send);
+    await tick();
+    expect(view().transcript?.lastAppliedSeq).toBe(5);
+    expect(seen.has(3)).toBe(true);
+    expect(seen.has(4) || seen.has(5)).toBe(false);
+    frame?.(10);
+    expect(seen.has(5)).toBe(true);
+    resume.resolve();
+    await tick(60);
+    expect(seen.has(6)).toBe(true);
+    finish.resolve();
+    await sent;
+    expect(seen.has(7)).toBe(false);
+    expect(seen.has(8)).toBe(true);
+    expect(frame).toBeUndefined();
+    expect(toMessages(view().transcript!).at(-1)?.message.content).toBe("回答答答答");
   });
 
   it("撤档目录先到、失败后到，不锁住已经更新的同一版本", async () => {

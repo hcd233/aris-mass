@@ -2,6 +2,8 @@ package usecase
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net/http"
 	"time"
 
@@ -182,7 +184,7 @@ func finishModelCall(ctx context.Context, submitter TaskSubmitter, task *dto.Mod
 	}
 	if out.err != nil || task.UpstreamStatusCode >= http.StatusBadRequest || task.ErrorMessage != "" {
 		outcome, level = constant.LogOutcomeFailed, zap.WarnLevel
-		if out.err == nil && responseStatus == enum.ResponseStatusIncomplete {
+		if errors.Is(out.err, io.ErrUnexpectedEOF) || (out.err == nil && responseStatus == enum.ResponseStatusIncomplete) {
 			outcome = constant.LogOutcomeIncomplete
 		}
 	}
@@ -219,9 +221,8 @@ func finishModelCall(ctx context.Context, submitter TaskSubmitter, task *dto.Mod
 	}
 }
 
-// PriceModelCall 为审计任务粘连计费结果：仅成功调用（HTTP 200）且模型已计价时，
-// 按调用时刻与 prompt 总 token 匹配定价规则（第一命中、整段跳档），
-// 计算估算费用（微单位）并快照计价币种。未计价/失败调用保持 CostMicro 为 nil。
+// PriceModelCall 按调用时刻与 prompt 总 token 匹配定价规则，计算估算费用并快照币种。
+// 原生 Chat 断流但上游已提供用量时保留估算费用，不改变失败状态。
 //
 // 四维 token 互斥（上游 usage 已在 SetTokensFrom*Usage 归一化），
 // prompt 总量 = 输入 + 缓存创建 + 缓存读取，即上游口径的输入总量；
@@ -230,7 +231,10 @@ func finishModelCall(ctx context.Context, submitter TaskSubmitter, task *dto.Mod
 //   - task：审计任务（token 计数已就位）
 //   - pricing：模型定价
 func PriceModelCall(task *dto.ModelCallAuditTask, pricing vo.Pricing) {
-	if task.UpstreamStatusCode != http.StatusOK || !pricing.IsPriced() {
+	nativeChat := task.APIProtocol == enum.ProtocolOpenAIChatCompletion && task.UpstreamProtocol == enum.ProtocolOpenAIChatCompletion
+	hasUsage := task.InputTokens+task.OutputTokens+task.CacheReadInputTokens+task.CacheCreationInputTokens > 0
+	meteredDisconnect := nativeChat && hasUsage && task.UpstreamStatusCode == enum.CallStatusConnectionError
+	if !pricing.IsPriced() || (task.UpstreamStatusCode != http.StatusOK && !meteredDisconnect) {
 		return
 	}
 	at := task.CreatedAt

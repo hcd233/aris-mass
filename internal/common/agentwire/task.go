@@ -19,6 +19,7 @@ type PollInput struct {
 	PollID        string   `json:"pollId"`
 	Capacity      int      `json:"capacity"`
 	ActiveTaskIDs []string `json:"activeTaskIds"`
+	ReceiptOnly   bool     `json:"receiptOnly,omitempty"`
 }
 
 type PollResult struct {
@@ -102,9 +103,10 @@ func (in TaskInput) validUserEvent() bool {
 		return false
 	}
 	at := time.Unix(0, 1).UTC()
-	data, err := sonic.Marshal(Event{
-		Seq: 2, Type: enum.AgentEventUser, MessageID: in.TaskID, Text: in.Text, CreatedAt: &at,
-	})
+	frame := StreamEvent{TaskID: in.TaskID, Event: Event{
+		Seq: constant.AgentMaxEventRecords, Type: enum.AgentEventUser, MessageID: in.TaskID, Text: in.Text, CreatedAt: &at,
+	}}
+	data, err := frame.MarshalJSON()
 	return err == nil && len(data)+1+constant.AgentEventReserve <= constant.AgentMaxPageBytes
 }
 

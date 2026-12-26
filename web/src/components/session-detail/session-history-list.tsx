@@ -9,6 +9,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/in
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PageLoadError } from "./page-load-error";
 import { TooltipRoot, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { formatRelativeTime } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
@@ -46,11 +47,12 @@ export function SessionHistoryList({ activeSessionId, onSelect }: SessionHistory
     [debouncedKeyword],
   );
 
-  const { items, loading, hasMore, loadMore, reset } = useInfiniteList<SessionSummary>({
-    fetcher,
-    pageSize: HISTORY_PAGE_SIZE,
-    enabled: true,
-  });
+  const { items, loading, failed, traceId, hasMore, loadMore, reset } =
+    useInfiniteList<SessionSummary>({
+      fetcher,
+      pageSize: HISTORY_PAGE_SIZE,
+      enabled: true,
+    });
 
   useEffect(() => {
     if (searchDebounceRef.current) {
@@ -76,7 +78,7 @@ export function SessionHistoryList({ activeSessionId, onSelect }: SessionHistory
 
   useEffect(() => {
     const sentinel = sentinelRef.current;
-    if (!sentinel || !hasMore) return;
+    if (!sentinel || !hasMore || failed) return;
     const io = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
@@ -87,7 +89,7 @@ export function SessionHistoryList({ activeSessionId, onSelect }: SessionHistory
     );
     io.observe(sentinel);
     return () => io.disconnect();
-  }, [hasMore, loadMore]);
+  }, [hasMore, loadMore, failed]);
 
   return (
     <div className="flex h-full flex-col">
@@ -105,7 +107,7 @@ export function SessionHistoryList({ activeSessionId, onSelect }: SessionHistory
       </div>
       <ScrollArea className="min-h-0 flex-1">
         <div className="px-2 pb-4">
-          {items.length === 0 && !loading && (
+          {items.length === 0 && !loading && !failed && !hasMore && (
             <p className="px-3 py-4 text-center text-sm text-muted-foreground">
               {t("session_detail.no_history")}
             </p>
@@ -156,10 +158,14 @@ export function SessionHistoryList({ activeSessionId, onSelect }: SessionHistory
               </Item>
             ))}
           </ItemGroup>
-          {hasMore && (
-            <div ref={sentinelRef} className="flex justify-center py-3">
-              <Skeleton className="h-4 w-24" />
-            </div>
+          {failed ? (
+            <PageLoadError traceId={traceId} onRetry={loadMore} />
+          ) : (
+            hasMore && (
+              <div ref={sentinelRef} className="flex justify-center py-3">
+                <Skeleton className="h-4 w-24" />
+              </div>
+            )
           )}
         </div>
       </ScrollArea>

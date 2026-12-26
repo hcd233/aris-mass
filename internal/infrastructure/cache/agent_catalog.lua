@@ -1,3 +1,5 @@
+if op ~= 'machine' and op ~= 'page' and revoked() then return {'denied'} end
+
 if op == 'register' then
     local b, key = ARGV[3], ARGV[4]
     if boot == '' then
@@ -33,7 +35,7 @@ if op == 'machine' then
     -- 离线只返回登记信息，保留两组 Harness 摘要和状态的空占位。
     if not online then return {'ok',get('info'),get('seen'),'false','','','',''} end
     local out = {'ok',get('info'),get('seen'),tostring(online),
-        get('codex:summary'),get('codex:status'),get('pi:summary'),get('pi:status')}
+        get('codex:summary'),catalogStatus('codex:'),get('pi:summary'),catalogStatus('pi:')}
     for _,r in ipairs(redis.call('ZRANGE',active,0,-1)) do
         table.insert(out,summary(r))
     end
@@ -62,8 +64,12 @@ local high = get(h..'generation')
 -- 比较十进制串，避免 int64 经 Lua double 丢失精度。
 if #gen < #high or (#gen == #high and gen < high) then return {'conflict'} end
 if get(h..'committed') == gen then
-    if get(h..'digest') == digest then return {'committed'} end
-    return {'conflict'}
+    if get(h..'digest') ~= digest then return {'conflict'} end
+    -- 同一末页可由多个副本并发构建。仅回收败者的独立候选，保留原请求重放的已发布版本。
+    if op == 'publish' and ARGV[11] == 'ready' and KEYS[4] ~= get(h..'catalog') then
+        redis.call('UNLINK',KEYS[4])
+    end
+    return {'committed'}
 end
 
 if op == 'stage' then
@@ -73,7 +79,7 @@ if op == 'stage' then
     local bytes = 0
     if high ~= gen then
         if part ~= 0 then return {'conflict'} end
-        redis.call('DEL',stage)
+        redis.call('UNLINK',stage)
         redis.call('HSET',m,h..'generation',gen)
         redis.call('HSET',stage,'meta',meta)
     else
@@ -112,7 +118,7 @@ local status,summary = ARGV[11],ARGV[12]
 if status == 'ready' then
     if redis.call('HLEN',KEYS[4]) ~= tonumber(ARGV[13]) then return {'conflict'} end
     local old = get(h..'catalog')
-    if old ~= '' then redis.call('EXPIRE',old,stageSeconds) end
+    if old ~= '' then redis.call('UNLINK',old) end
     redis.call('PEXPIRE',KEYS[4],redis.call('PTTL',m))
     redis.call('HSET',m,h..'catalog',KEYS[4],h..'summary',summary,
         h..'contentKey',KEYS[4],h..'content',redis.call('HGET',stage,'content') or '')
@@ -121,4 +127,5 @@ elseif get(h..'catalog') == '' then
     redis.call('HSET',m,h..'summary',summary)
 end
 redis.call('HSET',m,h..'status',status,h..'committed',gen,h..'digest',digest)
+redis.call('UNLINK',stage)
 return {'committed'}

@@ -260,7 +260,7 @@ cd web && npm ci && npm run dev   # http://localhost:3000
 
 **升级与重启**　运行 `aris update` 后，运行中的 Agent 会自动切换到新版本，已停止的 Agent 不会被唤醒。也可以用 `aris agent restart` 手动重启，它使用已安装的版本，不重新下载；未运行时等同于 `aris agent start`。两种切换都会等当前任务结束。看到「已安排重启」后可关闭终端，用 `aris agent status` 查看进度和版本。其间执行 `aris agent stop` 会取消重启。
 
-从不支持自动切换的旧版本（如 v0.3.3）首次升级时，请先暂停派发新任务，在 `aris update` 后用新版 CLI 执行一次 `aris agent restart`。
+**首次升级需要重新授权。** 如果旧版的 `~/.aris/agent/autostart` 是空文件，请暂停派发新任务，等当前任务完成，再依次执行 `aris agent stop`、`aris update` 和 `aris agent start`。已升级并停机的设备直接执行 `aris agent start` 即可。更换服务地址、API Key 或实际读取的配置文件后，也需要重新启动授权。
 
 **授权范围**　启动后，账号可使用本机工具的权限访问已发现会话和启动目录。目录选择不能限制工具访问其他文件。请只连接可信服务。详见[本机授权与归档恢复](docs/superpowers/specs/2026-12-23-agent-connections-cli-design.md)和[三端联调](test/e2e/agent_connection/README.md)。
 

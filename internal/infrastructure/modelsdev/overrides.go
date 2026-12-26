@@ -130,6 +130,10 @@ func parseOverrides(side textPrice, base cachePrice) ([]priceOverride, enum.Pref
 		if excluded {
 			continue
 		}
+		// 缺省单位继承基础档，显式单位必须仍为 token。
+		if !tokenUnit(v.Unit) {
+			return nil, enum.PrefillUnsupportedUnit
+		}
 		// 覆盖档未声明推理价时，仍须与基础档的独立推理价比较。
 		if len(v.Reasoning) == 0 {
 			v.Reasoning = side.Reasoning

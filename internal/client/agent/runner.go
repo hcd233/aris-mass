@@ -182,12 +182,15 @@ func (r *Runner) retryPoll(ctx context.Context, in wire.PollInput) (time.Time, w
 		if err := r.checkConfig(ctx); err != nil {
 			return time.Time{}, wire.PollResult{}, err
 		}
+		// 排空时只恢复原派单。即使回执已过期，也不能用之前的容量重新领取。
+		r.mu.Lock()
+		in.ReceiptOnly = r.draining && in.Capacity > noCapacity
+		r.mu.Unlock()
 		sent := time.Now()
 		out, err := r.input.Poll(ctx, in)
 		if !api.IsAgentRetryable(err) {
 			return sent, out, err
 		}
-		// 服务端可能已派单。排空也必须按原 PollID 和原始请求体取回回执，下一轮才把容量置零。
 		if err := waitRetry(ctx, &delay); err != nil {
 			return time.Time{}, wire.PollResult{}, err
 		}

@@ -205,7 +205,7 @@ _Avoid_: model level, model size, model class
 _Avoid_: conversation（"Conversation" 用于其他语境不可混用）, chat, thread
 
 **Agent 工具评测**：
-只统计在选定时间窗内创建、截止前最后更新且消息完整的活跃会话，按首轮 AgentHarness 归组。相邻的用户提问合成一个输入段，工具结果不是提问；每段调用数分位数包含零调用段，但不纳入没有助手回复的输入段。一条助手消息发起的全部工具调用为一批。忽略中间工具回传、但不跨输入段，连续引用相同工具请求消息记为重复。回传按批核对数量；等量时再比编号（无序、保留重数）。仅衡量结构完整性，不表示执行成功与否。
+只统计在选定时间窗内创建、截止前最后更新且消息完整的活跃会话，按首轮 AgentHarness 归组。相邻的用户提问合成一个输入段，工具结果不是提问；每段调用数分位数包含零调用段，但不纳入没有助手回复的输入段。一条助手消息发起的全部工具调用为一批。忽略中间工具回传、但不跨输入段，连续引用相同工具请求消息记为重复。回传按批核对数量；等量时再比编号（无序、保留重数）。仅衡量结构完整性，不表示执行成功与否。计算窗口与回执匹配均限定到单个会话，最后按来源从全部有效输入段重新计算分位数。
 
 **AgentHarness（来源 Agent Harness）**:
 会话与调用流量的来源客户端类别（DSH / ZCode / Pi / Codex / Claude Code / OpenCode / Other）。**不是持久化字段**：由会话创建时固化的原始 User-Agent（`sessions.client_ua`）与 **HarnessRule** 表现算得出，因此改规则后历史数据自动重标、无需回填。会话的 harness 取**首轮**语义（合并同组会话时 `client_ua` 不前滚），归因稳定不随最近一次请求漂移。命中不到任何规则（含空 UA、SDK 直连、curl）一律归 `Other`。仅用于展示与统计，永不参与鉴权、计费或路由（UA 可伪造）。
@@ -459,11 +459,11 @@ _Avoid_: agent message, execution event, agent update
 `aris agent start` 在连接前告知服务器地址、账号可见范围、本机工具权限及后台持续运行的影响。仅完成注册并保存状态后确认连接，重复启动显示已有实例。`aris agent status` 以守护锁和启动批次判断已停止、注册中或运行中；连接、清单同步、工具扫描与最近任务异常是相互独立的状态。正在重连不等于进程已停止，最近清单同步时间不代表所有工具都已恢复。`aris agent stop` 只请求停止原批次，未运行时也成功，等待超时不报成功。它不同于普通 `aris status` 的客户端检查和服务端 Agent Runtime。
 
 **本机 Agent 开机自启与自愈（Local Agent Autostart）**
-`aris agent start` 会幂等写入 `~/.aris/agent/autostart` 授权标记和安装用户级服务（macOS `~/Library/LaunchAgents/top.lvlvko.aris.agent.plist`、Linux `~/.config/systemd/user/aris-agent.service`），并尽力立即激活；激活不可用时降级为原后台模式并告警。服务以 `ARIS_AGENT_FOREGROUND=1 aris agent start` 前台运行守护进程，服务单元携带经过过滤的绝对 PATH 目录，不含密钥。意外退出、注册网络失败与崩溃由 OS 监督者按节流重启；显式停止、认证失败、配置变更、设备或配置异常以退出码 0 结束，不触发重启循环。`aris agent stop` 删除 `autostart` 标记并写停止标志，跨重启保持停止直到再次 `start`。Linux 未登录时自启需用户自行执行 `loginctl enable-linger "$USER"`。
+`aris agent start` 会写入私有、带版本的 `~/.aris/agent/autostart` 授权标记，绑定规范化服务地址、配置来源及凭据身份，不保存明文密钥。改用另一份配置、更换凭据，或从旧空标记升级后，都须显式执行一次 `aris agent start`。该命令会幂等安装用户级服务（macOS `~/Library/LaunchAgents/top.lvlvko.aris.agent.plist`、Linux `~/.config/systemd/user/aris-agent.service`），并尽力立即激活；激活不可用时降级为原后台模式并告警。服务以 `ARIS_AGENT_FOREGROUND=1 aris agent start` 前台运行守护进程，服务单元携带经过过滤的绝对 PATH 目录，不含密钥。意外退出、注册网络失败与崩溃由 OS 监督者按节流重启；显式停止、认证失败、配置变更、设备或配置异常以退出码 0 结束，不触发重启循环。`aris agent stop` 删除 `autostart` 标记并写停止标志，跨重启保持停止直到再次 `start`。Linux 未登录时自启需用户自行执行 `loginctl enable-linger "$USER"`。
 
 **本机 Agent 换版与重启（Local Agent Restart）**
 
-运行中的 Agent 检测 `aris update` 对原安装路径的原子替换；`aris agent restart` 可手动请求同样的切换，未运行时按 `start` 授权启动。重启请求按 BootID 合并：已发出的领取按原 PollID 收回执，新一轮只续租不接单，等任务终态回执落地后下线，再用安装位置的二进制注册新批次。PID 可复用，不能作为换版成功的依据。`stop` 撤销授权并取消排队重启。旧版（如 v0.3.3）不支持主动排空，首次升级需手动重启，迁移期间应暂停派发新任务。
+运行中的 Agent 检测 `aris update` 对原安装路径的原子替换；`aris agent restart` 可手动请求同样的切换，未运行时按 `start` 授权启动。重启请求按 BootID 合并：已发出的领取按原 PollID 和 `receiptOnly` 取回执，回执过期也不重派，新一轮只续租不接单，等任务终态回执落地后下线，再用安装位置的二进制注册新批次。PID 可复用，不能作为换版成功的依据。`stop` 撤销授权并取消排队重启。旧版（如 v0.3.3）不支持主动排空，首次升级需手动重启，迁移期间应暂停派发新任务。
 
 **本机事件日志（Agent Log）**
 仅持锁守护进程向 `~/.aris/agent/agent.log` 追加 UTC JSONL 事件。除事件码、级别、白名单原因、工具及计数外，启动记录进程 PID，任务记录操作类型；注册结果、进程停止及已执行任务的终态记录耗时（`durationNs`）。仅控制面请求导致的注册失败、断连、同步失败、进程异常停止或任务回执失败可附 `traceID`，取自该响应单一、规范的小写 UUID v4 `X-Trace-Id`。启动失败沿用查日志提示；纯本地错误、原生工具失败和没有响应头时不附编号。新版本可回读旧行，降级到旧版时严格解码可能跳过含新字段的行。不保存凭据、任务或会话 ID、路径、对话及原始错误。5 MiB 轮转，保留一份 `.1`；本次运行曾丢失日志会在状态中提示，不阻止任务。`aris agent logs` 停机、未配置或离线也可查看；跨两份文件按写入顺序先以 `--level info|warn|error` 过滤，再取 `--tail N` / `-n N`（默认 50，0 到 10000）。`--follow` / `-f` 继续跟随，`-n 0 -f` 只看新增，Ctrl+C 只结束查看。`--json` 按白名单重新编码，每行一个事件，无记录则为空，诊断写 stderr。

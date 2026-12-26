@@ -60,7 +60,9 @@ func installPlatformService(home, exe string, pathDirs []string) error {
 		if info.Mode()&os.ModeSymlink == noSymlinkBits {
 			return ierr.New(ierr.ErrValidation, serviceUnitConflictZH)
 		}
-		return os.Remove(link)
+		if err := os.Remove(link); err != nil {
+			return err
+		}
 	}
 	return os.Symlink(unitWantsTarget, link)
 }

@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
-	"fmt"
 	"strconv"
 	"time"
 
@@ -86,15 +85,20 @@ func (s *AgentStore) Poll(ctx context.Context, a port.Actor, in wire.PollInput) 
 	if err := command.ValidatePoll(a, in); err != nil {
 		return wire.PollResult{}, err
 	}
+	// 查询回执保持原请求摘要，领取能力单独由脚本限制。
+	mode := agentWait
+	if in.ReceiptOnly {
+		mode = agentReceipt
+		in.ReceiptOnly = false
+	}
 	raw, err := sonic.Marshal(in)
 	if err != nil {
 		return wire.PollResult{}, ierr.ErrBadRequest
 	}
 	digest := sha256.Sum256(raw)
-	keys := machineKeys(agentPrefix(a.UserID), a.MachineID)
-	keys = append(keys, fmt.Sprintf(constant.AgentRevokedKeyTemplate, a.UserID, a.APIKeyID))
+	keys := deviceKeys(a)
 	args := []string{agentPoll, a.MachineID, in.BootID, strconv.FormatUint(uint64(a.APIKeyID), agentDecimal),
-		in.PollID, strconv.Itoa(in.Capacity), hex.EncodeToString(digest[:]), agentWait}
+		in.PollID, strconv.Itoa(in.Capacity), hex.EncodeToString(digest[:]), mode}
 	phase := len(args) - 1
 	args = append(args, in.ActiveTaskIDs...)
 

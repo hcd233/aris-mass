@@ -51,15 +51,16 @@ type APIKeyAuth struct {
 //   - token：明文 API Key
 func ResolveAPIKeyAuth(ctx context.Context, db *gorm.DB, cache *redis.Client, token string) (*APIKeyAuth, error) {
 	cacheKey := apiKeyAuthCacheKey(token)
-	if cached := loadAPIKeyAuthCache(ctx, cache, cacheKey); cached != nil {
-		return cached, nil
+	if cached, err := loadAPIKeyAuthCache(ctx, cache, cacheKey); cached != nil || err != nil {
+		return cached, err
 	}
 
 	shared, err, _ := apiKeyAuthGroup.Do(cacheKey, func() (any, error) {
 		// 脱离请求取消：首个请求被客户端断开时，不应把同批等待者的回源一起废掉
-		loadCtx := context.WithoutCancel(ctx)
-		if cached := loadAPIKeyAuthCache(loadCtx, cache, cacheKey); cached != nil {
-			return cached, nil
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), constant.APIKeyAuthCacheTTL)
+		defer cancel()
+		if cached, err := loadAPIKeyAuthCache(loadCtx, cache, cacheKey); cached != nil || err != nil {
+			return cached, err
 		}
 
 		record, dbErr := dao.GetProxyAPIKeyDAO().Get(db.WithContext(loadCtx), &dbmodel.ProxyAPIKey{Key: token}, constant.ProxyAPIKeyRepoFieldsAuth)
@@ -68,8 +69,10 @@ func ResolveAPIKeyAuth(ctx context.Context, db *gorm.DB, cache *redis.Client, to
 		}
 
 		auth := &APIKeyAuth{APIKeyID: record.ID, APIKeyName: record.Name, UserID: record.UserID}
-		saveAPIKeyAuthCache(loadCtx, cache, cacheKey, auth)
-		return auth, nil
+		if err := saveAPIKeyAuthCache(loadCtx, cache, cacheKey, auth); err != nil {
+			return nil, err
+		}
+		return auth, loadCtx.Err()
 	})
 	if err != nil {
 		return nil, err
@@ -87,34 +90,42 @@ func apiKeyAuthCacheKey(token string) string {
 	return fmt.Sprintf(constant.APIKeyAuthKeyTemplate, hex.EncodeToString(sum[:]))
 }
 
-// loadAPIKeyAuthCache 读缓存；未命中、反序列化失败或 Redis 故障一律返回 nil（fail-open 回源 DB）。
-func loadAPIKeyAuthCache(ctx context.Context, cache *redis.Client, cacheKey string) *APIKeyAuth {
+// 只有明确的撤权标记拒绝鉴权。缓存缺失、损坏或 Redis 故障仍回源数据库。
+func loadAPIKeyAuthCache(ctx context.Context, cache *redis.Client, cacheKey string) (*APIKeyAuth, error) {
 	if cache == nil {
-		return nil
+		return nil, nil
 	}
-	raw, err := cache.Get(ctx, cacheKey).Bytes()
-	if err != nil {
-		return nil
+	raw, err := cache.Get(ctx, cacheKey).Result()
+	if err == nil {
+		if raw == constant.APIKeyAuthRevoked {
+			return nil, gorm.ErrRecordNotFound
+		}
+		var auth APIKeyAuth
+		if sonic.UnmarshalString(raw, &auth) == nil {
+			return &auth, nil
+		}
 	}
-	var auth APIKeyAuth
-	if unmarshalErr := sonic.Unmarshal(raw, &auth); unmarshalErr != nil {
-		return nil
-	}
-	return &auth
+	return nil, nil
 }
 
-// saveAPIKeyAuthCache 写缓存；失败只影响后续命中率，不影响本次鉴权结果。
-func saveAPIKeyAuthCache(ctx context.Context, cache *redis.Client, cacheKey string, auth *APIKeyAuth) {
+// 回源只填空键，不能覆盖并发吊销。仅写入冲突时重新确认当前是否已撤权。
+func saveAPIKeyAuthCache(ctx context.Context, cache *redis.Client, cacheKey string, auth *APIKeyAuth) error {
 	if cache == nil {
-		return
+		return nil
 	}
 	payload, err := sonic.Marshal(auth)
+	if err == nil {
+		var saved bool
+		saved, err = cache.SetNX(ctx, cacheKey, payload, apiKeyAuthCacheTTL()).Result()
+		if err == nil && !saved {
+			_, conflict := loadAPIKeyAuthCache(ctx, cache, cacheKey)
+			return conflict
+		}
+	}
 	if err != nil {
-		return
+		logger.WithCtx(ctx).Warn("[APIKeyMiddleware] Failed to cache api key auth", logger.ErrorFields(err)...)
 	}
-	if setErr := cache.Set(ctx, cacheKey, payload, apiKeyAuthCacheTTL()).Err(); setErr != nil {
-		logger.WithCtx(ctx).Warn("[APIKeyMiddleware] Failed to cache api key auth", logger.ErrorFields(setErr)...)
-	}
+	return nil
 }
 
 // apiKeyAuthCacheTTL 缓存有效期 + 随机抖动

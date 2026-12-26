@@ -75,16 +75,19 @@ func (r *cronCallAuditRepository) List(ctx context.Context, param model.CommonPa
 		return nil, nil, ierr.Wrap(ierr.ErrDBQuery, filterErr, "build filter SQL")
 	}
 	sql = applyAuditKeyword(sql, param.Query, param.QueryFields)
-	sql = applyAuditSort(sql, param.Sort, param.SortField)
 
 	pageInfo := &model.PageInfo{Page: param.Page, PageSize: param.PageSize}
 	if err := sql.Count(&pageInfo.Total).Error; err != nil {
 		return nil, nil, ierr.Wrap(ierr.ErrDBQuery, err, "count cron call audits")
 	}
 
-	limit, offset := param.PageSize, (param.Page-1)*param.PageSize
+	offset, ok := auditOffset(param.Page, param.PageSize)
+	if !ok || int64(offset) >= pageInfo.Total {
+		return []*port.CronCallAuditView{}, pageInfo, nil
+	}
+	sql = applyAuditSort(sql, param.Sort, param.SortField)
 	var records []*dbmodel.CronCallAudit
-	if err := sql.Limit(limit).Offset(offset).Find(&records).Error; err != nil {
+	if err := sql.Limit(param.PageSize).Offset(offset).Find(&records).Error; err != nil {
 		return nil, nil, ierr.Wrap(ierr.ErrDBQuery, err, "paginate cron call audits")
 	}
 

@@ -19,13 +19,19 @@ export function historyMessageIds(state: TranscriptState, messages: AgentMessage
   return { history, user: state.ids.user, next };
 }
 
+// 归并只替换变化的消息。弱引用不延长旧窗口寿命，终态需重新投影未完成工具。
+const projected = new WeakMap<AgentMessageBody, { terminal: boolean; item: MessageItem }>();
+
 function toMessage(
   id: number,
   role: AgentMessage["role"],
-  { text, parts }: AgentMessageBody,
+  body: AgentMessageBody,
   createdAt: string,
   terminal: boolean,
 ): MessageItem {
+  const cached = projected.get(body);
+  if (cached?.item.id === id && cached.terminal === terminal) return cached.item;
+  const { text, parts } = body;
   // content 只用于提问预览、复制和旧正文；有序渲染直接使用 agentParts。
   const content = text ?? parts.map((part) => (part.type === "text" ? part.text : "")).join("");
   const item: MessageItem = { id, modelId: "", createdAt, message: { role, content } };
@@ -38,13 +44,23 @@ function toMessage(
         )
       : parts;
   }
+  projected.set(body, { terminal, item });
   return item;
 }
 
-export function toMessages(state: TranscriptState): MessageItem[] {
-  const { ids, history, user, assistants } = state;
+export function messagePrefix({
+  ids,
+  history,
+  user,
+}: Pick<TranscriptState, "ids" | "history" | "user">) {
   const messages = history.map((m, i) => toMessage(ids.history[i], m.role, m, m.createdAt, true));
   if (user) messages.push(toMessage(ids.user, "user", user, user.createdAt ?? "", false));
+  return messages;
+}
+
+export function toMessages(state: TranscriptState, prefix = messagePrefix(state)): MessageItem[] {
+  const { ids, assistants } = state;
+  const messages = prefix.slice();
   assistants.forEach((m, i) => {
     messages.push(toMessage(ids.next + i, "assistant", m, "", state.terminal));
   });

@@ -128,10 +128,10 @@ clean-all: clean
 	go clean -cache
 
 ## test: 运行全量测试
-GO_TEST_PACKAGES := ./cmd/... ./internal/... ./test/...
+GO_PACKAGES := ./cmd/... ./internal/... ./test/...
 
 test:
-	sh script/test-go.sh $(GO_TEST_PACKAGES)
+	sh script/test-go.sh $(GO_PACKAGES)
 
 ## test-cover: 统计生产包覆盖率；可用 test-cover-unit / test-cover-e2e 分开生成报告
 .PHONY: test-cover-unit test-cover-e2e
@@ -145,8 +145,14 @@ test-cover test-cover-unit test-cover-e2e:
 	@echo "Coverage report: $(REPORT).html"
 
 ## lint: 运行全部 lint（conv + static 并发执行，底层使用 go run ./cmd/lint）
-lint:
-	@go run ./cmd/lint ./...
+lint: check-go-packages
+	@go run ./cmd/lint $(GO_PACKAGES)
+
+.PHONY: check-go-packages
+# 新增自有 Go 根目录时显式报错，避免漏检或把 node_modules 纳入扫描。
+check-go-packages:
+	@outside=$$(git ls-files -- '*.go' $(foreach root,$(patsubst ./%/...,%, $(GO_PACKAGES)),':!$(root)/**')) && \
+		test -z "$$outside" || { echo "Go 文件不在 GO_PACKAGES 范围内 $$outside"; exit 1; }
 
 .PHONY: lint-infra
 ## lint-infra: 检查自有脚本、Docker 和 Kubernetes 配置（不连接集群）
@@ -154,12 +160,12 @@ lint-infra:
 	@bash script/lint-infra.sh
 
 ## lint-conv: 扫描项目自定义编码规范
-lint-conv:
-	@go run ./cmd/lint conv ./...
+lint-conv: check-go-packages
+	@go run ./cmd/lint conv $(GO_PACKAGES)
 
 ## lint-static: run golangci-lint（内置 govet/staticcheck linter，与 CI 覆盖一致）
-lint-static:
-	@go run ./cmd/lint static ./...
+lint-static: check-go-packages
+	@go run ./cmd/lint static $(GO_PACKAGES)
 
 ## fgprof: 从远程服务拉取 fgprof profile 并打开 Web 可视化（火焰图+调用图）
 fgprof:

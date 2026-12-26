@@ -57,6 +57,12 @@ func machineKeys(prefix, id string) []string {
 	return []string{prefix + "machines", fmt.Sprintf(constant.AgentMachineKeyTemplate, prefix, id)}
 }
 
+// 设备写入脚本的最后一个键固定为同一用户槽的撤权标记，包括候选目录的二次提交。
+func deviceKeys(a port.Actor, extra ...string) []string {
+	keys := append(machineKeys(agentPrefix(a.UserID), a.MachineID), extra...)
+	return append(keys, fmt.Sprintf(constant.AgentRevokedKeyTemplate, a.UserID, a.APIKeyID))
+}
+
 func (s *AgentStore) agentRun(ctx context.Context, script *redis.Script, keys, args []string) ([]string, error) {
 	return agentResult(script.Run(ctx, s.client, keys, args))
 }
@@ -99,7 +105,7 @@ func (s *AgentStore) Register(ctx context.Context, a port.Actor, in wire.Registe
 	if err != nil {
 		return result, ierr.ErrBadRequest
 	}
-	keys := machineKeys(agentPrefix(a.UserID), a.MachineID)
+	keys := deviceKeys(a)
 	args := []string{agentRegister, a.MachineID, in.BootID, strconv.FormatUint(uint64(a.APIKeyID), agentDecimal),
 		info, strconv.Itoa(in.ProtocolVersion)}
 	out, err := s.agentRun(ctx, catalogScript, keys, args)

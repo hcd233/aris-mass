@@ -15,19 +15,19 @@ import (
 type revokeAPIKeyHandler struct {
 	repo                apikey.APIKeyRepository
 	invalidateAuthCache func(context.Context, string)
-	blockAgentPoll      func(context.Context, uint, uint) error
+	blockAccess         func(context.Context, uint, uint, string) error
 }
 
 // NewRevokeAPIKeyHandler 构造吊销命令处理器
 //
 //   - invalidateAuthCache：吊销成功后清理 Redis API Key 鉴权缓存（可为 nil）
-//   - blockAgentPoll：删除前阻止在途领取；写入失败时保留数据库记录供重试
+//   - blockAccess：删除前阻止在途设备写入及旧身份回填，写入失败时保留数据库记录供重试
 func NewRevokeAPIKeyHandler(
 	repo apikey.APIKeyRepository,
 	invalidateAuthCache func(context.Context, string),
-	blockAgentPoll func(context.Context, uint, uint) error,
+	blockAccess func(context.Context, uint, uint, string) error,
 ) port.RevokeAPIKeyHandler {
-	return &revokeAPIKeyHandler{repo: repo, invalidateAuthCache: invalidateAuthCache, blockAgentPoll: blockAgentPoll}
+	return &revokeAPIKeyHandler{repo: repo, invalidateAuthCache: invalidateAuthCache, blockAccess: blockAccess}
 }
 
 // Handle 执行吊销
@@ -61,10 +61,10 @@ func (h *revokeAPIKeyHandler) Handle(ctx context.Context, cmd port.RevokeAPIKeyC
 		return ierr.New(ierr.ErrNoPermission, "no permission to revoke api key")
 	}
 
-	// 删除前先阻止长轮询交付。若删除失败，由短期标记自行到期，避免误清并发吊销的保护。
-	if h.blockAgentPoll != nil {
-		if err := h.blockAgentPoll(ctx, key.UserID(), cmd.KeyID); err != nil {
-			return ierr.Wrap(ierr.ErrInternal, err, "block pending agent polls")
+	// 若删除失败，由短期标记自行到期，避免误清并发吊销的保护。
+	if h.blockAccess != nil {
+		if err := h.blockAccess(ctx, key.UserID(), cmd.KeyID, key.Secret().Raw()); err != nil {
+			return ierr.Wrap(ierr.ErrInternal, err, "block pending api key access")
 		}
 	}
 	if err := h.repo.Delete(ctx, cmd.KeyID); err != nil {

@@ -86,9 +86,9 @@
 | 按 ID 删除 | DELETE | `/{resource}?id={id}` | `DELETE /endpoint?id=1` |
 | 特殊动作 | POST/GET | `/{resource}/{action}` | `POST /cron/trigger`、`GET /audit/model/log/list` |
 
-### 已注册资源路由一览
+### 常用资源路由索引
 
-与 `internal/router/` 逐条对齐（`GET /endpoint/list` 已被 `/upstream/list` + `/model/list` 取代，endpoint 组只保留写操作）。
+以 `internal/router/` 的实际注册为准（`GET /endpoint/list` 已被 `/upstream/list` + `/model/list` 取代，endpoint 组只保留写操作）。
 
 | 资源 | 分组路径 | 操作路径 |
 |------|---------|---------|
@@ -103,7 +103,7 @@
 | Endpoint | `/api/web/v1/endpoint` | `POST /`、`PATCH /`、`DELETE /` |
 | Model | `/api/web/v1/model` | `GET /list`、`POST /`、`PATCH /`、`DELETE /` |
 | Upstream | `/api/web/v1/upstream` | `GET /list` |
-| Audit | `/api/web/v1/audit` | `GET /model/log/list`、`GET /model/option/list`、`GET /stats/dashboard/overview`、`GET /stats/dashboard/model/series`、`GET /stats/dashboard/error/list`、`GET /stats/dashboard/endpoint/list`、`GET /stats/dashboard/top/list`、`GET /stats/dashboard/heatmap` |
+| Audit | `/api/web/v1/audit` | `GET /model/log/list`、`GET /model/option/list`、`GET /stats/dashboard/overview`、`GET /stats/dashboard/model/series`、`GET /stats/dashboard/error/list`、`GET /stats/dashboard/endpoint/list`、`GET /stats/dashboard/top/list`、`GET /stats/dashboard/heatmap`、`GET /stats/dashboard/harness/list`、`GET /stats/dashboard/cache/list` |
 | CronAudit | `/api/web/v1/audit` | `GET /cron/log/list`、`GET /cron/option/list` |
 | DemoAudit | `/api/web/v1/audit` | `GET /demo/log/list`、`GET /demo/option/list` |
 | Cron | `/api/web/v1/cron` | `GET /list`、`PATCH /`、`POST /trigger` |
@@ -112,6 +112,10 @@
 | Dataset | `/api/web/v1/dataset` | `GET /preview`、`GET /export`（NDJSON 流）、`GET /sample` |
 | Demo（公开） | `/api/web/v1/demo` | `POST /login`、`GET /status` |
 | Demo | `/api/web/v1/demo` | `GET /config`、`PATCH /config`、`GET /sessions/list`、`POST /sessions`、`DELETE /sessions` |
+| Harness | `/api/web/v1/harness` | `GET /rule/list`、`POST /rule`、`PATCH /rule`、`DELETE /rule`、`POST /rule/preview` |
+| Playground | `/api/web/v1/playground` | `POST /chat` |
+| Agent Web | `/api/web/v1/agent` | `GET /machine/list`、`GET /catalog`、`POST /task`、`GET /task`、`GET /task/latest`、`GET /task/stream` |
+| Agent CLI | `/api/cli/v1/agent` | `POST /register`、`POST /report`、`POST /poll`、`POST /event`、`POST /offline` |
 | Client | `/api/cli/v1` | `GET /model/list`、`GET /aris/client/check` |
 | OpenAI | `/api/openai/v1` | `GET /models`、`POST /chat/completions`、`POST /responses` |
 | Anthropic | `/api/anthropic/v1` | `GET /models`、`POST /messages`、`POST /messages/count_tokens` |

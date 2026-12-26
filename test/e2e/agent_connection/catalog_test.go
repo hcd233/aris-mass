@@ -147,9 +147,9 @@ func TestAgentCatalog(t *testing.T) {
 	if harness().CatalogID != published {
 		t.Fatal("retry changed visible version")
 	}
-	ttl := client.TTL(ctx, "aris:agent:{u:1}:catalog:"+actor.MachineID+":codex:"+old.CatalogID).Val()
-	if ttl <= 0 || ttl > 5*time.Minute {
-		t.Fatal(ttl)
+	prefix := dispatchPrefix + "catalog:" + actor.MachineID + ":codex:"
+	if keys, err := client.Keys(ctx, prefix+"*").Result(); err != nil || len(keys) != 1 || keys[0] != prefix+published {
+		t.Fatalf("并发重试后只应保留发布的版本 %v %v", keys, err)
 	}
 	_, err = store.Catalog(ctx, owner, old)
 	conflict(err)

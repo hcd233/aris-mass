@@ -18,7 +18,7 @@ import { AgentComposer } from "./composer";
 import { ConnectEmpty } from "./connect-help";
 import { useSessionTitle } from "./destination-bar";
 import { LiveReading } from "./live-detail";
-import { toMessages } from "./messages";
+import { messagePrefix, toMessages } from "./messages";
 import { targetKey } from "./selection";
 import type { AgentSessionView } from "./use-agent-session";
 
@@ -99,15 +99,23 @@ function Conversation({ view }: { view: AgentSessionView }) {
   const scope = targetKey(selection);
   const [selected, setSelected] = useState<{ selection: AgentSelection; messageIndex: number }>();
   const jump = selected?.selection === selection ? selected : undefined;
-  const messages = useMemo(() => (transcript ? toMessages(transcript) : []), [transcript]);
+  const { ids, history, user } = transcript ?? {};
+  const prefix = useMemo(
+    () => (ids && history ? messagePrefix({ ids, history, user: user ?? null }) : []),
+    [ids, history, user],
+  );
+  const messages = useMemo(
+    () => (transcript ? toMessages(transcript, prefix) : []),
+    [transcript, prefix],
+  );
   const questions = useMemo(
     () =>
-      messages.flatMap(({ id, message }) =>
+      prefix.flatMap(({ id, message }) =>
         message.role === "user"
           ? [{ messageId: id, messageIndex: id, preview: String(message.content).slice(0, 120) }]
           : [],
       ),
-    [messages],
+    [prefix],
   );
   const questionControls = {
     questions,

@@ -117,7 +117,7 @@ func StartWithNotice(ctx context.Context, cwd, version string, notice, warn func
 	if notice != nil {
 		notice(in.origin)
 	}
-	if err := enableAutostart(in.paths); err != nil {
+	if err := in.enableAutostart(); err != nil {
 		return Status{}, startError()
 	}
 	return in.startAuthorized(ctx, warn)
@@ -139,7 +139,7 @@ func (s startup) startAuthorized(ctx context.Context, warn func(string)) (Status
 			warnService(warn, serviceActivateWarningEN, serviceActivateWarningZH)
 		}
 	}
-	if !autostartEnabled(s.paths) {
+	if !s.autostartEnabled() {
 		return Status{}, startError()
 	}
 	return s.launchBackground(ctx)
@@ -170,8 +170,12 @@ func (s startup) sameDirectory() bool {
 
 // 只向私有状态文件写入本批次的配置校验值，不保存密钥或跨批次的账号标识。
 func (s startup) configID(boot string) string {
+	return s.configDigest(boot, s.cfg.Host)
+}
+
+func (s startup) configDigest(scope, host string) string {
 	mac := hmac.New(sha256.New, []byte(s.cfg.APIKey))
-	mac.Write([]byte(strings.Join([]string{boot, s.source, s.cfg.Host}, digestSeparator)))
+	mac.Write([]byte(strings.Join([]string{scope, s.source, host}, digestSeparator)))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
@@ -324,7 +328,7 @@ func (s startup) child(parent context.Context) error {
 		return err
 	}
 	defer closeFile(lock.file)
-	if !autostartEnabled(s.paths) {
+	if !s.autostartEnabled() {
 		return notifyFailure(ready, configChanged)
 	}
 	defer func() { _ = os.Remove(lock.marker) }() //nolint:errcheck // 信号或鉴权失败退出时没有停止标志。
@@ -348,6 +352,11 @@ func (s startup) child(parent context.Context) error {
 func notifyFailure(ready readySink, code byte) error {
 	_, err := ready.Write([]byte{code})
 	return err
+}
+
+// 设备文件锁可能等待很久。注册前再次核对运行批次、目录与当前常驻授权。
+func (s startup) canRegister(lock *daemonLock) bool {
+	return lock.valid() && s.sameDirectory() && s.autostartEnabled()
 }
 
 func (s startup) serveOnce(ctx context.Context, lock *daemonLock, ready readySink, accepted <-chan struct{}) (result serveOutcome) {
@@ -385,7 +394,7 @@ func (s startup) serveOnce(ctx context.Context, lock *daemonLock, ready readySin
 	if err := runner.checkConfig(ctx); err != nil {
 		return failureOutcome(ready, configChanged, false)
 	}
-	if !lock.valid() || !s.sameDirectory() {
+	if !s.canRegister(lock) {
 		return serveOutcome{code: configChanged, err: context.Canceled}
 	}
 	boot := lock.boot

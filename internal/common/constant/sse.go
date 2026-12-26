@@ -6,9 +6,12 @@ const (
 	SSEHeartbeatCount = 30
 	HeartbeatInterval = 1 * time.Second
 
-	SSEDataPrefix  = "data: "
+	SSEDataField   = "data"
+	SSEEventField  = "event"
+	SSEErrorEvent  = "error"
+	SSEDataPrefix  = SSEDataField + ": "
 	SSEDoneSignal  = "[DONE]"
-	SSEEventPrefix = "event: "
+	SSEEventPrefix = SSEEventField + ": "
 
 	AnthropicMessageStopSSEFrame  = "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
 	AnthropicMessageStopData      = `{"type":"message_stop"}`
@@ -20,6 +23,7 @@ const (
 	SSEDataFrameTemplate       = "data: %s\n\n"
 	SSEEventLineTemplate       = "event: %s\n"
 	SSEDataLineTemplate        = "data: %s\n\n"
+	SSEOpenAIIncompleteData    = `{"error":{"message":"incomplete upstream stream","type":"server_error","code":"incomplete"}}`
 	SSEOpenAIUpstreamErrorData = `{"error":{"message":"upstream returned status %d","type":"server_error","code":"upstream_error"}}`
 	SSEOpenAIInternalErrorData = `{"error":{"message":"internal server error","type":"server_error","code":"internal_error"}}`
 	SSEOpenAIShuttingDownData  = `{"error":{"message":"server is restarting, please retry","type":"server_error","code":"server_shutting_down"}}`

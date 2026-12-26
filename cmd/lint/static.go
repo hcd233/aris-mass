@@ -15,7 +15,7 @@ func newStaticCommand() *cobra.Command {
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(_ *cobra.Command, args []string) error {
 			if len(args) == 0 {
-				args = []string{constant.GoAllPackagesPattern}
+				args = constant.GoProjectPackages
 			}
 			result := lintstatic.Run(args)
 			result.Log()

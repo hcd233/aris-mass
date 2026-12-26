@@ -6,7 +6,6 @@ import (
 
 	"github.com/samber/lo"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	demoauditport "github.com/hcd233/aris-mass/internal/application/demoaccessaudit/port"
 	"github.com/hcd233/aris-mass/internal/common/constant"
@@ -67,17 +66,19 @@ func (r *demoAccessAuditRepository) List(ctx context.Context, param model.Common
 		return nil, nil, ierr.Wrap(ierr.ErrDBQuery, filterErr, "build demo access audit filter SQL")
 	}
 	sql = applyAuditKeyword(sql, param.Query, param.QueryFields)
-	sql = applyAuditSort(sql, param.Sort, param.SortField)
 
 	pageInfo := &model.PageInfo{Page: param.Page, PageSize: param.PageSize}
 	if err := sql.Count(&pageInfo.Total).Error; err != nil {
 		return nil, nil, ierr.Wrap(ierr.ErrDBQuery, err, "count demo access audits")
 	}
 
-	limit, offset := param.PageSize, (param.Page-1)*param.PageSize
+	offset, ok := auditOffset(param.Page, param.PageSize)
+	if !ok || int64(offset) >= pageInfo.Total {
+		return []*demoauditport.DemoAccessAuditView{}, pageInfo, nil
+	}
+	sql = applyAuditSort(sql, param.Sort, param.SortField)
 	var records []*dbmodel.DemoAccessAudit
-	if err := sql.Order(clause.OrderByColumn{Column: clause.Column{Name: constant.FieldID}, Desc: true}).
-		Limit(limit).Offset(offset).Find(&records).Error; err != nil {
+	if err := sql.Limit(param.PageSize).Offset(offset).Find(&records).Error; err != nil {
 		return nil, nil, ierr.Wrap(ierr.ErrDBQuery, err, "paginate demo access audits")
 	}
 

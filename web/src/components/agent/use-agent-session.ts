@@ -98,6 +98,7 @@ export interface AgentSessionView extends ModelState {
   busy: boolean;
   draft: string;
   setDraft(text: string): void;
+  recoverDraft?: () => void;
   setModelChoice(choice: AgentModelChoice): void;
   holdLiveMessage(messageId: number): (() => void) | undefined;
   select(target: AgentSelection): void;
@@ -129,7 +130,7 @@ export function createAgentSession(userId: number) {
     const session = catalogSession(target);
     return !!view.catalog && !!session && confirmsChoice(view.catalog, session, choice);
   });
-  const { choices } = drafts;
+  const { choices, recoverable } = drafts;
   const generationOrigins = new Map<
     string,
     {
@@ -174,7 +175,20 @@ export function createAgentSession(userId: number) {
     );
   }
 
-  function update(changes: Partial<AgentSessionView>) {
+  let frame: number | undefined;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  function cancelFrame() {
+    if (frame === undefined) return;
+    cancelAnimationFrame(frame);
+    clearTimeout(deadline);
+    frame = undefined;
+  }
+  function flush() {
+    cancelFrame();
+    notify?.();
+  }
+
+  function update(changes: Partial<AgentSessionView>, streaming = false) {
     view = { ...view, ...changes };
     if (changes.status || changes.selection) view.requestTraceId = changes.requestTraceId;
     if (changes.catalogStatus) view.catalogTraceId = changes.catalogTraceId;
@@ -199,6 +213,12 @@ export function createAgentSession(userId: number) {
       view = {
         ...view,
         ...model,
+        recoverDraft: recoverable.has(key)
+          ? () => {
+              const text = recoverable.get(key);
+              if (currentTarget() && !view.draft && text) writeDraft(text);
+            }
+          : undefined,
         setDraft(text) {
           if (currentTarget()) writeDraft(text);
         },
@@ -213,7 +233,13 @@ export function createAgentSession(userId: number) {
         },
       };
     }
-    notify?.();
+    // 状态和续读序号立即可见，只合并连续正文的渲染通知。后台标签页也有定时兜底。
+    if (streaming && typeof requestAnimationFrame === "function") {
+      if (frame === undefined) {
+        frame = requestAnimationFrame(flush);
+        deadline = setTimeout(flush, 50);
+      }
+    } else flush();
   }
 
   function remember() {
@@ -322,13 +348,17 @@ export function createAgentSession(userId: number) {
   function writeDraft(text: string) {
     if (!view.selection.workspaceId) return;
     const key = targetKey(view.selection);
-    // 即使用户又清空了下一条，也不应恢复旧提问。
+    // bound 后原稿仍按创建任务定位。正式会话中另写再清空，也要取消取回原稿。
+    const creating =
+      view.selection.sessionId && view.selection.taskId
+        ? targetKey({ ...view.selection, sessionId: null })
+        : null;
     for (const origin of generationOrigins.values()) {
-      if (origin.draft?.key === key) delete origin.draft;
+      if (origin.draft?.key === key || origin.draft?.key === creating) delete origin.draft;
       if (origin.createKey === key) delete origin.createKey;
     }
     drafts.set(view.selection, text);
-    update({ draft: text });
+    update({ draft: text, recoverDraft: undefined });
   }
 
   function holdLiveMessage(messageId: number) {
@@ -364,6 +394,7 @@ export function createAgentSession(userId: number) {
     // 离线保留可见窗口和展开状态，但同版目录也不能证明暂存的历史仍然最新。
     if (!freeze) reading = undefined;
     else if (reading) delete reading.history;
+    cancelFrame();
     reader.abort();
     pending.reset();
     if (freeze) {
@@ -659,7 +690,13 @@ export function createAgentSession(userId: number) {
         view.selection.sessionId !== next.target.sessionId
       )
         bind({ ...next.target, taskId: next.taskId });
-      update({ transcript: next, task: summary });
+      const prior = view.transcript;
+      const streaming =
+        !next.terminal &&
+        prior?.taskId === next.taskId &&
+        prior.assistants.length > 0 &&
+        next.assistants !== prior.assistants;
+      update({ transcript: next, task: summary }, streaming);
     }
     if (task.state === "succeeded") confirmCreation(task);
     publish(state, task);
@@ -698,6 +735,13 @@ export function createAgentSession(userId: number) {
         if (restore && draft?.key === targetKey(view.selection) && !view.draft)
           writeDraft(draft.text);
         if (fresh) bind(fresh, restore);
+      } else if (result.reason === "target_changed" && draft && !view.draft) {
+        // 历史和用户回显都不能证明已经投递。原生回读会替换窗口，只提供手动取回。
+        const key = targetKey(view.selection);
+        if (draft.key === key || (task.action === "create" && target)) {
+          recoverable.set(key, draft.text);
+          update({ selection: view.selection });
+        }
       }
     }
     if (history && result.reason && !result.prepend) reader.historyRequest = "failed";

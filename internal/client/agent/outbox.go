@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bytedance/sonic"
 	"github.com/hcd233/aris-mass/internal/client/agent/native"
 	"github.com/hcd233/aris-mass/internal/client/api"
 	wire "github.com/hcd233/aris-mass/internal/common/agentwire"
@@ -96,7 +95,7 @@ func (o *Outbox) enqueue(event wire.Event) error {
 	// 回放按包含 taskId 的帧计量。批次使用同一保守上界，额外预留一个分隔符。
 	limit := min(remaining, constant.AgentMaxPageBytes-envelopeReserve-eventSeparatorBytes)
 	encode := func() ([]byte, error) {
-		return sonic.Marshal(wire.StreamEvent{TaskID: o.input.TaskID, Event: event})
+		return (wire.StreamEvent{TaskID: o.input.TaskID, Event: event}).MarshalJSON()
 	}
 	raw, err := encode()
 	// JSON 转义后即使仍有 64 KiB 也可能放不下两份详情，先尝试只保留工具状态或思考占位。

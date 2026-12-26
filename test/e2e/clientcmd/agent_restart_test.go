@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -100,7 +101,11 @@ func TestAgentRestart(t *testing.T) {
 						w.WriteHeader(http.StatusServiceUnavailable)
 						return
 					case 2:
-						replayed.Store(bytes.Equal(<-firstRequest, readPoll(t, r)))
+						var first, retry map[string]sonic.NoCopyRawMessage
+						if sonic.Unmarshal(<-firstRequest, &first) == nil && sonic.Unmarshal(readPoll(t, r), &retry) == nil {
+							first["receiptOnly"] = sonic.NoCopyRawMessage("true")
+							replayed.Store(reflect.DeepEqual(first, retry))
+						}
 					}
 				}
 				next.ServeHTTP(w, r)
@@ -126,9 +131,16 @@ func TestAgentRestart(t *testing.T) {
 		c := newAgentCLI(t, binary)
 		c.start(t)
 		first := c.read()
+		markerPath := filepath.Join(c.dir, "autostart")
+		authorization, err := os.ReadFile(markerPath)
+		if err != nil {
+			t.Fatal(err)
+		}
 		c.run(t, "stop", true)
-		// 模拟 v0.3.3：只发布状态并监听 stop-<boot>，不认识新版重启请求。
-		enableTestAutostart(t, c)
+		// 模拟已重新授权的 v0.3.3：只发布状态并监听 stop-<boot>，不认识新版重启请求。
+		if err := atomicfile.Write(markerPath, authorization, 0o600); err != nil {
+			t.Fatal(err)
+		}
 		lock, err := os.Open(filepath.Join(c.dir, "daemon.lock"))
 		if err != nil {
 			t.Fatal(err)

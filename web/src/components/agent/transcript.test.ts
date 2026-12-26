@@ -45,6 +45,22 @@ function history(
   return applyEvent(page, { type: "done", taskId, seq: 2, sessionId: "s1" });
 }
 
+it("未改变的历史、提问和前一条回复复用显示对象", () => {
+  const state = applyEvent(createTranscript(send), {
+    type: "history",
+    taskId,
+    seq: 1,
+    messages: [native("h")],
+    before: null,
+  });
+  const first = applyEvent(applyEvent(state, user), delta);
+  const next = applyEvent(first, { ...delta, seq: 4, messageId: "a2" });
+  const before = toMessages(first);
+  const after = toMessages(next);
+  expect(after).toHaveLength(4);
+  before.forEach((m, i) => expect(after[i]).toBe(m));
+});
+
 describe("agent ordered parts", () => {
   const tool1 = {
     id: "p1",

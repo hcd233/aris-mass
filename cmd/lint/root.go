@@ -17,11 +17,11 @@ func newRootCommand() *cobra.Command {
 		Short:         "Aris linter",
 		SilenceUsage:  true,
 		SilenceErrors: true,
-		Long:          `Run all lint checks (conv + static in parallel) against the given paths, default ./...`,
+		Long:          `Run all lint checks (conv + static in parallel) against the given paths, default ./cmd/... ./internal/... ./test/...`,
 		Args:          cobra.ArbitraryArgs,
 		RunE: func(_ *cobra.Command, args []string) error {
 			if len(args) == 0 {
-				args = []string{constant.GoAllPackagesPattern}
+				args = constant.GoProjectPackages
 			}
 			return runAll(args)
 		},

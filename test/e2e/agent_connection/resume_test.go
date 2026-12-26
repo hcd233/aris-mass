@@ -41,6 +41,23 @@ func TestAgentResumeAcrossReplicas(t *testing.T) {
 			checkConcurrentCreate(t, newAgentStack(t, harness, agentRedis(t), cli))
 		})
 	}
+	t.Run("旧副本遗留的过期目录由心跳自动修复", func(t *testing.T) {
+		s := newAgentStack(t, "codex", agentRedis(t), cli)
+		ctx := t.Context()
+		key := dispatchPrefix + "machine:" + s.task.MachineID
+		prior, err := s.client.HGet(ctx, key, "codex:catalog").Result()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.client.HSet(ctx, key, "codex:stale", 1).Err(); err != nil {
+			t.Fatal(err)
+		}
+		// 工具内容未变，不主动调用 Report，等待正常轮询唤醒客户端重新发布。
+		s.ready(t)
+		if current, err := s.client.HGet(ctx, key, "codex:catalog").Result(); err != nil || current == prior || s.client.HExists(ctx, key, "codex:stale").Val() {
+			t.Fatal("目录没有完成换版", current, err)
+		}
+	})
 	t.Run("同名机器和目录", checkAgentIsolation)
 	t.Run("更换启动批次与撤销密钥", checkAgentBoot)
 	t.Run("停止时仍有旧轮询", func(t *testing.T) { checkAgentShutdown(t, cli) })

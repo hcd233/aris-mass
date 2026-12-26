@@ -22,10 +22,10 @@ type Result struct {
 // 与 CI（golangci-lint-action）覆盖一致，无需再单独跑 go vet / staticcheck 进程。
 // golangci-lint 缺失时返回错误而非静默跳过：跳过会让本地 lint 失去 govet/staticcheck
 // 覆盖，直到 CI 才暴露。
-// 默认扫描 ./...，可通过 args 指定其他路径。
+// 默认扫描自有 Go 包，可通过 args 指定其他路径。
 func Run(args []string) Result {
 	if len(args) == 0 {
-		args = []string{constant.GoAllPackagesPattern}
+		args = constant.GoProjectPackages
 	}
 
 	glPath := resolveGolangciLint()

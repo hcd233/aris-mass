@@ -175,4 +175,5 @@ const (
 	ReadCachePurposeDashboardCacheSavings = "dashboard:cache-savings:v2"
 	ReadCachePurposeDashboardHarness      = "dashboard:harness:v1"
 	DashboardHarnessTimeout               = 10 * time.Second
+	DashboardHarnessDisableJIT            = "SET LOCAL jit = off"
 )

@@ -236,29 +236,30 @@ func NewRevokeAPIKeyHandler(
 	repo apikey.APIKeyRepository,
 	cache *redis.Client,
 ) apikeyport.RevokeAPIKeyHandler {
-	block := func(ctx context.Context, ownerID, keyID uint) error {
-		if cache == nil || ownerID == 0 {
-			return nil
-		}
-		revoked := fmt.Sprintf(constant.AgentRevokedKeyTemplate, ownerID, keyID)
-		return cache.Set(ctx, revoked, 1, constant.AgentRevokedTTL).Err()
-	}
-	return apikeycommand.NewRevokeAPIKeyHandler(repo, invalidateAPIKeyAuthCache(cache), block)
-}
-
-// invalidateAPIKeyAuthCache 构造删除 auth:apikey:<sha256> 缓存的回调。
-func invalidateAPIKeyAuthCache(cache *redis.Client) func(ctx context.Context, secret string) {
-	return func(ctx context.Context, secret string) {
+	markAuth := func(ctx context.Context, secret string) error {
 		if cache == nil || secret == "" {
-			return
+			return nil
 		}
 		sum := sha256.Sum256([]byte(secret))
 		key := fmt.Sprintf(constant.APIKeyAuthKeyTemplate, hex.EncodeToString(sum[:]))
-		if err := cache.Del(ctx, key).Err(); err != nil {
-			logger.WithCtx(ctx).Warn("[APIKeyCommand] Failed to invalidate api key auth cache",
-				zap.Error(err), zap.String("key", key))
+		return cache.Set(ctx, key, constant.APIKeyAuthRevoked, constant.APIKeyAuthRevocationTTL).Err()
+	}
+	block := func(ctx context.Context, ownerID, keyID uint, secret string) error {
+		if cache != nil && ownerID != 0 {
+			revoked := fmt.Sprintf(constant.AgentRevokedKeyTemplate, ownerID, keyID)
+			if err := cache.Set(ctx, revoked, 1, constant.AgentRevokedTTL).Err(); err != nil {
+				return err
+			}
+		}
+		return markAuth(ctx, secret)
+	}
+	// 滚动升级期间旧副本仍可能直接 SET，删除完成后再覆盖一次。
+	invalidate := func(ctx context.Context, secret string) {
+		if err := markAuth(ctx, secret); err != nil {
+			logger.WithCtx(ctx).Warn("[APIKeyCommand] Failed to refresh api key revocation", zap.Error(err))
 		}
 	}
+	return apikeycommand.NewRevokeAPIKeyHandler(repo, invalidate, block)
 }
 
 type demoLoginParams struct {

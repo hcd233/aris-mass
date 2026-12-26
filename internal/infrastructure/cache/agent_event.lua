@@ -2,7 +2,7 @@ local r = ARGV[5]
 local t, stream = taskKey(r), prefix..'events:'..r
 if boot == '' or redis.call('HGET',t,'machineId') ~= id then return {'missing'} end
 if boot ~= ARGV[3] or redis.call('HGET',t,'boot') ~= boot then return {'conflict'} end
-if get('key') ~= ARGV[4] then return {'denied'} end
+if get('key') ~= ARGV[4] or (op ~= 'prune' and revoked()) then return {'denied'} end
 settle(false)
 if not online then return {'conflict'} end
 
@@ -200,7 +200,7 @@ elseif terminal == 'done' then
     if change then
         if ARGV[13] == '' then
             redis.call('PEXPIRE',KEYS[3],redis.call('PTTL',m))
-            redis.call('EXPIRE',catalog,300)
+            redis.call('UNLINK',catalog)
         else
             redis.call('RENAME',catalog,KEYS[3])
             redis.call('HSET',KEYS[3],'page:'..ARGV[13],ARGV[11])

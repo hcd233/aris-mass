@@ -119,7 +119,9 @@ function updateAssistant(
   if (prior?.text) parts.push({ id: messageId, type: "text", text: prior.text });
   const part: AgentPart =
     event.type === "delta" ? { id: messageId, type: "text", text: event.text } : event.part;
-  const slot = parts.findIndex((p) => p.id === part.id);
+  // 连续增量通常追加到末块；工具更新或跨块回写仍按 ID 定位。
+  const tail = parts.length - 1;
+  const slot = parts[tail]?.id === part.id ? tail : parts.findIndex((p) => p.id === part.id);
   const old = parts[slot];
   if (
     old &&

@@ -49,7 +49,7 @@ func RestartWithNotice(ctx context.Context, cwd, version string, notice, warn fu
 	if status.ConfigID != s.configID(status.BootID) {
 		return Status{}, ierr.New(ierr.ErrValidation, i18n.Text(activeConfigChangedEN, activeConfigChangedZH))
 	}
-	if !autostartEnabled(s.paths) || stopRequested(s.marker(stopPrefix, status.BootID)) {
+	if !s.autostartEnabled() || stopRequested(s.marker(stopPrefix, status.BootID)) {
 		return Status{}, ierr.New(ierr.ErrValidation, i18n.Text(stoppingEN, stoppingZH))
 	}
 	if !status.CanRestart {
@@ -79,7 +79,7 @@ func (s startup) waitForService(ctx context.Context, previous, before string) (S
 	defer cancel()
 	tick := time.Tick(statusInterval)
 	for {
-		if !autostartEnabled(s.paths) {
+		if !s.autostartEnabled() {
 			return Status{}, ierr.New(ierr.ErrValidation, i18n.Text(stoppingEN, stoppingZH))
 		}
 		status, err := ReadStatus(ctx)
@@ -131,7 +131,7 @@ func (s startup) serve(ctx context.Context, lock *daemonLock, ready readySink, a
 	if !outcome.reload {
 		return outcome
 	}
-	if ctx.Err() != nil || !lock.valid() || !autostartEnabled(s.paths) || !s.sameDirectory() {
+	if ctx.Err() != nil || !lock.valid() || !s.autostartEnabled() || !s.sameDirectory() {
 		return serveOutcome{}
 	}
 	if !s.restartRequested(lock) {
@@ -195,7 +195,7 @@ func (s startup) waitLegacy(ctx context.Context, old Status, warn func(string)) 
 	var deadline <-chan time.Time
 	var idleSince time.Time
 	for {
-		if !autostartEnabled(s.paths) || !s.sameConfig(ctx) {
+		if !s.autostartEnabled() || !s.sameConfig(ctx) {
 			return Status{}, restartError()
 		}
 		current, err := ReadStatus(ctx)

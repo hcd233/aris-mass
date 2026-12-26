@@ -2,6 +2,9 @@ package constant
 
 import "time"
 
+// GoProjectPackages 只检查项目代码，避免误扫前端依赖中的第三方 Go 包。
+var GoProjectPackages = []string{"./cmd/...", "./internal/...", "./test/..."}
+
 const (
 	ProjectName = "aris-mass"
 
@@ -52,7 +55,6 @@ const (
 	ParseIntBitSize           = 64
 	DecimalBase               = 10
 	GoCommand                 = "go"
-	GoAllPackagesPattern      = "./..."
 	GolangciLintCommand       = "golangci-lint"
 	GolangciLintRunCommand    = "run"
 	StaticChecksFailedMessage = "static checks failed"

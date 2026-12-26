@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/bytedance/sonic"
@@ -45,6 +46,12 @@ func WriteUpstreamSSEError(ctx context.Context, sink port.EventSink, err error, 
 		}
 		if writeErr != nil {
 			log.Debug("[WriteUpstreamSSEError] Failed to write shutting down frame", logger.ErrorFields(writeErr)...)
+		}
+		return
+	}
+	if protocol == enum.ProtocolKindOpenAI && errors.Is(err, io.ErrUnexpectedEOF) {
+		if writeErr := sink.WriteEvent("", []byte(constant.SSEOpenAIIncompleteData)); writeErr != nil {
+			log.Debug("[WriteUpstreamSSEError] Failed to write incomplete frame", logger.ErrorFields(writeErr)...)
 		}
 		return
 	}
