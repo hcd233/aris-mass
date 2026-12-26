@@ -251,6 +251,8 @@ Server CLI: `server start`, `database migrate`, `object migrate` (`cmd/server`);
 
 [Connect Codex or Pi to the dashboard](README.zh-CN.md#从网页连接本机-codex-和-pi) with `aris agent start`. Run `aris agent status` to check the connection and `aris agent stop` to interrupt active tasks and disconnect. This grants your account access to the local tools and their permissions.
 
+After `aris update`, a running Agent switches to the new binary once active tasks finish. `aris agent restart` reloads the installed version without downloading it, or starts a stopped Agent. Check progress with `aris agent status`; `aris agent stop` cancels a pending restart. When upgrading from a version without automatic reload (such as v0.3.3), pause new tasks and run `aris agent restart` once after updating.
+
 ## API Overview
 
 All APIs are registered with Huma and generate OpenAPI; in development they can be explored interactively at `/docs`.

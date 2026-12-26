@@ -39,6 +39,8 @@ type startup struct {
 	source  string
 	cwd     string
 	start   os.FileInfo
+	binary  string
+	image   os.FileInfo
 	dirID   string
 	version string
 	name    string
@@ -88,7 +90,13 @@ func newStartup(ctx context.Context, cwd, version string) (startup, error) {
 		paths: paths, cfg: cfg, source: source, cwd: cwd, version: version, name: name, origin: origin.String(),
 		start: start, dirID: fmt.Sprintf(directoryIDFormat, stat.Dev, stat.Ino),
 	}
-	if !in.sameDirectory() {
+	// Linux 替换在运行的文件后 /proc/self/exe 可能已指向删除的 inode，提前保存真实路径。
+	in.binary, err = executable.Path()
+	if err != nil {
+		return startup{}, startError()
+	}
+	in.image, err = os.Lstat(in.binary)
+	if err != nil || !in.sameDirectory() {
 		return startup{}, startError()
 	}
 	return in, nil
@@ -109,37 +117,38 @@ func StartWithNotice(ctx context.Context, cwd, version string, notice, warn func
 	if notice != nil {
 		notice(in.origin)
 	}
-	ctx, cancel := context.WithTimeout(ctx, startTimeout)
-	defer cancel()
-	if prepareService(ctx, in, warn) {
-		status, err := in.waitRegistered(ctx)
-		if err == nil {
-			status.Name, status.Host = in.name, in.origin
-		}
-		return status, err
+	if err := enableAutostart(in.paths); err != nil {
+		return Status{}, startError()
 	}
-	return in.launch(ctx)
+	return in.startAuthorized(ctx, warn)
 }
 
-func prepareService(ctx context.Context, in startup, warn func(string)) bool {
-	if err := enableAutostart(in.paths); err != nil {
+func (s startup) startAuthorized(ctx context.Context, warn func(string)) (Status, error) {
+	if err := installService(s.binary, trustedPathDirs(os.Getenv(pathEnv))); err != nil {
 		warnService(warn, serviceInstallWarningEN, serviceInstallWarningZH)
-		return false
+	} else {
+		before := s.lastBoot()
+		activation, cancel := context.WithTimeout(ctx, startTimeout)
+		activated, err := activateService(activation, s.paths)
+		timedOut := errors.Is(activation.Err(), context.DeadlineExceeded)
+		cancel()
+		if activated || timedOut {
+			return s.waitForService(ctx, emptyField, before)
+		}
+		if err != nil {
+			warnService(warn, serviceActivateWarningEN, serviceActivateWarningZH)
+		}
 	}
-	exe, err := executable.Path()
-	if err != nil {
-		warnService(warn, serviceInstallWarningEN, serviceInstallWarningZH)
-		return false
+	if !autostartEnabled(s.paths) {
+		return Status{}, startError()
 	}
-	if err := installService(exe, trustedPathDirs(os.Getenv(pathEnv))); err != nil {
-		warnService(warn, serviceInstallWarningEN, serviceInstallWarningZH)
-		return false
-	}
-	activated, err := activateService(ctx, in.paths)
-	if err != nil {
-		warnService(warn, serviceActivateWarningEN, serviceActivateWarningZH)
-	}
-	return activated
+	return s.launchBackground(ctx)
+}
+
+func (s startup) launchBackground(ctx context.Context) (Status, error) {
+	ctx, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
+	return s.launch(ctx)
 }
 
 func warnService(warn func(string), en, zh string) {
@@ -167,10 +176,6 @@ func (s startup) configID(boot string) string {
 }
 
 func (s startup) launch(ctx context.Context) (Status, error) {
-	exe, err := executable.Path()
-	if err != nil {
-		return Status{}, startError()
-	}
 	ready, notify, err := os.Pipe()
 	if err != nil {
 		return Status{}, startError()
@@ -184,7 +189,7 @@ func (s startup) launch(ctx context.Context) (Status, error) {
 	// 保留启动时的绝对 PATH 项，原生脚本的解释器也不能从工作目录解析。
 	dirs := lo.Filter(filepath.SplitList(os.Getenv(pathEnv)), func(dir string, _ int) bool { return filepath.IsAbs(dir) })
 	// 当前二进制和固定参数，后台进程独立于启动命令的上下文。
-	cmd := exec.CommandContext(context.WithoutCancel(ctx), exe, agentDirName, startCommand) //nolint:gosec // 无外部参数。
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), s.binary, agentDirName, startCommand) //nolint:gosec // 无外部参数。
 	cmd.Env = append(os.Environ(),
 		daemonEnv+envSeparator+childEnabled,
 		pathEnv+envSeparator+strings.Join(dirs, string(os.PathListSeparator)),
@@ -254,6 +259,11 @@ func (s startup) await(ctx context.Context, ready, confirm *os.File, pid int) (S
 	}
 }
 
+func (s startup) sameConfig(ctx context.Context) bool {
+	cfg, source, err := config.LoadWithSource(ctx, s.paths)
+	return err == nil && source == s.source && cfg == s.cfg
+}
+
 func (s startup) waitRegistered(ctx context.Context) (Status, error) {
 	tick := time.Tick(statusInterval)
 	for {
@@ -266,8 +276,7 @@ func (s startup) waitRegistered(ctx context.Context) (Status, error) {
 			return Status{}, ierr.New(ierr.ErrValidation, i18n.Text(stoppingEN, stoppingZH))
 		}
 		if status.PID != pendingPID {
-			cfg, source, err := config.LoadWithSource(ctx, s.paths)
-			if err != nil || source != s.source || cfg != s.cfg || status.ConfigID != s.configID(status.BootID) {
+			if !s.sameConfig(ctx) || status.ConfigID != s.configID(status.BootID) {
 				return Status{}, ierr.New(ierr.ErrValidation, i18n.Text(activeConfigChangedEN, activeConfigChangedZH))
 			}
 			return status, nil
@@ -315,6 +324,9 @@ func (s startup) child(parent context.Context) error {
 		return err
 	}
 	defer closeFile(lock.file)
+	if !autostartEnabled(s.paths) {
+		return notifyFailure(ready, configChanged)
+	}
 	defer func() { _ = os.Remove(lock.marker) }() //nolint:errcheck // 信号或鉴权失败退出时没有停止标志。
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -338,7 +350,7 @@ func notifyFailure(ready readySink, code byte) error {
 	return err
 }
 
-func (s startup) serve(ctx context.Context, lock *daemonLock, ready readySink, accepted <-chan struct{}) serveOutcome {
+func (s startup) serveOnce(ctx context.Context, lock *daemonLock, ready readySink, accepted <-chan struct{}) (result serveOutcome) {
 	events := NewEventLog(lock.file, lock.boot)
 	defer events.Close()
 	startedAt := time.Now()
@@ -366,7 +378,7 @@ func (s startup) serve(ctx context.Context, lock *daemonLock, ready readySink, a
 		events.Record(LogEntry{Level: enum.AgentLogWarn, Event: enum.AgentLogConfigChanged})
 		return failureOutcome(ready, configChanged, false)
 	}
-	d := &daemon{client: client, lock: lock, events: events}
+	d := &daemon{client: client, lock: lock, events: events, startup: s}
 	runner := NewRunner(RunnerInput{
 		Paths: s.paths, Config: s.cfg, Source: s.source, Poll: d.poll, Event: client.Event, Events: events,
 	})
@@ -382,6 +394,9 @@ func (s startup) serve(ctx context.Context, lock *daemonLock, ready readySink, a
 		Version: s.version, ProtocolVersion: constant.AgentProtocolVersion,
 	})
 	if err != nil {
+		if ctx.Err() != nil {
+			return serveOutcome{err: ctx.Err()}
+		}
 		registrationFailed(systemReason(err))
 		switch {
 		case errors.Is(err, ierr.ErrUnauthorized), errors.Is(err, ierr.ErrNoPermission):
@@ -393,10 +408,10 @@ func (s startup) serve(ctx context.Context, lock *daemonLock, ready readySink, a
 		}
 	}
 	defer func() {
-		lock.markStopping()
-		offline, cancel := context.WithTimeout(context.WithoutCancel(ctx), drainTimeout)
-		defer cancel()
-		_, _ = client.Offline(offline, wire.OfflineInput{BootID: boot}) //nolint:errcheck // 无法送达时由服务端心跳期限兜底。
+		if !result.reload {
+			lock.markStopping()
+		}
+		d.offline(ctx, result.reload)
 	}()
 	if err := runner.checkConfig(ctx); err != nil {
 		return failureOutcome(ready, configChanged, false)
@@ -411,8 +426,8 @@ func (s startup) serve(ctx context.Context, lock *daemonLock, ready readySink, a
 	}
 	d.status = Status{
 		BootID: boot, PID: os.Getpid(), Version: s.version, CWD: s.cwd, Connected: true, LastHeartbeat: time.Now(),
-		ConfigID: s.configID(boot),
-		Codex:    initialTool(enum.AgentHarnessCodex), Pi: initialTool(enum.AgentHarnessPi), LogFailed: events.Failed(),
+		ConfigID: s.configID(boot), CanRestart: true,
+		Codex: initialTool(enum.AgentHarnessCodex), Pi: initialTool(enum.AgentHarnessPi), LogFailed: events.Failed(),
 	}
 	if err := d.status.save(ctx, lock); err != nil {
 		if !errors.Is(err, context.Canceled) {
@@ -435,11 +450,39 @@ func (s startup) serve(ctx context.Context, lock *daemonLock, ready readySink, a
 			Level: enum.AgentLogInfo, Event: enum.AgentLogRegistered, Duration: time.Since(startedAt),
 		})
 		err := d.run(ctx, runner)
-		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, ErrConfigChanged) {
-			stopped.Level, stopped.Reason = enum.AgentLogWarn, systemReason(err)
-		}
-		return serveOutcome{restartable: isRestartableRunError(err), err: err}
+		return runOutcome(err, &stopped)
 	}
+}
+
+// 旧批次在线时服务端会拒绝新批次注册。切换时重试到心跳失效为止；普通停止仍只做一次短收尾。
+func (d *daemon) offline(ctx context.Context, reload bool) {
+	if reload {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, constant.AgentOfflineSeconds*time.Second)
+		defer cancel()
+	} else {
+		ctx = context.WithoutCancel(ctx)
+	}
+	delay := time.Second
+	for {
+		attempt, cancel := context.WithTimeout(ctx, drainTimeout)
+		_, err := d.client.Offline(attempt, wire.OfflineInput{BootID: d.lock.boot})
+		cancel()
+		if !reload || !api.IsAgentRetryable(err) || waitRetry(ctx, &delay) != nil {
+			return
+		}
+	}
+}
+
+func runOutcome(err error, stopped *LogEntry) serveOutcome {
+	// 这是原样传递的控制信号。ierr.Is 比较的是业务类别，会把其他内部错误也判作重启。
+	if err == errRestart {
+		return serveOutcome{reload: true}
+	}
+	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, ErrConfigChanged) {
+		stopped.Level, stopped.Reason = enum.AgentLogWarn, systemReason(err)
+	}
+	return serveOutcome{restartable: isRestartableRunError(err), err: err}
 }
 
 // 只在控制面边界按哨兵分类，未知错误不附原因，也不读取原始错误文本。
@@ -489,11 +532,12 @@ func initialTool(name string) ToolStatus {
 }
 
 type daemon struct {
-	client *api.AgentClient
-	events *EventLog
-	lock   *daemonLock
-	mu     sync.Mutex
-	status Status
+	startup startup
+	client  *api.AgentClient
+	events  *EventLog
+	lock    *daemonLock
+	mu      sync.Mutex
+	status  Status
 }
 
 func (d *daemon) poll(ctx context.Context, in wire.PollInput) (wire.PollResult, error) {
@@ -569,6 +613,12 @@ func (d *daemon) run(ctx context.Context, runner *Runner) error {
 			if runner.checkConfig(ctx) != nil {
 				cancel()
 				return <-done
+			}
+			if !last.RestartPending && d.startup.restartRequested(d.lock) {
+				runner.beginDrain()
+				d.mu.Lock()
+				d.status.RestartPending = true
+				d.mu.Unlock()
 			}
 			current := d.snapshot(runner)
 			if current != last {

@@ -44,6 +44,7 @@ type Runner struct {
 	recent       map[string]time.Time
 	wake         chan struct{}
 	refresh      bool
+	draining     bool
 	issue        string
 }
 
@@ -105,7 +106,10 @@ func (r *Runner) checkConfig(ctx context.Context) error {
 
 func (r *Runner) poll(ctx context.Context) error {
 	for {
-		in, refresh := r.request()
+		in, refresh, drained := r.request()
+		if drained {
+			return errRestart
+		}
 		token := r.input.Catalog.BeginPoll()
 		sent, out, err := r.retryPoll(ctx, in)
 		if err != nil {
@@ -133,7 +137,18 @@ func (r *Runner) poll(ctx context.Context) error {
 	}
 }
 
-func (r *Runner) request() (wire.PollInput, bool) {
+// 让唯一的轮询循环决定何时退出：已经发出的领取请求仍须接收结果并完成租约。
+func (r *Runner) beginDrain() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.draining = true
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (r *Runner) request() (wire.PollInput, bool, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	// 本次容量快照已计入先前的释放，只有之后的释放才能提前结束等待。
@@ -152,13 +167,13 @@ func (r *Runner) request() (wire.PollInput, bool) {
 	refresh := r.refresh
 	r.refresh = false
 	capacity := maxRunning - len(r.active)
-	if refresh {
+	if refresh || r.draining {
 		capacity = noCapacity
 	}
 	return wire.PollInput{
 		BootID: r.input.Catalog.input.BootID, PollID: uuid.NewString(),
 		Capacity: capacity, ActiveTaskIDs: active,
-	}, refresh
+	}, refresh, r.draining && len(r.active) == emptyList
 }
 
 func (r *Runner) retryPoll(ctx context.Context, in wire.PollInput) (time.Time, wire.PollResult, error) {
@@ -172,6 +187,7 @@ func (r *Runner) retryPoll(ctx context.Context, in wire.PollInput) (time.Time, w
 		if !api.IsAgentRetryable(err) {
 			return sent, out, err
 		}
+		// 服务端可能已派单。排空也必须按原 PollID 和原始请求体取回回执，下一轮才把容量置零。
 		if err := waitRetry(ctx, &delay); err != nil {
 			return time.Time{}, wire.PollResult{}, err
 		}

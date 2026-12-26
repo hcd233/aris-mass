@@ -20,6 +20,7 @@ type readySink interface {
 type serveOutcome struct {
 	code        byte
 	restartable bool
+	reload      bool
 	err         error
 }
 
@@ -50,11 +51,11 @@ func Run(ctx context.Context, version string) error {
 	if !autostartEnabled(paths) {
 		return nil
 	}
-	home, err := os.UserHomeDir()
+	cwd, err := os.Getwd()
 	if err != nil {
 		return nil
 	}
-	in, err := newStartup(ctx, home, version)
+	in, err := newStartup(ctx, cwd, version)
 	if err != nil {
 		return nil
 	}
@@ -73,6 +74,9 @@ func Run(ctx context.Context, version string) error {
 		return nil
 	}
 	defer closeFile(lock.file)
+	if !autostartEnabled(paths) || !in.acceptHandover() {
+		return nil
+	}
 	defer func() { _ = os.Remove(lock.marker) }() //nolint:errcheck // 信号或鉴权失败退出时没有停止标志。
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

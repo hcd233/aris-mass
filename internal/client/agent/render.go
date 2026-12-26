@@ -106,8 +106,17 @@ func (r Renderer) StartFailure(message string) string {
 }
 
 func (r Renderer) Start(s Status) string {
+	if s.StartPending {
+		return r.lines(i18n.Text(servicePendingEN, servicePendingZH))
+	}
+	if s.RestartPending {
+		return r.lines(i18n.Text(restartPendingEN, restartPendingZH), r.action(i18n.Text(statusActionEN, statusActionZH), statusHint))
+	}
 	if s.BootID == emptyField || s.PID == pendingPID {
 		return r.Status(s)
+	}
+	if s.Restarted {
+		return r.lines(r.tone(i18n.Text(restartedEN, restartedZH), ui.Success), r.Status(s))
 	}
 	if s.Host == emptyField {
 		return r.lines(i18n.Text(existingEN, existingZH), r.Status(s))
@@ -176,6 +185,9 @@ func (r Renderer) Status(s Status) string {
 		header, emptyField,
 		r.tone(i18n.Text(connectionEN, connectionZH), ui.Prompt), r.connection(s),
 		emptyField, r.tone(i18n.Text(toolsEN, toolsZH), ui.Prompt), r.tools(s),
+	}
+	if s.RestartPending {
+		lines = append(lines, emptyField, r.tone(i18n.Text(restartPendingEN, restartPendingZH), ui.Hint))
 	}
 	warnings := statusWarnings(s)
 	if len(warnings) > emptyList {
