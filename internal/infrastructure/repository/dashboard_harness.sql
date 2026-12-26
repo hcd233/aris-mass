@@ -1,12 +1,22 @@
--- 窗口和回执配对只在单个会话内计算，避免把整个时间窗的消息写入临时文件。
+-- 仅在同一批会话内复用已解析的消息，避免为整个时间窗保留所有中间行。
 WITH scoped AS MATERIALIZED (?),
+batches AS (
+    SELECT array_agg(id ORDER BY id) AS ids, array_agg(message_ids ORDER BY id) AS message_ids
+    -- 每批至多 128 个会话。两个数组同序并保留空值，展开时位置一一对应。
+    FROM (
+        SELECT id, message_ids, (row_number() OVER (ORDER BY id) - 1) / 128 AS bucket
+        FROM scoped
+    ) s
+    GROUP BY bucket
+),
 segments AS (
-    SELECT s.id, s.name, summary.*
-    FROM scoped s
+    SELECT summary.*
+    FROM batches b
     CROSS JOIN LATERAL (
         WITH positions AS MATERIALIZED (
-            SELECT e.pos, e.value::bigint AS mid
-            FROM json_array_elements_text(NULLIF(s.message_ids, 'null')::json)
+            SELECT s.id, e.pos, e.value::bigint AS mid
+            FROM unnest(b.ids, b.message_ids) AS s(id, message_ids)
+            CROSS JOIN LATERAL json_array_elements_text(NULLIF(s.message_ids, 'null')::json)
                 WITH ORDINALITY AS e(value, pos)
         ),
         shapes AS MATERIALIZED (
@@ -24,39 +34,40 @@ segments AS (
             SELECT p.*, x.result_id, x.calls, x.role = 'user' AND x.result_id IS NULL AS question,
                    x.role = 'assistant' AS assistant,
                    x.role = 'tool' OR (x.role = 'user' AND x.result_id IS NOT NULL) AS receipt,
-                   bool_and(x.role IS NOT NULL) OVER () AS complete
+                   bool_and(x.role IS NOT NULL) OVER (PARTITION BY p.id) AS complete
             FROM positions p LEFT JOIN shapes x USING (mid)
         ),
         marked AS (
             SELECT *, question AND NOT lag(question, 1, false) OVER w AS first_input,
                    max(pos) FILTER (WHERE question OR assistant) OVER w AS batch
             FROM ordered WHERE complete
-            WINDOW w AS (ORDER BY pos ROWS UNBOUNDED PRECEDING)
+            WINDOW w AS (PARTITION BY id ORDER BY pos ROWS UNBOUNDED PRECEDING)
         ),
         steps AS MATERIALIZED (
-            SELECT *, count(*) FILTER (WHERE first_input) OVER (ORDER BY pos ROWS UNBOUNDED PRECEDING) AS seg
+            SELECT *, count(*) FILTER (WHERE first_input) OVER w AS seg
             FROM marked
+            WINDOW w AS (PARTITION BY id ORDER BY pos ROWS UNBOUNDED PRECEDING)
         ),
         -- 回传归到最近的助手消息，遇到下一次提问或助手消息就截止。
         receipts AS (
-            SELECT batch, array_agg(result_id ORDER BY result_id) AS ids
-            FROM steps WHERE receipt GROUP BY batch
+            SELECT id, batch, array_agg(result_id ORDER BY result_id) AS ids
+            FROM steps WHERE receipt GROUP BY id, batch
         ),
         turns AS (
-            SELECT t.seg, t.mid, t.assistant, t.calls, coalesce(r.ids, ARRAY[]::text[]) AS ids,
-                   coalesce(cardinality(t.calls), 0) AS n,
-                   lag(t.mid) OVER (ORDER BY t.pos) AS prev_mid
-            FROM steps t LEFT JOIN receipts r ON r.batch = t.pos
-            WHERE t.seg > 0 AND (t.question OR t.assistant)
+            SELECT s.id, s.seg, s.mid, s.assistant, s.calls, coalesce(r.ids, ARRAY[]::text[]) AS ids,
+                   coalesce(cardinality(s.calls), 0) AS n,
+                   lag(s.mid) OVER (PARTITION BY s.id ORDER BY s.pos) AS prev_mid
+            FROM steps s LEFT JOIN receipts r ON r.id = s.id AND r.batch = s.pos
+            WHERE s.seg > 0 AND (s.question OR s.assistant)
         )
-        SELECT sum(n) AS calls,
+        SELECT id, sum(n) AS calls,
                count(*) FILTER (WHERE n > 0) AS batches,
                count(*) FILTER (WHERE n > 1) AS multi,
                count(*) FILTER (WHERE n > 0 AND mid = prev_mid) AS repeats,
                count(*) FILTER (WHERE n > 0 AND n <> cardinality(ids)) AS count_diff,
                count(*) FILTER (WHERE n > 0 AND n = cardinality(ids)
                                 AND (calls <> ids OR array_position(calls, NULL) IS NOT NULL)) AS id_diff
-        FROM turns GROUP BY seg
+        FROM turns GROUP BY id, seg
         -- 仅捕获到用户输入的上下文没有回答，不能当成一次零工具回答。
         HAVING bool_or(assistant)
     ) summary
@@ -69,4 +80,4 @@ SELECT name, count(DISTINCT id) AS sessions, count(*) AS segments,
        percentile_disc(0.9) WITHIN GROUP (ORDER BY calls) AS p90,
        sum(repeats) AS consecutive_repeats, sum(count_diff) AS count_mismatch_batches,
        sum(id_diff) AS id_mismatch_batches
-FROM segments GROUP BY name ORDER BY sessions DESC, name
+FROM segments JOIN scoped USING (id) GROUP BY name ORDER BY sessions DESC, name
