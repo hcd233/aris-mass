@@ -215,7 +215,8 @@ func TestMockAnthropicStream_MessageIDConsistent(t *testing.T) { //nolint:parall
 
 	var seenIDs []string
 	for range 2 {
-		stream, err := p.OpenCreateMessageStream(t.Context(), mockEndpoint(), []byte(`{"model":"mock-messages"}`))
+		// 只验证同一流内和跨请求的 ID，避免为两次随机长回答等待数分钟。
+		stream, err := p.OpenCreateMessageStream(t.Context(), mockEndpoint(), []byte(`{"model":"mock-messages","max_tokens":8}`))
 		if err != nil {
 			t.Fatal(err)
 		}
