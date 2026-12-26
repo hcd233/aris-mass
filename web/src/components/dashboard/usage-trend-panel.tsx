@@ -51,6 +51,7 @@ export function UsageTrendPanel({ range }: { range: DashboardRange }) {
     data: rows,
     loading,
     error,
+    traceId,
     retry,
   } = useDashboardQuery(`${startTime}|${endTime}|${granularity}|${refreshToken}`, fetcher, scope);
 
@@ -135,6 +136,7 @@ export function UsageTrendPanel({ range }: { range: DashboardRange }) {
       title={t("dashboard.panel.usage")}
       loading={loading}
       error={error}
+      traceId={traceId}
       empty={!rows}
       onRetry={retry}
       action={

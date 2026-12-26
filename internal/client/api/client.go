@@ -49,6 +49,9 @@ func (c *Client) CheckHealth(ctx context.Context) (time.Duration, error) {
 
 // clientModelsList 客户端模型分发接口响应信封（仅客户端内部消费）
 type clientModelsList struct {
+	Error *struct {
+		Code int `json:"code"`
+	} `json:"error"`
 	Models []ClientModel `json:"models"`
 }
 
@@ -79,13 +82,21 @@ func (c *Client) ListModels(ctx context.Context) ([]ClientModel, error) {
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // best-effort close
+	traceID := responseTraceID(resp.Header)
 	data, err := io.ReadAll(io.LimitReader(resp.Body, clientModelsListMaxBodyBytes))
 	if err != nil {
-		return nil, ierr.New(ierr.ErrProxySend, i18n.Text(readModelsEN, readModelsZH))
+		return nil, &RequestError{diagnostic: ierr.ErrProxySend, message: i18n.Text(readModelsEN, readModelsZH), traceID: traceID}
 	}
 	var rsp clientModelsList
 	if err := sonic.Unmarshal(data, &rsp); err != nil {
-		return nil, ierr.New(ierr.ErrBadRequest, i18n.Text(decodeModelsEN, decodeModelsZH))
+		return nil, &RequestError{diagnostic: ierr.ErrBadRequest, message: i18n.Text(decodeModelsEN, decodeModelsZH), traceID: traceID}
+	}
+	if rsp.Error != nil {
+		return nil, &RequestError{
+			diagnostic: agentBusinessError(rsp.Error.Code),
+			message:    i18n.Text(listRejectedEN, listRejectedZH),
+			traceID:    traceID,
+		}
 	}
 	return rsp.Models, nil
 }
@@ -115,8 +126,10 @@ func (c *Client) get(ctx context.Context, path string, action requestAction, wit
 		return nil, action.failure(ierr.ErrProxySend, sendRequestEN, sendRequestZH)
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		traceID := responseTraceID(resp.Header)
 		_ = resp.Body.Close() //nolint:errcheck // best-effort close
 		return nil, &RequestError{
+			traceID:    traceID,
 			diagnostic: ierr.Newf(ierr.ErrBadRequest, rejectedEN, action.en, resp.StatusCode),
 			message:    fmt.Sprintf(i18n.Text(rejectedEN, rejectedZH), i18n.Text(action.en, action.zh), resp.StatusCode),
 		}
@@ -138,6 +151,7 @@ func (a requestAction) failure(kind *ierr.InternalError, en, zh string) error {
 type RequestError struct {
 	diagnostic error
 	message    string
+	traceID    string
 }
 
 func (e *RequestError) Error() string { return e.message }

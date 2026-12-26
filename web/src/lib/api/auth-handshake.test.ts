@@ -1,3 +1,5 @@
+import { toast } from "sonner";
+import { showErrorToast } from "../api-error-handler";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearTokens, getAccessToken, getRefreshToken, saveTokens } from "../token-store";
 import { AUTH_EXPIRED_EVENT, request, refreshSession } from "./core";
@@ -81,6 +83,55 @@ it("前一轮授权失败不阻塞下一轮发起", async () => {
   await expect(second).resolves.toHaveProperty("redirectURL", "https://example.com/?state=next");
 });
 
+it("Playground 读取中断归属已握手的请求，停止操作仍为取消", async () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  for (const error of [new Error("private-read"), new DOMException("stop", "AbortError")]) {
+    const body = new ReadableStream({
+      start(c) {
+        c.error(error);
+      },
+    });
+    fetchMock.mockResolvedValueOnce(
+      new Response(body, { headers: { "Content-Type": "text/event-stream", "X-Trace-Id": id } }),
+    );
+    if (error.name === "AbortError") await expect(chat()).rejects.toBe(error);
+    else await expect(chat()).rejects.toMatchObject({ traceId: id });
+  }
+});
+
+it("换号后迟到的业务拒绝不在新会话弹出", async () => {
+  const later = Promise.withResolvers<Response>();
+  const notify = vi.spyOn(toast, "error");
+  try {
+    fetchMock.mockReturnValueOnce(later.promise);
+    const first = request("/cron/trigger", { method: "POST" }).catch((err) =>
+      showErrorToast(err, { description: "running" }),
+    );
+    saveTokens({ accessToken: "different-user", refreshToken: "different-refresh" });
+    const old = rejected(200, 10009);
+    old.headers.set("X-Trace-Id", "11111111-1111-4111-8111-111111111111");
+    later.resolve(old);
+    await first;
+    expect(notify).not.toHaveBeenCalled();
+  } finally {
+    notify.mockRestore();
+  }
+});
+
+it.each(['data: {"error":{"message":"private-text"}}\n\n', "data: {}\n\n"])(
+  "缺少成功尾帧时不能把正常 EOF 当成成功 %#",
+  async (body) => {
+    const traceId = "11111111-1111-4111-8111-111111111111";
+    fetchMock.mockResolvedValueOnce(
+      new Response(body, {
+        headers: { "Content-Type": "text/event-stream", "X-Trace-Id": traceId },
+      }),
+    );
+    await expect(chat()).rejects.toMatchObject({ traceId });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  },
+);
+
 describe("stream handshake", () => {
   it("只为确实已提示登录过期的失败设置通知标记", async () => {
     fetchMock.mockResolvedValueOnce(rejected()).mockResolvedValueOnce(rejected());
@@ -125,7 +176,7 @@ describe("stream handshake", () => {
         .mockResolvedValueOnce(rejected(status))
         .mockResolvedValueOnce(rotated())
         .mockResolvedValueOnce(
-          new Response("data: hello\n\n", {
+          new Response("data: hello\n\ndata: [DONE]\n\n", {
             headers: { "Content-Type": "text/event-stream; charset=utf-8" },
           }),
         );
@@ -136,7 +187,7 @@ describe("stream handshake", () => {
       expect(onLine).not.toHaveBeenCalled();
       await chat(onLine);
       expect(authHeaders()).toEqual(["Bearer old-access", null, "Bearer new-access"]);
-      expect(onLine.mock.calls).toEqual([["data: hello"]]);
+      expect(onLine.mock.calls).toEqual([["data: hello"], ["data: [DONE]"]]);
     },
   );
 
@@ -210,6 +261,52 @@ describe("stream handshake", () => {
     await expect(chat(onLine)).rejects.toThrow("stream interrupted");
     expect(onLine).toHaveBeenCalledWith("data: hello");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("请求编号与凭据续期", () => {
+  const a = "11111111-1111-4111-8111-111111111111";
+  const b = "22222222-2222-4222-9222-222222222222";
+  const c = "33333333-3333-4333-a333-333333333333";
+  const tagged = (res: Response, id: string) => {
+    res.headers.set("X-Trace-Id", id);
+    return res;
+  };
+
+  it("共享一次成功续期，重放失败取新编号，不重放的写请求保留原拒绝编号", async () => {
+    fetchMock
+      .mockResolvedValueOnce(tagged(rejected(), a))
+      .mockResolvedValueOnce(tagged(rejected(), a))
+      .mockResolvedValueOnce(tagged(rotated(), b))
+      .mockResolvedValueOnce(tagged(rejected(200, 10002), c));
+    await Promise.all([
+      expect(request("/get")).rejects.toMatchObject({ traceId: c, structured: { traceId: c } }),
+      expect(request("/post", { method: "POST" })).rejects.toMatchObject({
+        traceId: a,
+        structured: { traceId: a },
+      }),
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("续期被拒取续期编号，续期网络失败不回退到首次请求", async () => {
+    fetchMock
+      .mockResolvedValueOnce(tagged(rejected(), a))
+      .mockRejectedValueOnce(new TypeError("offline"));
+    await expect(request("/get")).rejects.not.toHaveProperty("traceId");
+    fetchMock
+      .mockResolvedValueOnce(tagged(rejected(), a))
+      .mockResolvedValueOnce(tagged(rejected(), b));
+    await expect(request("/get")).rejects.toMatchObject({ traceId: b, notified: true });
+  });
+
+  it("重试成功不把错误元数据混进正常结果", async () => {
+    fetchMock
+      .mockResolvedValueOnce(tagged(rejected(), a))
+      .mockResolvedValueOnce(tagged(rotated(), b))
+      .mockResolvedValueOnce(tagged(Response.json({ value: 1 }), c));
+    await expect(request("/get")).resolves.toEqual({ value: 1 });
+    expect(expired).not.toHaveBeenCalled();
   });
 });
 

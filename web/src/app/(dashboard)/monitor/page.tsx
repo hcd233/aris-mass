@@ -27,6 +27,7 @@ import {
   TooltipRoot,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { RequestTrace } from "@/components/request-trace";
 import { Panel } from "@/components/dashboard/panel";
 import { MonitorChart, type MonitorChartSeries } from "@/components/monitor/monitor-chart";
 import { MonitorKpiRow } from "@/components/monitor/monitor-kpi-row";
@@ -104,6 +105,7 @@ export default function MonitorPage() {
     loading,
     fetching,
     failed,
+    traceId,
     cycle,
     refreshNow,
   } = useRuntimeMetrics();
@@ -171,6 +173,7 @@ export default function MonitorPage() {
               <h1 className={PAGE_TITLE_CLASS}>{t("monitor.title")}</h1>
               <InstanceStatus pods={pods} loading={loading} failed={failed} />
             </div>
+            {failed && !loading && <RequestTrace traceId={traceId} />}
             {/* 窄屏独占一行并撑满：范围条 + 刷新按钮不再把自己挤出视口 */}
             <div className="flex max-w-full min-w-0 items-center gap-2 max-sm:w-full max-sm:justify-between">
               <SegmentedChoice

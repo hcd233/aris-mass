@@ -59,6 +59,9 @@ func (e LogEntry) fields() []zap.Field {
 	if e.Reason != logEmpty {
 		fields = append(fields, zap.String(logReason, e.Reason))
 	}
+	if e.TraceID != logEmpty {
+		fields = append(fields, zap.String(logTraceID, e.TraceID))
+	}
 	if e.Duration > logNoCount {
 		fields = append(fields, zap.Duration(logDuration, e.Duration))
 	}

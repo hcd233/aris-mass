@@ -128,7 +128,7 @@ export function ShareDialog({
       setStatus("error");
       // 统一错误契约下业务错误以 ApiError 抛出；10004 = 该会话已分享过。
       if (parseError(err).code === BusinessErrorCode.AlreadyExists) {
-        toast.error(t("share_dialog.already_shared"));
+        showErrorToast(err, { description: t("share_dialog.already_shared") });
         return;
       }
       showErrorToast(err, { title: t("share_dialog.create_failed") });

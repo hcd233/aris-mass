@@ -120,7 +120,7 @@ export default function CronPage() {
       // ApiError 构造时已将 {error:{code,message}} 解析进 structured，优先使用
       const parsed = (err as ApiError).structured ?? parseError(err);
       if (parsed.code === BusinessErrorCode.ResourceLocked) {
-        toast.error(t("cron.running"));
+        showErrorToast(err, { description: t("cron.running") });
       } else {
         showErrorToast(err, { title: t("cron.trigger_error") });
       }

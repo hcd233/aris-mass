@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { parseError } from "@/lib/api-errors";
 import type { MessageItem, SessionQuestionItem } from "@/lib/types";
 import {
   isQuestionMessage,
@@ -22,12 +23,12 @@ type MessageRequest = { controller: AbortController; kind: "next" | "previous" |
 export function useSessionMessageWindow(
   fetchPage: FetchSessionMessagePage,
   enabled: boolean,
-  onReadEarlierError: () => void,
-  onJumpError: () => void,
+  onReadEarlierError: (err: unknown) => void,
+  onJumpError: (err: unknown) => void,
 ) {
   const [messageWindow, setMessageWindow] = useState<MessageWindow | null>(null);
   const [loading, setLoading] = useState<"next" | "previous" | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<{ traceId?: string } | null>(null);
   const [jumpTarget, setJumpTarget] = useState<SessionQuestionItem | null>(null);
   const [pendingQuestion, setPendingQuestion] = useState<number | null>(null);
   const inFlight = useRef<MessageRequest | null>(null);
@@ -39,7 +40,7 @@ export function useSessionMessageWindow(
       const { signal } = request.controller;
       inFlight.current = request;
       setLoading(direction);
-      if (direction === "next") setFailed(false);
+      if (direction === "next") setFailure(null);
 
       try {
         const result = await fetchPage(page, signal);
@@ -55,10 +56,10 @@ export function useSessionMessageWindow(
           lastPageEmpty:
             direction === "next" ? result.messages.length === 0 : (current?.lastPageEmpty ?? false),
         }));
-      } catch {
+      } catch (err) {
         if (signal.aborted) return;
-        if (direction === "next") setFailed(true);
-        else onReadEarlierError();
+        if (direction === "next") setFailure({ traceId: parseError(err).traceId });
+        else onReadEarlierError(err);
       } finally {
         if (inFlight.current === request) {
           inFlight.current = null;
@@ -110,12 +111,12 @@ export function useSessionMessageWindow(
           total,
           lastPageEmpty: false,
         });
-        setFailed(false);
+        setFailure(null);
         setJumpTarget({ ...question });
-      } catch {
+      } catch (err) {
         if (signal.aborted) return;
-        if (!messageWindow) setFailed(true);
-        onJumpError();
+        if (!messageWindow) setFailure({ traceId: parseError(err).traceId });
+        onJumpError(err);
       } finally {
         if (inFlight.current === request) {
           inFlight.current = null;
@@ -137,7 +138,7 @@ export function useSessionMessageWindow(
     inFlight.current?.controller.abort();
     inFlight.current = null;
     setLoading(null);
-    setFailed(false);
+    setFailure(null);
     setJumpTarget(null);
     setPendingQuestion(null);
     setMessageWindow(null);
@@ -149,7 +150,8 @@ export function useSessionMessageWindow(
     hasMore,
     hasPrevious: firstPage > 1,
     lastPageEmpty: messageWindow?.lastPageEmpty ?? false,
-    failed,
+    failed: failure !== null,
+    traceId: failure?.traceId,
     loadingNext: loading === "next",
     loadingPrevious: loading === "previous",
     loadNext,

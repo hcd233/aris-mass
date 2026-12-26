@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { parseError } from "@/lib/api-errors";
 import { api } from "@/lib/api-client";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useAutoRefresh } from "@/hooks/use-auto-refresh";
@@ -36,13 +37,13 @@ export function useRuntimeMetrics() {
   const [state, setState] = useState<SeriesState>(EMPTY_STATE);
   const [loading, setLoading] = useState(true);
   const [fetching, setFetching] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<{ traceId?: string } | null>(null);
   const sinceRef = useRef(0);
   // 换 range 时自增；旧 range 的在途响应回来后直接丢弃，避免旧窗口的点/游标污染新视图
   const generationRef = useRef(0);
 
   const poll = useCallback(async (rangeKey: RangeKey) => {
-    const generation = generationRef.current;
+    const generation = ++generationRef.current;
     setFetching(true);
     try {
       const rsp = await api.getRuntimeMetrics({ range: rangeKey, since: sinceRef.current });
@@ -63,11 +64,11 @@ export function useRuntimeMetrics() {
       );
 
       if (rsp.latestTime > 0) sinceRef.current = rsp.latestTime;
-      setFailed(false);
-    } catch {
+      setFailure(null);
+    } catch (err) {
       if (generation !== generationRef.current) return;
       // 轮询失败保留旧曲线，只标记失败：首次加载失败时面板给重试入口
-      setFailed(true);
+      setFailure({ traceId: parseError(err).traceId });
     } finally {
       if (generation === generationRef.current) {
         setLoading(false);
@@ -82,6 +83,7 @@ export function useRuntimeMetrics() {
   /* eslint-disable react-hooks/set-state-in-effect -- range 切换需重置时序状态并立即触发首次拉取 */
   useEffect(() => {
     generationRef.current += 1;
+    setFailure(null);
     sinceRef.current = 0;
     setState(EMPTY_STATE);
     setLoading(true);
@@ -97,7 +99,8 @@ export function useRuntimeMetrics() {
     state,
     loading,
     fetching,
-    failed,
+    failed: failure !== null,
+    traceId: fetching ? undefined : failure?.traceId,
     cycle,
     refreshNow,
   };

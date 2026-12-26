@@ -11,7 +11,9 @@
  * showErrorToast(err, { title: "保存失败", action: { label: "重试", onClick: retry } });
  * ```
  */
+import { createElement, Fragment, type ReactNode } from "react";
 import { toast } from "sonner";
+import { RequestTrace } from "@/components/request-trace";
 import {
   parseError,
   type StructuredError,
@@ -26,6 +28,11 @@ export { parseError, BusinessErrorCode };
 export type { StructuredError, ErrorSeverity };
 
 // ── Toast 快捷方式 ──────────────────────────────────────────────────────────
+
+export function errorDescription(message: string, traceId?: string): ReactNode {
+  if (!traceId) return message;
+  return createElement(Fragment, null, message, createElement(RequestTrace, { traceId }));
+}
 
 export interface ErrorToastOptions {
   /** 覆盖错误标题（显示在 message 上方） */
@@ -47,6 +54,8 @@ export interface ErrorToastOptions {
  */
 export function showErrorToast(err: unknown, opts?: ErrorToastOptions): StructuredError {
   const parsed = parseError(err);
+  if (err instanceof Error && (err.name === "AbortError" || ("notified" in err && err.notified)))
+    return parsed;
   // 优先用 i18n key 本地化描述；无 key（如自定义 Error/string）时退回 parsed.message
   const description =
     opts?.description ??
@@ -55,12 +64,15 @@ export function showErrorToast(err: unknown, opts?: ErrorToastOptions): Structur
 
   if (opts?.title) {
     toast.error(opts.title, {
-      description,
+      description: errorDescription(description, parsed.traceId),
       duration,
       action: opts.action,
     });
   } else {
     toast.error(description, {
+      description: parsed.traceId
+        ? createElement(RequestTrace, { traceId: parsed.traceId })
+        : undefined,
       duration,
       action: opts?.action,
     });

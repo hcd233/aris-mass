@@ -13,7 +13,7 @@ export interface PlaygroundTurnMeta {
   cost?: number | null;
   interrupted?: boolean;
   requestSnapshot?: Record<string, unknown>;
-  error?: { status?: number; message: string };
+  error?: { status?: number; message: string; traceId?: string };
 }
 
 /** 调试消息（对话流的一条） */

@@ -1,3 +1,5 @@
+import type { StructuredError } from "./api-errors";
+
 const NEWLINE_BYTE = 0x0a;
 const TAIL_PREFIX_BYTES = 64;
 const SIZE_ERROR = /^# dataset export: session (\d+) exceeds size limit$/;
@@ -11,8 +13,14 @@ type DownloadFailure =
   | { reason: "memory_limit" };
 
 export class DatasetDownloadError extends Error {
-  constructor(readonly failure: DownloadFailure) {
+  readonly structured?: StructuredError;
+
+  constructor(
+    readonly failure: DownloadFailure,
+    traceId?: string,
+  ) {
     super(failure.reason);
+    if (traceId) this.structured = { code: 0, severity: "error", message: failure.reason, traceId };
   }
 }
 
@@ -46,6 +54,7 @@ export async function writeDatasetDownload(
   file: DatasetFileWriter,
   onProgress: ReportProgress,
   signal: AbortSignal,
+  traceId?: string,
 ): Promise<number> {
   try {
     const bytes = await readDatasetDownload(
@@ -54,6 +63,7 @@ export async function writeDatasetDownload(
       (chunk) => file.write(chunk),
       onProgress,
       signal,
+      traceId,
     );
     signal.throwIfAborted();
     await file.close();
@@ -70,6 +80,7 @@ export async function collectDatasetDownload(
   onProgress: ReportProgress,
   signal: AbortSignal,
   limit = DATASET_EXPORT_MEMORY_LIMIT,
+  traceId?: string,
 ): Promise<Blob> {
   let buffer = new Uint8Array(0);
   let bytes = 0;
@@ -89,6 +100,7 @@ export async function collectDatasetDownload(
     },
     onProgress,
     signal,
+    traceId,
   );
   return new Blob([buffer.subarray(0, bytes)], { type: NDJSON_CONTENT_TYPE });
 }
@@ -99,6 +111,7 @@ async function readDatasetDownload(
   write: (chunk: Uint8Array) => void | Promise<void>,
   onProgress: ReportProgress,
   signal: AbortSignal,
+  traceId?: string,
 ): Promise<number> {
   const reader = body.getReader();
   const cancel = () => void reader.cancel(signal.reason).catch(() => {});
@@ -111,7 +124,11 @@ async function readDatasetDownload(
   try {
     for (;;) {
       signal.throwIfAborted();
-      const { done, value } = await reader.read();
+      const { done, value } = await reader.read().catch((err) => {
+        signal.throwIfAborted();
+        if (err instanceof Error && err.name === "AbortError") throw err;
+        throw new DatasetDownloadError({ reason: "incomplete", lines, total }, traceId);
+      });
       signal.throwIfAborted();
       if (done) break;
 
@@ -137,10 +154,13 @@ async function readDatasetDownload(
     if (tailLength > 0) {
       const match = SIZE_ERROR.exec(new TextDecoder().decode(tailPrefix.subarray(0, tailLength)));
       if (match)
-        throw new DatasetDownloadError({ reason: "session_too_large", sessionId: match[1] });
+        throw new DatasetDownloadError(
+          { reason: "session_too_large", sessionId: match[1] },
+          traceId,
+        );
     }
     if (!Number.isSafeInteger(total) || total <= 0 || lines !== total || tailLength > 0) {
-      throw new DatasetDownloadError({ reason: "incomplete", lines, total });
+      throw new DatasetDownloadError({ reason: "incomplete", lines, total }, traceId);
     }
     return bytes;
   } catch (err) {

@@ -20,7 +20,7 @@ const previous: MessageItem = {
 function transcript(
   messages: MessageItem[],
   hasMore: boolean,
-  { failed = false, lastPageEmpty = false, loading = false } = {},
+  { failed = false, lastPageEmpty = false, loading = false, traceId = "" } = {},
 ) {
   return renderToStaticMarkup(
     <I18nProvider>
@@ -29,6 +29,7 @@ function transcript(
           messages={messages}
           hasMore={hasMore}
           failed={failed}
+          traceId={traceId}
           lastPageEmpty={lastPageEmpty}
           loading={loading}
           onLoadMore={() => {}}
@@ -42,6 +43,10 @@ function transcript(
 }
 
 describe("transcript loading and recovery", () => {
+  it("消息续页的错误保留可复制编号", () => {
+    const traceId = "22222222-2222-4222-9222-222222222222";
+    expect(transcript([previous], true, { failed: true, traceId })).toContain(traceId);
+  });
   it("does not announce an empty conversation before the first page resolves", () => {
     const html = transcript([], true);
     expect(html).not.toContain("Empty conversation");
@@ -86,6 +91,22 @@ const apiFailure = (status: number, code: number) =>
   new ApiError(status, JSON.stringify({ error: { code, message: "server message" } }));
 
 describe("metadata failures", () => {
+  it.each([10002, 10003, 10000])("权限文案不泄漏错误正文，保留编号 %d", (code) => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    const err = new ApiError(
+      200,
+      JSON.stringify({ error: { code, message: "private-detail" } }),
+      id,
+    );
+    const result = classifyMetadataFailure(err, false);
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <SessionMetadataFailure result={result} onRetry={() => {}} onBack={() => {}} />
+      </I18nProvider>,
+    );
+    expect(html).toContain(id);
+    expect(html).not.toContain("private-detail");
+  });
   it.each([
     [new ApiError(404, "Not Found"), "Session not found", false],
     [apiFailure(200, 10003), "Session not found", false],

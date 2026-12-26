@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/hcd233/aris-mass/internal/client/api"
 	"github.com/hcd233/aris-mass/internal/common/enum"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
 )
@@ -23,6 +24,7 @@ type LogEntry struct {
 	Level      string        `json:"level"`
 	Event      string        `json:"event"`
 	Reason     string        `json:"reason,omitempty"`
+	TraceID    string        `json:"traceID,omitempty"`
 	Tool       string        `json:"tool,omitempty"`
 	Workspaces int           `json:"workspaces,omitzero"`
 	Sessions   int           `json:"sessions,omitzero"`
@@ -84,6 +86,9 @@ func (e LogEntry) valid() bool {
 
 // 兼容未记录操作、耗时和 PID 的旧日志；非零字段只能出现在对应事件上。
 func (e LogEntry) validDetails() bool {
+	if e.TraceID != logEmpty && !e.validRequestFailure() {
+		return false
+	}
 	if e.PID != pendingPID && (e.Event != enum.AgentLogStarted || e.PID < pendingPID || e.PID > math.MaxInt32) {
 		return false
 	}
@@ -100,6 +105,23 @@ func (e LogEntry) validDetails() bool {
 	default:
 		return e.Action == logEmpty && e.Duration == logNoCount
 	}
+}
+
+// validRequestFailure 只允许可由控制面请求导致的失败携带服务端编号。
+func (e LogEntry) validRequestFailure() bool {
+	if !api.ValidTraceID(e.TraceID) || e.Level == enum.AgentLogInfo {
+		return false
+	}
+	switch e.Event {
+	case enum.AgentLogRegistrationFailed, enum.AgentLogDisconnected, enum.AgentLogSyncFailed, enum.AgentLogStopped:
+		switch e.Reason {
+		case enum.AgentLogReasonAuth, enum.AgentLogReasonNetwork, enum.AgentLogReasonRejected:
+			return true
+		}
+	case enum.AgentLogTaskFailed:
+		return e.Reason == enum.AgentReasonInterrupted
+	}
+	return false
 }
 
 func validLogAction(action string) bool {
@@ -182,6 +204,7 @@ func (l *EventLog) Record(entry LogEntry) {
 	entry.Event = strings.Clone(entry.Event)
 	entry.Tool = strings.Clone(entry.Tool)
 	entry.Reason = strings.Clone(entry.Reason)
+	entry.TraceID = strings.Clone(entry.TraceID)
 	entry.Action = strings.Clone(entry.Action)
 	l.mu.Lock()
 	defer l.mu.Unlock()

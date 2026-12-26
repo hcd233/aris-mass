@@ -38,6 +38,21 @@ func TestAgentLogsCommand(t *testing.T) {
 		}
 		return string(out), stderr.String()
 	}
+	t.Run("只回放合法的失败请求编号", func(t *testing.T) {
+		t.Parallel()
+		const id = "11111111-1111-4111-8111-111111111111"
+		home, path := agentLogHome(t)
+		line := strings.Replace(warningLine, `}`, `,"traceID":"`+id+`"}`, 1)
+		writeAgentLog(t, path, startLine+line+strings.Replace(line, id, "private-bad", 1))
+		for _, lang := range []string{"zh", "en"} {
+			text, diag := run(t, home, lang, 0, "--level", "warn")
+			assertAgentText(t, text, "disconnected", `"traceID": "`+id+`"`)
+			out, warning := run(t, home, lang, 0, "--json")
+			if out != startLine+line || warning == "" || diag == "" {
+				t.Fatal("unexpected log projection or missing damage diagnostic")
+			}
+		}
+	})
 	t.Run("离线且不创建配置", func(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()

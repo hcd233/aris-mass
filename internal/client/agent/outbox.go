@@ -20,7 +20,7 @@ import (
 type Outbox struct {
 	ctx         context.Context
 	input       wire.EventInput
-	event       func(context.Context, wire.EventInput) (wire.EventResult, error)
+	event       func(context.Context, wire.EventInput) (api.EventReceipt, error)
 	bind        func(string) error
 	pending     chan *queuedEvent
 	budget      *semaphore.Weighted
@@ -42,7 +42,7 @@ func newOutbox(
 	ctx context.Context,
 	bootID string,
 	taskID string,
-	event func(context.Context, wire.EventInput) (wire.EventResult, error),
+	event func(context.Context, wire.EventInput) (api.EventReceipt, error),
 ) *Outbox {
 	in := wire.EventInput{BootID: bootID, TaskID: taskID, Events: []wire.Event{}}
 	return &Outbox{ctx: ctx, input: in, event: event, pending: make(chan *queuedEvent, outboxSlots),
@@ -251,25 +251,25 @@ func (o *Outbox) transmit(ctx context.Context, b *eventBatch) error {
 	return nil
 }
 
-func (o *Outbox) confirm(b *eventBatch, ack wire.EventResult) error {
+func (o *Outbox) confirm(b *eventBatch, ack api.EventReceipt) error {
 	items := b.input.Events
 	if ack.AckSeq < items[firstIndex].Seq || ack.AckSeq > items[len(items)-indexToCount].Seq {
-		return ierr.ErrProxyResponse
+		return ack.InvalidResponse()
 	}
 	n := int(ack.AckSeq-items[firstIndex].Seq) + indexToCount
 	last := items[n-indexToCount]
 	switch ack.State {
 	case enum.AgentStateRunning:
 		if isTerminal(last) {
-			return ierr.ErrProxyResponse
+			return ack.InvalidResponse()
 		}
 	case enum.AgentStateSucceeded:
 		if last.Type != enum.AgentEventDone {
-			return ierr.ErrProxyResponse
+			return ack.InvalidResponse()
 		}
 	case enum.AgentStateInterrupted:
 		if last.Reason != enum.AgentReasonInterrupted {
-			return ierr.ErrProxyResponse
+			return ack.InvalidResponse()
 		}
 	case enum.AgentStateFailed:
 		// 服务端到达回放上限时也可能主动以 error 终结仍在生成的任务。
@@ -277,7 +277,7 @@ func (o *Outbox) confirm(b *eventBatch, ack wire.EventResult) error {
 			return native.ErrOutputLimit
 		}
 	default:
-		return ierr.ErrProxyResponse
+		return ack.InvalidResponse()
 	}
 	if b.verify {
 		n = verifyPrefixLength

@@ -21,6 +21,34 @@ function writer() {
   };
 }
 
+it("导出只在接收失败时附编号，不给内存或本地写入错误贴号", async () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const signal = new AbortController().signal;
+  const broken = new ReadableStream<Uint8Array>({
+    start(c) {
+      c.error(new Error("private-body"));
+    },
+  });
+  for (const input of [
+    body("{}\n"),
+    body("# dataset export: session 42 exceeds size limit"),
+    broken,
+  ]) {
+    await expect(
+      collectDatasetDownload(input, 2, vi.fn(), signal, undefined, id),
+    ).rejects.toMatchObject({ structured: { traceId: id } });
+  }
+  await expect(
+    collectDatasetDownload(body("{}\n"), 1, vi.fn(), signal, 1, id),
+  ).rejects.not.toHaveProperty("structured.traceId");
+  const target = writer();
+  const diskError = new Error("disk");
+  target.write.mockRejectedValueOnce(diskError);
+  await expect(writeDatasetDownload(body("{}\n"), 1, target, vi.fn(), signal, id)).rejects.toBe(
+    diskError,
+  );
+});
+
 describe("dataset downloads", () => {
   it("writes each chunk and commits only after all lines arrive", async () => {
     const target = writer();

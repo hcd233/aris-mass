@@ -148,7 +148,7 @@ function FailureBreakdown({ failures }: { failures: DashboardFailure[] }) {
 /** 可用性：固定 32 段的状态条（按失败率分档上色），悬停看每段明细；底部为失败原因合计 */
 export function ReliabilityPanel({ range }: { range: DashboardRange }) {
   const t = useT();
-  const { data, loading, error, retry } = useOverview();
+  const { data, loading, error, traceId, retry } = useOverview();
   const { spanDays } = range;
 
   // 桶由后端按 overview 的 uptimeBuckets 参数定长切好（空桶为零值），前端不再合并
@@ -162,6 +162,7 @@ export function ReliabilityPanel({ range }: { range: DashboardRange }) {
       title={t("dashboard.panel.reliability")}
       loading={loading}
       error={error}
+      traceId={traceId}
       empty={!data}
       onRetry={retry}
       action={

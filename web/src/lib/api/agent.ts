@@ -12,7 +12,15 @@ import type {
 } from "../types";
 import { decodeAgentStream } from "./agent-stream";
 import { selectionFields, validCatalog, validSettings } from "./agent-wire";
-import { API_BASE, API_PREFIX, ApiError, fetchWithAuth, request } from "./core";
+import {
+  API_BASE,
+  API_PREFIX,
+  ApiError,
+  fetchWithAuth,
+  request,
+  isAbortError,
+  responseTraceId,
+} from "./core";
 
 const prefix = `${API_PREFIX}/agent`;
 const streamType = "application/x-ndjson";
@@ -103,6 +111,7 @@ export const agentApi = {
     id: string,
     after: number,
     signal: AbortSignal,
+    onOpen?: (traceId?: string) => void,
   ): AsyncIterable<AgentEvent> {
     const params = new URLSearchParams({ id, after: String(after) });
     const response = await fetchWithAuth(
@@ -113,7 +122,15 @@ export const agentApi = {
         }),
       streamType,
     );
-    if (!response.body) throw new ApiError(500, "No response body");
-    yield* decodeAgentStream(response.body, id, signal);
+    const traceId = responseTraceId(response);
+    if (!response.body) throw new ApiError(500, "", traceId);
+    onOpen?.(traceId);
+    try {
+      yield* decodeAgentStream(response.body, id, signal);
+    } catch (err) {
+      signal.throwIfAborted();
+      if (!traceId || isAbortError(err)) throw err;
+      throw new ApiError(response.status, "", traceId);
+    }
   },
 };

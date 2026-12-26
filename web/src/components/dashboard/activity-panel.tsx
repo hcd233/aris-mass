@@ -83,6 +83,7 @@ export function ActivityPanel({ range }: { range: DashboardRange }) {
       title={t("dashboard.panel.activity")}
       loading={heat.loading}
       error={heat.error}
+      traceId={heat.traceId}
       empty={!heatCells}
       onRetry={heat.retry}
       bodyClassName="flex flex-col gap-2 overflow-y-auto"

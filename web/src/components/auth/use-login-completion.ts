@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { parseError } from "@/lib/api-errors";
 import { api } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useT } from "@/lib/i18n";
@@ -12,7 +13,7 @@ type Phase = "idle" | "processing" | "completed" | "retry" | "failed";
 type Tokens = { accessToken?: string; refreshToken?: string };
 
 export function useLoginCompletion() {
-  const { handleCallback, retryUser, user, accessToken } = useAuth();
+  const { handleCallback, retryUser, user, accessToken, profileTraceId } = useAuth();
   const t = useT();
   // URL 清理后仍按最初的回调处理，避免切换语言或凭据更新触发旧账号跳转。
   const [callback] = useState(() =>
@@ -20,12 +21,14 @@ export function useLoginCompletion() {
   );
   const [phase, setPhase] = useState<Phase>("idle");
   const [errorKey, setErrorKey] = useState("");
+  const [traceId, setTraceId] = useState<string>();
   const started = useRef(false);
 
   const finish = useCallback(
     async (exchange?: () => Promise<Tokens>) => {
       setPhase("processing");
       setErrorKey("");
+      setTraceId(undefined);
       try {
         let ready: boolean;
         if (exchange) {
@@ -46,7 +49,8 @@ export function useLoginCompletion() {
           ready = await retryUser();
         }
         setPhase(ready ? "completed" : "retry");
-      } catch {
+      } catch (err) {
+        setTraceId(parseError(err).traceId);
         setErrorKey("login.failed");
         setPhase("failed");
       }
@@ -60,6 +64,7 @@ export function useLoginCompletion() {
         void finish(() => api.oauth2Callback(result.body));
         return;
       }
+      setTraceId(undefined);
       setErrorKey(
         result.kind === "invalid"
           ? "callback.invalid_state"
@@ -86,6 +91,7 @@ export function useLoginCompletion() {
     processing: phase === "processing",
     completeOAuth,
     completed,
+    traceId: profileFailed ? profileTraceId : traceId,
     error: profileFailed
       ? t(accessToken ? "login.profile_failed" : "auth.session_expired")
       : errorKey

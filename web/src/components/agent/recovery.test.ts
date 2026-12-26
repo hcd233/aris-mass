@@ -512,7 +512,12 @@ describe("恢复与选模的跨刷新边界", () => {
       expect(view().modelChoice).toEqual(local ? choice : undefined);
       await tick();
       expect(net.get).toHaveBeenCalledWith("r1", expect.any(AbortSignal));
-      expect(net.stream).toHaveBeenLastCalledWith("r1", 0, expect.any(AbortSignal));
+      expect(net.stream).toHaveBeenLastCalledWith(
+        "r1",
+        0,
+        expect.any(AbortSignal),
+        expect.any(Function),
+      );
       expect(view().transcript?.reason).toBe("target_changed");
       expect(snapshot()).toEqual(fresh);
       expect(view()).toMatchObject({ selection: fresh, draft, modelChoice: model, busy: false });
@@ -1670,7 +1675,7 @@ describe("agent recovery", () => {
       expect(request).not.toHaveBeenCalled();
     await refresh();
     await tick();
-    expect(net.stream).toHaveBeenCalledWith("r2", 0, expect.any(AbortSignal));
+    expect(net.stream).toHaveBeenCalledWith("r2", 0, expect.any(AbortSignal), expect.any(Function));
     expect(view().transcript?.assistants[0].text).toBe("回答");
     stop();
     const reopened = open();
@@ -1714,7 +1719,7 @@ describe("agent recovery", () => {
     await expect(view().submit(send)).rejects.toThrow();
     await tick();
     expect(view().draft).toBe("问题");
-    expect(net.stream).toHaveBeenCalledWith("r2", 0, expect.any(AbortSignal));
+    expect(net.stream).toHaveBeenCalledWith("r2", 0, expect.any(AbortSignal), expect.any(Function));
     expect(net.post).toHaveBeenCalledTimes(1);
   });
 
@@ -1730,7 +1735,7 @@ describe("agent recovery", () => {
     const { view } = open();
     await tick();
     expect(net.page.mock.invocationCallOrder[0]).toBeLessThan(net.get.mock.invocationCallOrder[0]);
-    expect(net.stream).toHaveBeenCalledWith("r1", 0, expect.any(AbortSignal));
+    expect(net.stream).toHaveBeenCalledWith("r1", 0, expect.any(AbortSignal), expect.any(Function));
     expect(view().selection).toEqual(selection);
     expect(snapshot()).toEqual(selection);
     expect(net.post).not.toHaveBeenCalled();
@@ -1942,6 +1947,51 @@ describe("agent recovery", () => {
     );
     expect(view().transcript?.assistants).toEqual([{ messageId: "a1", text: "回答" }]);
     expect(net.post).not.toHaveBeenCalled();
+  });
+
+  it("重连目录失败至暂停时显示目录请求编号而不是上次流编号", async () => {
+    const id = "22222222-2222-4222-9222-222222222222";
+    net.list
+      .mockResolvedValueOnce([{ ...machine, activeTasks: [task] }])
+      .mockRejectedValue(new ApiError(503, "", id));
+    net.stream.mockImplementationOnce(async function* () {
+      yield* [];
+      throw new ApiError(503, "", "11111111-1111-4111-8111-111111111111");
+    });
+    const { view } = open(selection);
+    await tick(70_000);
+    expect(view()).toMatchObject({ status: "paused", requestTraceId: id });
+    expect(net.stream).toHaveBeenCalledOnce();
+  });
+
+  it("缺口暂停只保留最后一条流的握手编号", async () => {
+    net.list.mockResolvedValue([{ ...machine, activeTasks: [task] }]);
+    const traceId = "33333333-3333-4333-a333-333333333333";
+    net.stream.mockImplementation(async function* (taskId, _after, _signal, onOpen) {
+      onOpen?.(traceId);
+      yield { taskId, seq: 3, type: "error", reason: "native_error" };
+    });
+    const { view } = open(selection);
+    await tick(70_000);
+    expect(view()).toMatchObject({ status: "paused", requestTraceId: traceId });
+  });
+
+  it("暂停显示最后一次失败的编号，重新连通后清除", async () => {
+    net.list.mockResolvedValue([{ ...machine, activeTasks: [task] }]);
+    const id = "22222222-2222-4222-9222-222222222222";
+    net.stream.mockImplementation(async function* () {
+      yield* [];
+      throw new ApiError(503, "", id);
+    });
+    const { view } = open(selection);
+    await tick(70_000);
+    expect(view()).toMatchObject({ status: "paused", requestTraceId: id });
+    net.stream.mockImplementation(async function* () {
+      yield* [];
+    });
+    view().reconnect();
+    await tick();
+    expect(view().requestTraceId).toBeUndefined();
   });
 
   it("无进展时停在手动重连，重连只用 GET 且不重发生成", async () => {

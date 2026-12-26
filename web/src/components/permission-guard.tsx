@@ -11,6 +11,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { RequestTrace } from "@/components/request-trace";
 import { useAuth } from "@/lib/auth-context";
 import { useT } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
@@ -59,8 +60,17 @@ export function PermissionGuard({
   module,
   allowDemo = false,
 }: PermissionGuardProps) {
-  const { user, sessionVersion, isLoading, retryUser, isUser, isAdmin, isDemo, isModuleOpen } =
-    useAuth();
+  const {
+    user,
+    sessionVersion,
+    isLoading,
+    profileTraceId,
+    retryUser,
+    isUser,
+    isAdmin,
+    isDemo,
+    isModuleOpen,
+  } = useAuth();
   const t = useT();
   const router = useRouter();
 
@@ -78,6 +88,7 @@ export function PermissionGuard({
   const retry = canRetry ? (
     <div role="alert" className="flex min-h-dvh flex-col items-center justify-center gap-4">
       <p>{t("charts.failed_to_load")}</p>
+      <RequestTrace traceId={profileTraceId} />
       <Button onClick={() => void retryUser()}>{t("common.retry")}</Button>
     </div>
   ) : null;

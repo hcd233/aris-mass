@@ -45,7 +45,7 @@ export function EndpointHealthPanel({ range }: { range: DashboardRange }) {
     },
     [startTime, endTime],
   );
-  const { data, loading, error, retry } = useDashboardQuery(
+  const { data, loading, error, traceId, retry } = useDashboardQuery(
     `${startTime}|${endTime}|${refreshToken}`,
     fetcher,
   );
@@ -55,6 +55,7 @@ export function EndpointHealthPanel({ range }: { range: DashboardRange }) {
       title={t("dashboard.panel.endpoints")}
       loading={loading}
       error={error}
+      traceId={traceId}
       empty={!data || data.length === 0}
       onRetry={retry}
       bodyClassName="@container overflow-y-auto px-1.5"

@@ -5,7 +5,12 @@ import { Composer } from "@/components/playground/composer";
 import { SessionSidebar } from "@/components/playground/session-sidebar";
 import { stubLocalStorage } from "../../../../../test/render-hook";
 import Playground from "../page";
-import { newSession, PARAMS_STORAGE_KEY, SESSIONS_STORAGE_KEY } from "../playground-logic";
+import {
+  saveSessions,
+  newSession,
+  PARAMS_STORAGE_KEY,
+  SESSIONS_STORAGE_KEY,
+} from "../playground-logic";
 
 let userId = 1;
 vi.mock("@/lib/auth-context", () => ({
@@ -73,6 +78,23 @@ function show(id: number, mode: "visible" | "hidden" = "visible") {
     ),
   );
 }
+
+it("旧会话无编号仍能加载，新会话错误保留本轮编号", async () => {
+  const session = newSession();
+  const traceId = "11111111-1111-4111-8111-111111111111";
+  session.messages = [{ message: "legacy" }, { message: "offline", traceId }].map((error, i) => ({
+    id: String(i),
+    role: "assistant",
+    content: "",
+    meta: { model: "model", totalMs: 1, error },
+  }));
+  saveSessions(1, [session]);
+  await show(1);
+  expect(sidebar().sessions[0].messages.map((m) => m.meta?.error?.traceId)).toEqual([
+    undefined,
+    traceId,
+  ]);
+});
 
 it("不接管或删除无归属的历史记录，也不在账号间复用会话和模型偏好", async () => {
   const legacy = JSON.stringify({ version: 1, sessions: [{ ...newSession(), title: "legacy" }] });

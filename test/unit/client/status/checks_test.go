@@ -1,9 +1,11 @@
 package status
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,6 +24,37 @@ func saveConfig(t *testing.T, paths clientconfig.Paths, host, key string) {
 	store := clientconfig.NewStore(paths)
 	if err := store.Save(t.Context(), clientconfig.Config{Host: host, APIKey: key}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestStatusTraceIsolation(t *testing.T) {
+	t.Parallel()
+	const healthID = "11111111-1111-4111-8111-111111111111"
+	const authID = "22222222-2222-4222-9222-222222222222"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == constant.ArisClientCheckPath {
+			w.Header().Set("X-Trace-Id", authID)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("X-Trace-Id", healthID)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(server.Close)
+	paths := testPaths(t)
+	saveConfig(t, paths, server.URL, "test-key")
+	report := status.Collect(t.Context(), paths, nil)
+	var text, machine bytes.Buffer
+	if err := status.Render(&text, report); err != nil {
+		t.Fatal(err)
+	}
+	if err := status.RenderJSON(&machine, report); err != nil {
+		t.Fatal(err)
+	}
+	for statusCode, id := range map[string]string{"503": healthID, "401": authID} {
+		if !strings.Contains(text.String(), statusCode+" traceID="+id) || strings.Contains(machine.String(), id) {
+			t.Errorf("misattributed trace for %s", statusCode)
+		}
 	}
 }
 

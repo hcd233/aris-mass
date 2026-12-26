@@ -41,6 +41,33 @@ function openStream(bytes: Uint8Array) {
   return { body, cancel };
 }
 
+it("Agent 断流归本轮、重连不沿用，原生失败只是合法事件", async () => {
+  const ids = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-9222-222222222222"];
+  for (const id of ids) {
+    const res = stream("incomplete");
+    res.headers.set("X-Trace-Id", id);
+    fetchMock.mockResolvedValueOnce(res);
+    await expect(read()).rejects.toMatchObject({ traceId: id });
+  }
+  const event = { taskId: "r01", seq: 1, type: "error", reason: "native_error" };
+  const res = stream(JSON.stringify(event) + "\n");
+  res.headers.set("X-Trace-Id", ids[0]);
+  fetchMock.mockResolvedValueOnce(res);
+  await expect(read()).resolves.toEqual([event]);
+});
+
+it("独立传递握手编号而不向事件写入请求信息", async () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const event = { taskId: "r01", seq: 3, type: "error", reason: "native_error" };
+  const res = stream(JSON.stringify(event) + "\n");
+  res.headers.set("X-Trace-Id", id);
+  fetchMock.mockResolvedValueOnce(res);
+  const handshake = vi.fn();
+  const iter = api.streamAgentTask("r01", 0, signal, handshake);
+  for await (const entry of iter) expect(entry).toEqual(event);
+  expect(handshake).toHaveBeenCalledWith(id);
+});
+
 async function read(after = 0, events: AgentEvent[] = []) {
   for await (const event of api.streamAgentTask("r01", after, signal)) events.push(event);
   return events;

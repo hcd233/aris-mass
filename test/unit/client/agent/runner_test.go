@@ -3,6 +3,8 @@ package agent_test
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/hcd233/aris-mass/internal/client/agent"
 	"github.com/hcd233/aris-mass/internal/client/agent/native"
+	"github.com/hcd233/aris-mass/internal/client/api"
 	"github.com/hcd233/aris-mass/internal/client/config"
 	wire "github.com/hcd233/aris-mass/internal/common/agentwire"
 	"github.com/hcd233/aris-mass/internal/common/ierr"
@@ -130,6 +133,14 @@ func newRunnerCase(t *testing.T) *runnerCase {
 
 func (f *runnerCase) start(t *testing.T) {
 	t.Helper()
+	f.startWithEvent(t, f.event)
+}
+
+func (f *runnerCase) startWithEvent(
+	t *testing.T,
+	event func(context.Context, wire.EventInput) (api.EventReceipt, error),
+) {
+	t.Helper()
 	cfg, source, err := config.LoadWithSource(t.Context(), f.paths)
 	if err != nil || source != f.paths.ConfigFile() || cfg != f.cfg {
 		t.Fatalf("启动配置来源不匹配 %v", err)
@@ -155,7 +166,7 @@ func (f *runnerCase) start(t *testing.T) {
 		},
 	})
 	f.runner = agent.NewRunner(agent.RunnerInput{
-		Paths: f.paths, Config: cfg, Source: source, Catalog: catalog, Poll: f.poll, Event: f.event, Events: f.events,
+		Paths: f.paths, Config: cfg, Source: source, Catalog: catalog, Poll: f.poll, Event: event, Events: f.events,
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	f.cancel = cancel
@@ -177,17 +188,18 @@ func (f *runnerCase) poll(ctx context.Context, in wire.PollInput) (wire.PollResu
 	}
 }
 
-func (f *runnerCase) event(ctx context.Context, in wire.EventInput) (wire.EventResult, error) {
+func (f *runnerCase) event(ctx context.Context, in wire.EventInput) (api.EventReceipt, error) {
 	in.Events = slices.Clone(in.Events)
 	f.batches <- in
 	if f.send != nil {
-		return f.send(ctx, in)
+		out, err := f.send(ctx, in)
+		return api.EventReceipt{EventResult: out}, err
 	}
 	select {
 	case reply := <-f.acks:
-		return reply.out, reply.err
+		return api.EventReceipt{EventResult: reply.out}, reply.err
 	case <-ctx.Done():
-		return wire.EventResult{}, ctx.Err()
+		return api.EventReceipt{}, ctx.Err()
 	}
 }
 
@@ -221,6 +233,81 @@ func (f *runnerCase) refresh(t *testing.T) wire.PollInput {
 		t.Fatal("写后心跳未立即恢复正常领取")
 	}
 	return p
+}
+
+func TestAgentAckTrace(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Trace-Id", traceForLogs)
+		_, _ = w.Write([]byte(`{"ackSeq":42,"state":"succeeded"}`))
+	}))
+	t.Cleanup(srv.Close)
+	ack, err := transportClient(t, srv.URL).Event(t.Context(), wire.EventInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		f := newRunnerCase(t)
+		read := f.capture(t)
+		f.run = func(_ context.Context, in wire.TaskInput, emit func(wire.Event) error) error {
+			return emit(wire.Event{Type: "done", SessionID: in.SessionID, Title: in.Title})
+		}
+		f.startWithEvent(t, func(context.Context, wire.EventInput) (api.EventReceipt, error) { return ack, nil })
+		task := f.task("codex")
+		task.Action, task.Title, task.Text = "rename", "private-title", ""
+		<-f.polls
+		f.respond(&task, task.TaskID)
+		synctest.Wait()
+		f.cancel()
+		<-f.done
+		got := read()
+		if len(got) != 2 || got[1].Event != "task_failed" || got[1].TraceID != traceForLogs {
+			t.Error("out-of-range acknowledgement lost its HTTP trace")
+		}
+	})
+}
+
+func TestAgentTaskTrace(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Trace-Id", traceForLogs)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	t.Cleanup(srv.Close)
+	_, sendErr := transportClient(t, srv.URL).Event(t.Context(), wire.EventInput{})
+	if !errors.Is(sendErr, ierr.ErrBadRequest) {
+		t.Fatal("expected a rejected event")
+	}
+	for _, nativeFailure := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			f := newRunnerCase(t)
+			read := f.capture(t)
+			f.run = func(_ context.Context, in wire.TaskInput, emit func(wire.Event) error) error {
+				if nativeFailure {
+					return native.ErrApprovalRequired
+				}
+				return emit(wire.Event{Type: "done", SessionID: in.SessionID, Title: in.Title})
+			}
+			f.start(t)
+			task := f.task("codex")
+			task.Action, task.Title, task.Text = "rename", "private-title", ""
+			<-f.polls
+			f.respond(&task, task.TaskID)
+			<-f.batches
+			f.acks <- eventReply{err: sendErr}
+			synctest.Wait()
+			f.cancel()
+			<-f.done
+			got := read()
+			if len(got) != 2 || got[1].Event != "task_failed" {
+				t.Fatal("missing failure event")
+			}
+			line := (agent.Renderer{}).Log(got[1])
+			if strings.Contains(line, traceForLogs) == nativeFailure {
+				t.Errorf("wrong trace ownership for nativeFailure=%v", nativeFailure)
+			}
+		})
+	}
 }
 
 func runnerLog(t *testing.T) {

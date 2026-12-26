@@ -109,7 +109,7 @@ const (
 	// CORS middleware config
 	CORSAllowMethods  = "GET,POST,PUT,PATCH,DELETE,HEAD,OPTIONS"
 	CORSAllowHeaders  = "Origin,Content-Type,Accept,Authorization,X-Requested-With,X-Trace-Id"
-	CORSExposeHeaders = "Content-Length"
+	CORSExposeHeaders = "Content-Length," + HTTPHeaderTraceID + "," + HTTPHeaderXTotalSessions
 
 	FieldNameID = "id"
 

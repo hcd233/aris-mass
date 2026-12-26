@@ -360,17 +360,17 @@ func (s startup) serveOnce(ctx context.Context, lock *daemonLock, ready readySin
 		events.Record(stopped)
 	}()
 	events.Record(LogEntry{Level: enum.AgentLogInfo, Event: enum.AgentLogStarted, PID: os.Getpid()})
-	registrationFailed := func(reason string) {
+	registrationFailed := func(reason, traceID string) {
 		if ctx.Err() == nil {
 			events.Record(LogEntry{
 				Level: enum.AgentLogError, Event: enum.AgentLogRegistrationFailed,
-				Reason: reason, Duration: time.Since(startedAt),
+				Reason: reason, TraceID: traceID, Duration: time.Since(startedAt),
 			})
 		}
 	}
 	device, err := loadDevice(ctx, s.paths.Root)
 	if err != nil {
-		registrationFailed(enum.AgentLogReasonLocal)
+		registrationFailed(enum.AgentLogReasonLocal, logEmpty)
 		return serveOutcome{code: configChanged, err: err}
 	}
 	client, err := api.NewAgentClient(s.cfg.Host, s.cfg.APIKey, device)
@@ -397,7 +397,7 @@ func (s startup) serveOnce(ctx context.Context, lock *daemonLock, ready readySin
 		if ctx.Err() != nil {
 			return serveOutcome{err: ctx.Err()}
 		}
-		registrationFailed(systemReason(err))
+		registrationFailed(systemReason(err), api.TraceID(err))
 		switch {
 		case errors.Is(err, ierr.ErrUnauthorized), errors.Is(err, ierr.ErrNoPermission):
 			return failureOutcome(ready, authFailed, false)
@@ -421,7 +421,7 @@ func (s startup) serveOnce(ctx context.Context, lock *daemonLock, ready readySin
 	})
 	catalog := runner.input.Catalog
 	if catalog.input.CWD != s.cwd || !os.SameFile(catalog.start, s.start) || !s.sameDirectory() {
-		registrationFailed(enum.AgentLogReasonLocal)
+		registrationFailed(enum.AgentLogReasonLocal, logEmpty)
 		return serveOutcome{code: configChanged, err: startError()}
 	}
 	d.status = Status{
@@ -431,7 +431,7 @@ func (s startup) serveOnce(ctx context.Context, lock *daemonLock, ready readySin
 	}
 	if err := d.status.save(ctx, lock); err != nil {
 		if !errors.Is(err, context.Canceled) {
-			registrationFailed(enum.AgentLogReasonLocal)
+			registrationFailed(enum.AgentLogReasonLocal, logEmpty)
 		}
 		return serveOutcome{restartable: !errors.Is(err, context.Canceled), err: err}
 	}
@@ -481,6 +481,7 @@ func runOutcome(err error, stopped *LogEntry) serveOutcome {
 	}
 	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, ErrConfigChanged) {
 		stopped.Level, stopped.Reason = enum.AgentLogWarn, systemReason(err)
+		stopped.TraceID = api.TraceID(err)
 	}
 	return serveOutcome{restartable: isRestartableRunError(err), err: err}
 }
@@ -554,7 +555,10 @@ func (d *daemon) poll(ctx context.Context, in wire.PollInput) (wire.PollResult, 
 		if err == nil {
 			d.events.Record(LogEntry{Level: enum.AgentLogInfo, Event: enum.AgentLogReconnected})
 		} else if api.IsAgentRetryable(err) {
-			d.events.Record(LogEntry{Level: enum.AgentLogWarn, Event: enum.AgentLogDisconnected, Reason: systemReason(err)})
+			d.events.Record(LogEntry{
+				Level: enum.AgentLogWarn, Event: enum.AgentLogDisconnected,
+				Reason: systemReason(err), TraceID: api.TraceID(err),
+			})
 		}
 	}
 	d.status.Connected = err == nil

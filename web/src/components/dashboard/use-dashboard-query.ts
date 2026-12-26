@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { parseError } from "@/lib/api-errors";
 import { replaceEqualDeep } from "@/lib/structural-share";
 
 export interface DashboardQuery<T> {
@@ -9,6 +10,7 @@ export interface DashboardQuery<T> {
   scope: string;
   loading: boolean;
   error: boolean;
+  traceId?: string;
   retry: () => void;
 }
 
@@ -17,6 +19,7 @@ interface QueryState<T> {
   scope: string;
   loading: boolean;
   error: boolean;
+  traceId?: string;
 }
 
 /**
@@ -46,7 +49,7 @@ export function useDashboardQuery<T>(
     const seq = ++seqRef.current;
     // 换 key / 重试时中止上一轮，避免旧响应继续占用带宽与后端资源
     const controller = new AbortController();
-    setState((s) => ({ ...s, loading: true, error: false }));
+    setState((s) => ({ ...s, loading: true, error: false, traceId: undefined }));
     fetcherRef
       .current(controller.signal)
       .then((data) => {
@@ -58,8 +61,10 @@ export function useDashboardQuery<T>(
           error: false,
         }));
       })
-      .catch(() => {
-        if (seq === seqRef.current) setState((s) => ({ ...s, loading: false, error: true }));
+      .catch((err) => {
+        if (seq !== seqRef.current) return;
+        const { traceId } = parseError(err);
+        setState((s) => ({ ...s, loading: false, error: true, traceId }));
       });
     return () => controller.abort();
     // scope 只随 key 一起变化（调用方保证 key 包含 scope 的组成部分）
@@ -73,6 +78,7 @@ export function useDashboardQuery<T>(
     scope: state.scope,
     loading: state.loading,
     error: state.error,
+    traceId: state.traceId,
     retry,
   };
 }

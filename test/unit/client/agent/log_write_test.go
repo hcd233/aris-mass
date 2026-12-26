@@ -44,6 +44,27 @@ func holdLogLock(t *testing.T, root string) *os.File {
 	return lock
 }
 
+func TestAgentTraceLog(t *testing.T) {
+	t.Parallel()
+	root, path := logPath(t)
+	log := agent.NewEventLog(holdLogLock(t, root), testLogBoot)
+	for _, line := range []string{tracedWarning, strings.Replace(tracedWarning, traceForLogs, "private-data", 1)} {
+		var entry agent.LogEntry
+		if err := sonic.UnmarshalString(line, &entry); err != nil {
+			t.Fatal(err)
+		}
+		log.Record(entry)
+	}
+	log.Close()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !log.Failed() || strings.Count(string(data), "\n") != 1 || !strings.Contains(string(data), traceForLogs) {
+		t.Fatal("write must keep the valid trace and reject the tampered entry")
+	}
+}
+
 func TestLogPermissions(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"symlink", "hardlink", "directory", "fifo", "wrong mode"} {

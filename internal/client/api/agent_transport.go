@@ -107,39 +107,47 @@ func IsAgentRetryable(err error) bool {
 	return errors.Is(err, ierr.ErrProxySend) || errors.Is(err, ierr.ErrTooManyRequests)
 }
 
-func postAgent[O, I any](ctx context.Context, c *AgentClient, path string, in I) (O, error) {
+func postAgent[O, I any](
+	ctx context.Context,
+	c *AgentClient,
+	path string,
+	in I,
+) (out O, traceID string, err error) {
 	var zero O
 	data, err := sonic.Marshal(in)
 	if err != nil {
-		return zero, ierr.ErrDTOMarshal
+		return zero, emptyField, ierr.ErrDTOMarshal
 	}
-	body, err := c.post(ctx, path, data)
+	body, traceID, err := c.post(ctx, path, data)
 	if err != nil {
-		return zero, err
+		return zero, traceID, err
 	}
 	var envelope agentEnvelope
 	if !utf8.Valid(body) || sonic.Unmarshal(body, &envelope) != nil {
-		return zero, ierr.ErrProxyResponse
+		return zero, traceID, ierr.ErrProxyResponse
 	}
 	if envelope.Error != nil {
-		return zero, agentBusinessError(envelope.Error.Code)
+		return zero, traceID, agentBusinessError(envelope.Error.Code)
 	}
 	if path == constant.ArisClientAgentPollPath && envelope.Task == nil ||
 		path == constant.ArisClientAgentReportPath && envelope.Committed == nil {
-		return zero, ierr.ErrProxyResponse
+		return zero, traceID, ierr.ErrProxyResponse
 	}
-	var out O
 	if agentJSON.Unmarshal(body, &out) != nil {
-		return zero, ierr.ErrProxyResponse
+		return zero, traceID, ierr.ErrProxyResponse
 	}
-	return out, nil
+	return out, traceID, nil
 }
 
 var agentJSON = sonic.Config{
 	DisallowUnknownFields: true, CaseSensitive: true, ValidateString: true, UseUnicodeErrors: true,
 }.Froze()
 
-func (c *AgentClient) post(ctx context.Context, path string, data []byte) ([]byte, error) {
+func (c *AgentClient) post(
+	ctx context.Context,
+	path string,
+	data []byte,
+) (body []byte, traceID string, err error) {
 	req, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,
@@ -147,7 +155,7 @@ func (c *AgentClient) post(ctx context.Context, path string, data []byte) ([]byt
 		bytes.NewReader(data),
 	)
 	if err != nil {
-		return nil, ierr.ErrProxyRequest
+		return nil, emptyField, ierr.ErrProxyRequest
 	}
 	req.Header.Set(constant.HTTPHeaderAuthorization, constant.HTTPAuthBearerPrefix+c.base.apiKey)
 	req.Header.Set(constant.HTTPHeaderContentType, constant.HTTPContentTypeJSON)
@@ -158,20 +166,21 @@ func (c *AgentClient) post(ctx context.Context, path string, data []byte) ([]byt
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, agentTransportError(ctx)
+		return nil, emptyField, agentTransportError(ctx)
 	}
+	traceID = responseTraceID(resp.Header)
 	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // 已读取或明确拒绝响应
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, agentHTTPError(resp.StatusCode)
+		return nil, traceID, agentHTTPError(resp.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, agentMaxResponseBytes+overflowProbeBytes))
+	body, err = io.ReadAll(io.LimitReader(resp.Body, agentMaxResponseBytes+overflowProbeBytes))
 	if err != nil {
-		return nil, agentTransportError(ctx)
+		return nil, traceID, agentTransportError(ctx)
 	}
 	if len(body) > agentMaxResponseBytes {
-		return nil, ierr.ErrProxyResponse
+		return nil, traceID, ierr.ErrProxyResponse
 	}
-	return body, nil
+	return body, traceID, nil
 }
 
 // 不透传可能包含 URL、响应正文或远端错误消息的原始错误。

@@ -9,7 +9,7 @@ import (
 )
 
 func (c *AgentClient) Register(ctx context.Context, in wire.RegisterInput) (wire.RegisterResult, error) {
-	out, err := postAgent[wire.RegisterResult](
+	out, traceID, err := postAgent[wire.RegisterResult](
 		ctx,
 		c,
 		constant.ArisClientAgentRegisterPath,
@@ -18,13 +18,13 @@ func (c *AgentClient) Register(ctx context.Context, in wire.RegisterInput) (wire
 	hasIdentity := out.MachineID != emptyField && !out.ServerTime.IsZero()
 	hasIntervals := out.HeartbeatSeconds >= minIntervalSeconds && out.OfflineSeconds >= minIntervalSeconds
 	if err == nil && (!hasIdentity || !hasIntervals || out.CatalogRevisions == nil) {
-		return wire.RegisterResult{}, ierr.ErrProxyResponse
+		return wire.RegisterResult{}, withAgentTrace(ierr.ErrProxyResponse, traceID)
 	}
-	return out, err
+	return out, withAgentTrace(err, traceID)
 }
 
 func (c *AgentClient) Report(ctx context.Context, in wire.ReportInput) (wire.ReportResult, error) {
-	out, err := postAgent[wire.ReportResult](
+	out, traceID, err := postAgent[wire.ReportResult](
 		ctx,
 		c,
 		constant.ArisClientAgentReportPath,
@@ -34,52 +34,66 @@ func (c *AgentClient) Report(ctx context.Context, in wire.ReportInput) (wire.Rep
 	validProgress := out.NextPart > in.Part && out.NextPart <= in.Parts
 	validCommit := out.Committed == (out.NextPart == in.Parts)
 	if err == nil && (out.Generation != in.Generation || !validProgress || !validCommit) {
-		return wire.ReportResult{}, ierr.ErrProxyResponse
+		return wire.ReportResult{}, withAgentTrace(ierr.ErrProxyResponse, traceID)
 	}
-	return out, err
+	return out, withAgentTrace(err, traceID)
 }
 
 func (c *AgentClient) Poll(ctx context.Context, in wire.PollInput) (wire.PollResult, error) {
-	out, err := postAgent[wire.PollResult](
+	out, traceID, err := postAgent[wire.PollResult](
 		ctx,
 		c,
 		constant.ArisClientAgentPollPath,
 		in,
 	)
 	if err == nil && (out.ServerTime.IsZero() || out.Leases == nil || out.CatalogRevisions == nil) {
-		return wire.PollResult{}, ierr.ErrProxyResponse
+		return wire.PollResult{}, withAgentTrace(ierr.ErrProxyResponse, traceID)
 	}
 	if task := out.Task; task != nil {
 		hasTarget := task.MachineID != emptyField && task.Harness != emptyField && task.WorkspaceID != emptyField
 		if !hasTarget || task.TaskID == emptyField || task.Action == emptyField {
-			return wire.PollResult{}, ierr.ErrProxyResponse
+			return wire.PollResult{}, withAgentTrace(ierr.ErrProxyResponse, traceID)
 		}
 	}
-	return out, err
+	return out, withAgentTrace(err, traceID)
 }
 
-func (c *AgentClient) Event(ctx context.Context, in wire.EventInput) (wire.EventResult, error) {
-	out, err := postAgent[wire.EventResult](
+// EventReceipt 只在本机保留响应编号，直到 Outbox 用完整批次校验回执。
+// 查证时请求只发一个前缀，但服务器可能确认更多已收事件。
+type EventReceipt struct {
+	wire.EventResult
+	traceID string
+}
+
+func (r EventReceipt) InvalidResponse() error {
+	return withAgentTrace(ierr.ErrProxyResponse, r.traceID)
+}
+
+func (c *AgentClient) Event(ctx context.Context, in wire.EventInput) (EventReceipt, error) {
+	out, traceID, err := postAgent[wire.EventResult](
 		ctx,
 		c,
 		constant.ArisClientAgentEventPath,
 		in,
 	)
-	if err == nil && (out.AckSeq < firstAckSeq || out.State == emptyField) {
-		return wire.EventResult{}, ierr.ErrProxyResponse
+	if err != nil {
+		return EventReceipt{}, withAgentTrace(err, traceID)
 	}
-	return out, err
+	if out.AckSeq < firstAckSeq || out.State == emptyField {
+		return EventReceipt{}, withAgentTrace(ierr.ErrProxyResponse, traceID)
+	}
+	return EventReceipt{EventResult: out, traceID: traceID}, nil
 }
 
 func (c *AgentClient) Offline(ctx context.Context, in wire.OfflineInput) (wire.OfflineResult, error) {
-	out, err := postAgent[wire.OfflineResult](
+	out, traceID, err := postAgent[wire.OfflineResult](
 		ctx,
 		c,
 		constant.ArisClientAgentOfflinePath,
 		in,
 	)
 	if err == nil && !out.Offline {
-		return wire.OfflineResult{}, ierr.ErrProxyResponse
+		return wire.OfflineResult{}, withAgentTrace(ierr.ErrProxyResponse, traceID)
 	}
-	return out, err
+	return out, withAgentTrace(err, traceID)
 }

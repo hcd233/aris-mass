@@ -349,6 +349,7 @@ const (
 	logTool       = "tool"
 	logAction     = "action"
 	logReason     = "reason"
+	logTraceID    = "traceID"
 	logDuration   = "duration"
 	logWorkspaces = "workspaces"
 	logSessions   = "sessions"

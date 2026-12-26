@@ -85,12 +85,19 @@ export interface ActiveReader {
   check(summary: AgentTaskSummary): void;
 }
 
+// 目录查证失败不等于任务已过期；只传编号，不能按目录的业务码重置任务。
+export class CatalogUnavailable extends Error {
+  constructor(readonly traceId?: string) {
+    super("Agent catalog unavailable");
+  }
+}
+
 interface Reader {
   signal: AbortSignal;
   task: AgentTaskSummary;
   state: TranscriptState;
   progress: (state: TranscriptState, task: AgentTaskSummary) => void;
-  reconnect: (pause: boolean) => Promise<void>;
+  reconnect: (pause: boolean, traceId?: string) => Promise<void>;
   observe: (reader: ActiveReader | undefined) => void;
 }
 
@@ -103,12 +110,13 @@ export async function readTask(reader: Reader): Promise<TranscriptState> {
   let historyReceived = false;
   let refreshed: AgentTaskSummary | undefined;
   let lastRestartSeq = -1;
+  let failedTraceId: string | undefined;
   while (true) {
     signal.throwIfAborted();
     const resumed = !!refreshed;
     const manual = verify && !resumed && attempts === retrySeconds.length;
     if (manual) {
-      await reconnect(true);
+      await reconnect(true, failedTraceId);
       attempts = 0;
     }
     if (verify) {
@@ -141,6 +149,10 @@ export async function readTask(reader: Reader): Promise<TranscriptState> {
       } catch (error) {
         signal.throwIfAborted();
         if (errorCode(error) === BusinessErrorCode.NotFound) throw error;
+        failedTraceId =
+          error instanceof ApiError || error instanceof CatalogUnavailable
+            ? error.traceId
+            : undefined;
         if (errorCode(error) === BusinessErrorCode.ResourceLocked) await reconnect(false);
       }
       // 手动重连不需要再等一个退避周期。
@@ -151,6 +163,7 @@ export async function readTask(reader: Reader): Promise<TranscriptState> {
       if (verify) continue;
     }
     // 前台发现读者落后时，仅中止这次 HTTP 读取。原迭代器退出后再从内存位置继续。
+    failedTraceId = undefined;
     const restart = new AbortController();
     reader.observe({
       taskId: task.taskId,
@@ -169,7 +182,10 @@ export async function readTask(reader: Reader): Promise<TranscriptState> {
     });
     try {
       const reading = AbortSignal.any([signal, restart.signal]);
-      for await (const event of api.streamAgentTask(task.taskId, state.lastAppliedSeq, reading)) {
+      const stream = api.streamAgentTask(task.taskId, state.lastAppliedSeq, reading, (id) => {
+        failedTraceId = id;
+      });
+      for await (const event of stream) {
         signal.throwIfAborted();
         if (restart.signal.aborted) break;
         const next = applyEvent(state, event);
@@ -185,6 +201,8 @@ export async function readTask(reader: Reader): Promise<TranscriptState> {
     } catch (error) {
       signal.throwIfAborted();
       if (errorCode(error) === BusinessErrorCode.NotFound) throw error;
+      if (restart.signal.aborted) failedTraceId = undefined;
+      else if (error instanceof ApiError) failedTraceId = error.traceId;
     } finally {
       reader.observe(undefined);
     }
